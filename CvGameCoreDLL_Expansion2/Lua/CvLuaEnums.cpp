@@ -784,7 +784,7 @@ int CvLuaEnums::pRegister(lua_State* L)
 	RegisterEnum(TRADE_ITEM_VOTE_COMMITMENT);
 	RegisterEnum(TRADE_ITEM_DIPLOMATIC_MARRIAGE);
 	RegisterEnum(TRADE_ITEM_DUAL_EMPIRE_TREATY);
-	RegisterEnum(TRADE_ITEM_NON_AGGRESSION_PACT);
+	RegisterEnum(TRADE_ITEM_TECHS);
 	RegisterEnum(NUM_TRADEABLE_ITEMS);
 	EnumEnd(L);
 

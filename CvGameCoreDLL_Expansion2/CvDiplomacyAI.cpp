@@ -20124,8 +20124,23 @@ void CvDiplomacyAI::DoFromUIDiploEvent(PlayerTypes eFromPlayer, FromUIDiploEvent
 		// **** NOTE **** - iArg1 is RESPONSE TYPE from CvDealAI::DoHumanDemand()
 		DemandResponseTypes eResponse = (DemandResponseTypes) iArg1;
 
-		// THIS is the important part of the message - it seeds the demand timer on all players' machines
-		DoDemandMade(eFromPlayer);
+		// THIS is the important part of the message - it seeds the demand timer on all players' machines.
+		// Vassal demands are an overlord privilege and do not create the normal demand penalty.
+		bool bVassalDemand = false;
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (MOD_GLOBAL_SUZERAIN && eFromPlayer >= 0 && eFromPlayer < MAX_MAJOR_CIVS)
+		{
+			bVassalDemand = GetPlayer()->GetOverlord() == eFromPlayer;
+		}
+#endif
+		if (!bVassalDemand)
+			DoDemandMade(eFromPlayer);
+		else if (eResponse == DEMAND_RESPONSE_ACCEPT)
+		{
+			const int iCooldownTurns = GET_PLAYER(eFromPlayer).GetVassalDemandCooldownTurnsFor(GetPlayer()->GetID());
+			if (iCooldownTurns > 0)
+				DoDemandMadeWithCooldown(eFromPlayer, iCooldownTurns);
+		}
 
 		if(bActivePlayer)
 		{
@@ -21536,6 +21551,13 @@ void CvDiplomacyAI::DoDemandMade(PlayerTypes ePlayer)
 	iNumTurns += iRand;
 
 	m_paiDemandTooSoonNumTurns[ePlayer] = iNumTurns;
+}
+
+void CvDiplomacyAI::DoDemandMadeWithCooldown(PlayerTypes ePlayer, int iCooldownTurns)
+{
+	CvAssertMsg(ePlayer >= 0 && ePlayer < MAX_MAJOR_CIVS, "DIPLOMACY_AI: Invalid demand player.");
+	SetDemandCounter(ePlayer, 0);
+	m_paiDemandTooSoonNumTurns[ePlayer] = static_cast<short>(std::max(0, iCooldownTurns));
 }
 
 bool CvDiplomacyAI::IsDemandTooSoon(PlayerTypes ePlayer) const
