@@ -2014,8 +2014,6 @@ public:
 #endif
 
 	int GetPrestigeExemptAllyCount() const;
-	void SetPrestigeExemptAllyCount(int iValue);
-	void ChangePrestigeExemptAllyCount(int iChange);
 	bool IsPermanentAlly(PlayerTypes eMinor) const;
 	void SetPermanentAlly(PlayerTypes eMinor, bool bValue);
 
@@ -3050,8 +3048,7 @@ protected:
 #if defined(MOD_SP_CITYSTATE_BASIC)
 	int m_aiCSAllyCountByTrait[NUM_MINOR_CIV_TRAIT_TYPES]; // City-state ally count by trait type, refreshed each turn in RefreshCSAlliesFriends
 #endif
-	int m_iPrestigeExemptAllyCount;
-	std::vector<int> m_vecPermanentAllies;
+	FAutoVariable<std::vector<int>, CvPlayer> m_vecPermanentAllies;
 	int m_iExtraUnitPlayerInstances;
 	int m_iConquestCasualtiesModifier;
 	int m_iWaterTileDamageGlobal;
