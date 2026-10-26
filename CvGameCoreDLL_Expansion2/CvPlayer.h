@@ -2119,6 +2119,7 @@ public:
 	bool CanInviteVassal(PlayerTypes eTarget) const;
 	bool DoInviteVassal(PlayerTypes eTarget);
 	void DoSeekProtectionTurn();
+	void DoSubjugateTurn();
 	int GetMonopolyResourceCount() const;
 	bool HasMonopolyResource(ResourceTypes eResource) const;
 	int GetMonopolyYieldBonus(YieldTypes eYield) const;
