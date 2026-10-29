@@ -446,10 +446,7 @@ CvPlayer::CvPlayer() :
 	, m_iPendingWarOrderFrom("CvPlayer::m_iPendingWarOrderFrom", m_syncArchive)
 	, m_iPendingWarOrderTarget("CvPlayer::m_iPendingWarOrderTarget", m_syncArchive)
 	, m_iPendingWarOrderTurn("CvPlayer::m_iPendingWarOrderTurn", m_syncArchive)
-	, m_iPendingDecreeType("CvPlayer::m_iPendingDecreeType", m_syncArchive)
-	, m_iPendingDecreeFrom("CvPlayer::m_iPendingDecreeFrom", m_syncArchive)
-	, m_iPendingDecreeTarget("CvPlayer::m_iPendingDecreeTarget", m_syncArchive)
-	, m_iPendingDecreeTurn("CvPlayer::m_iPendingDecreeTurn", m_syncArchive)
+	, m_aiPendingDecrees("CvPlayer::m_aiPendingDecrees", m_syncArchive)
 	, m_aiVassalTitle("CvPlayer::m_aiVassalTitle", m_syncArchive)
 	, m_aiVassalBreachCount("CvPlayer::m_aiVassalBreachCount", m_syncArchive)
 	, m_aiVassalBreachTurn("CvPlayer::m_aiVassalBreachTurn", m_syncArchive)
@@ -32068,10 +32065,7 @@ void CvPlayer::Read(FDataStream& kStream)
 		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderFrom, NO_PLAYER);
 		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderTarget, NO_PLAYER);
 		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingDecreeType, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingDecreeFrom, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingDecreeTarget, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingDecreeTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPendingDecrees, 0, 0);
 		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalTitle, MAX_MAJOR_CIVS, 0);
 		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalBreachCount, MAX_MAJOR_CIVS, 0);
 		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalPunishRight, MAX_MAJOR_CIVS, 0);
@@ -33092,10 +33086,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderFrom);
 	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderTarget);
 	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderTurn);
-	MOD_SERIALIZE_WRITE(kStream, m_iPendingDecreeType);
-	MOD_SERIALIZE_WRITE(kStream, m_iPendingDecreeFrom);
-	MOD_SERIALIZE_WRITE(kStream, m_iPendingDecreeTarget);
-	MOD_SERIALIZE_WRITE(kStream, m_iPendingDecreeTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiPendingDecrees);
 	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalTitle);
 	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalBreachCount);
 	MOD_SERIALIZE_WRITE(kStream, m_aiVassalPunishRight);
@@ -44711,52 +44702,89 @@ void CvPlayer::DoPendingWarOrderTurn()
 }
 
 //--------------------------------------------------------------------------------
-// A decree waiting for this vassal's answer. iField: 0 type, 1 from, 2 target,
-// 3 turns left. 0/NO_PLAYER when there is none.
-int CvPlayer::GetPendingDecree(int iField) const
+// Several decrees may wait for this vassal at once. Stored flat, stride 4:
+// type, target, deadline turn, sender.
+int CvPlayer::GetPendingDecreeCount() const
 {
-	if (!MOD_GLOBAL_SUZERAIN) return (iField == 3) ? 0 : NO_PLAYER;
-	if (m_iPendingDecreeTurn <= 0) return (iField == 3) ? 0 : NO_PLAYER;
-	if (GC.getGame().getGameTurn() > m_iPendingDecreeTurn) return (iField == 3) ? 0 : NO_PLAYER;
-
-	if (iField == 3)
-		return m_iPendingDecreeTurn - GC.getGame().getGameTurn();
-
-	int iFrom = m_iPendingDecreeFrom;
-	if (iFrom < 0 || iFrom >= MAX_MAJOR_CIVS) return NO_PLAYER;
-	if (!GET_PLAYER((PlayerTypes)iFrom).isAlive()) return NO_PLAYER;
-	if (!GET_PLAYER((PlayerTypes)iFrom).IsOverlordOf(GetID())) return NO_PLAYER;
-
-	if (iField == 0) return m_iPendingDecreeType;
-	if (iField == 2) return m_iPendingDecreeTarget;
-	return iFrom;
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiPendingDecrees.size() / 4;
 }
 
 //--------------------------------------------------------------------------------
-// Answer an overlord's decree. bAccept means comply: receive the title,
+int CvPlayer::GetPendingDecreeField(int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetPendingDecreeCount()) return 0;
+
+	int iBase = iIndex * 4;
+	if (iField == 0) return m_aiPendingDecrees[iBase];
+	if (iField == 1) return m_aiPendingDecrees[iBase + 1];
+	if (iField == 2) return m_aiPendingDecrees[iBase + 2] - GC.getGame().getGameTurn();
+	if (iField == 3) return m_aiPendingDecrees[iBase + 3];
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::CleanExpiredDecrees()
+{
+	int iCount = GetPendingDecreeCount();
+	if (iCount <= 0) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+	std::vector<int> vKeep;
+	for (int i = 0; i < iCount; i++)
+	{
+		int iBase = i * 4;
+		if (m_aiPendingDecrees[iBase + 2] < iTurn) continue;
+		vKeep.push_back(m_aiPendingDecrees[iBase]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 1]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 2]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 3]);
+	}
+	m_aiPendingDecrees = vKeep;
+}
+
+//--------------------------------------------------------------------------------
+// Answer one pending decree. bAccept means comply: receive the title,
 // cooperate, answer the summons, confess, or accept the fief.
-bool CvPlayer::ResolveDecree(bool bAccept)
+bool CvPlayer::ResolveDecree(int iIndex, bool bAccept)
 {
 	if (!MOD_GLOBAL_SUZERAIN) return false;
+	CleanExpiredDecrees();
 
-	int iType = GetPendingDecree(0);
-	int iFrom = GetPendingDecree(1);
-	int iTarget = GetPendingDecree(2);
-	if (iType <= 0 || iFrom == NO_PLAYER) return false;
+	int iCount = GetPendingDecreeCount();
+	if (iIndex < 0 || iIndex >= iCount) return false;
 
-	m_iPendingDecreeType = 0;
-	m_iPendingDecreeFrom = NO_PLAYER;
-	m_iPendingDecreeTarget = NO_PLAYER;
-	m_iPendingDecreeTurn = 0;
+	int iBase = iIndex * 4;
+	int iType = m_aiPendingDecrees[iBase];
+	int iTarget = m_aiPendingDecrees[iBase + 1];
+	int iFrom = m_aiPendingDecrees[iBase + 3];
 
+	// Drop the decree first so an effect cannot re-enter it.
+	std::vector<int> vKeep;
+	for (int i = 0; i < iCount; i++)
+	{
+		if (i == iIndex) continue;
+		int iB = i * 4;
+		vKeep.push_back(m_aiPendingDecrees[iB]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 1]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 2]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 3]);
+	}
+	m_aiPendingDecrees = vKeep;
+
+	if (iFrom < 0 || iFrom >= MAX_MAJOR_CIVS) return false;
 	CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+	if (!kOverlord.isAlive() || !kOverlord.IsOverlordOf(GetID())) return false;
 
 	switch (iType)
 	{
-	case 1: // title: receive it, or decline out of modesty
+	case 1: // title: receive the named title, or decline out of modesty
 		if (bAccept)
 		{
-			kOverlord.SetVassalTitle(GetID(), true);
+			int iTitle = iTarget;
+			if (iTitle <= 0) iTitle = kOverlord.PickFreeTitle();
+			kOverlord.SetVassalTitle(GetID(), iTitle);
 			kOverlord.ChangeVassalLoyalty(GetID(), 6);
 		}
 		else
@@ -44836,25 +44864,32 @@ bool CvPlayer::ResolveDecree(bool bAccept)
 }
 
 //--------------------------------------------------------------------------------
-// Can the overlord issue this decree to eVassal? iType: 1 title, 2 inspection,
-// 3 summon, 4 questioning, 5 fief (iTarget = city ID).
+// Can the overlord issue this decree to eVassal? One decree of each type per
+// vassal at a time; different types may coexist.
 bool CvPlayer::CanIssueDecree(int iType, PlayerTypes eVassal, int iTarget) const
 {
 	if (!MOD_GLOBAL_SUZERAIN) return false;
 	if (!IsOverlordOf(eVassal)) return false;
-	if (GetPendingDecreeFor(eVassal)) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	for (int i = 0; i < kVassal.GetPendingDecreeCount(); i++)
+	{
+		if (kVassal.GetPendingDecreeField(i, 0) == iType
+			&& kVassal.GetPendingDecreeField(i, 2) > 0)
+			return false;
+	}
 
 	switch (iType)
 	{
 	case 1:
-		return !HasVassalTitle(eVassal) && GetVassalLoyalty(eVassal) >= 50;
+		return GetVassalTitle(eVassal) == 0 && GetVassalLoyalty(eVassal) >= 50;
 	case 2:
 		return true;
 	case 3:
 	{
-		CvPlayer& kVassal = GET_PLAYER(eVassal);
+		CvPlayer& kV = GET_PLAYER(eVassal);
 		int iLoop = 0;
-		for (CvUnit* pUnit = kVassal.firstUnit(&iLoop); pUnit != NULL; pUnit = kVassal.nextUnit(&iLoop))
+		for (CvUnit* pUnit = kV.firstUnit(&iLoop); pUnit != NULL; pUnit = kV.nextUnit(&iLoop))
 		{
 			if (pUnit->IsGreatPerson()) return true;
 		}
@@ -44876,63 +44911,89 @@ bool CvPlayer::IssueDecree(int iType, PlayerTypes eVassal, int iTarget)
 {
 	if (!CanIssueDecree(iType, eVassal, iTarget)) return false;
 
+	int iTargetValue = iTarget;
+	if (iType == 1)
+	{
+		// A title decree always names a specific free title.
+		if (iTargetValue <= 0) iTargetValue = PickFreeTitle();
+		if (iTargetValue <= 0) return false;
+	}
+
 	CvPlayer& kVassal = GET_PLAYER(eVassal);
-	kVassal.m_iPendingDecreeType = iType;
-	kVassal.m_iPendingDecreeFrom = GetID();
-	kVassal.m_iPendingDecreeTarget = iTarget;
-	kVassal.m_iPendingDecreeTurn = GC.getGame().getGameTurn() + 5;
+	std::vector<int> v = kVassal.m_aiPendingDecrees;
+	v.push_back(iType);
+	v.push_back(iTargetValue);
+	v.push_back(GC.getGame().getGameTurn() + 5);
+	v.push_back(GetID());
+	kVassal.m_aiPendingDecrees = v;
 	return true;
 }
 
 //--------------------------------------------------------------------------------
-// An AI vassal answers its overlord's decree on its own: loyal vassals comply,
+// An AI vassal answers its overlord's decrees on its own: loyal vassals comply,
 // drifting ones may refuse.
 void CvPlayer::DoVassalDecreeTurn()
 {
 	if (!MOD_GLOBAL_SUZERAIN) return;
+	CleanExpiredDecrees();
 	if (isHuman()) return;
-	if (GetPendingDecree(0) <= 0) return;
 
-	int iFrom = GetPendingDecree(1);
-	bool bAccept = true;
-	if (iFrom != NO_PLAYER)
+	while (GetPendingDecreeCount() > 0)
 	{
-		CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
-		int iCap = kOverlord.GetVassalLoyaltyCap(GetID());
-		bAccept = (kOverlord.GetVassalLoyalty(GetID()) * 100 >= iCap * 50);
+		int iFrom = GetPendingDecreeField(0, 3);
+		bool bAccept = true;
+		if (iFrom >= 0 && iFrom < MAX_MAJOR_CIVS)
+		{
+			CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+			int iCap = kOverlord.GetVassalLoyaltyCap(GetID());
+			bAccept = (kOverlord.GetVassalLoyalty(GetID()) * 100 >= iCap * 50);
+		}
+		ResolveDecree(0, bAccept);
 	}
-	ResolveDecree(bAccept);
 }
 
 //--------------------------------------------------------------------------------
-bool CvPlayer::GetPendingDecreeFor(PlayerTypes eVassal) const
+int CvPlayer::GetVassalTitle(PlayerTypes eVassal) const
 {
-	if (!MOD_GLOBAL_SUZERAIN) return false;
-	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return false;
-
-	CvPlayer& kVassal = GET_PLAYER(eVassal);
-	if (kVassal.m_iPendingDecreeTurn <= 0) return false;
-	if (GC.getGame().getGameTurn() > kVassal.m_iPendingDecreeTurn) return false;
-	return true;
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalTitle.size()) return 0;
+	return m_aiVassalTitle[eVassal];
 }
 
 //--------------------------------------------------------------------------------
-bool CvPlayer::HasVassalTitle(PlayerTypes eVassal) const
-{
-	if (!MOD_GLOBAL_SUZERAIN) return false;
-	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return false;
-	if ((size_t)eVassal >= m_aiVassalTitle.size()) return false;
-	return m_aiVassalTitle[eVassal] != 0;
-}
-
-//--------------------------------------------------------------------------------
-void CvPlayer::SetVassalTitle(PlayerTypes eVassal, bool bTitle)
+void CvPlayer::SetVassalTitle(PlayerTypes eVassal, int iTitle)
 {
 	if (!MOD_GLOBAL_SUZERAIN) return;
 	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
 	if ((size_t)eVassal >= m_aiVassalTitle.size())
 		m_aiVassalTitle.resize(MAX_MAJOR_CIVS, 0);
-	m_aiVassalTitle.setAt((size_t)eVassal, bTitle ? 1 : 0);
+	m_aiVassalTitle.setAt((size_t)eVassal, iTitle < 0 ? 0 : iTitle);
+}
+
+//--------------------------------------------------------------------------------
+// First named title no vassal holds yet, or 0 when every title is taken.
+int CvPlayer::PickFreeTitle() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_VASSAL_TITLE_COUNT");
+	if (iMax <= 0) iMax = 20;
+
+	for (int iTitle = 1; iTitle <= iMax; iTitle++)
+	{
+		bool bUsed = false;
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			if (GetVassalTitle((PlayerTypes)m_vecVassals[i]) == iTitle)
+			{
+				bUsed = true;
+				break;
+			}
+		}
+		if (!bUsed) return iTitle;
+	}
+	return 0;
 }
 
 //--------------------------------------------------------------------------------
