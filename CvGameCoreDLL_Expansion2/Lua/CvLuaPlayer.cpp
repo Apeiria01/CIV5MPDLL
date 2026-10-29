@@ -191,6 +191,7 @@ void CvLuaPlayer::RegistStaticFunctions() {
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lDoVassalProtect);
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lDoVassalMediate);
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lProposeVassalPeace);
+	REGIST_STATIC_FUNCTION(CvLuaPlayer::lAcceptVassalPeaceCounter);
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lDoReturnCityToVassal);
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lDoReturnCityToVassalByID);
 	REGIST_STATIC_FUNCTION(CvLuaPlayer::lResolveVassalMemorial);
@@ -1687,6 +1688,7 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(CanMediateVassals);
 	Method(DoVassalMediate);
 	Method(ProposeVassalPeace);
+	Method(AcceptVassalPeaceCounter);
 	Method(CanReturnCityToVassal);
 	Method(DoReturnCityToVassal);
 	Method(DoReturnCityToVassalByID);
@@ -15884,5 +15886,14 @@ int CvLuaPlayer::lProposeVassalPeace(lua_State* L)
 	const int iTruceTurns = lua_tointeger(L, 7);
 	const PlayerTypes eCensure = (PlayerTypes)lua_tointeger(L, 8);
 	lua_pushinteger(L, pkPlayer->ProposeVassalPeace(eA, eB, ePayer, iGoldPercent, bReturnCities, iTruceTurns, eCensure));
+	return 1;
+}
+//bool AcceptVassalPeaceCounter(PlayerTypes eA, PlayerTypes eB);
+int CvLuaPlayer::lAcceptVassalPeaceCounter(lua_State* L)
+{
+	CvPlayer* pkPlayer = GetInstance(L);
+	const PlayerTypes eA = (PlayerTypes)lua_tointeger(L, 2);
+	const PlayerTypes eB = (PlayerTypes)lua_tointeger(L, 3);
+	lua_pushboolean(L, pkPlayer->AcceptVassalPeaceCounter(eA, eB));
 	return 1;
 }
