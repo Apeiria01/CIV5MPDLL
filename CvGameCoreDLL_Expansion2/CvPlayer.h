@@ -2256,6 +2256,17 @@ public:
 	bool ResolveWarOrder(bool bObey);
 	void DoPendingWarOrderTurn();
 	void WarnVassalRevolt(PlayerTypes eVassal);
+	// A decree the overlord issues; the vassal answers with bAccept meaning
+	// "comply" (receive/cooperate/confess/accept). iField: 0 type, 1 from,
+	// 2 target (city ID for fief), 3 turns left.
+	int GetPendingDecree(int iField) const;
+	bool ResolveDecree(bool bAccept);
+	bool IssueDecree(int iType, PlayerTypes eVassal, int iTarget);
+	bool CanIssueDecree(int iType, PlayerTypes eVassal, int iTarget) const;
+	bool GetPendingDecreeFor(PlayerTypes eVassal) const;
+	void DoVassalDecreeTurn();
+	bool HasVassalTitle(PlayerTypes eVassal) const;
+	void SetVassalTitle(PlayerTypes eVassal, bool bTitle);
 	// A human vassal petitions its overlord directly. 0 = accepted, 1 = not a
 	// vassal, 2 = type cannot be raised manually, 3 = already pending,
 	// 4 = invalid target.
@@ -3370,6 +3381,14 @@ protected:
 	FAutoVariable<int, CvPlayer> m_iPendingWarOrderFrom;
 	FAutoVariable<int, CvPlayer> m_iPendingWarOrderTarget;
 	FAutoVariable<int, CvPlayer> m_iPendingWarOrderTurn;
+	// Decree waiting for the vassal's answer: 1 title, 2 inspection, 3 summon,
+	// 4 questioning, 5 fief. Target is a city ID (fief) or NO_PLAYER.
+	FAutoVariable<int, CvPlayer> m_iPendingDecreeType;
+	FAutoVariable<int, CvPlayer> m_iPendingDecreeFrom;
+	FAutoVariable<int, CvPlayer> m_iPendingDecreeTarget;
+	FAutoVariable<int, CvPlayer> m_iPendingDecreeTurn;
+	// Vassals the overlord has granted a title to (0/1 per player)
+	FAutoVariable<std::vector<int>, CvPlayer> m_aiVassalTitle;
 	// Broken-obligation record: count and the turn of the last breach
 	FAutoVariable<std::vector<int>, CvPlayer> m_aiVassalBreachCount;
 	// Punish right expiry turn per vassal (serialized)
