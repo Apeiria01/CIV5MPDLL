@@ -957,6 +957,11 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 		if (eFromTeam == eToTeam)
 			return false;
 
+		// Only one pact item per deal: the initiator offers it and both sides are bound by it.
+		// (Skip this when finalizing a deal that already contains the item.)
+		if (!bFinalizing && ContainsItemType(TRADE_ITEM_NON_AGGRESSION_PACT))
+			return false;
+
 		// Both teams must be at peace. A pact is something you sign instead of fighting.
 		if (pFromTeam->isAtWar(eToTeam))
 			return false;
