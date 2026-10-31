@@ -11975,41 +11975,6 @@ void CvDiplomacyAI::DoSendStatementToPlayer(PlayerTypes ePlayer, DiploStatementT
 		}
 	}
 
-	// Offer Trade Agreement
-	else if(eStatement == DIPLO_STATEMENT_TRADE_AGREEMENT_OFFER)
-	{
-		// Active human
-		if(bShouldShowLeaderScene)
-		{
-#if defined(MOD_DIPLOMACY_STFU)
-			SendAIDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, LEADERHEAD_ANIM_REQUEST);
-#else
-			szText = GetDiploStringForMessage(DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, ePlayer);
-#if defined(MOD_API_PLAYER_LOGS)
-			CvDiplomacyRequests::SendDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, szText, LEADERHEAD_ANIM_REQUEST);
-#else
-			CvDiplomacyRequests::SendDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, szText, LEADERHEAD_ANIM_REQUEST);
-#endif
-#endif
-		}
-		// Offer to an AI player
-		else if(!bHuman)
-		{
-			CvDeal kDeal = *pDeal;
-
-#if defined(MOD_AI_MP_DIPLOMACY)
-			if (MOD_AI_MP_DIPLOMACY) {
-				GC.getGame().GetGameDeals()->FinalizeDeal(*pDeal, true);
-			} else {
-#endif
-			GC.getGame().GetGameDeals()->AddProposedDeal(kDeal);
-			GC.getGame().GetGameDeals()->FinalizeDeal(GetPlayer()->GetID(), ePlayer, true);
-#if defined(MOD_AI_MP_DIPLOMACY)
-			}
-#endif
-		}
-	}
-
 	// Offer Non-Aggression Pact
 	else if(eStatement == DIPLO_STATEMENT_NON_AGGRESSION_PACT_OFFER)
 	{
@@ -12019,7 +11984,7 @@ void CvDiplomacyAI::DoSendStatementToPlayer(PlayerTypes ePlayer, DiploStatementT
 #if defined(MOD_DIPLOMACY_STFU)
 			SendAIDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, LEADERHEAD_ANIM_REQUEST);
 #else
-			szText = GetDiploStringForMessage(DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, ePlayer);
+			szText = GetDiploStringForMessage(DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER);
 #if defined(MOD_API_PLAYER_LOGS)
 			CvDiplomacyRequests::SendDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, szText, LEADERHEAD_ANIM_REQUEST);
 #else
@@ -13369,8 +13334,6 @@ void CvDiplomacyAI::DoContactPlayer(PlayerTypes ePlayer)
 		if(bStrongTradeDesire)
 			DoTradeAgreementOffer(ePlayer, eStatement, pDeal);
 		DoResearchAgreementOffer(ePlayer, eStatement, pDeal);
-		if(!bStrongTradeDesire)
-			DoTradeAgreementOffer(ePlayer, eStatement, pDeal);
 		DoNonAggressionPactOffer(ePlayer, eStatement, pDeal);
 		DoRenewExpiredDeal(ePlayer, eStatement, pDeal);
 		DoShareIntrigueStatement(ePlayer, eStatement);
@@ -15454,32 +15417,6 @@ void CvDiplomacyAI::DoResearchAgreementOffer(PlayerTypes ePlayer, DiploStatement
 	}
 }
 
-/// Possible Contact Statement - Trade Agreement Offer
-void CvDiplomacyAI::DoTradeAgreementOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal)
-{
-	CvAssertMsg(ePlayer >= 0, "DIPLOMACY_AI: Invalid Player Index.");
-	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "DIPLOMACY_AI: Invalid Player Index.");
-
-	if(eStatement == NO_DIPLO_STATEMENT_TYPE)
-	{
-		if(GetPlayer()->GetDealAI()->IsMakeOfferForTradeAgreement(ePlayer, /*pDeal can be modified in this function*/ pDeal))
-		{
-			DiploStatementTypes eTempStatement = DIPLO_STATEMENT_TRADE_AGREEMENT_OFFER;
-			const bool bStrongTradeDesire = GC.getGame().GetGameTrade()->CountNumPlayerConnectionsToPlayer(GetPlayer()->GetID(), ePlayer) > 4;
-			int iTurnsBetweenStatements = bStrongTradeDesire ? 10 : 20;
-
-			if(GetNumTurnsSinceStatementSent(ePlayer, eTempStatement) >= iTurnsBetweenStatements)
-				eStatement = eTempStatement;
-			else
-				pDeal->ClearItems();
-		}
-		else
-		{
-			pDeal->ClearItems();
-		}
-	}
-}
-
 /// Possible Contact Statement - Non-Aggression Pact Offer
 void CvDiplomacyAI::DoNonAggressionPactOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal)
 {
@@ -17189,8 +17126,6 @@ const char* GetResponseKeyForMessage(DiploMessageTypes eDiploMessage)
 		return "RESPONSE_PLAN_RESEARCH_AGREEMENT";
 	case DIPLO_MESSAGE_RESEARCH_AGREEMENT_OFFER:
 		return "RESPONSE_RESEARCH_AGREEMENT_OFFER";
-	case DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER:
-		return "RESPONSE_TRADE_AGREEMENT_OFFER";
 	case DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER:
 		return "RESPONSE_NON_AGGRESSION_PACT_OFFER";
 	case DIPLO_MESSAGE_RENEW_DEAL:
@@ -17907,11 +17842,9 @@ const char* CvDiplomacyAI::GetDiploStringForMessage(DiploMessageTypes eDiploMess
 		strText = GetDiploTextFromTag("RESPONSE_RESEARCH_AGREEMENT_OFFER");
 		break;
 
-		// AI wants a Trade Agreement with player
-	case DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER:
 		// AI wants a Non-Aggression Pact with player
 	case DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER:
-		strText = GetDiploTextFromTag(GetAgreementOfferResponseKey(eDiploMessage, eForPlayer));
+		strText = GetDiploTextFromTag("RESPONSE_NON_AGGRESSION_PACT_OFFER");
 		break;
 
 	case DIPLO_MESSAGE_RENEW_DEAL:
@@ -31159,9 +31092,6 @@ void CvDiplomacyAI::LogStatementToPlayer(PlayerTypes ePlayer, DiploStatementType
 			break;
 		case DIPLO_STATEMENT_RESEARCH_AGREEMENT_OFFER:
 			strTemp.Format("Research Agreement Offer");
-			break;
-		case DIPLO_STATEMENT_TRADE_AGREEMENT_OFFER:
-			strTemp.Format("Trade Agreement Offer");
 			break;
 		case DIPLO_STATEMENT_NON_AGGRESSION_PACT_OFFER:
 			strTemp.Format("Non-Aggression Pact Offer");

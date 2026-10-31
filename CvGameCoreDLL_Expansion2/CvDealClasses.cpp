@@ -957,11 +957,6 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 		if (eFromTeam == eToTeam)
 			return false;
 
-		// Only one pact item per deal: the initiator offers it and both sides are bound by it.
-		// (Skip this when finalizing a deal that already contains the item.)
-		if (!bFinalizing && ContainsItemType(TRADE_ITEM_NON_AGGRESSION_PACT))
-			return false;
-
 		// Both teams must be at peace. A pact is something you sign instead of fighting.
 		if (pFromTeam->isAtWar(eToTeam))
 			return false;
@@ -1876,13 +1871,15 @@ bool CvDeal::IsDualEmpireTreaty(PlayerTypes eFrom)
 	return false;
 }
 
-bool CvDeal::IsTechTrade(PlayerTypes eFrom, TechTypes eTech)
+bool CvDeal::IsNonAggressionPactTrade(PlayerTypes eFrom)
 {
 	TradedItemList::iterator it;
-	for (it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	for(it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
 	{
-		if (it->m_eItemType == TRADE_ITEM_TECHS && it->m_eFromPlayer == eFrom && (TechTypes)it->m_iData1 == eTech)
+		if(it->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT && it->m_eFromPlayer == eFrom)
+		{
 			return true;
+		}
 	}
 	return false;
 }
@@ -1904,7 +1901,7 @@ CvDeal::DealRenewStatus CvDeal::GetItemTradeableState(TradeableItems eTradeItem)
 	case TRADE_ITEM_VOTE_COMMITMENT:
 	case TRADE_ITEM_DIPLOMATIC_MARRIAGE:
 	case TRADE_ITEM_DUAL_EMPIRE_TREATY:
-	case TRADE_ITEM_TECHS:
+	case TRADE_ITEM_NON_AGGRESSION_PACT:
 		return DEAL_NONRENEWABLE;
 		break;
 
@@ -4703,8 +4700,8 @@ void CvGameDeals::LogDealComplete(CvDeal* pDeal)
 			case TRADE_ITEM_VOTE_COMMITMENT:
 				strTemp.Format("***** Vote Commitment: ID %d, Choice %d *****", itemIter->m_iData1, itemIter->m_iData2);
 				break;
-			case TRADE_ITEM_TECHS:
-				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
+			case TRADE_ITEM_NON_AGGRESSION_PACT:
+				strTemp.Format("***** Non-Aggression Pact Trade *****");
 				break;
 			default:
 				strTemp.Format("***** UNKNOWN TRADE!!! *****");
@@ -4912,8 +4909,8 @@ void CvGameDeals::LogDealFailed(CvDeal* pDeal, bool bNoRenew, bool bNotAccepted,
 			case TRADE_ITEM_DUAL_EMPIRE_TREATY:
 				strTemp.Format("***** Dual Empire Treaty *****");
 				break;
-			case TRADE_ITEM_TECHS:
-				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
+			case TRADE_ITEM_NON_AGGRESSION_PACT:
+				strTemp.Format("***** Non-Aggression Pact Trade *****");
 				break;
 			default:
 				strTemp.Format("***** UNKNOWN TRADE!!! *****");
