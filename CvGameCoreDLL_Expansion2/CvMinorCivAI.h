@@ -458,7 +458,7 @@ public:
 	UnitTypes GetBestGreatPersonForQuest(PlayerTypes ePlayer);
 	TechTypes GetBestTechForQuest(PlayerTypes ePlayer);
 	BuildingTypes GetBestNationalWonderForQuest(PlayerTypes ePlayer);
-	BuildingTypes GetBestBuildingForQuest(PlayerTypes ePlayer, int iTargetCities = 3);
+	BuildingTypes GetBestBuildingForQuest(PlayerTypes ePlayer, int iTargetCities = MINOR_CIV_QUEST_SPREAD_BUILDING_CITIES);
 	PlayerTypes GetBestCityStateToFind(PlayerTypes ePlayer);
 	PlayerTypes GetBestTradeRouteTargetForQuest(PlayerTypes ePlayer);
 	PlayerTypes GetBestWarTargetForQuest(PlayerTypes ePlayer);
