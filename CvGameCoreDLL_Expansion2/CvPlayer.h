@@ -2317,6 +2317,9 @@ public:
 	void DoConcubineCraftTurn();
 	// Consorts from the same background draw each other's favour upward.
 	void DoConcubineBondTurn();
+	// A fond concubine reports an army on the march: where it left, its
+	// composition, and where it is heading.
+	void DoConcubineIntelTurn();
 	// Template field from SQL: 0 name key, 1 origin index, 2 temperament,
 	// 3 portrait path, 4 story key.
 	CvString GetConcubineTemplateField(int iTemplate, int iField) const;
