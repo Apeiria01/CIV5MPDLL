@@ -10760,6 +10760,9 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
 	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
 
+	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
+	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
+
 	// Notification (reformation-belief icon) so the ally knows the belief was added.
 	CvString szBeliefName = "";
 	CvBeliefEntry* pBelief = GC.GetGameBeliefs()->GetEntry(eBelief);
