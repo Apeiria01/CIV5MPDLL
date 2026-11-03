@@ -13164,76 +13164,29 @@ void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 
 	// Policy Building Mods
 	// The original loop visited every building class in the game for every owned policy.
-	// Collect the buildings this city owns once and visit those instead: the same products
+	// A class contributes only when the city owns that class's civilization building, so
+	// collect the buildings this city owns once and visit those instead: the same products
 	// are added for the same (policy, class) pairs, in a different order but the same sum.
 	// (Same idea as Community Patch PR #13523.)
-	// By default a class contributes only when the city owns that class's civilization
-	// building; SP_BUILDING_CLASS_COUNT_ALL_TYPES lifts that restriction so every building
-	// of the class counts.
 	int iSpecialPolicyBuildingHappiness = 0;
 	typedef std::pair<BuildingTypes, int> OwnedBuilding;
 	std::vector<OwnedBuilding> aBuildingsHere;
 	aBuildingsHere.reserve(64);
+	const int iNumBuildings = GC.getNumBuildingInfos();
 	CvCityBuildings* pkCityBuildings = GetCityBuildings();
-	const std::vector<BuildingTypes>& aOwnedBuildings = pkCityBuildings->GetOwnedBuildings();
-	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
+	for(int iBuildingLoop = 0; iBuildingLoop < iNumBuildings; iBuildingLoop++)
 	{
-		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
-		aBuildingsHere.push_back(std::make_pair(eBuilding, pkCityBuildings->GetNumBuilding(eBuilding)));
-	}
-
-	// With SP_BUILDING_CLASS_COUNT_ALL_TYPES the count is per class, not per owned building type:
-	// collect each class the city still uses once, so a class holding several building types
-	// (a unique building and its replacement, say) is not summed several times.
-	bool bCountAllClassTypes = false;
-#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
-	bCountAllClassTypes = MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES;
-#endif
-	std::vector<BuildingClassTypes> aActiveClassesHere;
-	aActiveClassesHere.reserve(32);
-	if(bCountAllClassTypes)
-	{
-		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
+		BuildingTypes eBuilding = (BuildingTypes)iBuildingLoop;
+		const int iNumHere = pkCityBuildings->GetNumBuilding(eBuilding);
+		if(iNumHere > 0)
 		{
-			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
-
-			// Obsolete buildings are no longer counted by the class-based effects
-			if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding))
-			{
-				continue;
-			}
-
-			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
-			if(!pkBuildingInfo)
-			{
-				continue;
-			}
-
-			const BuildingClassTypes eBuildingClass = (BuildingClassTypes)pkBuildingInfo->GetBuildingClassType();
-			if(!GC.getBuildingClassInfo(eBuildingClass))
-			{
-				continue;
-			}
-
-			bool bAlreadyListed = false;
-			for(size_t iClassLoop = 0; iClassLoop < aActiveClassesHere.size(); iClassLoop++)
-			{
-				if(aActiveClassesHere[iClassLoop] == eBuildingClass)
-				{
-					bAlreadyListed = true;
-					break;
-				}
-			}
-
-			if(!bAlreadyListed)
-			{
-				aActiveClassesHere.push_back(eBuildingClass);
-			}
+			aBuildingsHere.push_back(std::make_pair(eBuilding, iNumHere));
 		}
 	}
 
 	if(!aBuildingsHere.empty())
 	{
+		CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
 		for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
 		{
 			PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
@@ -13245,25 +13198,6 @@ void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 
 			if(!kPlayer.GetPlayerPolicies()->HasPolicy(ePolicy) || kPlayer.GetPlayerPolicies()->IsPolicyBlocked(ePolicy))
 			{
-				continue;
-			}
-
-			if(bCountAllClassTypes)
-			{
-				// One lookup per (policy, class) pair, using the non-obsolete class counter
-				for(size_t iClassLoop = 0; iClassLoop < aActiveClassesHere.size(); iClassLoop++)
-				{
-					const BuildingClassTypes eBuildingClass = aActiveClassesHere[iClassLoop];
-
-					int iHappiness = pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass);
-					if(iHappiness == 0)
-					{
-						continue;
-					}
-
-					iSpecialPolicyBuildingHappiness += iHappiness * GetNumBuildingClassActive(eBuildingClass);
-				}
-
 				continue;
 			}
 
@@ -13282,15 +13216,11 @@ void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 					continue;
 				}
 
-				// Without SP_BUILDING_CLASS_COUNT_ALL_TYPES only the civilization's building for
-				// the class counts (the ConquestDLX scenario has civ specific wonders whose class
-				// building is different or missing).
+				// Only the civilization's building for the class counts (the ConquestDLX scenario
+				// has civ specific wonders whose class building is different or missing)
+				if((BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass) != eBuilding)
 				{
-					CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
-					if((BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass) != eBuilding)
-					{
-						continue;
-					}
+					continue;
 				}
 
 				int iHappiness = pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass);
