@@ -2451,7 +2451,6 @@ bool CvDeal::ValidateVassalDemand() const
 			const ResourceTypes eResource = (ResourceTypes)it->m_iData1;
 			if (eResource < 0 || eResource >= GC.getNumResourceInfos() || it->m_iData2 < 0) return false;
 			if (vResourceDemand[eResource] > INT_MAX - it->m_iData2) return false;
-			if (vResourceDemand[eResource] > INT_MAX - it->m_iData2) return false;
 			vResourceDemand[eResource] += it->m_iData2;
 			break;
 		}
@@ -4705,6 +4704,9 @@ void CvGameDeals::LogDealComplete(CvDeal* pDeal)
 			case TRADE_ITEM_VOTE_COMMITMENT:
 				strTemp.Format("***** Vote Commitment: ID %d, Choice %d *****", itemIter->m_iData1, itemIter->m_iData2);
 				break;
+			case TRADE_ITEM_TECHS:
+				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
+				break;
 			case TRADE_ITEM_NON_AGGRESSION_PACT:
 				strTemp.Format("***** Non-Aggression Pact Trade *****");
 				break;
@@ -4913,6 +4915,9 @@ void CvGameDeals::LogDealFailed(CvDeal* pDeal, bool bNoRenew, bool bNotAccepted,
 				break;
 			case TRADE_ITEM_DUAL_EMPIRE_TREATY:
 				strTemp.Format("***** Dual Empire Treaty *****");
+				break;
+			case TRADE_ITEM_TECHS:
+				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
 				break;
 			case TRADE_ITEM_NON_AGGRESSION_PACT:
 				strTemp.Format("***** Non-Aggression Pact Trade *****");
