@@ -10743,6 +10743,11 @@ void CvDiplomacyAI::ChangeOtherPlayerNumMajorsAttacked(PlayerTypes ePlayer, int 
 			if(GET_PLAYER(eAttackedPlayer).getTeam() != eAttackedTeam)
 				continue;
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+			// The exemption belongs to the attacked player, not an observer's wars.
+			if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(ePlayer).HasVassalPunishRight(eAttackedPlayer))
+				return;
+#endif
 			// Don't ACTUALLY count this if we're at war with the guy also
 			if(IsAtWar(eAttackedPlayer))
 				return;
@@ -10801,30 +10806,7 @@ int CvDiplomacyAI::GetOtherPlayerWarmongerAmount(PlayerTypes ePlayer)
 #if defined(MOD_API_EXTENSIONS)
 void CvDiplomacyAI::ChangeOtherPlayerWarmongerAmountTimes100(PlayerTypes ePlayer, int iChangeAmount)
 {
-#if defined(MOD_GLOBAL_SUZERAIN)
-	// A just war against a vassal that earned the punishment right is not
-	// warmongering: nobody records it against the overlord.
-	if (MOD_GLOBAL_SUZERAIN && iChangeAmount > 0)
-	{
-		CvPlayer& kAttacker = GET_PLAYER(ePlayer);
-		if (kAttacker.HasAnyVassal())
-		{
-			CvPlayer* pTracker = GetPlayer();
-			if (pTracker != NULL)
-			{
-				TeamTypes eTrackerTeam = pTracker->getTeam();
-				const std::vector<int>& vVassals = kAttacker.GetVassals();
-				for (size_t i = 0; i < vVassals.size(); ++i)
-				{
-					PlayerTypes eVassal = (PlayerTypes)vVassals[i];
-					if (!kAttacker.HasVassalPunishRight(eVassal)) continue;
-					if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eTrackerTeam))
-						return;
-				}
-			}
-		}
-	}
-#endif
+
 
 	int iNewValue = m_paiOtherPlayerWarmongerAmountTimes100[ePlayer] + iChangeAmount;
 	iNewValue = max(0, iNewValue);
