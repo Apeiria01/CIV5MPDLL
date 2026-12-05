@@ -283,7 +283,7 @@ static bool PickAdapter(Server& s, uint64_t wantLuid)
 			(unsigned long long)(d.DedicatedVideoMemory >> 20), (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " (software)" : "");
 		bool pick = false;
 		if (wantLuid) pick = (l == wantLuid);
-		else pick = !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.DedicatedVideoMemory > bestVram;
+		else pick = !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (!best || d.DedicatedVideoMemory > bestVram);   // shared-memory GPUs report 0 MB
 		if (pick) { SafeRelease(best); best = a; bestVram = d.DedicatedVideoMemory; s.luid = l; }
 		else a->Release();
 	}

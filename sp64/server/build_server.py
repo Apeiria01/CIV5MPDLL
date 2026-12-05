@@ -237,7 +237,7 @@ def build_zlib(out, config, env, say, zsrc):
     for n in ZLIB_C:
         obj = odir / (n + '.obj')
         cwd, rel = x64build.source_cwd(zsrc / (n + '.c'), out)   # issue 0115: relative source name
-        cp = subprocess.run([str(x64build.CLANG_CL)] + args + x64build.objname_args(obj, out) +
+        cp = subprocess.run([str(x64build.CLANG_CL)] + x64build.arch_cl(args) + x64build.objname_args(obj, out) +
                             [f'/Fo{obj}', rel], capture_output=True,
                             text=True, errors='replace', env=env, cwd=cwd)
         say(f'compile zlib {n}.c: rc={cp.returncode}', echo=cp.returncode != 0)
@@ -260,7 +260,7 @@ def build_civ5save_tool(sdir, config, env, say, zsrc, zobjs):
     for cpp in (HERE / 'src' / 'srv_civ5save.cpp', HERE / 'src' / 'civ5save-tool' / 'civ5save_main.cpp'):
         obj = tdir / (cpp.stem + '.obj')
         cwd, rel = x64build.source_cwd(cpp, REPO)   # issue 0115: relative source name
-        cp = subprocess.run([str(x64build.CLANG_CL)] + args + x64build.objname_args(obj, sdir.parent) +
+        cp = subprocess.run([str(x64build.CLANG_CL)] + x64build.arch_cl(args) + x64build.objname_args(obj, sdir.parent) +
                             [f'/Fo{obj}', f'/Fd{tdir / "vc.pdb"}', rel],
                             capture_output=True, text=True, errors='replace', env=env, cwd=cwd)
         say(f'compile {cpp.name} (civ5save.exe): rc={cp.returncode}')
@@ -271,7 +271,7 @@ def build_civ5save_tool(sdir, config, env, say, zsrc, zobjs):
         objs.append(obj)
     exe = tdir / 'civ5save.exe'
     lp = lambda q: x64build.link_path(q, tdir)   # issue 0115: the PDB records the paths the linker is given
-    cmd = [str(x64build.LLD_LINK), f'/OUT:{lp(exe)}', f'/PDB:{lp(exe.with_suffix(".pdb"))}', '/MACHINE:X64',
+    cmd = [str(x64build.LLD_LINK), f'/OUT:{lp(exe)}', f'/PDB:{lp(exe.with_suffix(".pdb"))}', f'/MACHINE:{x64build.LINK_MACHINE}',
            '/SUBSYSTEM:CONSOLE', '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT'] + x64build.REPRO_LINK + \
         [lp(o) for o in objs + zobjs] + ['kernel32.lib']
     started = time.time()
@@ -489,7 +489,7 @@ def main():
         odir.mkdir(parents=True, exist_ok=True)
         obj = odir / (cpp.stem + '.obj')
         cwd, rel = x64build.source_cwd(cpp, REPO, out)   # issue 0115: relative source name
-        cmd = [str(x64build.CLANG_CL)] + cargs + x64build.objname_args(obj, out) + \
+        cmd = [str(x64build.CLANG_CL)] + x64build.arch_cl(cargs) + x64build.objname_args(obj, out) + \
             [f'/Fo{obj}', f'/Fd{odir / "vc.pdb"}', rel]
         cp = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=env, cwd=cwd)
         return cpp, obj, cp
@@ -507,7 +507,7 @@ def main():
     exe = sdir / 'server.exe'
     lp = lambda q: x64build.link_path(q, sdir)   # issue 0115: the PDB records the paths the linker is given
     lines = [f'/OUT:"{lp(exe)}"', f'/PDB:"{lp(exe.with_suffix(".pdb"))}"', f'/MAP:"{lp(exe.with_suffix(".map"))}"',
-             '/MACHINE:X64', '/SUBSYSTEM:CONSOLE', '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0',
+             f'/MACHINE:{x64build.LINK_MACHINE}', '/SUBSYSTEM:CONSOLE', '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0',
              '/STACK:16777216', f'"/EXPORT:{INIT_LOCKS_X64}=HostInitLocksAssign"', '/DELAYLOAD:lua51_x64.dll',
              '/DELAYLOAD:CvGameDatabase_x64.dll', '/DELAYLOAD:CvLocalization_x64.dll'] + \
         [f'/DELAYLOAD:{d}' for d in RENDER_DELAYLOAD] + x64build.REPRO_LINK

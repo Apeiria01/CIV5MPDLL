@@ -23,7 +23,6 @@
 // The index stores are release stores, not full fences: a caller that next checks the peer's sleeping flag
 // (section 6 handshake) must issue a full fence first (publish() / MemoryBarrier), or a store-load reordering
 // can lose a wake-up.
-#include <emmintrin.h>
 #include <intrin.h>
 #include <string.h>
 
@@ -42,8 +41,8 @@ inline void copy_small(uint8_t* d, const void* src, uint32_t n) {
     } else if (n >= 16) {
         const uint8_t* last = s + n - 16;
         uint8_t* dlast = d + n - 16;
-        for (; s < last; s += 16, d += 16) _mm_storeu_si128((__m128i*)d, _mm_loadu_si128((const __m128i*)s));
-        _mm_storeu_si128((__m128i*)dlast, _mm_loadu_si128((const __m128i*)last));
+        for (; s < last; s += 16, d += 16) VPIPC_COPY16(d, s);
+        VPIPC_COPY16(dlast, last);
     } else if (n >= 8) {
         uint64_t a, b;
         memcpy(&a, s, 8);
@@ -62,11 +61,11 @@ inline void copy_small(uint8_t* d, const void* src, uint32_t n) {
 }
 inline uint32_t load_acquire(const volatile uint32_t* p) {
     const uint32_t v = *p;
-    _ReadWriteBarrier();
+    VPIPC_ACQUIRE_FENCE();
     return v;
 }
 inline void store_release(volatile uint32_t* p, uint32_t v) {
-    _ReadWriteBarrier();
+    VPIPC_RELEASE_FENCE();
     *p = v;
 }
 }  // namespace

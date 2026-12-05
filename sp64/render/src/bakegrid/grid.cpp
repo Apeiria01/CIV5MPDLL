@@ -4,7 +4,9 @@
 // order the research states; the build uses /fp:precise and no contraction, so the compiler keeps that order.
 #include "c5r/bake/grid.h"
 
+#if !defined(_M_ARM64)
 #include <xmmintrin.h>
+#endif
 
 #include <cmath>
 #include <cstring>
@@ -149,7 +151,11 @@ Status sampleNormals(const heightfield::HeightGrid& g, int32_t x0, int32_t y0, u
             len2 = len2 + v2 * v2;
             float* o = &out[((r - 2) * w + (c - 2)) * 3];
             if (len2 > 0.0f) {
+#if defined(_M_ARM64)   // the SP64 ARM64 build: no rsqrtss; the exact reciprocal (may differ in a normal's last bit)
+                const float est = 1.0f / std::sqrt(len2);
+#else
                 const float est = _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(len2)));
+#endif
                 const float half = 0.5f * est;
                 const float t = (len2 * est) * est;
                 const float inv = half * (3.0f - t);

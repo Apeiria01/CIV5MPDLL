@@ -197,6 +197,10 @@ struct Config
 	int vtableHook = 1;         // ticket 0895: give the target swap chain object a private vtable copy whose Present, Present1 and
 	                            // ResizeBuffers slots reach this DLL first (another hooker's rewrite of dxgi's first bytes, RTSS's
 	                            // take-back of fork #14, can no longer remove the composite); 0 = the inline hooks alone (as before)
+	int hookRoute = 0;          // how the d3d11/dxgi methods are hooked: 0 = auto (slot on an ARM64 host, else inline), 1 = inline
+	                            // (MinHook writes a jump over the function's first bytes), 2 = slot (the class's vtable slot is
+	                            // pointed at the detour). Windows on ARM ships d3d11.dll as a hybrid (CHPE) binary whose methods are
+	                            // ARM64 code: an x86 jump written there is an illegal instruction (EXCEPTION_ILLEGAL_INSTRUCTION).
 	int hookSw[SW_COUNT];
 	DWORD timeoutMs = 0;        // issue 3014: clamped to 0 .. kMaxTimeoutMs; timeoutNote says when the ini value was not used
 	int timeoutNote = 0;        // 0 = as given, 1 = not a number (0 used), 2 = out of range (clamped)
@@ -410,6 +414,8 @@ static void ReadConfig(Config& c, int sources = CFG_ALL)
 	if (get(L"tag_keep", v, MAX_PATH) && v[0]) c.tagKeep = _wtoi(v);
 	if (get(L"adopt_on_create", v, MAX_PATH) && v[0]) c.adoptOnCreate = _wtoi(v);
 	if (get(L"vtable_hook", v, MAX_PATH) && v[0]) c.vtableHook = _wtoi(v) != 0;   // ticket 0895
+	if (get(L"hook_route", v, MAX_PATH) && v[0])
+		c.hookRoute = !_wcsicmp(v, L"inline") ? 1 : !_wcsicmp(v, L"slot") ? 2 : 0;
 	for (int s = 0; s < SW_COUNT; ++s)
 	{
 		wchar_t key[48]; _snwprintf_s(key, _TRUNCATE, L"hook_%S", kSwNames[s]);
@@ -571,6 +577,7 @@ static void TagsText(uint32_t bits, char* out, size_t n)
 // ===========================================================================
 // Render-thread state
 // ===========================================================================
+static __declspec(thread) int t_liveDisc;      // slot route: discovery on the game's own live objects (heap vtables allowed)
 static __declspec(thread) int t_inComposite;   // our own D3D calls pass through every hook untouched
 static __declspec(thread) int t_inPresent;
 static __declspec(thread) int t_inResize;      // ticket 0895: the vtable route's ResizeBuffers runs the inline detour nested
@@ -4067,8 +4074,9 @@ static void* volatile g_tr[H_COUNT][kVar];     // trampolines (the original func
 
 // lost/foreign: ticket 0877, the 2 s check (OverlayTick): the enabled hook's first bytes no longer reach our detour, and the
 // first foreign module its jump chain lands in (at hook time: the hooker that was there first; at the check: the taker)
-struct Target { void* addr; int id; int var; unsigned char orig[8]; bool enabled; bool queued; char mod[64]; bool lost; char foreign[64]; };
-static Target g_tg[192];                       // issue 4752: 64 -> 128 (11 more methods, each on the immediate and deferred contexts); 4874: 160 (4 more)
+// slot: NULL for an inline (MinHook) hook; else the vtable slot that is pointed at the detour (the slot route, hook_route)
+struct Target { void* addr; int id; int var; unsigned char orig[8]; bool enabled; bool queued; char mod[64]; bool lost; char foreign[64]; void** slot; };
+static Target g_tg[512];   // slot route: each of the game's deferred contexts carries its own vtable (19 slots each)                       // issue 4752: 64 -> 128 (11 more methods, each on the immediate and deferred contexts); 4874: 160 (4 more)
 static int g_nTg;
 static CRITICAL_SECTION g_hookLock;
 static bool g_swOn[SW_COUNT];
@@ -4178,7 +4186,7 @@ static bool HookTarget(int id, void* addr)
 		for (int i = 0; i < g_nTg; ++i) if (g_tg[i].id == id) var++;
 		if (var >= kVar || g_nTg >= (int)_countof(g_tg)) { Log("hook %s: more than %d implementations - %p not hooked", kHookNames[id], kVar, addr); break; }
 		Target& t = g_tg[g_nTg];
-		t.addr = addr; t.id = id; t.var = var; t.enabled = false; t.lost = false; t.foreign[0] = 0;
+		t.addr = addr; t.id = id; t.var = var; t.enabled = false; t.lost = false; t.foreign[0] = 0; t.slot = nullptr;
 		memcpy(t.orig, addr, sizeof(t.orig));
 		strcpy_s(t.mod, mod);
 		// ticket 0877 (fork #14): a function whose first bytes already jump was hooked by another program before us (RTSS
@@ -4205,43 +4213,234 @@ static bool HookTarget(int id, void* addr)
 	return ok;
 }
 
-// Enable the hooks HookTarget queued, with one thread freeze.
+// ---- the slot route (hook_route) ---------------------------------------------------------------------------------------
+// On Windows on ARM the x86 d3d11.dll is a hybrid (CHPE) binary: its methods are ARM64 code that the emulator runs natively,
+// so MinHook's 5-byte x86 jump over a method's first bytes becomes an illegal ARM64 instruction and the game dies at its
+// next call of that method (EXCEPTION_ILLEGAL_INSTRUCTION after ID3D11Device::CreateBuffer). The slot route never writes
+// code: the vtable slot of the class (in d3d11.dll's / dxgi.dll's read-only data, shared by every object of the class) is
+// pointed at the detour, and the trampoline is the slot's old value. The EXE calls every hooked method through its
+// object's vtable, so the detours see the same calls; d3d11's internal calls that bypass the vtable are not seen (they were
+// not needed: the detours look at the EXE's calls).
+static bool g_slotRoute;
+
+static bool HostIsArm64()
+{
+	typedef BOOL(WINAPI* PFN_IsWow64Process2)(HANDLE, USHORT*, USHORT*);
+	PFN_IsWow64Process2 f = (PFN_IsWow64Process2)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2");
+	USHORT proc = 0, native = 0;
+	return f && f(GetCurrentProcess(), &proc, &native) && native == 0xAA64;   // IMAGE_FILE_MACHINE_ARM64
+}
+
+// One aligned compare-and-swap on a vtable slot (a module's read-only data, or a context object's own vtable on the heap):
+// written only while it still holds `expect`, so a slot of a freed (and reused) context is never overwritten.
+static bool SlotWrite(void** slot, void* expect, void* value)
+{
+	MEMORY_BASIC_INFORMATION mi;
+	if (!VirtualQuery(slot, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) return false;
+	const bool rw = (mi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) != 0;
+	DWORD old = 0;
+	if (!rw && !VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) return false;
+	bool ok = false;
+	__try { ok = InterlockedCompareExchangePointer((PVOID volatile*)slot, value, expect) == expect; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+	DWORD tmp;
+	if (!rw) VirtualProtect(slot, sizeof(void*), old, &tmp);
+	return ok;
+}
+
+// Hook one method through its vtable slot (the slot route), or through the function the slot names (the inline route).
+static bool HookSlot(int id, void** slot)
+{
+	if (!g_slotRoute) return HookTarget(id, slot ? *slot : nullptr);
+	if (!slot || !g_mhOk) return false;
+	EnterCriticalSection(&g_hookLock);
+	bool ok = false;
+	do
+	{
+		Target* known = nullptr;
+		for (int i = 0; i < g_nTg; ++i) if (g_tg[i].slot == slot) { known = &g_tg[i]; break; }
+		if (known)
+		{
+			// a context freed and another made at the same address: its fresh vtable holds the original again: re-arm
+			void* now = *slot;
+			if (now != kDetours[known->id][known->var] && now == known->addr && known->id == id)
+			{
+				known->enabled = false; known->lost = false;
+				known->queued = g_swOn[kHookSw[id]];
+			}
+			ok = true; break;
+		}
+		void* addr = *slot;
+		char mod[64], smod[64] = ""; HMODULE m = nullptr, sm = nullptr;
+		if (!addr || !ModuleOf(addr, mod, sizeof(mod), &m)) { Log("hook %s: slot %p holds %p, in no module - not hooked", kHookNames[id], slot, addr); break; }
+		const bool slotInModule = ModuleOf(slot, smod, sizeof(smod), &sm);
+		// d3d11's contexts carry their own vtable inside the object (heap): allowed only on the game's live objects
+		// (t_liveDisc), never on the dummy device's, which are freed when discovery ends
+		const bool heapOk = !slotInModule && t_liveDisc;
+		if (!slotInModule && !heapOk)
+		{
+			static volatile LONG s_heapSkips;
+			if (InterlockedIncrement(&s_heapSkips) == 1)
+				Log("hook route slot: the dummy device's context vtables are on the heap (inside each context object): not hooked "
+				    "there; the game's own contexts are hooked at adoption and at their creation");
+			break;
+		}
+		if (heapOk) strcpy_s(smod, "heap");
+		if ((slotInModule && _stricmp(smod, "d3d11.dll") && _stricmp(smod, "dxgi.dll")) ||
+		    m == g_module || (_stricmp(mod, "d3d11.dll") && _stricmp(mod, "dxgi.dll")))
+		{
+			Log("hook %s: slot %p (%s) -> %p (%s): not a d3d11.dll/dxgi.dll vtable of d3d11.dll/dxgi.dll code - NOT hooked (a wrapper or "
+			    "another hooker owns this object)", kHookNames[id], slot, smod[0] ? smod : "no module", addr, mod);
+			break;
+		}
+		// the same implementation in another class's slot shares the trampoline (and so the detour variant)
+		int var = -1, used = 0;
+		for (int i = 0; i < g_nTg; ++i)
+			if (g_tg[i].id == id) { used = std::max(used, g_tg[i].var + 1); if (g_tg[i].addr == addr) var = g_tg[i].var; }
+		if (var < 0) for (int v = 0; v < kVar; ++v) if (g_tr[id][v] == addr) { var = v; break; }   // claimed by RearmSlot
+		if (var < 0) { var = used; while (var < kVar && g_tr[id][var] && g_tr[id][var] != addr) var++; }
+		if (var >= kVar || g_nTg >= (int)_countof(g_tg)) { Log("hook %s: more than %d implementations - slot %p not hooked", kHookNames[id], kVar, slot); break; }
+		Target& t = g_tg[g_nTg];
+		t.addr = addr; t.id = id; t.var = var; t.enabled = false; t.lost = false; t.foreign[0] = 0; t.slot = slot;
+		memcpy(t.orig, addr, sizeof(t.orig));
+		strcpy_s(t.mod, mod);
+		g_tr[id][var] = addr;
+		g_nTg++;
+		t.queued = g_swOn[kHookSw[id]];
+		Log("hook %s var %d slot %p (%s+0x%X) -> %p (%s+0x%X) first bytes %02X %02X %02X %02X; switch hook_%s %s (slot route)",
+		    kHookNames[id], var, slot, smod, (unsigned)(sm ? (char*)slot - (char*)sm : 0), addr, mod, (unsigned)((char*)addr - (char*)m),
+		    t.orig[0], t.orig[1], t.orig[2], t.orig[3], kSwNames[kHookSw[id]], t.queued ? "created, enable queued" : "created, disabled");
+		ok = true;
+	} while (0);
+	LeaveCriticalSection(&g_hookLock);
+	return ok;
+}
+
+// Enable the hooks HookTarget / HookSlot queued: the inline ones with one thread freeze, the slot ones by a pointer store.
 static void CommitHooks(const char* where)
 {
 	if (!g_mhOk) return;
 	EnterCriticalSection(&g_hookLock);
-	int n = 0;
-	for (int i = 0; i < g_nTg; ++i) if (g_tg[i].queued) n++;
+	int n = 0, ns = 0, sfail = 0;
+	for (int i = 0; i < g_nTg; ++i) if (g_tg[i].queued) { if (g_tg[i].slot) ns++; else n++; }
+	int64_t t0 = Qpc();
+	for (int i = 0; i < g_nTg; ++i)
+	{
+		Target& t = g_tg[i];
+		if (!t.queued || !t.slot) continue;
+		t.queued = false;
+		t.enabled = SlotWrite(t.slot, t.addr, kDetours[t.id][t.var]);
+		if (!t.enabled) { sfail++; Log("hook %s var %d: the slot %p could not be written (error %lu)", kHookNames[t.id], t.var, t.slot, GetLastError()); }
+	}
 	if (n)
 	{
-		int64_t t0 = Qpc();
 		MH_STATUS st = MH_ApplyQueued();
 		for (int i = 0; i < g_nTg; ++i)
 			if (g_tg[i].queued) { g_tg[i].queued = false; g_tg[i].enabled = st == MH_OK; }
 		Log("hooks committed (%s): %d enabled in %.1f ms: %s", where, n, QpcToMs(Qpc() - t0), MH_StatusToString(st));
 	}
+	if (ns) Log("hooks committed (%s): %d vtable slots pointed at the detours, %d failed (slot route)", where, ns - sfail, sfail);
 	LeaveCriticalSection(&g_hookLock);
 }
 
-// Apply the kill switches (and mode=off) to every hook: one MH_ApplyQueued, i.e. one thread freeze per change.
+// The slot route on ARM64 (seen live, 2026-12-05): d3d11 rewrites some entries of a context's own vtable - ClearRenderTargetView,
+// ClearDepthStencilView, the Draw* family, UpdateSubresource, Copy* - with its implementation of the moment, about 2 s after
+// adoption and again as the context's state changes (OverlayTick: "its vtable slot ... no longer points at this DLL's
+// detour (now d3d11.dll+...)"). OMSetRenderTargets, FinishCommandList, ExecuteCommandList and the Set* entries stay. The
+// EXE's clears then never reached the detours: every list of a map frame was untagged for clears, nothing matched
+// clear_bb and the server ended the game (render-insertion). The two clear slots of the calling context are re-pointed
+// after the detours that still run while a list is recorded (OMSetRenderTargets, the clears, FinishCommandList,
+// ExecuteCommandList). A function d3d11 put there that is not a known trampoline takes a free variant (kVar).
+static volatile LONG g_rearmWrites, g_rearmNewVar, g_rearmRefused;
+static void RearmSlot(int id, void** slot)
+{
+	if (!g_swOn[kHookSw[id]]) return;
+	void* now = nullptr;
+	__try { now = *slot; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { return; }
+	if (!now) return;
+	for (int v = 0; v < kVar; ++v) if (now == kDetours[id][v]) return;   // armed (the common case: two compares)
+	int var = -1;
+	for (int v = 0; v < kVar; ++v) if (g_tr[id][v] == now) { var = v; break; }
+	if (var < 0)
+	{
+		char mod[64]; HMODULE m = nullptr;
+		if (!ModuleOf(now, mod, sizeof(mod), &m) || _stricmp(mod, "d3d11.dll")) { InterlockedIncrement(&g_rearmRefused); return; }
+		EnterCriticalSection(&g_hookLock);
+		for (int v = 0; v < kVar && var < 0; ++v) if (g_tr[id][v] == now) var = v;
+		if (var < 0)
+		{
+			for (int v = 0; v < kVar; ++v)
+			{
+				bool taken = g_tr[id][v] != nullptr;
+				for (int i = 0; i < g_nTg && !taken; ++i) if (g_tg[i].id == id && g_tg[i].var == v) taken = true;
+				if (!taken) { g_tr[id][v] = now; var = v; break; }
+			}
+			if (var >= 0)
+			{
+				InterlockedIncrement(&g_rearmNewVar);
+				Log("hook route slot: %s var %d is d3d11's %p (%s+0x%X), put in a context's vtable by d3d11 itself: re-armed",
+				    kHookNames[id], var, now, mod, (unsigned)((char*)now - (char*)m));
+			}
+		}
+		LeaveCriticalSection(&g_hookLock);
+		if (var < 0) { InterlockedIncrement(&g_rearmRefused); return; }
+	}
+	bool ok = false;
+	__try { ok = InterlockedCompareExchangePointer((PVOID volatile*)slot, kDetours[id][var], now) == now; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+	if (ok && InterlockedIncrement(&g_rearmWrites) == 1)
+		Log("hook route slot: d3d11 rewrote a context's %s slot %p (now %p); re-armed: such slots are re-pointed at the detours while "
+		    "the context records (the count is on the overlay check's line)", kHookNames[id], slot, now);
+}
+
+static void RearmClears(ID3D11DeviceContext* c)
+{
+	if (!g_slotRoute || !c) return;
+	void** vt = nullptr;
+	__try { vt = *(void***)c; }
+	__except (EXCEPTION_EXECUTE_HANDLER) { return; }
+	if (!vt) return;
+	if ((char*)vt != (char*)c + sizeof(void*)) return;   // only a vtable inside the object (d3d11's contexts on this host)
+	RearmSlot(H_CLEAR_RTV, &vt[VT_Context_ClearRenderTargetView]);
+	RearmSlot(H_CLEAR_DSV, &vt[VT_Context_ClearDepthStencilView]);
+}
+
+// Apply the kill switches (and mode=off) to every hook: one MH_ApplyQueued, i.e. one thread freeze per change (inline);
+// a pointer store per change (slot route).
 static void ApplySwitches(const Config& c)
 {
 	if (!g_mhOk) return;
 	EnterCriticalSection(&g_hookLock);
 	bool on[SW_COUNT];
 	for (int s = 0; s < SW_COUNT; ++s) on[s] = c.mode != MODE_OFF && c.hookSw[s];
-	int changes = 0;
+	int changes = 0, inl = 0;
 	for (int i = 0; i < g_nTg; ++i)
 	{
-		bool want = on[kHookSw[g_tg[i].id]];
-		g_tg[i].queued = false;
-		if (want != g_tg[i].enabled) { (want ? MH_QueueEnableHook : MH_QueueDisableHook)(g_tg[i].addr); changes++; }
+		Target& t = g_tg[i];
+		bool want = on[kHookSw[t.id]];
+		t.queued = false;
+		if (want == t.enabled) continue;
+		changes++;
+		if (t.slot)
+		{
+			if (SlotWrite(t.slot, want ? t.addr : kDetours[t.id][t.var], want ? kDetours[t.id][t.var] : t.addr))
+			{
+				t.enabled = want;
+				Log("hookstate %s var %d slot %p %s", kHookNames[t.id], t.var, t.slot, want ? "ENABLED" : "DISABLED");
+			}
+			else Log("hookstate %s var %d: the slot %p could not be written (error %lu)", kHookNames[t.id], t.var, t.slot, GetLastError());
+			continue;
+		}
+		(want ? MH_QueueEnableHook : MH_QueueDisableHook)(t.addr);
+		inl++;
 	}
 	MH_STATUS st = MH_OK;
-	if (changes) st = MH_ApplyQueued();
+	if (inl) st = MH_ApplyQueued();
 	if (st == MH_OK)
 		for (int i = 0; i < g_nTg; ++i)
 		{
+			if (g_tg[i].slot) continue;
 			bool want = on[kHookSw[g_tg[i].id]];
 			if (want != g_tg[i].enabled)
 			{
@@ -4513,6 +4712,14 @@ static void OverlayTick(DWORD ms)
 	static LONG runs;
 	if (!g_mhOk) return;
 	OverlayScan("now", true);
+	{
+		static LONG lastW = 0, lastN = 0, lastR = 0;
+		const LONG w = g_rearmWrites, nv = g_rearmNewVar, rf = g_rearmRefused;
+		if (w != lastW || nv != lastN || rf != lastR)
+			Log("hook route slot: clear slots re-armed %ld times so far (+%ld), %ld new variants, %ld refused (not d3d11.dll code or no free variant)",
+			    w, w - lastW, nv, rf);
+		lastW = w; lastN = nv; lastR = rf;
+	}
 	// ticket 0895: the target's vtable copy (the lead that a rewrite of dxgi's first bytes cannot take)
 	void* vtNow = nullptr;
 	const int vt = VtState(&vtNow);
@@ -4523,6 +4730,24 @@ static void OverlayTick(DWORD ms)
 	{
 		Target& t = g_tg[i];
 		if (!t.enabled) { t.lost = false; continue; }
+		if (t.slot)   // the slot route: the slot must still hold the detour
+		{
+			void* now = nullptr;
+			const bool reachesSlot = SafeReadPtr(t.slot, &now) && now == kDetours[t.id][t.var];
+			if (!reachesSlot && !t.lost)
+			{
+				t.lost = true;
+				Log("LOUD: overlay: hook %s var %d: its vtable slot %p no longer points at this DLL's detour (now %p, %s); another "
+				    "program rewrote it", kHookNames[t.id], t.var, t.slot, now, VpOverlays::ModuleAt(now).c_str());
+			}
+			else if (reachesSlot && t.lost)
+			{
+				t.lost = false;
+				Log("overlay: hook %s var %d: its vtable slot points at this DLL's detour again", kHookNames[t.id], t.var);
+			}
+			if (t.lost) ++lostNow;
+			continue;
+		}
 		bool reaches = false;
 		const std::string chain = VpOverlays::JumpChain(t.addr, 4, kDetours[t.id][t.var], &reaches);
 		if (!reaches && !t.lost)
@@ -4628,40 +4853,82 @@ static void OverlayTick(DWORD ms)
 static void DiscoverContext(ID3D11DeviceContext* c)
 {
 	void** vt = *(void***)c;
-	HookTarget(H_CLEAR_RTV, vt[VT_Context_ClearRenderTargetView]);
-	HookTarget(H_CLEAR_DSV, vt[VT_Context_ClearDepthStencilView]);
-	HookTarget(H_OMSET, vt[VT_Context_OMSetRenderTargets]);
-	HookTarget(H_FINISH, vt[VT_Context_FinishCommandList]);
-	HookTarget(H_EXEC, vt[VT_Context_ExecuteCommandList]);
+	HookSlot(H_CLEAR_RTV, &vt[VT_Context_ClearRenderTargetView]);
+	HookSlot(H_CLEAR_DSV, &vt[VT_Context_ClearDepthStencilView]);
+	HookSlot(H_OMSET, &vt[VT_Context_OMSetRenderTargets]);
+	HookSlot(H_FINISH, &vt[VT_Context_FinishCommandList]);
+	HookSlot(H_EXEC, &vt[VT_Context_ExecuteCommandList]);
 	// issue 4752: the unit-draw filter (every draw entry, S6; the shader binds it tracks)
-	HookTarget(H_VSSET, vt[VT_Context_VSSetShader]);
-	HookTarget(H_PSSET, vt[VT_Context_PSSetShader]);
-	HookTarget(H_DRAW_II, vt[VT_Context_DrawIndexedInstanced]);
-	HookTarget(H_DRAW_I, vt[VT_Context_DrawIndexed]);
-	HookTarget(H_DRAW, vt[VT_Context_Draw]);
-	HookTarget(H_DRAW_INST, vt[VT_Context_DrawInstanced]);
-	HookTarget(H_DRAW_IIIND, vt[VT_Context_DrawIndexedInstancedIndirect]);
-	HookTarget(H_DRAW_INSTIND, vt[VT_Context_DrawInstancedIndirect]);
-	HookTarget(H_DRAW_AUTO, vt[VT_Context_DrawAuto]);
+	HookSlot(H_VSSET, &vt[VT_Context_VSSetShader]);
+	HookSlot(H_PSSET, &vt[VT_Context_PSSetShader]);
+	HookSlot(H_DRAW_II, &vt[VT_Context_DrawIndexedInstanced]);
+	HookSlot(H_DRAW_I, &vt[VT_Context_DrawIndexed]);
+	HookSlot(H_DRAW, &vt[VT_Context_Draw]);
+	HookSlot(H_DRAW_INST, &vt[VT_Context_DrawInstanced]);
+	HookSlot(H_DRAW_IIIND, &vt[VT_Context_DrawIndexedInstancedIndirect]);
+	HookSlot(H_DRAW_INSTIND, &vt[VT_Context_DrawInstancedIndirect]);
+	HookSlot(H_DRAW_AUTO, &vt[VT_Context_DrawAuto]);
 	// ticket 4874: the model tap's Unmap copy
-	HookTarget(H_MAP, vt[VT_Context_Map]);
-	HookTarget(H_UNMAP, vt[VT_Context_Unmap]);
-	HookTarget(H_UPDATESUB, vt[VT_Context_UpdateSubresource]);   // a later write clears a resource's identity
-	HookTarget(H_COPYRES, vt[VT_Context_CopyResource]);
-	HookTarget(H_COPYSUB, vt[VT_Context_CopySubresourceRegion]);
+	HookSlot(H_MAP, &vt[VT_Context_Map]);
+	HookSlot(H_UNMAP, &vt[VT_Context_Unmap]);
+	HookSlot(H_UPDATESUB, &vt[VT_Context_UpdateSubresource]);   // a later write clears a resource's identity
+	HookSlot(H_COPYRES, &vt[VT_Context_CopyResource]);
+	HookSlot(H_COPYSUB, &vt[VT_Context_CopySubresourceRegion]);
+}
+
+// Slot route: the game made its deferred contexts before this DLL loaded, and each carries its own vtable inside the object
+// (the interface pointer p has *p == p + 4 on Windows 11 26100 ARM64, 32-bit d3d11.dll). Find them: committed private
+// read-write memory holding a pointer to the next word followed by the 7 first entries (QueryInterface .. 
+// SetPrivateDataInterface, never hooked) of a deferred context of this device's class; GetDevice must name the device.
+static void ScanDeferredContexts(ID3D11Device* dev, void* const head[7])
+{
+	const int64_t t0 = Qpc();
+	int found = 0, candidates = 0;
+	size_t bytes = 0;
+	SYSTEM_INFO si; GetSystemInfo(&si);
+	char* p = (char*)si.lpMinimumApplicationAddress;
+	MEMORY_BASIC_INFORMATION mi;
+	while (p < (char*)si.lpMaximumApplicationAddress && VirtualQuery(p, &mi, sizeof(mi)))
+	{
+		char* next = (char*)mi.BaseAddress + mi.RegionSize;
+		if (mi.State == MEM_COMMIT && mi.Type == MEM_PRIVATE && mi.Protect == PAGE_READWRITE)
+		{
+			bytes += mi.RegionSize;
+			__try
+			{
+				uintptr_t* a = (uintptr_t*)mi.BaseAddress;
+				const size_t n = mi.RegionSize / sizeof(uintptr_t);
+				for (size_t i = 0; i + 8 < n; ++i)
+				{
+					if (a[i] != (uintptr_t)&a[i + 1] || a[i + 1] != (uintptr_t)head[0]) continue;
+					if (memcmp(&a[i + 1], head, 7 * sizeof(void*))) continue;
+					++candidates;
+					ID3D11DeviceContext* c = (ID3D11DeviceContext*)&a[i];
+					ID3D11Device* cd = nullptr;
+					c->GetDevice(&cd);
+					if (cd == dev) { DiscoverContext(c); ++found; }
+					if (cd) cd->Release();
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) { AsanAfterSeh(); }
+		}
+		p = next;
+	}
+	Log("hook route slot: scanned %.0f MB for the game's deferred contexts in %.1f ms: %d found on device %p (%d candidates)",
+	    bytes / 1048576.0, QpcToMs(Qpc() - t0), found, dev, candidates);
 }
 
 static void DiscoverDevice(ID3D11Device* d)
 {
-	HookTarget(H_CREATEDEF, (*(void***)d)[VT_Device_CreateDeferredContext]);
-	HookTarget(H_CREATE_VS, (*(void***)d)[VT_Device_CreateVertexShader]);   // issue 4752: path 1 of the unit-draw filter
-	HookTarget(H_CREATE_PS, (*(void***)d)[VT_Device_CreatePixelShader]);
-	HookTarget(H_CREATE_BUF, (*(void***)d)[VT_Device_CreateBuffer]);       // ticket 4874: the model tap's resource identity
-	HookTarget(H_CREATE_TEX2D, (*(void***)d)[VT_Device_CreateTexture2D]);
+	HookSlot(H_CREATEDEF, &(*(void***)d)[VT_Device_CreateDeferredContext]);
+	HookSlot(H_CREATE_VS, &(*(void***)d)[VT_Device_CreateVertexShader]);   // issue 4752: path 1 of the unit-draw filter
+	HookSlot(H_CREATE_PS, &(*(void***)d)[VT_Device_CreatePixelShader]);
+	HookSlot(H_CREATE_BUF, &(*(void***)d)[VT_Device_CreateBuffer]);       // ticket 4874: the model tap's resource identity
+	HookSlot(H_CREATE_TEX2D, &(*(void***)d)[VT_Device_CreateTexture2D]);
 	ID3D11Device1* d1 = nullptr; ID3D11Device2* d2 = nullptr; ID3D11Device3* d3 = nullptr;
-	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device1), (void**)&d1))) { HookTarget(H_CREATEDEF, (*(void***)d1)[VT_Device1_CreateDeferredContext1]); d1->Release(); }
-	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device2), (void**)&d2))) { HookTarget(H_CREATEDEF, (*(void***)d2)[VT_Device2_CreateDeferredContext2]); d2->Release(); }
-	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device3), (void**)&d3))) { HookTarget(H_CREATEDEF, (*(void***)d3)[VT_Device3_CreateDeferredContext3]); d3->Release(); }
+	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device1), (void**)&d1))) { HookSlot(H_CREATEDEF, &(*(void***)d1)[VT_Device1_CreateDeferredContext1]); d1->Release(); }
+	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device2), (void**)&d2))) { HookSlot(H_CREATEDEF, &(*(void***)d2)[VT_Device2_CreateDeferredContext2]); d2->Release(); }
+	if (SUCCEEDED(d->QueryInterface(__uuidof(ID3D11Device3), (void**)&d3))) { HookSlot(H_CREATEDEF, &(*(void***)d3)[VT_Device3_CreateDeferredContext3]); d3->Release(); }
 	ID3D11DeviceContext* imm = nullptr;
 	d->GetImmediateContext(&imm);
 	if (imm) { DiscoverContext(imm); imm->Release(); }
@@ -4669,24 +4936,29 @@ static void DiscoverDevice(ID3D11Device* d)
 	int saved = t_inComposite; t_inComposite = 1;
 	HRESULT hr = d->CreateDeferredContext(0, &def);
 	t_inComposite = saved;
-	if (SUCCEEDED(hr) && def) { DiscoverContext(def); def->Release(); }
-	else Log("discovery: CreateDeferredContext on device %p failed 0x%08X (single-threaded device?)", d, hr);
+	if (!(SUCCEEDED(hr) && def)) { Log("discovery: CreateDeferredContext on device %p failed 0x%08X (single-threaded device?)", d, hr); return; }
+	if (!g_slotRoute) { DiscoverContext(def); def->Release(); return; }
+	// slot route: this context's own vtable dies with it; its first entries identify the game's deferred contexts
+	void* head[7];
+	memcpy(head, *(void***)def, sizeof(head));
+	def->Release();
+	if (t_liveDisc) ScanDeferredContexts(d, head);
 }
 
 static void DiscoverSwapChain(IDXGISwapChain* sc)
 {
 	void** vt = *(void***)sc;
-	HookTarget(H_PRESENT, vt[VT_SwapChain_Present]);
-	HookTarget(H_RESIZE, vt[VT_SwapChain_ResizeBuffers]);
+	HookSlot(H_PRESENT, &vt[VT_SwapChain_Present]);
+	HookSlot(H_RESIZE, &vt[VT_SwapChain_ResizeBuffers]);
 	IDXGISwapChain1* s1 = nullptr;
-	if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) { HookTarget(H_PRESENT1, (*(void***)s1)[VT_SwapChain1_Present1]); s1->Release(); }
+	if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain1), (void**)&s1))) { HookSlot(H_PRESENT1, &(*(void***)s1)[VT_SwapChain1_Present1]); s1->Release(); }
 }
 
 static void DiscoverFactory(IDXGIFactory* f)
 {
-	HookTarget(H_CREATESC, (*(void***)f)[VT_Factory_CreateSwapChain]);
+	HookSlot(H_CREATESC, &(*(void***)f)[VT_Factory_CreateSwapChain]);
 	IDXGIFactory2* f2 = nullptr;
-	if (SUCCEEDED(f->QueryInterface(__uuidof(IDXGIFactory2), (void**)&f2))) { HookTarget(H_CREATESC_HWND, (*(void***)f2)[VT_Factory2_CreateSwapChainForHwnd]); f2->Release(); }
+	if (SUCCEEDED(f->QueryInterface(__uuidof(IDXGIFactory2), (void**)&f2))) { HookSlot(H_CREATESC_HWND, &(*(void***)f2)[VT_Factory2_CreateSwapChainForHwnd]); f2->Release(); }
 }
 
 // ===========================================================================
@@ -5209,8 +5481,10 @@ static bool AdoptTarget(IDXGISwapChain* sc, const char* how, LONG seq = 0)
 	Log("back buffer resource %p %ux%u fmt %u samples %u", g_bbRes, g_bbW, g_bbH, g_bbFormat, g_bbSamples);
 	// The host's own implementations (they depend on the device: feature level, flags) - hook any not seen yet.
 	t_inComposite = 1;
+	t_liveDisc = 1;   // slot route: the game's own objects (their contexts' vtables live inside them)
 	DiscoverSwapChain(sc);
 	DiscoverDevice(g_dev);
+	t_liveDisc = 0;
 	CommitHooks("adoption");
 	VtInstall(sc);                       // ticket 0895: the lead that a rewrite of dxgi's first bytes cannot take
 	OverlayScan("at adoption", false);   // ticket 0877: RTSS hooks in at the first Present at the latest
@@ -5777,7 +6051,9 @@ static void OnDeferredCreated(ID3D11DeviceContext* c)
 	if (r) memset(&r->cur, 0, sizeof(r->cur)); // a reused address: start clean
 	UnitFilter_OnStateReset(c);                // issue 4752: likewise the unit filter's tracked shaders
 	t_inComposite = 1;
+	t_liveDisc = 1;
 	DiscoverContext(c);
+	t_liveDisc = 0;
 	CommitHooks("CreateDeferredContext");
 	t_inComposite = 0;
 }
@@ -5978,6 +6254,7 @@ static void OnExecAfter(FrameList* f, const Tags& t)
 static void Do_ClearRTV(PFN_ClearRTV tr, ID3D11DeviceContext* c, ID3D11RenderTargetView* rtv, const FLOAT col[4])
 {
 	tr(c, rtv, col);
+	RearmClears(c);
 	if (t_inComposite) return;
 	__try { if (c == g_ctx) OnClear(rtv); else OnDefClear(c, rtv); }
 	__except (EXCEPTION_EXECUTE_HANDLER) { AsanAfterSeh(); InterlockedExchange(&g_disabled, 1); Log("EXCEPTION 0x%08X in ClearRenderTargetView hook - composite disabled", GetExceptionCode()); }
@@ -5986,6 +6263,7 @@ static void Do_ClearRTV(PFN_ClearRTV tr, ID3D11DeviceContext* c, ID3D11RenderTar
 static void Do_ClearDSV(PFN_ClearDSV tr, ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv, UINT fl, FLOAT d, UINT8 s)
 {
 	tr(c, dsv, fl, d, s);
+	RearmClears(c);
 	if (t_inComposite || c == g_ctx) return;
 	__try { OnDefClearDsv(c, dsv, fl); if (g_cfg.depthProbe) DepthProbeClear(dsv, fl, d, s); }
 	__except (EXCEPTION_EXECUTE_HANDLER) { AsanAfterSeh(); InterlockedExchange(&g_disabled, 1); Log("EXCEPTION 0x%08X in ClearDepthStencilView hook - composite disabled", GetExceptionCode()); }
@@ -5994,6 +6272,7 @@ static void Do_ClearDSV(PFN_ClearDSV tr, ID3D11DeviceContext* c, ID3D11DepthSten
 static void Do_OMSet(PFN_OMSetRT tr, ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* rtvs, ID3D11DepthStencilView* dsv)
 {
 	tr(c, n, rtvs, dsv);
+	RearmClears(c);
 	if (t_inComposite) return;
 	ExcAt at = {};
 	__try
@@ -6041,6 +6320,7 @@ static HRESULT Do_Finish(PFN_Finish tr, ID3D11DeviceContext* c, BOOL restore, ID
 		__except (EXCEPTION_EXECUTE_HANDLER) { AsanAfterSeh(); InterlockedExchange(&g_disabled, 1); Log("EXCEPTION 0x%08X in the depth probe (FinishCommandList) - composite disabled", GetExceptionCode()); }
 	}
 	HRESULT hr = tr(c, restore, out);
+	RearmClears(c);
 	if (!restore) UnitFilter_OnStateReset(c);   // issue 4752: the deferred context's state is now the default (no shaders)
 	if (SUCCEEDED(hr) && out && *out) UnitFilter_OnFinishList(c, *out);   // ticket 4874: the context's model records go with the list
 	if (t_inComposite || FAILED(hr) || !out || !*out) return hr;
@@ -6068,6 +6348,7 @@ static void Do_Exec(PFN_ExecCL tr, ID3D11DeviceContext* c, ID3D11CommandList* cl
 {
 	UnitFilter_OnExecuteList(c, cl);            // ticket 4874: the list's model records take their place in the frame (before it runs)
 	Do_ExecInner(tr, c, cl, restore);
+	RearmClears(c);
 	if (!restore) UnitFilter_OnStateReset(c);   // issue 4752: the context's state is now the default (no shaders)
 }
 
@@ -6261,6 +6542,7 @@ static int ConfigValues(const Config& c, CfgKV* kv)
 	add("tag_keep", "%d", c.tagKeep);
 	add("adopt_on_create", "%d", c.adoptOnCreate);
 	add("vtable_hook", "%d", c.vtableHook);   // ticket 0895
+	add("hook_route", "%s", c.hookRoute == 1 ? "inline" : c.hookRoute == 2 ? "slot" : "auto");
 	for (int s = 0; s < SW_COUNT; ++s) { char k[40]; _snprintf_s(k, _TRUNCATE, "hook_%s", kSwNames[s]); add(k, "%d", c.hookSw[s]); }
 	add("timeout_ms", "%u", c.timeoutMs);
 	add("blend", "%s", c.alphaBlend ? "alpha" : "opaque");
@@ -6431,6 +6713,12 @@ static DWORD WINAPI ControlThread(LPVOID)
 	MH_STATUS st = MH_Initialize();
 	g_mhOk = st == MH_OK;
 	if (!g_mhOk) Log("MH_Initialize failed: %s - staying inert", MH_StatusToString(st));
+	{
+		const bool arm = HostIsArm64();
+		g_slotRoute = c.hookRoute == 2 || (c.hookRoute == 0 && arm);
+		Log("hook route: %s (hook_route=%s; the host is %s)", g_slotRoute ? "slot (vtable slots, no code written)" : "inline (MinHook)",
+		    c.hookRoute == 1 ? "inline" : c.hookRoute == 2 ? "slot" : "auto", arm ? "ARM64: x86 d3d11.dll is hybrid ARM64 code" : "x86/x64");
+	}
 	for (int s = 0; s < SW_COUNT; ++s) g_swOn[s] = c.mode != MODE_OFF && c.hookSw[s];
 	if (g_mhOk && c.mode != MODE_OFF) { DiscoverWithDummy(); InterlockedExchange(&g_discovered, 1); ApplySwitches(c); }
 	LsApply(c, g_mhOk);   // issue 9039

@@ -139,7 +139,15 @@ def asan_build_dir(bdir):
     return bdir.with_name(bdir.name + "-asan")
 
 
+SP64_ARCH = (os.environ.get("SP64_ARCH") or "x64").strip().lower()   # tools/x64-dll/build.py: x64 or arm64
+VCVARS_ARCH = "arm64" if SP64_ARCH == "arm64" else "x64"
+
+
 def toolchain_file(asan):
+    if SP64_ARCH == "arm64":
+        if asan:
+            sys.exit("render/build.py: --asan has no ARM64 toolchain (SP64_ARCH=arm64)")
+        return HERE / "cmake" / "clang-cl-arm64.cmake"
     return HERE / "cmake" / ("msvc-asan-x64.cmake" if asan else "clang-cl-x64.cmake")
 
 
@@ -199,9 +207,9 @@ def asan_canary(bdir, env):
 def capture_env():
     # Bug 0108: vcvarsall's telemetry step starts a background PowerShell, which hangs on this workstation.
     venv = dict(os.environ, VSCMD_SKIP_SENDTELEMETRY="1")
-    out = subprocess.run(f'call "{VCVARSALL}" x64 >nul && set', shell=True, capture_output=True, text=True, errors='replace', env=venv)
+    out = subprocess.run(f'call "{VCVARSALL}" {VCVARS_ARCH} >nul && set', shell=True, capture_output=True, text=True, errors='replace', env=venv)
     if out.returncode:
-        sys.exit(f"render/build.py: vcvarsall x64 failed:\n{out.stdout}\n{out.stderr}")
+        sys.exit(f"render/build.py: vcvarsall {VCVARS_ARCH} failed:\n{out.stdout}\n{out.stderr}")
     env = {}
     for line in out.stdout.splitlines():
         k, sep, v = line.partition("=")

@@ -30,6 +30,39 @@ import sys
 import time
 from pathlib import Path
 
+# The target architecture (SP64_ARCH: x64 by default; arm64 builds the same sources as a native ARM64 server.exe and
+# game core for Windows on ARM, where the x86 game runs emulated). Every script of tools/x64-dll, server/ and render/
+# takes its target flags and machine from here. On ARM64: /volatile:ms keeps the acquire/release order the code has
+# on x64 (TSO) for every volatile access; -ffp-contract=off keeps a*b+c two roundings (x64 has no FMA without -mfma),
+# so the arithmetic is the x64 build's. The tail goes last: a later /fp:precise would turn contraction back on.
+ARCH = (os.environ.get('SP64_ARCH') or 'x64').strip().lower()
+if ARCH not in ('x64', 'arm64'):
+    raise SystemExit(f'SP64_ARCH={ARCH!r}: x64 or arm64')
+IS_ARM64 = ARCH == 'arm64'
+LINK_MACHINE = 'ARM64' if IS_ARM64 else 'X64'
+CLANG_TARGET_ARM64 = 'aarch64-pc-windows-msvc'
+
+
+def target_front(sse: bool = True) -> list:
+    """The clang-cl target flags that open a command line: -m64 (-msse3) on x64."""
+    if IS_ARM64:
+        return [f'--target={CLANG_TARGET_ARM64}', '/volatile:ms']
+    return ['-m64', '-msse3'] if sse else ['-m64']
+
+
+def target_tail() -> list:
+    """The clang-cl flags that close a command line's options (after /fp:precise): none on x64."""
+    return ['/clang:-ffp-contract=off'] if IS_ARM64 else []
+
+
+def arch_cl(args: list) -> list:
+    """An x64 clang-cl option list (leading -m64 [-msse3]) for the target architecture; unchanged on x64."""
+    if not IS_ARM64:
+        return list(args)
+    rest = [x for x in args if x not in ('-m64', '-msse3')]
+    return target_front() + rest + target_tail()
+
+
 # The toolchain folders are probed, not fixed: SP64_LLVM_BIN / SP64_VCVARS64 win, then the two common LLVM
 # folders and every VS 2022 edition, then clang-cl on PATH (a machine may keep either elsewhere).
 def _pick_llvm_bin() -> Path:
@@ -48,15 +81,17 @@ def _pick_llvm_bin() -> Path:
 
 
 def _pick_vcvars64() -> Path:
+    # ARM64: vcvarsarm64.bat (ARM64-hosted tools, ARM64 libraries); SP64_VCVARS64 names the x64 one
+    name = 'vcvarsarm64.bat' if IS_ARM64 else 'vcvars64.bat'
     env = os.environ.get('SP64_VCVARS64')
-    if env and Path(env).is_file():
+    if env and Path(env).is_file() and not IS_ARM64:
         return Path(env)
     for base in (r'C:\Program Files\Microsoft Visual Studio\2022', r'C:\Program Files (x86)\Microsoft Visual Studio\2022'):
         for ed in ('Community', 'Professional', 'Enterprise', 'BuildTools'):
-            p = Path(base) / ed / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
+            p = Path(base) / ed / 'VC' / 'Auxiliary' / 'Build' / name
             if p.is_file():
                 return p
-    return Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
+    return Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build') / name
 
 
 LLVM_BIN = _pick_llvm_bin()
@@ -66,14 +101,15 @@ CLANG_CL = LLVM_BIN / 'clang-cl.exe'
 def _pick_msvc_cl(env):
     """cl.exe of the MSVC toolset vcvars announced (VCToolsInstallDir), else the newest one installed."""
     import glob as _glob
+    host, target = ('Hostarm64', 'arm64') if IS_ARM64 else ('HostX64', 'x64')
     vct = env.get('VCToolsInstallDir')
     if vct:
-        p = Path(vct) / 'bin' / 'HostX64' / 'x64' / 'cl.exe'
+        p = Path(vct) / 'bin' / host / target / 'cl.exe'
         if p.is_file():
             return p
     for base in (r'C:\Program Files\Microsoft Visual Studio\2022', r'C:\Program Files (x86)\Microsoft Visual Studio\2022'):
         for ed in ('Community', 'Professional', 'Enterprise', 'BuildTools'):
-            found = sorted(_glob.glob(str(Path(base) / ed / 'VC' / 'Tools' / 'MSVC' / '*' / 'bin' / 'HostX64' / 'x64' / 'cl.exe')), reverse=True)
+            found = sorted(_glob.glob(str(Path(base) / ed / 'VC' / 'Tools' / 'MSVC' / '*' / 'bin' / host / target / 'cl.exe')), reverse=True)
             if found:
                 return Path(found[0])
     return None
@@ -809,7 +845,7 @@ def cl_args(src: Path, config: str, shorten: bool, overlay: Path = None, major_d
         raise ValueError(f'a profile is consumed by the {RELEASE_PGO} configuration only, not {config}')
     if config == RELEASE_PGO and profile_use is None:
         raise ValueError(f'the {RELEASE_PGO} configuration needs a profile')
-    args = ['-m64', '-msse3', '/c', '/MD', '/GS', '/EHsc', '/fp:precise', '/Zc:wchar_t', '/Zi', '/FS',
+    args = target_front() + ['/c', '/MD', '/GS', '/EHsc', '/fp:precise', '/Zc:wchar_t', '/Zi', '/FS',
             '/std:c++14', '-ferror-limit=0', '-fdiagnostics-absolute-paths']
     args += repro_cl_args((src, 'VPSRC'), (overlay.parent if overlay else None, 'VPOUT'))
     if overlay:
@@ -830,7 +866,7 @@ def cl_args(src: Path, config: str, shorten: bool, overlay: Path = None, major_d
     args += [f'-Wno-{w}' for w in CL_SUPPRESS]
     if shorten:
         args += [SHORTEN_FLAG] + PHYSICAL_LOC_ARGS
-    return args + pgo_cl_args(config, profile_use)
+    return args + pgo_cl_args(config, profile_use) + target_tail()
 
 
 def obj_path(out: Path, cpp: str) -> Path:
@@ -845,7 +881,9 @@ def compile_one(env, base, src: Path, out: Path, cpp: str, pch_mode: str):
         # (an optimizer bug independent of FTimer's implementation). MSVC compiles this one file.
         flags = [a for a in base if a.startswith('/D') or a.startswith('/I')]
         msvc = ['/c', '/MD', '/O2', '/GS', '/EHsc', '/std:c++14', '/Zi', '/FS', '/Y-' ,
-                '/D_CRT_SECURE_NO_WARNINGS', '/D_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS', '/D_ITERATOR_DEBUG_LEVEL=0', '/D_HAS_ITERATOR_DEBUGGING=0', '/D_CONTAINER_DEBUG_LEVEL=0'] + flags
+                '/D_CRT_SECURE_NO_WARNINGS', '/D_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS', '/D_ITERATOR_DEBUG_LEVEL=0', '/D_HAS_ITERATOR_DEBUGGING=0', '/D_MSVC_STL_HARDENING=0'] + flags
+        if IS_ARM64:
+            msvc.append('/volatile:ms')   # as clang-cl's (target_front); MSVC ARM64 does not contract by default
         cl = _pick_msvc_cl(env)
         if cl is None:
             return cpp, 1, 'MSVC cl.exe not found (no VCToolsInstallDir in the vcvars environment and no VS 2022 toolset installed)', 0.0, []
@@ -955,8 +993,8 @@ def check_physical_lines(env, gen: Path):
     else the reason (the gate would key sites by the wrong source text). Compiles LINE_PROBE_SOURCE in <gen>."""
     gen.mkdir(parents=True, exist_ok=True)
     (gen / 'vp_line_probe.c').write_text(LINE_PROBE_SOURCE, encoding='utf-8', newline='\n')
-    cmd = ([str(CLANG_CL), '-m64', '/c', '/GS-', '-fdiagnostics-absolute-paths', SHORTEN_FLAG] + PHYSICAL_LOC_ARGS
-           + ['vp_line_probe.c', '/Fovp_line_probe.obj'])
+    cmd = ([str(CLANG_CL)] + target_front(sse=False) + ['/c', '/GS-', '-fdiagnostics-absolute-paths', SHORTEN_FLAG]
+           + PHYSICAL_LOC_ARGS + target_tail() + ['vp_line_probe.c', '/Fovp_line_probe.obj'])
     cp = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=env, cwd=str(gen))
     text = cp.stdout + cp.stderr
     got = [(Path(m['file']).name, int(m['line'])) for m in map(DIAG_RE.match, text.splitlines())
@@ -1142,8 +1180,8 @@ def _compile_gen_c(env, gen: Path, name: str, text: str, extra=()) -> Path:
     gen.mkdir(parents=True, exist_ok=True)
     body = text.read_text(encoding='utf-8') if isinstance(text, Path) else text
     (gen / f'{name}.c').write_text(body, encoding='utf-8', newline='\n')
-    cmd = [str(CLANG_CL), '-m64', '/c', '/Brepro', '/GS-', '/clang:-gno-codeview-command-line',
-           '/clang:-fdebug-compilation-dir=VPBUILD'] + list(extra) + [f'{name}.c', f'/Fo{name}.obj']
+    cmd = [str(CLANG_CL)] + target_front(sse=False) + ['/c', '/Brepro', '/GS-', '/clang:-gno-codeview-command-line',
+           '/clang:-fdebug-compilation-dir=VPBUILD'] + list(extra) + target_tail() + [f'{name}.c', f'/Fo{name}.obj']
     cp = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=env, cwd=str(gen))
     if cp.returncode != 0:
         raise RuntimeError(f'{name} object: clang-cl rc={cp.returncode}: {(cp.stdout + cp.stderr).strip()}')
@@ -1430,7 +1468,7 @@ def link_lines(out: Path, config: str, census: bool, stubs, objs: list, demangle
     # ticket 0159: /LTCG for debug and release as before (their bytes stay the same); fast links without it
     lines = [f'/OUT:"{lp(dll)}"', f'/PDB:"{lp(dll.with_suffix(".pdb"))}"', f'/MAP:"{lp(dll.with_suffix(".map"))}"',
              f'/IMPLIB:"{lp(dll.with_suffix(".lib"))}"',
-             '/MACHINE:X64', '/DLL', '/DEBUG'] + ([] if config == 'fast' else ['/LTCG']) + \
+             f'/MACHINE:{LINK_MACHINE}', '/DLL', '/DEBUG'] + ([] if config == 'fast' else ['/LTCG']) + \
             ['/DYNAMICBASE', '/NXCOMPAT', '/SUBSYSTEM:WINDOWS',
              '/MANIFEST:EMBED', '/ERRORLIMIT:0', f'/DEF:"{lp(deffile)}"'] + REPRO_LINK
     if config in ('release', 'fast', PGO_INSTR, RELEASE_PGO):

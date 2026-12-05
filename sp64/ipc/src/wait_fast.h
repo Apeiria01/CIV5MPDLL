@@ -4,7 +4,6 @@
 // parts every round trip runs are kept here, inline, behind the unchanged declarations in internal.h.
 // Library-core rules (PROTOCOL.md section 11): C++11, no STL.
 #pragma once
-#include <emmintrin.h>
 #include <intrin.h>
 
 #include "internal.h"
@@ -28,7 +27,7 @@ inline bool quick(const volatile uint32_t* const* words, const uint32_t* seen, u
                   ChannelStats* stats) {
     bool changed = any_changed(words, seen, n);
     for (uint32_t k = 0; !changed && spinUs && k < kPreSpin; ++k) {
-        _mm_pause();
+        VPIPC_PAUSE();
         changed = any_changed(words, seen, n);
     }
     if (changed) {
@@ -42,6 +41,7 @@ inline bool quick(const volatile uint32_t* const* words, const uint32_t* seen, u
 // only if it announced sleep (plain read first, so the common case writes nothing on the peer's line).
 inline void publish(WaitEnv& env, volatile uint32_t* word, uint32_t value, ChannelStats* stats) {
     InterlockedExchange((volatile LONG*)word, (LONG)value);
+    VPIPC_STORE_LOAD_FENCE();
     if (*env.peerSleeping && InterlockedCompareExchange((volatile LONG*)env.peerSleeping, 0, 1) == 1) {
         SetEvent(env.peerEvent);
         if (stats) ++stats->wakesSent;

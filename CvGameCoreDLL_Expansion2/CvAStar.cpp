@@ -44,7 +44,12 @@
 #define PATH_END_TURN_MOUNTAIN_WEIGHT							(1000000)
 #define PATH_END_TURN_MISSIONARY_OTHER_TERRITORY				(150000)
 
+#if defined(_M_ARM64)   // SP64 ARM64 build: no SSE
+#define SP64_PREFETCH_T0(p) __builtin_prefetch((const void*)(p))
+#else
 #include <xmmintrin.h>
+#define SP64_PREFETCH_T0(p) _mm_prefetch((const char*)(p), _MM_HINT_T0)
+#endif
 
 // until Tim is finished with AStar optimization
 #define LINT_EXTRA_SUPPRESSIONS \
@@ -66,14 +71,14 @@
 	6386 /* Buffer overrun */
 #include "LintFree.h"
 
-#define PREFETCH_FASTAR_NODE(x) _mm_prefetch((const char*)x,  _MM_HINT_T0 ); _mm_prefetch(((const char*)x)+64,  _MM_HINT_T0 );
-#define PREFETCH_FASTAR_CVPLOT(x) _mm_prefetch((const char*)x,  _MM_HINT_T0 ); _mm_prefetch(((const char*)x)+64,  _MM_HINT_T0 );
+#define PREFETCH_FASTAR_NODE(x) SP64_PREFETCH_T0(x); SP64_PREFETCH_T0(((const char*)x)+64);
+#define PREFETCH_FASTAR_CVPLOT(x) SP64_PREFETCH_T0(x); SP64_PREFETCH_T0(((const char*)x)+64);
 static void PrefetchRegionCvAStar(const char* pHead, const uint uiSize)
 {
 	const uint uiLoop = (uiSize+(64-1))/64;
 	for(uint iCurr = 0; iCurr<uiLoop; ++iCurr)
 	{
-		_mm_prefetch(pHead+(iCurr*64),  _MM_HINT_T0);
+		SP64_PREFETCH_T0(pHead+(iCurr*64));
 	}
 }
 

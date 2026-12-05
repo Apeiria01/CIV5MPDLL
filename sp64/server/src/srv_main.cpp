@@ -354,6 +354,23 @@ namespace
 		SrvLog("EXCEPTION 0x%08lX in %s at %s%s, thread %lu", code, szWhere,
 		       DescribeAddress((DWORD64)pEx->ExceptionRecord->ExceptionAddress).c_str(), detail.c_str(), GetCurrentThreadId());
 		CONTEXT ctx = *pEx->ContextRecord;
+#if defined(_M_ARM64)   // the SP64 ARM64 build: the same walk over Pc, a leaf function's return address in Lr
+		for(int i = 0; i < 48 && ctx.Pc; ++i)
+		{
+			SrvLog("  frame %2d %s", i, DescribeAddress(ctx.Pc).c_str());
+			DWORD64 imageBase = 0;
+			PRUNTIME_FUNCTION pFn = RtlLookupFunctionEntry(ctx.Pc, &imageBase, NULL);
+			if(!pFn)
+			{
+				ctx.Pc = ctx.Lr;
+				ctx.Lr = 0;
+				continue;
+			}
+			PVOID pHandlerData = NULL;
+			DWORD64 establisher = 0;
+			RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Pc, pFn, &ctx, &pHandlerData, &establisher, NULL);
+		}
+#else
 		for(int i = 0; i < 48 && ctx.Rip; ++i)
 		{
 			SrvLog("  frame %2d %s", i, DescribeAddress(ctx.Rip).c_str());
@@ -369,6 +386,7 @@ namespace
 			DWORD64 establisher = 0;
 			RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, pFn, &ctx, &pHandlerData, &establisher, NULL);
 		}
+#endif
 	}
 
 }

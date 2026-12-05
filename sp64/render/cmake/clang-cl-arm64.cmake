@@ -1,0 +1,26 @@
+# Toolchain file for render/ in the SP64 ARM64 build (SP64_ARCH=arm64, render/build.py): clang-cl for
+# aarch64-pc-windows-msvc + lld-link, environment from VS 2022 vcvarsall arm64 (ARM64 MSVC STL and SDK libraries).
+# clang-cl-x64.cmake with the target changed. /volatile:ms and -ffp-contract=off as tools/x64-dll/build.py's
+# target_front/target_tail: volatile keeps the x64 (TSO) acquire/release order, no FMA keeps the x64 arithmetic.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR ARM64)
+if(DEFINED ENV{VP_LLVM_BIN})
+    file(TO_CMAKE_PATH "$ENV{VP_LLVM_BIN}" C5_LLVM_BIN)
+elseif(EXISTS "C:/Program Files/LLVM/bin/clang-cl.exe")
+    set(C5_LLVM_BIN "C:/Program Files/LLVM/bin")
+elseif(EXISTS "D:/Tools/LLVM/bin/clang-cl.exe")
+    set(C5_LLVM_BIN "D:/Tools/LLVM/bin")
+else()
+    message(FATAL_ERROR "clang-cl.exe not found: install LLVM 19.1.7 in C:/Program Files/LLVM or D:/Tools/LLVM, or set the VP_LLVM_BIN environment variable to its bin folder")
+endif()
+set(CMAKE_CXX_COMPILER "${C5_LLVM_BIN}/clang-cl.exe")
+set(CMAKE_LINKER "${C5_LLVM_BIN}/lld-link.exe" CACHE FILEPATH "")
+if(EXISTS "${C5_LLVM_BIN}/llvm-lib.exe")
+    set(CMAKE_AR "${C5_LLVM_BIN}/llvm-lib.exe" CACHE FILEPATH "")
+endif()
+if(EXISTS "${C5_LLVM_BIN}/llvm-mt.exe")
+    set(CMAKE_MT "${C5_LLVM_BIN}/llvm-mt.exe" CACHE FILEPATH "")
+endif()
+set(CMAKE_CXX_FLAGS_INIT "--target=aarch64-pc-windows-msvc /volatile:ms /clang:-ffp-contract=off")
+set(CMAKE_C_FLAGS_INIT "--target=aarch64-pc-windows-msvc /volatile:ms /clang:-ffp-contract=off")
+set(CMAKE_TRY_COMPILE_CONFIGURATION Release)

@@ -14,7 +14,9 @@
 // zero result (0, 0.0, false, nullptr with length 0, Handle{0,0}); once ok() is false every later
 // read returns a zero result too. A string whose terminating NUL (unit) is missing is malformed: cstr()/wcstr()
 // promise a terminated string inside the payload.
+#if !defined(_M_ARM64)
 #include <emmintrin.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,8 +42,13 @@ inline void copy_small(uint8_t* d, const void* src, uint32_t n) {
     } else if (n >= 16) {
         const uint8_t* last = s + n - 16;
         uint8_t* dlast = d + n - 16;
+#if defined(_M_ARM64)   // the SP64 ARM64 build: no SSE2
+        for (; s < last; s += 16, d += 16) memcpy(d, s, 16);
+        memcpy(dlast, last, 16);
+#else
         for (; s < last; s += 16, d += 16) _mm_storeu_si128((__m128i*)d, _mm_loadu_si128((const __m128i*)s));
         _mm_storeu_si128((__m128i*)dlast, _mm_loadu_si128((const __m128i*)last));
+#endif
     } else if (n >= 8) {
         uint64_t a, b;
         memcpy(&a, s, 8);

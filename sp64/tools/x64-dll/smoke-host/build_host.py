@@ -91,7 +91,7 @@ def main():
     ok = True
     for cpp in sorted((HERE / 'src').glob('*.cpp')):
         obj = out / 'obj' / (cpp.stem + '.obj')
-        cmd = [str(x64build.CLANG_CL)] + args + [f'/Fo{obj}', f'/Fd{out / "obj" / "vc.pdb"}', str(cpp)]
+        cmd = [str(x64build.CLANG_CL)] + x64build.arch_cl(args) + [f'/Fo{obj}', f'/Fd{out / "obj" / "vc.pdb"}', str(cpp)]
         cp = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=env)
         log(f'compile {cpp.name}: rc={cp.returncode}')
         if cp.stdout.strip() or cp.stderr.strip():
@@ -104,7 +104,7 @@ def main():
 
     exe = out / 'smoke_host.exe'
     lines = [f'/OUT:"{exe}"', f'/PDB:"{exe.with_suffix(".pdb")}"', f'/MAP:"{exe.with_suffix(".map")}"',
-             '/MACHINE:X64', '/SUBSYSTEM:CONSOLE', '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0',
+             f'/MACHINE:{x64build.LINK_MACHINE}', '/SUBSYSTEM:CONSOLE', '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0',
              f'"/EXPORT:{INIT_LOCKS_X64}=HostInitLocksAssign"', '/DELAYLOAD:lua51_x64.dll',
              '/DELAYLOAD:CvGameDatabase_x64.dll']
     lines += [f'"{o}"' for o in objs]

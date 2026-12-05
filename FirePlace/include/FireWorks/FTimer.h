@@ -52,7 +52,11 @@ struct FTimer
 #else	//	_PS3
         // x64: write a local LARGE_INTEGER, not &m_qStart cast to LARGE_INTEGER*: the
         // reinterpret_cast let clang treat the store as UB under -O2 and trap (release int3).
+#if defined(_M_ARM64)
+        { LARGE_INTEGER q; QueryPerformanceCounter(&q); m_qStart = q.QuadPart; }   // ARM64 (SP64): no rdtsc
+#else
         m_qStart = __rdtsc();
+#endif
 #endif	//	_PS3
         m_fTimer = 0;
 	}

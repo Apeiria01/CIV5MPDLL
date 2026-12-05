@@ -25,7 +25,6 @@
 #ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS
 #endif
-#include <emmintrin.h>
 #include <intrin.h>
 
 #include "endpoint_impl.h"
@@ -88,7 +87,7 @@ WaitResult wait_change(WaitEnv& env, const volatile uint32_t* const* words, cons
         const uint64_t spinEnd = start + (uint64_t)spinUs * freq / 1000000u;
         for (;;) {
             for (uint32_t k = 0; k < kSpinClockEvery; ++k) {
-                _mm_pause();
+                VPIPC_PAUSE();
                 if (any_changed(words, seen, n)) {
                     _ReadWriteBarrier();
                     if (stats) ++stats->spinWaits;
@@ -110,6 +109,7 @@ WaitResult wait_change(WaitEnv& env, const volatile uint32_t* const* words, cons
     WaitResult res;
     for (;;) {
         InterlockedExchange((volatile LONG*)env.mySleeping, 1);
+        VPIPC_STORE_LOAD_FENCE();
         if (any_changed(words, seen, n)) { res = WaitResult::Changed; break; }
         WaitResult v;
         if (env.ep && env.ep->wait_verdict(gen0, &v)) { res = v; break; }

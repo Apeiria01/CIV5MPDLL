@@ -158,7 +158,7 @@ namespace
 	}
 }
 
-#if defined(_M_X64)
+#if defined(_M_X64) || defined(_M_ARM64)
 #pragma section(".CRT$XCB", read)
 extern "C" __declspec(allocate(".CRT$XCB")) void (__cdecl* const cv64_stublog_register_exit_flush)(void);
 extern "C" __declspec(allocate(".CRT$XCB")) void (__cdecl* const cv64_stublog_register_exit_flush)(void) =

@@ -49,7 +49,7 @@ namespace {
 // ---- atomics on section words (x86 and x64; 64-bit via cmpxchg8b on x86) ----
 inline uint32_t ld(const volatile uint32_t* p) {
     uint32_t v = *p;
-    _ReadWriteBarrier();
+    VPIPC_ACQUIRE_FENCE();
     return v;
 }
 inline void st(volatile uint32_t* p, uint32_t v) { InterlockedExchange((volatile LONG*)p, (LONG)v); }

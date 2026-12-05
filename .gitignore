@@ -17,6 +17,7 @@ release-kit/
 
 # the prebuilt stubs archive (a release attachment, not tracked)
 deps/vp64build-rel.tar.gz
+deps/protobuf-2.5.0.tar.gz
 
 __pycache__/
 *.pyc

@@ -10,8 +10,29 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <string.h>
 
 #include "vpipc/vpipc.h"
+
+// ---- the SP64 ARM64 build: a native ARM64 server.exe beside the emulated x86 game -------------------------
+// x86/x64 are TSO, so a volatile access plus a compiler barrier orders the section words; ARM64 is not, so there
+// the barriers are real (dmb ish) and the spin pause is `yield`. x86 and x64 keep their code byte for byte.
+#if defined(_M_ARM64)
+#define VPIPC_PAUSE() __yield()
+#define VPIPC_COPY16(d, s) memcpy((d), (s), 16)
+#define VPIPC_ACQUIRE_FENCE() __dmb(0xB)   // ish: orders the load above before every later access
+#define VPIPC_RELEASE_FENCE() __dmb(0xB)   // ish: orders every earlier access before the store below
+// after an Interlocked store of a Dekker pair (publish / announce sleep): clang-cl's Interlocked* on ARM64 have no
+// trailing full barrier (MSVC's have), so a later plain load could pass the store
+#define VPIPC_STORE_LOAD_FENCE() __dmb(0xB)
+#else
+#include <emmintrin.h>
+#define VPIPC_PAUSE() _mm_pause()
+#define VPIPC_COPY16(d, s) _mm_storeu_si128((__m128i*)(d), _mm_loadu_si128((const __m128i*)(s)))
+#define VPIPC_ACQUIRE_FENCE() _ReadWriteBarrier()
+#define VPIPC_RELEASE_FENCE() _ReadWriteBarrier()
+#define VPIPC_STORE_LOAD_FENCE() ((void)0)   // the locked xchg is a full fence
+#endif
 
 namespace vpipc {
 

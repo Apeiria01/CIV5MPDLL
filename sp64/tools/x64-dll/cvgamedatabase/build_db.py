@@ -39,11 +39,14 @@ _spec.loader.exec_module(x64build)  # resolve_src: the deps/dll.lock check
 sys.path.insert(0, str(HERE.parent))
 import thirdparty  # noqa: E402  tools/x64-dll/thirdparty.py
 
-LLVM_BIN = Path(r'D:\Tools\LLVM\bin')
+# The toolchain build.py probes (SP64_LLVM_BIN, C:\Program Files\LLVM or D:\Tools\LLVM, PATH).
+LLVM_BIN = x64build.LLVM_BIN
 CLANG_CL = LLVM_BIN / 'clang-cl.exe'
 LLD_LINK = LLVM_BIN / 'lld-link.exe'
+# 'x64' names the 64-bit build (the file names say _x64); SP64_ARCH=arm64 makes it an ARM64 one (build.py).
 VCVARS = {
-    'x64': Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat'),
+    'x64': x64build.VCVARS64 if x64build.IS_ARM64 else
+           Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat'),
     'x86': Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars32.bat'),
 }
 DEFAULT_SRC = x64build.DEFAULT_SRC  # used only if at the commit of deps/dll.lock
@@ -118,12 +121,18 @@ def unpack_sqlite(zip_path, out):
 
 
 def base_args(arch, config):
-    args = ['-m64' if arch == 'x64' else '-m32', '/c', '/nologo', '/MD', '/GS', '/EHsc', '/fp:precise',
+    front = x64build.target_front(sse=False) if arch == 'x64' else ['-m32']
+    args = front + ['/c', '/nologo', '/MD', '/GS', '/EHsc', '/fp:precise',
             '/Zc:wchar_t', '/Z7', '-fdiagnostics-absolute-paths']
     if arch == 'x86':
         args += ['/clang:-fms-compatibility-version=15.00', '/D_USE_DECLSPECS_FOR_SAL=1']
     args += ['/O2'] if config == 'release' else ['/Od']
-    return args
+    return args + (x64build.target_tail() if arch == 'x64' else [])
+
+
+def link_machine(arch):
+    """lld-link's /machine: for --arch (x64: the 64-bit build's, ARM64 under SP64_ARCH=arm64)."""
+    return x64build.LINK_MACHINE.lower() if arch == 'x64' else arch
 
 
 # Issue 0115 (repeatable builds): the folders the compile and link run against; set by main() before any compile.
@@ -210,7 +219,7 @@ def main():
 
     dll = out / f'CvGameDatabase_{a.arch}.dll'
     lp = lambda q: x64build.link_path(q, out)   # issue 0115: relative paths, link in <out>
-    cmd = [str(LLD_LINK), '/nologo', '/DLL', f'/machine:{a.arch}', f'/out:{lp(dll)}',
+    cmd = [str(LLD_LINK), '/nologo', '/DLL', f'/machine:{link_machine(a.arch)}', f'/out:{lp(dll)}',
            f'/implib:{lp(dll.with_suffix(".lib"))}', f'/pdb:{lp(dll.with_suffix(".pdb"))}', f'/map:{lp(dll.with_suffix(".map"))}',
            '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0'] + x64build.REPRO_LINK
     cmd += ['/OPT:REF', '/OPT:ICF'] if a.config == 'release' else []

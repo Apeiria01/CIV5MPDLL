@@ -4,7 +4,15 @@
 #include <stdio.h>
 #include <algorithm>
 #include <exception>
+#if defined(_M_ARM64)   // the SP64 ARM64 build: no MXCSR; the CRT control word carries rounding, flush-to-zero, masks
+#include <float.h>
+static inline unsigned int Sp64GetFpCsr() { unsigned int cw = 0; _controlfp_s(&cw, 0, 0); return cw; }
+static inline void Sp64SetFpCsr(unsigned int v) { unsigned int cur = 0; _controlfp_s(&cur, v, _MCW_RC | _MCW_DN | _MCW_EM); }
+#define _mm_getcsr() Sp64GetFpCsr()
+#define _mm_setcsr(v) Sp64SetFpCsr(v)
+#else
 #include <xmmintrin.h>
+#endif
 
 namespace srvrender {
 

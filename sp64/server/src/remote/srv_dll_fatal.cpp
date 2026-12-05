@@ -79,6 +79,9 @@ bool ReadText(uintptr_t at, size_t cap, std::string* out)
 
 uint64_t Reg(const CONTEXT* c, int i)
 {
+#if defined(_M_ARM64)   // the SP64 ARM64 build: DecodeArgMoves never decodes there (x64 code only)
+	return i >= 0 && i < 31 ? c->X[i] : 0;
+#else
 	switch(i)
 	{
 	case 0: return c->Rax;
@@ -98,6 +101,7 @@ uint64_t Reg(const CONTEXT* c, int i)
 	case 14: return c->R14;
 	default: return c->R15;
 	}
+#endif
 }
 const char* RegName(int i)
 {
@@ -125,6 +129,12 @@ bool DecodeArgMoves(uintptr_t trap, uintptr_t base, int src[4], std::string* why
 {
 	for(int k = 0; k < 4; ++k)
 		src[k] = -1;
+#if defined(_M_ARM64)
+	(void)trap;
+	(void)base;
+	*why = "an ARM64 server: the argument moves are decoded from x64 code only";
+	return false;
+#endif
 	const int kWin = 48;
 	if(trap < base + kWin)
 	{

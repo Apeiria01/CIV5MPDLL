@@ -58,7 +58,7 @@ LLVM_BIN = Path(os.environ.get('SP64_LLVM_BIN') or
                  else r'C:\Program Files\LLVM\bin'))
 CLANG_CL = LLVM_BIN / 'clang-cl.exe'
 LLD_LINK = LLVM_BIN / 'lld-link.exe'
-VCVARS64 = Path(os.environ.get('SP64_VCVARS64') or
+VCVARS64 = x64build.VCVARS64 if x64build.IS_ARM64 else Path(os.environ.get('SP64_VCVARS64') or
                r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
 DEFAULT_SRC = x64build.DEFAULT_SRC  # used only if at the commit of deps/dll.lock
 
@@ -107,6 +107,15 @@ LUAC_PATCH = (
     '#include <emmintrin.h>\n'
     '#define lua_number2int(i,d)\t((i)=_mm_cvtsd_si32(_mm_set_sd(d)))\n'
     '#define lua_number2integer(i,n)\t((i)=(lua_Integer)_mm_cvtsd_si32(_mm_set_sd(n)))\n'
+    '\n'
+    '/* SP64 ARM64 build: cvtsd2si above, exactly: rounded to nearest (the current mode); 0x80000000 when the\n'
+    '   rounded value is outside int32 or d is a NaN */\n'
+    '#elif defined(_M_ARM64) && defined(LUA_NUMBER_DOUBLE)\n'
+    '#include <math.h>\n'
+    'static __inline int sp64_cvtsd2si(double d)\n'
+    '{ return (d >= -2147483648.5 && d < 2147483647.5) ? (int)lrint(d) : (int)0x80000000; }\n'
+    '#define lua_number2int(i,d)\t((i)=sp64_cvtsd2si(d))\n'
+    '#define lua_number2integer(i,n)\t((i)=(lua_Integer)sp64_cvtsd2si(n))\n'
     '\n'
     '/* On a Pentium, resort to a trick */\n'
     '#elif defined(LUA_NUMBER_DOUBLE)'
@@ -257,7 +266,7 @@ def link_lua_dll(env, out, dll, objs, config, log):
     DLLs the game DLL and the server use. Exports come from the __declspec(dllexport) of LUA_API/LUALIB_API.
     """
     lp = lambda q: x64build.link_path(q, out)   # issue 0115: relative paths, link in <out>
-    cmd = [str(LLD_LINK), '/nologo', '/DLL', '/machine:x64', f'/out:{lp(dll)}', f'/implib:{lp(dll.with_suffix(".lib"))}',
+    cmd = [str(LLD_LINK), '/nologo', '/DLL', f'/machine:{x64build.LINK_MACHINE.lower()}', f'/out:{lp(dll)}', f'/implib:{lp(dll.with_suffix(".lib"))}',
            f'/pdb:{lp(dll.with_suffix(".pdb"))}', f'/map:{lp(dll.with_suffix(".map"))}', '/DEBUG', '/DYNAMICBASE',
            '/NXCOMPAT', '/ERRORLIMIT:0'] + x64build.REPRO_LINK + (['/OPT:REF', '/OPT:ICF'] if config == 'release' else [])
     cmd += [lp(o) for o in objs] + ['msvcrt.lib', 'vcruntime.lib', 'ucrt.lib', 'kernel32.lib']
@@ -288,7 +297,7 @@ def _repro_compile(args, source, obj):
 
 def compile_one(env, args, source, obj):
     tail, cwd = _repro_compile(args, source, obj)
-    cmd = [str(CLANG_CL)] + tail
+    cmd = [str(CLANG_CL)] + x64build.arch_cl(tail)   # SP64_ARCH (tools/x64-dll/build.py)
     r = subprocess.run(cmd, env=env, capture_output=True, text=True, errors='replace', cwd=cwd)
     return source, r.returncode, (r.stdout + r.stderr).strip()
 
@@ -394,7 +403,7 @@ def build(a, log, out):
         expected += [lua_dll, lua_dll.with_suffix('.lib')]
     for g in groups:
         lib = out / f'{g}.lib'
-        cmd = [str(LLD_LINK), '/lib', '/nologo', '/machine:x64', f'/out:{x64build.link_path(lib, out)}'] + \
+        cmd = [str(LLD_LINK), '/lib', '/nologo', f'/machine:{x64build.LINK_MACHINE.lower()}', f'/out:{x64build.link_path(lib, out)}'] + \
             [x64build.link_path(m, out) for m in members[g]]   # issue 0115: member names relative
         r = subprocess.run(cmd, env=env, capture_output=True, text=True, errors='replace', cwd=str(out))
         if r.returncode != 0:

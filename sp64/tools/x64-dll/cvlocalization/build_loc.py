@@ -35,7 +35,8 @@ CLANG_CL = build_db.CLANG_CL
 
 # x64: CvLocalization is compiled with MSVC so its std::string / std::shared_ptr ABI matches
 # CvGame.cpp (build.py compiles that file with MSVC; clang-cl's -O2 emits int3 after its QPC).
-MSVC_CL = r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.38.33130\bin\HostX64\x64\cl.exe'
+# The cl.exe of the vcvars environment's toolset (build.py's _pick_msvc_cl: HostX64\x64, Hostarm64\arm64 on ARM64).
+MSVC_CL = None
 
 def _msvc_compile_one(env, args, source, obj):
     keep = []
@@ -44,8 +45,13 @@ def _msvc_compile_one(env, args, source, obj):
             keep.append('/I' + a[len('/imsvc'):])
         elif a.startswith('/D') or a.startswith('/I') or a in ('/MD', '/GS', '/EHsc', '/Zi', '/FS', '/W4'):
             keep.append(a)
-    cmd = [MSVC_CL, '/c', '/MD', '/O2', '/GS', '/EHsc', '/std:c++14', '/Zi', '/FS', '/Y-', '/W3',
-           '/D_ITERATOR_DEBUG_LEVEL=0', '/D_HAS_ITERATOR_DEBUGGING=0', '/D_CONTAINER_DEBUG_LEVEL=0'] + keep
+    cl = MSVC_CL or x64build._pick_msvc_cl(env)
+    if cl is None:
+        return source, 1, 'MSVC cl.exe not found (no VCToolsInstallDir in the vcvars environment)'
+    cmd = [str(cl), '/c', '/MD', '/O2', '/GS', '/EHsc', '/std:c++14', '/Zi', '/FS', '/Y-', '/W3',
+           '/D_ITERATOR_DEBUG_LEVEL=0', '/D_HAS_ITERATOR_DEBUGGING=0', '/D_MSVC_STL_HARDENING=0'] + keep
+    if x64build.IS_ARM64:
+        cmd.append('/volatile:ms')   # as clang-cl's (build.py target_front)
     cmd += [str(source), f'/Fo{obj}']
     r = subprocess.run(cmd, env=env, capture_output=True, text=True, errors='replace', cwd=source.parent)
     return source, r.returncode, (r.stdout + r.stderr).strip()
@@ -111,7 +117,7 @@ def main():
 
     dll = out / f'CvLocalization_{a.arch}.dll'
     lp = lambda q: x64build.link_path(q, out)   # issue 0115: relative paths, link in <out>
-    cmd = [str(LLD_LINK), '/nologo', '/DLL', f'/machine:{a.arch}', f'/out:{lp(dll)}',
+    cmd = [str(LLD_LINK), '/nologo', '/DLL', f'/machine:{build_db.link_machine(a.arch)}', f'/out:{lp(dll)}',
            f'/implib:{lp(dll.with_suffix(".lib"))}', f'/pdb:{lp(dll.with_suffix(".pdb"))}', f'/map:{lp(dll.with_suffix(".map"))}',
            '/DEBUG', '/DYNAMICBASE', '/NXCOMPAT', '/ERRORLIMIT:0'] + x64build.REPRO_LINK
     cmd += ['/OPT:REF', '/OPT:ICF'] if a.config == 'release' else []

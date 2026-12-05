@@ -667,7 +667,7 @@ bool PickAdapter(Host& h, uint64_t wantLuid)
 		if(wantLuid)
 			pick = l == wantLuid;
 		else
-			pick = !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.DedicatedVideoMemory > bestVram;
+			pick = !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (!best || d.DedicatedVideoMemory > bestVram); // shared-memory GPUs (VMs, some iGPUs) report 0 MB
 		if(pick)
 		{
 			SafeRelease(best);
