@@ -281,7 +281,8 @@ public:
 		const unsigned int uiTypeSize = sizeof(VectorType::TYPE);
 		const byte* pHead = reinterpret_cast<byte*>(&m_vec.front());
 		const byte* pLast = pHead+(m_vec.capacity()*uiTypeSize);
-		if( pLoc < pHead || pLoc >= pLast ) return 0xFFFFFFFF;
+		if( pLoc < pHead || pLoc >= pLast )
+			return 0xFFFFFFFF;
 
 		return (reinterpret_cast<byte*>(pLoc)-pHead)/uiTypeSize;
 	}
@@ -309,8 +310,8 @@ protected:
 	//The actual data
 	VectorType m_vec;
 
-	template< class T, bool bPODType, unsigned int AllocPool, unsigned int nSubID, class BASE_ALLOC > 
-	friend void* operator new( size_t uiSize, FFastAllocator< T, bPODType, AllocPool, nSubID, BASE_ALLOC >& kAlloc );
+	template< class OtherT, bool bOtherPODType, unsigned int OtherAllocPool, unsigned int nOtherSubID, class OTHER_BASE_ALLOC > 
+	friend void* operator new( size_t uiSize, FFastAllocator< OtherT, bOtherPODType, OtherAllocPool, nOtherSubID, OTHER_BASE_ALLOC >& kAlloc );
 };
 
 // Placement new on a FFastAllocator allows allocation and construction to be combined.
@@ -351,6 +352,7 @@ void* operator new(size_t uiSize, FFastAllocator< T, bPODType, AllocPool, nSubID
 ////////////////////////////////////////////////////////////////////////
 template< 
 	class T,
+	bool bPODType,
 	unsigned int AllocPool = c_eMPoolTypeContainer, 
 	unsigned int nSubID = 0,
 	class BASE_ALLOC = typename BaseVector< T, bPODType >::FDefaultFastVectorAllocator
@@ -522,7 +524,8 @@ public:
 			pRoot->ALLOC_SetNext(uiIndex);
 		}
 		m_uiSize--;
-		if( uiIndex == m_uiMaxActiveIndex-1 ) m_uiMaxActiveIndex--;
+		if( uiIndex == m_uiMaxActiveIndex-1 )
+			m_uiMaxActiveIndex--;
 	};
 
 	////////////////////////////////////////////////////////////////////////
@@ -546,7 +549,8 @@ public:
 			pRoot->ALLOC_SetNext(uiIndex);
 		}
 		m_uiSize--;
-		if( uiIndex == m_uiMaxActiveIndex-1 ) m_uiMaxActiveIndex--;
+		if( uiIndex == m_uiMaxActiveIndex-1 )
+			m_uiMaxActiveIndex--;
 
 		return true;
 	};
@@ -554,8 +558,17 @@ public:
 
 	//Don't allow copying
 private:
-	void operator = (const FFastAllocator& rhs){}
-
+	void operator=(const FFixedBlockAllocator& rhs)
+	{
+		if (this != &rhs)
+		{
+			m_uiSize = rhs.m_uiSize;
+			m_uiFirstEmpty = rhs.m_uiFirstEmpty;
+			m_uiCapacity = rhs.m_uiCapacity;
+			m_uiMaxActiveIndex = rhs.m_uiMaxActiveIndex;
+			m_pData = rhs.m_pData;
+		}
+	}
 
 public:
 	T& operator[] ( unsigned int ui ) 
@@ -578,7 +591,8 @@ public:
 		const unsigned int uiTypeSize = sizeof(VectorType::TYPE);
 		const byte* pHead = reinterpret_cast<byte*>(&m_vec.front());
 		const byte* pLast = pHead+(m_vec.capacity()*uiTypeSize);
-		if( pLoc < pHead || pLoc >= pLast ) return 0xFFFFFFFF;
+		if( pLoc < pHead || pLoc >= pLast )
+			return 0xFFFFFFFF;
 
 		return (reinterpret_cast<byte*>(pLoc)-pHead)/uiTypeSize;
 	}*/
@@ -598,13 +612,13 @@ protected:
 	//The actual data
 	T* m_pData;
 
-	template< class T, unsigned int AllocPool, unsigned int nSubID, class BASE_ALLOC >
-	friend void* operator new( size_t uiSize, FFixedBlockAllocator< T, AllocPool, nSubID, BASE_ALLOC >& kAlloc );
+	template< class OtherT, bool bOtherPODType, unsigned int OtherAllocPool, unsigned int nOtherSubID, class OTHER_BASE_ALLOC >
+	friend void* operator new( size_t uiSize, FFixedBlockAllocator< OtherT, bOtherPODType, OtherAllocPool, nOtherSubID, OTHER_BASE_ALLOC >& kAlloc );
 };
 
 // Placement new on a FFastAllocator allows allocation and construction to be combined.
-template< class T, unsigned int AllocPool, unsigned int nSubID, class BASE_ALLOC >
-void* operator new(size_t uiSize, FFixedBlockAllocator< T, AllocPool, nSubID, BASE_ALLOC >& kAlloc )
+template< class T, bool bPODType, unsigned int AllocPool, unsigned int nSubID, class BASE_ALLOC >
+void* operator new(size_t uiSize, FFixedBlockAllocator< T, bPODType, AllocPool, nSubID, BASE_ALLOC >& kAlloc )
 {
 	if( kAlloc.m_uiSize == kAlloc.m_uiCapacity )
 	{

@@ -70,6 +70,7 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaPlayer.h"
+#include "CvLuaSupport.h"
 
 //------------------------------------------------------------------------------
 // CvPlayer Version History
@@ -204,6 +205,7 @@ CvPlayer::CvPlayer() :
 	, m_iConversionModifier(0)
 #endif
 	, m_iExtraLeagueVotes(0)
+	, m_uiAidPointPermanentVoteMask(0)
 	, m_iSpecialPolicyBuildingHappiness("CvPlayer::m_iSpecialPolicyBuildingHappiness", m_syncArchive)
 	, m_iWoundedUnitDamageMod("CvPlayer::m_iWoundedUnitDamageMod", m_syncArchive)
 	, m_iUnitUpgradeCostMod("CvPlayer::m_iUnitUpgradeCostMod", m_syncArchive)
@@ -516,6 +518,7 @@ CvPlayer::CvPlayer() :
 	, m_aiImmigrationCounter()
 #endif
 	, m_aiNegateWarmongerTurn()
+	, m_iPlotFoundValuesUpdateTurn(-1)
 	, m_aiPolicyModifiers("CvPlayer::m_aiPolicyModifiers", m_syncArchive)
 
 	, m_aiCoastalCityYieldChange("CvPlayer::m_aiCoastalCityYieldChange", m_syncArchive)
@@ -881,6 +884,11 @@ void CvPlayer::init(PlayerTypes eID)
 //	--------------------------------------------------------------------------------
 void CvPlayer::uninit()
 {
+	// Derived policy cache, rebuilt on first use
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_iLocalHappinessFromFaithPercentCache = 0;
+	m_bAidPointPolicyCacheValid = false;
+
 	m_paiNumResourceUsed.clear();
 	m_paiNumResourceAvailableCache.clear();
 	m_paiNumResourceTotal.clear();
@@ -1063,6 +1071,7 @@ void CvPlayer::uninit()
 	m_iConversionModifier = 0;
 #endif
 	m_iExtraLeagueVotes = 0;
+	m_uiAidPointPermanentVoteMask = 0;
 	m_iSpecialPolicyBuildingHappiness = 0;
 	m_iWoundedUnitDamageMod = 0;
 	m_iUnitUpgradeCostMod = 0;
@@ -1505,6 +1514,10 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 #endif
 	m_aiNegateWarmongerTurn.clear();
 	m_aiNegateWarmongerTurn.resize(MAX_CIV_PLAYERS, 0);
+
+	// Found-value cache, not serialized: rebuilt on demand each turn
+	m_iPlotFoundValuesUpdateTurn = -1;
+	m_viPlotFoundValues.clear();
 
 	m_ownedNaturalWonders.clear();
 
@@ -2456,6 +2469,13 @@ CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bInitialFoundin
 		// a city this is deferred by the suppression flag and happens once in acquireCity().
 		UpdateReligion();
 		pCity->GetCityStrategyAI()->UpdateFlavorsForNewCity();
+
+		// PERF: a new city can cut a trade path; drop the per-turn path cache
+		CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
+		if (pGameTrade != NULL)
+		{
+			pGameTrade->InvalidateTradePathCache();
+		}
 	}
 
 	return pCity;
@@ -2472,6 +2492,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	// (early returns, nested acquisitions, exceptions), so the suppression counter
 	// can never be left set. Published once below via Exit() + UpdateReligion().
 	CvGame::SuppressHappinessUpdateGuard kSuppressGuard;
+
+	// x64: from here until CityCaptureComplete the plot's city is inconsistent (population 0, then deleted,
+	// then rebuilt). Lua hooks release the game core lock and let UI scripts read it (crash in
+	// CvCity::GetStaticYield), so they are queued and run just before CityCaptureComplete.
+	LuaSupport::DeferredHookScope kDeferHooks;
 
 	DWORD dwStartTotal = GetTickCount();
 	DWORD dwStage = dwStartTotal;
@@ -3618,6 +3643,10 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	// Do the same for the new owner
 	GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_ENEMY_CITY_CAPTURED);
 
+	// The captured city changes what the remaining plots are worth, for both sides
+	invalidatePlotFoundValues();
+	GET_PLAYER(eOldOwner).invalidatePlotFoundValues();
+
 	bool bDisbanded = false;
 
 	// In OCC games, all captured cities are toast
@@ -3791,6 +3820,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem && pNewCity != NULL)
 	{
+		// x64: run the Lua hooks queued since kDeferHooks took effect; the city is whole again here.
+		kDeferHooks.Flush();
 		CvLuaArgsHandle args;
 		args->Push(eOldOwner);
 		args->Push(bCapital);
@@ -4156,6 +4187,30 @@ int CvPlayer::getWorkPlotDistance() const
 	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
 #endif
 	
+	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
+	return iDistance;
+}
+
+//	--------------------------------------------------------------------------------
+/// The same distance if the player's or its team's working change moved by iChange.
+/// The clamp has to come after the change, or a bonus already at MAX_CITY_RADIUS makes the
+/// caller believe the range shrinks when it does not.
+int CvPlayer::getWorkPlotDistanceWithChange(int iChange) const
+{
+	int iDistance = GC.getMAXIMUM_WORK_PLOT_DISTANCE();
+
+	if(isMinorCiv())
+		iDistance -= GC.getMAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE();
+
+#if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING)
+	iDistance += GetCityWorkingChange();
+#endif
+#if defined(MOD_TECHS_CITY_WORKING)
+	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
+#endif
+
+	iDistance += iChange;
+
 	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
 	return iDistance;
 }
@@ -5226,6 +5281,11 @@ const char* CvPlayer::getName() const
 	const CvString& szPlayerName = CvPreGame::leaderName(GetID());
 	if(szPlayerName.GetLength() == 0)
 	{
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; CvPlayer::init logs the turn start before that.
+		if(CvPreGame::leaderHead(GetID()) == NO_LEADER)
+			return "";
+#endif
 		return getLeaderInfo().GetDescription();
 	}
 
@@ -7388,6 +7448,9 @@ void CvPlayer::disband(CvCity* pCity)
 			}
 		}
 	}
+
+	// The city is gone: what the surrounding plots are worth has changed
+	invalidatePlotFoundValues();
 }
 
 //	--------------------------------------------------------------------------------
@@ -8064,7 +8127,14 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 								// Must be within 10 plots of our Capital
 								if(iResourceDistance <= 10)
 								{
-									iResourceCost = GC.getTechInfo(eRevealTech)->GetResearchCost();
+									// A resource with no reveal tech cannot be priced; the getter would return NULL
+									CvTechEntry* pkRevealTech = GC.getTechInfo(eRevealTech);
+									if(pkRevealTech == NULL)
+									{
+										continue;
+									}
+
+									iResourceCost = pkRevealTech->GetResearchCost();
 
 									// Find the one with the cheapest Tech (or pick one if we haven't identified one yet)
 									if(iBestResourceCost == -1 || iResourceCost < iBestResourceCost)
@@ -8812,6 +8882,9 @@ void CvPlayer::found(int iX, int iY)
 		// AI civ, may need to redo city specializations
 		GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_CITY_FOUNDED);
 	}
+
+	// A new city changes what the surrounding plots are worth
+	invalidatePlotFoundValues();
 
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
@@ -11063,16 +11136,27 @@ int CvPlayer::GetWorldWonderYieldChange(int iYield)
 /// Can we eBuild on pPlot?
 bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, bool bTestVisible, bool bTestGold, bool bTestPlotOwner) const
 {
-	if(!(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
+	if(pPlot && !(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
 	{
 		return false;
 	}
 
-	if(GC.getBuildInfo(eBuild)->getTechPrereq() != NO_TECH)
+	CvBuildInfo* pkCanBuildInfo = GC.getBuildInfo(eBuild);
+	if (pkCanBuildInfo == NULL)
 	{
-		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechPrereq())))
+		// A mod can delete a Builds row, which leaves an id hole in the table: the AI still iterates
+		// every id up to GetNumBuildInfos(), so a missing entry must be rejected, never dereferenced.
+		return false;
+	}
+	if(pkCanBuildInfo->getTechPrereq() != NO_TECH)
+	{
+		const TechTypes ePrereqTech = (TechTypes) pkCanBuildInfo->getTechPrereq();
+
+		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech(ePrereqTech)))
 		{
-			if((!bTestEra && !bTestVisible) || ((GetCurrentEra() + 1) < GC.getTechInfo((TechTypes) GC.getBuildInfo(eBuild)->getTechPrereq())->GetEra()))
+			// The getter returns NULL for a tech id this build has no entry for
+			CvTechEntry* pkPrereqTech = GC.getTechInfo(ePrereqTech);
+			if((!bTestEra && !bTestVisible) || (pkPrereqTech != NULL && (GetCurrentEra() + 1) < pkPrereqTech->GetEra()))
 			{
 				return false;
 			}
@@ -11081,9 +11165,9 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 
 
 #if defined(MOD_ROG_CORE)
-	if (MOD_ROG_CORE && GC.getBuildInfo(eBuild)->getTechObsolete() != NO_TECH)
+	if (MOD_ROG_CORE && pkCanBuildInfo->getTechObsolete() != NO_TECH)
 	{
-		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechObsolete())))
+		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)pkCanBuildInfo->getTechObsolete())))
 		{
 			return false;
 		}
@@ -11091,7 +11175,7 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 #endif
 
 	// Is this an improvement that is only useable by a specific civ?
-	ImprovementTypes eImprovement = (ImprovementTypes)GC.getBuildInfo(eBuild)->getImprovement();
+	ImprovementTypes eImprovement = (ImprovementTypes)pkCanBuildInfo->getImprovement();
 	if(eImprovement != NO_IMPROVEMENT)
 	{
 		CvImprovementEntry* pkEntry = GC.getImprovementInfo(eImprovement);
@@ -11112,7 +11196,7 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 		}
 	}
 
-	if(!bTestVisible)
+	if(pPlot && !bTestVisible)
 	{
 		if(IsBuildBlockedByFeature(eBuild, pPlot->getFeatureType()))
 		{
@@ -11471,7 +11555,8 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech)
 {
 	int iModifier = 100;
 
-	if(NO_TECH == eTech)
+	// The getter returns NULL for an id this build has no entry for, and the loop below dereferences it
+	if(NO_TECH == eTech || GC.getTechInfo(eTech) == NULL)
 	{
 		return iModifier;
 	}
@@ -12007,10 +12092,10 @@ void CvPlayer::changeTotalPopulation(int iChange)
 
 
 //	--------------------------------------------------------------------------------
-long CvPlayer::getRealPopulation() const
+long long CvPlayer::getRealPopulation() const
 {
 	const CvCity* pLoopCity;
-	__int64 iTotalPopulation = 0;
+	long long iTotalPopulation = 0;
 	int iLoop = 0;
 
 	for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
@@ -12018,12 +12103,7 @@ long CvPlayer::getRealPopulation() const
 		iTotalPopulation += pLoopCity->getRealPopulation();
 	}
 
-	if(iTotalPopulation > INT_MAX)
-	{
-		iTotalPopulation = INT_MAX;
-	}
-
-	return ((long)(iTotalPopulation));
+	return iTotalPopulation;
 }
 
 //	--------------------------------------------------------------------------------
@@ -13748,7 +13828,7 @@ void CvPlayer::DoResetCityRevoltCounter()
 		CvNotifications* pNotifications = GetNotifications();
 		if(pNotifications && isHuman())
 		{
-			Localization::String strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription());
+			Localization::String strMessage(GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription()).c_str());
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT_SUMMARY");
 			pNotifications->Add(NOTIFICATION_CITY_REVOLT_POSSIBLE, strMessage.toUTF8(), strSummary.toUTF8(), pMostUnhappyCity->getX(), pMostUnhappyCity->getY(), -1);
 		}
@@ -14895,6 +14975,22 @@ void CvPlayer::DoCityStateUASpyKill(int iProgressGained)
 #endif
 }
 
+/// CityState UA (Prague): spy points granted per enemy spy killed (plain points granted to the spy-point pool)
+int CvPlayer::GetSpyKillGainSpyPointsPerKill() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return 0;
+
+	int iPoints = 0;
+	if (m_pCityStateUA)
+		iPoints += m_pCityStateUA->GetSpyKillGainSpyPoints();
+	return iPoints;
+#else
+	return 0;
+#endif
+}
+
 /// CityState UA (Prague): aggregated spy progress gained per enemy spy killed from all sources (currently city-state UA; future policies / buildings accumulate here)
 int CvPlayer::GetSpyKillGainSpyProgressPerKill() const
 {
@@ -15613,6 +15709,112 @@ void CvPlayer::ChangeExtraLeagueVotes(int iChange)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+}
+
+bool CvPlayer::HasAidPointPermanentVote(PlayerTypes eMinor) const
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	return (m_uiAidPointPermanentVoteMask & (1ULL << eMinor)) != 0;
+}
+
+/// Aid-point permanent votes are never taken back (see CvGame::DoBuyPermanentVoteWithAidPoints):
+/// the city-state may be conquered or resurrected, the seat stays.
+void CvPlayer::SetAidPointPermanentVote(PlayerTypes eMinor)
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	m_uiAidPointPermanentVoteMask |= (1ULL << eMinor);
+}
+
+/// Sum every per-policy aid-point field once. Called lazily by the getters below, which sit in the
+/// city-state AI spending path and used to walk the whole policy table on every single query.
+void CvPlayer::BuildAidPointPolicyCache() const
+{
+	for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+	{
+		m_aiAidPointCostModifierCache[iAction] = 0;
+	}
+	m_iAidPointQuestRewardCache = 0;
+	m_iAidPointContestRewardCache = 0;
+
+	const int iNumPolicies = GC.getNumPolicyInfos();
+	for(int iPolicy = 0; iPolicy < iNumPolicies; iPolicy++)
+	{
+		const PolicyTypes ePolicy = (PolicyTypes)iPolicy;
+		if(!HasPolicy(ePolicy))
+			continue;
+
+		CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
+		if(pPolicy == NULL)
+			continue;
+
+		for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+		{
+			m_aiAidPointCostModifierCache[iAction] += pPolicy->GetAidPointCostModifier((AidPointActionTypes)iAction);
+		}
+		m_iAidPointQuestRewardCache += pPolicy->GetAidPointQuestReward();
+		m_iAidPointContestRewardCache += pPolicy->GetAidPointContestReward();
+	}
+
+	m_bAidPointPolicyCacheValid = true;
+}
+
+int CvPlayer::GetAidPointCostModifier(AidPointActionTypes eAction) const
+{
+	if (!GC.getGame().IsAidPointActionDiscountable(eAction))
+		return 0;
+
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	if (eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return 0;
+
+	return m_aiAidPointCostModifierCache[eAction];
+}
+
+/// Cost of one aid-point action with this player's policy discount applied
+int CvPlayer::GetAidPointCost(AidPointActionTypes eAction) const
+{
+	const int iBaseCost = GC.getGame().GetAidPointBaseCost(eAction);
+	if (iBaseCost <= 0)
+		return iBaseCost;
+
+	int iCost = iBaseCost * (100 + GetAidPointCostModifier(eAction)) / 100;
+	return (iCost < 1) ? 1 : iCost;
+}
+
+/// City-state denounce cost with this player's policy discount applied
+int CvPlayer::GetAidPointCostDenounce() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_DENOUNCE);
+}
+
+/// Permanent World Congress vote cost with this player's policy discount applied
+int CvPlayer::GetAidPointCostPermanentVote() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_PERMANENT_VOTE);
+}
+
+/// Aid points granted when this player completes any city-state quest
+int CvPlayer::GetAidPointQuestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointQuestRewardCache;
+}
+
+/// Aid points granted when this player wins a city-state contest
+int CvPlayer::GetAidPointContestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointContestRewardCache;
 }
 
 //	--------------------------------------------------------------------------------
@@ -20521,7 +20723,7 @@ void CvPlayer::RefreshCSAllUAEffects()
 		return;
 
 	// CSUA perf profiling: one CSV row per player per call, written to CSUA-perf.csv when AI perf
-	// logging is enabled (CustomModOption GLOBAL_AI_PERF_LOGGING=1 or Lua SetAIPerfLogging(true)).
+	// logging is enabled (config.ini "AIPerfLog = 1", GLOBAL_AI_PERF_LOGGING, or Lua SetAIPerfLogging).
 	// Only format the row when logging is on; the macro builds the CvString unconditionally.
 	if (GC.getAIPerfLogging())
 	{
@@ -23563,6 +23765,16 @@ CvLeaderHeadInfo& CvPlayer::getLeaderInfo() const
 		const char* szError = "ERROR: Player does not contain valid leader type!!";
 		GC.LogMessage(szError);
 		CvAssertMsg(false, szError);
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; an unassigned leader during init must not
+		// dereference NULL (CvPlayer::init and CvPlayerTraits call through here).
+		pkLeaderInfo = GC.getLeaderHeadInfo((LeaderHeadTypes)0);
+		if(pkLeaderInfo == NULL)
+		{
+			static CvLeaderHeadInfo s_kFallbackLeader;
+			return s_kFallbackLeader;
+		}
+#endif
 	}
 
 #pragma warning ( push )
@@ -26642,6 +26854,10 @@ int CvPlayer::getPlotYieldChange(PlotTypes eIndex1, YieldTypes eIndex2) const
 		CvAssertMsg(eIndex1 < GC.getNumPlotInfos(), "eIndex1 is expected to be within maximum bounds (invalid Index)");
 		CvAssertMsg(eIndex2 >= 0, "eIndex2 is expected to be non-negative (invalid Index)");
 		CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "eIndex2 is expected to be within maximum bounds (invalid Index)");
+#if defined(SP_OUT_OF_PROCESS)
+		if(m_ppiPlotYieldChange.size() <= (size_t)eIndex1)
+			return 0;
+#endif
 		return m_ppiPlotYieldChange[eIndex1][eIndex2];
 	} else {
 		return 0;
@@ -27964,7 +28180,7 @@ void CvPlayer::setReplayDataValue(unsigned int uiDataSet, unsigned int uiTurn, i
 	if(uiDataSet < m_ReplayDataSetValues.size())
 	{
 		TurnData& dataSet = m_ReplayDataSetValues[uiDataSet];
-		dataSet[uiTurn] = iValue;
+		dataSet.set(uiTurn, iValue);
 	}
 }
 
@@ -27977,6 +28193,100 @@ CvPlayer::TurnData CvPlayer::getReplayDataHistory(unsigned int uiDataSet) const
 	}
 
 	return CvPlayer::TurnData();
+}
+
+//	--------------------------------------------------------------------------------
+// CvReplayTurnData: the sorted sparse vector that replaced std::map<unsigned int, int> (x64; see CvPlayer.h).
+CvReplayTurnData::size_type CvReplayTurnData::lowerBound(unsigned int uiTurn) const
+{
+	size_type uiFirst = 0;
+	size_type uiLast = m_entries.size();
+	while (uiFirst < uiLast)
+	{
+		size_type uiMid = uiFirst + (uiLast - uiFirst) / 2;
+		if (m_entries[uiMid].first < uiTurn)
+			uiFirst = uiMid + 1;
+		else
+			uiLast = uiMid;
+	}
+	return uiFirst;
+}
+
+CvReplayTurnData::const_iterator CvReplayTurnData::find(unsigned int uiTurn) const
+{
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		return m_entries.begin() + uiIndex;
+	return m_entries.end();
+}
+
+void CvReplayTurnData::set(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		m_entries[uiIndex].second = iValue;
+	else
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+void CvReplayTurnData::insert(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex == m_entries.size() || m_entries[uiIndex].first != uiTurn)
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+// Same bytes as the std::map<unsigned int, int> this type replaced (FStlContainerSerialization.h):
+// the entry count as a 32-bit unsigned int, then turn and value of each entry in ascending turn order.
+FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom)
+{
+	// The count is 32 bits in the save format, whatever the width of size_t
+	unsigned int count = static_cast<unsigned int>(readFrom.m_entries.size());
+	saveTo << count;
+	for (CvReplayTurnData::const_iterator it = readFrom.m_entries.begin(); it != readFrom.m_entries.end(); ++it)
+	{
+		saveTo << it->first;
+		saveTo << it->second;
+	}
+	return saveTo;
+}
+
+// Loads like std::map<unsigned int, int>: the first entry for a turn wins, entries end up sorted.
+FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo)
+{
+	writeTo.m_entries.clear();
+	unsigned int count = 0;
+	loadFrom >> count;
+
+	//failsafe - may be pointless but let's try
+	if (count == 0xFFFFFFFF)
+		return loadFrom;
+
+	// one block for the usual case; a corrupt count must not turn into a huge allocation
+	if (count <= 0x10000)
+		writeTo.m_entries.reserve(count);
+
+	for (unsigned int i = 0; i < count; ++i)
+	{
+		unsigned int uiTurn = 0;
+		int iValue = 0;
+		loadFrom >> uiTurn;
+		loadFrom >> iValue;
+		writeTo.insert(uiTurn, iValue);
+	}
+	return loadFrom;
 }
 
 //	--------------------------------------------------------------------------------
@@ -29183,7 +29493,8 @@ int CvPlayer::getAdvancedStartImprovementCost(ImprovementTypes eImprovement, boo
 
 int CvPlayer::getAdvancedStartTechCost(TechTypes eTech, bool bAdd)
 {
-	if(eTech == NO_TECH)
+	// The getter returns NULL for an id this build has no entry for
+	if(eTech == NO_TECH || GC.getTechInfo(eTech) == NULL)
 	{
 		return -1;
 	}
@@ -29415,6 +29726,11 @@ void CvPlayer::doWarnings()
 void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 {
 	int iI, iJ;
+
+	// Policies just changed: the derived sums read by GetLocalHappinessFromFaithPercent() and by the
+	// aid-point getters are stale from here on, whatever this call ends up doing.
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_bAidPointPolicyCacheValid = false;
 
 	CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
 	if(pPolicy == NULL)
@@ -30115,18 +30431,31 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 
 			eBuilding = (BuildingTypes) getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
 
-			if(eBuilding == NO_BUILDING) continue;
-			// No Yield Bonus for Obsoleted Building
-			if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding)) continue;
+			int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			{
+				// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+				iNumBuildingClass = pLoopCity->GetNumBuildingClassActive(eBuildingClass);
+			}
+			else
+#endif
+			{
+				if(eBuilding == NO_BUILDING) continue;
+				// No Yield Bonus for Obsoleted Building
+				if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding)) continue;
 
-			CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
-			if(!pkBuilding) continue;
-				
-			iBuildingCount = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
-			if(iBuildingCount <= 0) continue;
+				CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
+				if(!pkBuilding) continue;
+
+				iNumBuildingClass = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
+			}
+			if(iNumBuildingClass <= 0) continue;
+
+			iBuildingCount = iNumBuildingClass;
 
 #if defined(MOD_API_UNIFIED_YIELDS)
-			if (isWorldWonderClass(pkBuilding->GetBuildingClassInfo())) {
+			if (isWorldWonderClass(*pkBuildingClassInfo)) {
 				iTotalWonders += iBuildingCount;
 			}
 #endif
@@ -30820,6 +31149,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+	MOD_SERIALIZE_READ(168, kStream, m_uiAidPointPermanentVoteMask, 0);
 	kStream >> m_iSpecialPolicyBuildingHappiness;
 	kStream >> m_iWoundedUnitDamageMod;
 	kStream >> m_iUnitUpgradeCostMod;
@@ -31541,9 +31871,11 @@ void CvPlayer::Read(FDataStream& kStream)
 		// trying to cut down how big saves are
 		int iSize;
 		kStream >> iSize;
-		for(int i = 0; i < iSize; i++)
+		if(iSize > 0)
 		{
-			kStream >> m_aiPlots[i];
+			// vp64: m_aiPlots was just filled with numPlots entries, so iSize of them is one block read
+			CvAssertMsg(iSize <= (int)m_aiPlots.size(), "Plot values read past the end of m_aiPlots");
+			FDataStreamReadBlock(kStream, &m_aiPlots[0], (uint)iSize);
 		}
 	}
 
@@ -31798,6 +32130,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE(kStream, m_iConversionModifier);
 #endif
 	kStream << m_iExtraLeagueVotes;
+	MOD_SERIALIZE_WRITE(kStream, m_uiAidPointPermanentVoteMask);
 	kStream << m_iSpecialPolicyBuildingHappiness;
 	kStream << m_iWoundedUnitDamageMod;
 	kStream << m_iUnitUpgradeCostMod;
@@ -32352,7 +32685,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	{
 		// trying to cut down how big saves are
 		int iSize = -1;
-		for(int i = m_aiPlots.size() - 1; i >= 0; i--)
+		for(int i = static_cast<int>(m_aiPlots.size()) - 1; i >= 0; i--)
 		{
 			if(m_aiPlots[i] != -1)
 			{
@@ -32450,7 +32783,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iProductionNeededProjectMax;
 
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
-	kStream << m_mAuraPromotionUnits.size();
+	kStream << static_cast<unsigned int>(m_mAuraPromotionUnits.size());
 	for (auto iter = m_mAuraPromotionUnits.begin(); iter != m_mAuraPromotionUnits.end(); iter++)
 	{
 		kStream << (int) iter->first;
@@ -33344,7 +33677,8 @@ void CvPlayer::ChangeNumCityStateAllies(int iChange)
 	{
 		int iBase = GC.getFRIENDSHIP_THRESHOLD_ALLIES();
 		EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
-		int iExtra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra)->getMinorCivAlliesThresholdExtra() : 0;
+		CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
+		int iExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
 		int iMod = GetMinorCivAlliesThresholdModifier();
 		int iRaw = iBase + iExtra;
 		return (iRaw * (100 + iMod)) / 100;
@@ -33528,6 +33862,13 @@ int CvPlayer::GetCSUACapitalYieldModifierPerFollowingCity(YieldTypes eYield) con
 	}
 
 	//	------------------------------------------------------------------------
+	// Ife CS UA: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int CvPlayer::GetCSUAHolySiteMinSpreadsLeft() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetHolySiteMinSpreadsLeft() : 0;
+	}
+
+	//	------------------------------------------------------------------------
 	// Vatican CS UA: Papal Recognition league delegate votes granted to each following civilization (mainstream votes)
 	int CvPlayer::GetCSUAPapalRecognitionVotes() const
 	{
@@ -33690,6 +34031,13 @@ int CvPlayer::GetCSUACapitalYieldModifierPerFollowingCity(YieldTypes eYield) con
 	int CvPlayer::GetCSUAInquisitorRetentionPercent() const
 	{
 		return m_pCityStateUA ? m_pCityStateUA->GetInquisitorRetentionPercent() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+	bool CvPlayer::IsCSUAInquisitorCanUseOnCityState() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->IsInquisitorCanUseOnCityState() : false;
 	}
 
 	// Wittenberg CS UA: does this city-state's own UA grant the faith-belief-purchase ability?
@@ -34701,24 +35049,74 @@ void CvPlayer::ChangeCityWorkingChange(int iChange)
 {
 	if(iChange != 0)
 	{
-		CvCity* pLoopCity;
-		int iLoop;
-		
-		for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+		std::vector<std::pair<CvCity*, int> > vReleasedCitizens;
+
+		// A change the clamp swallows does not move the range at all. Acting on the raw delta would
+		// release citizens from plots the city still works and mis-count them for good.
+		const bool bRangeChanges = (getWorkPlotDistance() != getWorkPlotDistanceWithChange(iChange));
+
+		// Each city is handled against its old range first, before the player modifier moves
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+			if(!bRangeChanges)
+			{
+				continue;
+			}
+
 			int iOldPlots = pLoopCity->GetNumWorkablePlots();
 			int iNewPlots = pLoopCity->GetNumWorkablePlots(iChange);
-			
+			int iReleased = 0;
+
+			CvCityCitizens* pCitizens = pLoopCity->GetCityCitizens();
+
+			// Release citizens and forced assignments from the plots leaving the range
+			for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
+
+				if (pLoopPlot) {
+					if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+					}
+
+					if (pCitizens->IsWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetWorkingPlot(pLoopPlot, false);
+						iReleased++;
+					}
+				}
+			}
+
+			if (iReleased > 0)
+			{
+				vReleasedCitizens.push_back(std::make_pair(pLoopCity, iReleased));
+			}
+
+			// Exactly one city gains or loses each plot, whatever the size of the change; passing
+			// iChange counted a two-ring change twice on each of those plots.
+			const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 			for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
 
 				if (pLoopPlot) {
-					pLoopPlot->changeCityRadiusCount(iChange);
-					pLoopPlot->changePlayerCityRadiusCount(GetID(), iChange);
+					pLoopPlot->changeCityRadiusCount(iRadiusChange);
+					pLoopPlot->changePlayerCityRadiusCount(GetID(), iRadiusChange);
 				}
 			}
 		}
 
 		m_iCityWorkingChange += iChange;
+
+		// Reassign what the smaller ranges released, now that the new range is in force
+		for (size_t iI = 0; iI < vReleasedCitizens.size(); ++iI)
+		{
+			CvCityCitizens* pCitizens = vReleasedCitizens[iI].first->GetCityCitizens();
+			for (int iJ = 0; iJ < vReleasedCitizens[iI].second; ++iJ)
+			{
+				pCitizens->DoAddBestCitizenFromUnassigned();
+			}
+		}
 	}
 }
 #endif
@@ -35098,6 +35496,96 @@ void CvPlayer::ChangeTurnsSinceSettledLastCity(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+/// Drop the per-turn found-value cache; the next query recomputes it
+void CvPlayer::invalidatePlotFoundValues()
+{
+	m_iPlotFoundValuesUpdateTurn = -1;
+}
+
+//	--------------------------------------------------------------------------------
+/// Recompute the found value of every revealed plot for this player, at most once per turn
+void CvPlayer::updatePlotFoundValues()
+{
+	if(m_iPlotFoundValuesUpdateTurn == GC.getGame().getGameTurn())
+	{
+		return;
+	}
+
+	m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+
+	// Nothing below would ever be looked at for a player that cannot settle.
+	// Mark the turn anyway: the refill above already produced the -1 cache, so
+	// repeated queries must not refill it again.
+	if(isBarbarian())
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	// Count units being trained as well, so a minor that is building a settler
+	// does not lose its found values (and the expansion strategy that reads them).
+	if(isMinorCiv() && GetNumUnitsWithUnitAI(UNITAI_SETTLE, true) == 0)
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	GC.getGame().GetSettlerSiteEvaluator()->ComputeFlavorMultipliers(this);
+
+	const int iNumPlots = GC.getMap().numPlots();
+	const TeamTypes eTeam = getTeam();
+	for(int iI = 0; iI < iNumPlots; iI++)
+	{
+		CvPlot* pPlot = GC.getMap().plotByIndexUnchecked(iI);
+
+		if(!pPlot->isRevealed(eTeam))
+		{
+			continue;
+		}
+
+		m_viPlotFoundValues[iI] = GC.getGame().GetSettlerSiteEvaluator()->PlotFoundValue(pPlot, this, NO_YIELD, false);
+	}
+
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::getPlotFoundValue(int iX, int iY)
+{
+	// lazy update
+	updatePlotFoundValues();
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		return m_viPlotFoundValues[iIndex];
+	}
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlotFoundValue(int iX, int iY, int iValue)
+{
+	// A manual write must not be clobbered by the lazy update, so keep the size right
+	if(m_viPlotFoundValues.size() != (size_t)GC.getMap().numPlots())
+	{
+		m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+	}
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		m_viPlotFoundValues[iIndex] = iValue;
+	}
+
+	// Prevent the lazy update from overwriting this
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
 /// Find best continents to settle next two cities; returns number found over minimum
 int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea)
 {
@@ -35112,12 +35600,37 @@ int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondAre
 
 	CvMap& theMap = GC.getMap();
 
+	// The per-area totals used to be accumulated once per turn by AI_updateFoundValues(); now
+	// they are rebuilt from the per-plot cache here, with exactly the same summation rule.
+	updatePlotFoundValues();
+
+	// Area IDs are FFreeListTrashArray IDs (generation bits are significant), so they cannot
+	// index a plain vector; a map keeps the same "sum of qualifying plots per area" semantics.
+	std::map<int, int> mapAreaTotals;
+	const int iNumPlots = (int)m_viPlotFoundValues.size();
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlots; iPlotLoop++)
+	{
+		const int iPlotValue = m_viPlotFoundValues[iPlotLoop];
+
+		if(iPlotValue < GC.getAI_STRATEGY_MINIMUM_SETTLE_FERTILITY())
+		{
+			continue;
+		}
+
+		CvArea* pPlotArea = theMap.getArea(theMap.plotByIndexUnchecked(iPlotLoop)->getArea());
+
+		if(pPlotArea != NULL && !pPlotArea->isWater())
+		{
+			mapAreaTotals[pPlotArea->GetID()] += iPlotValue;
+		}
+	}
+
 	// Find best two scores above minimum
 	for(pLoopArea = theMap.firstArea(&iLoop); pLoopArea != NULL; pLoopArea = theMap.nextArea(&iLoop))
 	{
 		if(!pLoopArea->isWater())
 		{
-			iScore = pLoopArea->getTotalFoundValue();
+			iScore = mapAreaTotals[pLoopArea->GetID()];
 
 			if(iScore >= iMinScore)
 			{
@@ -37285,6 +37798,37 @@ int CvPlayer::GetHappinessFromFaith() const
 
 	// This conversion is a bonus only - clamp to non-negative so a negative percent can never invert it either.
 	return std::max(0, m_iGlobalHappinessFromFaithPercent * GetCachedTotalFaithPerTurn() / 100);
+}
+
+// Sum of the LocalHappinessFromFaithPercent policy field over the adopted policies. Cached, and
+// invalidated whenever a policy is (de)activated, because this sits in the local-happiness path.
+int CvPlayer::GetLocalHappinessFromFaithPercent() const
+{
+	if(m_bLocalHappinessFromFaithPercentValid)
+	{
+		return m_iLocalHappinessFromFaithPercentCache;
+	}
+
+	int iPercent = 0;
+	CvPlayerPolicies* pPolicies = GetPlayerPolicies();
+	for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
+	{
+		PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
+		if(!pPolicies->HasPolicy(ePolicy) || pPolicies->IsPolicyBlocked(ePolicy))
+		{
+			continue;
+		}
+		CvPolicyEntry* pPolicyInfo = GC.getPolicyInfo(ePolicy);
+		if(pPolicyInfo != NULL)
+		{
+			iPercent += pPolicyInfo->GetLocalHappinessFromFaithPercent();
+		}
+	}
+
+	m_iLocalHappinessFromFaithPercentCache = iPercent;
+	m_bLocalHappinessFromFaithPercentValid = true;
+
+	return iPercent;
 }
 
 LuaFormulaTypes CvPlayer::GetCaptureCityResistanceTurnsChangeFormula() const

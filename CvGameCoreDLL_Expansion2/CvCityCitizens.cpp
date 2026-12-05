@@ -32,6 +32,8 @@ CvCityCitizens::CvCityCitizens()
 	m_aiNumSpecialistsInBuilding = NULL;
 	m_aiNumForcedSpecialistsInBuilding = NULL;
 	m_piBuildingGreatPeopleRateChanges = NULL;
+
+	m_bBlockadesDirty = true;
 }
 
 /// Destructor
@@ -89,6 +91,9 @@ void CvCityCitizens::Reset()
 		m_pabWorkingPlot[iI] = false;
 		m_pabForcedWorkingPlot[iI] = false;
 	}
+
+	m_vBlockadedPlots.clear();
+	m_bBlockadesDirty = true;
 
 	m_iNumDefaultSpecialists = 0;
 	m_iNumForcedDefaultSpecialists = 0;
@@ -255,6 +260,7 @@ void CvCityCitizens::DoFoundCity()
 void CvCityCitizens::DoTurn()
 {
 	AI_PERF_FORMAT("City-AI-perf.csv", ("CvCityCitizens::DoTurn, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+	RefreshBlockades();
 	DoVerifyWorkingPlots();
 
 	CvPlayerAI& thisPlayer = GET_PLAYER(GetOwner());
@@ -475,13 +481,26 @@ void CvCityCitizens::DoTurn()
 #else
 	CvAssertMsg((GetNumCitizensWorkingPlots() + GetTotalSpecialistCount() + GetNumUnassignedCitizens()) <= GetCity()->getPopulation(), "Gameplay: More workers than population in the city.");
 #endif
-	DoReallocateCitizens();
+	{
+		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCityCitizens::DoReallocateCitizens, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+		if (MOD_SP_CITIZEN_REALLOC_PLANNED)
+		{
+			DoReallocateCitizensPlanned();
+		}
+		else
+		{
+			DoReallocateCitizens();
+		}
+	}
 #if defined(MOD_GLOBAL_CITY_AUTOMATON_WORKERS)
 	CvAssertMsg((GetNumCitizensWorkingPlots() + GetTotalSpecialistCount() + GetNumUnassignedCitizens()) <= GetCity()->getPopulation(true), "Gameplay: More workers than population in the city.");
 #else
 	CvAssertMsg((GetNumCitizensWorkingPlots() + GetTotalSpecialistCount() + GetNumUnassignedCitizens()) <= GetCity()->getPopulation(), "Gameplay: More workers than population in the city.");
 #endif
-	DoSpecialists();
+	{
+		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCityCitizens::DoSpecialists, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+		DoSpecialists();
+	}
 
 #if defined(MOD_GLOBAL_CITY_AUTOMATON_WORKERS)
 	CvAssertMsg((GetNumCitizensWorkingPlots() + GetTotalSpecialistCount() + GetNumUnassignedCitizens()) <= GetCity()->getPopulation(true), "Gameplay: More workers than population in the city.");
@@ -492,6 +511,14 @@ void CvCityCitizens::DoTurn()
 
 /// What is the overall value of the current Plot?
 int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag)
+{
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+	return GetPlotValue(pPlot, bUseAllowGrowthFlag, iExcessFoodTimes100);
+}
+
+/// What is the overall value of the current Plot? iExcessFoodTimes100 is the city's
+/// getYieldRateTimes100(YIELD_FOOD, false) - foodConsumption() * 100, hoisted by the caller.
+int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iExcessFoodTimes100)
 {
 	int iValue = 0;
 
@@ -505,8 +532,6 @@ int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag)
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	int iHealthYieldValue = (GC.getAI_CITIZEN_VALUE_HEALTH() * pPlot->getYield(YIELD_HEALTH));
 #endif
-	// How much surplus food are we making?
-	int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
 
 	bool bAvoidGrowth = IsAvoidGrowth();
 
@@ -1103,12 +1128,22 @@ bool CvCityCitizens::IsAIWantSpecialistRightNow()
 /// What is the Building Type the AI likes the Specialist of most right now?
 BuildingTypes CvCityCitizens::GetAIBestSpecialistBuilding(int& iSpecialistValue)
 {
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+	return GetAIBestSpecialistBuilding(iSpecialistValue, iExcessFoodTimes100);
+}
+
+BuildingTypes CvCityCitizens::GetAIBestSpecialistBuilding(int& iSpecialistValue, int iExcessFoodTimes100)
+{
 	BuildingTypes eBestBuilding = NO_BUILDING;
 	int iBestSpecialistValue = -1;
 	int iBestUnmodifiedSpecialistValue = -1;
 
 	SpecialistTypes eSpecialist;
 	int iValue;
+
+	// GetSpecialistValue() only depends on the specialist type, so evaluate each type once instead
+	// of once per building that offers it
+	std::vector<int> aSpecialistValue100(GC.getNumSpecialistInfos(), MIN_INT);
 
 	// Loop through all Buildings
 	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
@@ -1126,7 +1161,12 @@ BuildingTypes CvCityCitizens::GetAIBestSpecialistBuilding(int& iSpecialistValue)
 				{
 					eSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
 
-					iValue = GetSpecialistValue(eSpecialist);
+					iValue = aSpecialistValue100[eSpecialist];
+					if(iValue == MIN_INT)
+					{
+						iValue = GetSpecialistValue(eSpecialist, iExcessFoodTimes100);
+						aSpecialistValue100[eSpecialist] = iValue;
+					}
 
 					// Add a bit more weight to a Building if it has more slots (10% per).  This will bias the AI to fill a single building over spreading Specialists out
 					int iTemp = ((GetNumSpecialistsAllowedByBuilding(*pkBuildingInfo) - 1) * iValue * 10);
@@ -1148,8 +1188,99 @@ BuildingTypes CvCityCitizens::GetAIBestSpecialistBuilding(int& iSpecialistValue)
 	return eBestBuilding;
 }
 
+/// What is the Specialist Type the AI likes the most right now?
+/// Specialist slots belong to the City (see CvCity::GetMaxSpecialistCount), so the choice is made
+/// per specialist TYPE: a building only supplies the slot the citizen ends up sitting in, and
+/// DoAddSpecialist() picks that building on its own.
+SpecialistTypes CvCityCitizens::GetAIBestSpecialist(int& iSpecialistValue)
+{
+	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
+	int iBestSpecialistValue = -1;
+	int iBestUnmodifiedSpecialistValue = -1;
+
+	const int iNumSpecialistInfos = GC.getNumSpecialistInfos();
+	for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistInfos; iSpecialistLoop++)
+	{
+		const SpecialistTypes eSpecialist = static_cast<SpecialistTypes>(iSpecialistLoop);
+
+		// The default (slacker) Specialist is not a slot type: it is handed out by
+		// ChangeNumDefaultSpecialists() as the last resort and DoAddSpecialist() refuses it, so it
+		// must never win the search here.
+		if(eSpecialist == (SpecialistTypes) GC.getDEFAULT_SPECIALIST())
+		{
+			continue;
+		}
+
+		// City-wide slot inventory and the population cap; there is no per-building check any more
+		if(!IsCanAddSpecialist(eSpecialist))
+		{
+			continue;
+		}
+
+		int iValue = GetSpecialistValue(eSpecialist);
+
+		// A type with more slots gets a small bonus (10% each), the same shape as the old
+		// per-building bias but read from the City-owned slot inventory.
+		const int iSlots = GetCity()->GetMaxSpecialistCount(eSpecialist);
+		int iTemp = ((iSlots - 1) * iValue * 10);
+		iTemp /= 100;
+		iValue += iTemp;
+
+		if(iValue > iBestSpecialistValue)
+		{
+			eBestSpecialist = eSpecialist;
+			iBestSpecialistValue = iValue;
+			iBestUnmodifiedSpecialistValue = iValue - iTemp;
+		}
+	}
+
+	// Callers compare this against the best Plot value, so it stays the value WITHOUT the bias
+	iSpecialistValue = iBestUnmodifiedSpecialistValue;
+	return eBestSpecialist;
+}
+
+/// Slot count of the building that offers the most slots of this Specialist type, or 0 when no
+/// owned building offers it. Mirrors the per-building ranking of GetAIBestSpecialistBuilding(),
+/// which is what the classical citizen search uses when SP_SPECIALIST_AI_BY_TYPE is off.
+int CvCityCitizens::GetMaxSpecialistSlotsInBuildingsForType(SpecialistTypes eSpecialist)
+{
+	int iBestSlots = 0;
+
+	const std::vector<BuildingTypes>& aOwnedBuildings = GetCity()->GetCityBuildings()->GetOwnedBuildings();
+	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
+	{
+		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+		if(pkBuildingInfo == NULL)
+		{
+			continue;
+		}
+
+		if((SpecialistTypes) pkBuildingInfo->GetSpecialistType() != eSpecialist)
+		{
+			continue;
+		}
+
+		const int iSlots = GetNumSpecialistsAllowedByBuilding(*pkBuildingInfo);
+		if(iSlots > iBestSlots)
+		{
+			iBestSlots = iSlots;
+		}
+	}
+
+	return iBestSlots;
+}
+
 /// How valuable is eSpecialist?
 int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist)
+{
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+	return GetSpecialistValue(eSpecialist, iExcessFoodTimes100);
+}
+
+/// How valuable is eSpecialist? iExcessFoodTimes100 is the city's
+/// getYieldRateTimes100(YIELD_FOOD, false) - foodConsumption() * 100, hoisted by the caller.
+int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist, int iExcessFoodTimes100)
 {
 
 	CvSpecialistInfo* pSpecialistInfo = GC.getSpecialistInfo(eSpecialist);
@@ -1194,9 +1325,6 @@ int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist)
 			if(iNumResource < 0) iResourceValue -= iNumResource * rinfo.m_iQuantity;
 		}
 	}*/
-
-	// How much surplus food are we making?
-	int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
 
 	bool bAvoidGrowth = IsAvoidGrowth();
 
@@ -1390,38 +1518,64 @@ bool CvCityCitizens::DoAddBestCitizenFromUnassigned()
 		return false;
 	}
 
+	// The city's surplus food cannot change while this search runs, so read it once
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+
 	// First Specialist Pass
 	int iSpecialistValue = 0;
+	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
 	BuildingTypes eBestSpecialistBuilding = NO_BUILDING;
+	bool bSpecialistSearched = false;
+
 	if (!IsNoAutoAssignSpecialists())
 	{
-		eBestSpecialistBuilding = GetAIBestSpecialistBuilding(iSpecialistValue);
-	}
-
-	bool bBetterThanSlacker = false;
-	if (eBestSpecialistBuilding != NO_BUILDING)
-	{
-		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBestSpecialistBuilding);
-		if(pkBuildingInfo)
+		if (MOD_SP_SPECIALIST_AI_BY_TYPE)
 		{
-			SpecialistTypes eSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
-			// Must not be worse than a default Specialist for our focus!
-			if (IsBetterThanDefaultSpecialist(eSpecialist))
+			// Specialist slots belong to the City, so the best slot is searched per Specialist TYPE
+			// and DoAddSpecialist() resolves the building that supplies it.
+			eBestSpecialist = GetAIBestSpecialist(iSpecialistValue);
+			bSpecialistSearched = true;
+		}
+		else
+		{
+			eBestSpecialistBuilding = GetAIBestSpecialistBuilding(iSpecialistValue, iExcessFoodTimes100);
+			if (eBestSpecialistBuilding != NO_BUILDING)
 			{
-				bBetterThanSlacker = true;
+				CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBestSpecialistBuilding);
+				if (pkBuildingInfo)
+				{
+					eBestSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
+				}
 			}
 		}
 	}
 
-	int iBestPlotValue = 0;
-	CvPlot* pBestPlot = GetBestCityPlotWithValue(iBestPlotValue, /*bBest*/ true, /*bWorked*/ false);
+	bool bBetterThanSlacker = false;
+	if (eBestSpecialist != NO_SPECIALIST)
+	{
+		// Must not be worse than a default Specialist for our focus!
+		if (IsBetterThanDefaultSpecialist(eBestSpecialist))
+		{
+			bBetterThanSlacker = true;
+		}
+	}
 
-	bool bSpecialistBetterThanPlot = (eBestSpecialistBuilding != NO_BUILDING && iSpecialistValue >= iBestPlotValue);
+	int iBestPlotValue = 0;
+	CvPlot* pBestPlot = GetBestCityPlotWithValue(iBestPlotValue, /*bBest*/ true, /*bWorked*/ false, iExcessFoodTimes100);
+
+	bool bSpecialistBetterThanPlot = (eBestSpecialist != NO_SPECIALIST && iSpecialistValue >= iBestPlotValue);
 
 	// Is there a Specialist we can assign?
 	if (bSpecialistBetterThanPlot && bBetterThanSlacker)
 	{
-		DoAddSpecialistToBuilding(eBestSpecialistBuilding, /*bForced*/ false);
+		if (MOD_SP_SPECIALIST_AI_BY_TYPE)
+		{
+			DoAddSpecialist(eBestSpecialist, /*bForced*/ false);
+		}
+		else
+		{
+			DoAddSpecialistToBuilding(eBestSpecialistBuilding, /*bForced*/ false);
+		}
 		return true;
 	}
 	// Found a Valid Plot to place a guy?
@@ -1442,18 +1596,40 @@ bool CvCityCitizens::DoAddBestCitizenFromUnassigned()
 		{
 			if (!GET_PLAYER(GetOwner()).isHuman() || !IsNoAutoAssignSpecialists())
 			{
-				BuildingTypes eBestBuilding = GetAIBestSpecialistBuilding(iSpecialistValue);
-				if(eBestBuilding != NO_BUILDING)
+				if (MOD_SP_SPECIALIST_AI_BY_TYPE)
 				{
-					CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBestBuilding);
-					if(pkBuildingInfo)
+					// The first pass already ran the search unless auto-assign is turned off
+					SpecialistTypes eFallbackSpecialist = eBestSpecialist;
+					if (!bSpecialistSearched)
 					{
-						SpecialistTypes eSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
+						eFallbackSpecialist = GetAIBestSpecialist(iSpecialistValue);
+					}
+
+					if(eFallbackSpecialist != NO_SPECIALIST)
+					{
 						// Must not be worse than a default Specialist for our focus!
-						if (IsBetterThanDefaultSpecialist(eSpecialist))
+						if (IsBetterThanDefaultSpecialist(eFallbackSpecialist))
 						{
-							DoAddSpecialistToBuilding(eBestBuilding, false);
+							DoAddSpecialist(eFallbackSpecialist, false);
 							return true;
+						}
+					}
+				}
+				else
+				{
+					BuildingTypes eBestBuilding = GetAIBestSpecialistBuilding(iSpecialistValue, iExcessFoodTimes100);
+					if(eBestBuilding != NO_BUILDING)
+					{
+						CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBestBuilding);
+						if(pkBuildingInfo)
+						{
+							SpecialistTypes eSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
+							// Must not be worse than a default Specialist for our focus!
+							if (IsBetterThanDefaultSpecialist(eSpecialist))
+							{
+								DoAddSpecialistToBuilding(eBestBuilding, false);
+								return true;
+							}
 						}
 					}
 				}
@@ -1540,6 +1716,14 @@ bool CvCityCitizens::DoRemoveWorstCitizen(bool bRemoveForcedStatus, SpecialistTy
 /// Find a Plot the City is either working or not, and the best/worst value for it - this function does "double duty" depending on what the user wants to find
 CvPlot* CvCityCitizens::GetBestCityPlotWithValue(int& iValue, bool bWantBest, bool bWantWorked)
 {
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+	return GetBestCityPlotWithValue(iValue, bWantBest, bWantWorked, iExcessFoodTimes100);
+}
+
+/// Same as above, with the city's excess food hoisted by the caller: every candidate Plot is
+/// valued against the same surplus.
+CvPlot* CvCityCitizens::GetBestCityPlotWithValue(int& iValue, bool bWantBest, bool bWantWorked, int iExcessFoodTimes100)
+{
 	bool bPlotForceWorked;
 
 	int iBestPlotValue = -1;
@@ -1570,7 +1754,7 @@ CvPlot* CvCityCitizens::GetBestCityPlotWithValue(int& iValue, bool bWantBest, bo
 						// Working the Plot or CAN work the Plot?
 						if(bWantWorked || IsCanWork(pLoopPlot))
 						{
-							iValue = GetPlotValue(pLoopPlot, bWantBest);
+							iValue = GetPlotValue(pLoopPlot, bWantBest, iExcessFoodTimes100);
 
 							bPlotForceWorked = IsForcedWorkingPlot(pLoopPlot);
 
@@ -1620,24 +1804,26 @@ void CvCityCitizens::DoReallocateCitizens()
 	DoValidateForcedWorkingPlots();
 
 	// Remove all of the allocated guys
-	int iNumCitizensToRemove = GetNumCitizensWorkingPlots();
-	for(int iWorkerLoop = 0; iWorkerLoop < iNumCitizensToRemove; iWorkerLoop++)
 	{
-		DoRemoveWorstCitizen();
+		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCityCitizens::DoRealloc_RemoveCitizens, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+		int iNumCitizensToRemove = GetNumCitizensWorkingPlots();
+		for(int iWorkerLoop = 0; iWorkerLoop < iNumCitizensToRemove; iWorkerLoop++)
+		{
+			DoRemoveWorstCitizen();
+		}
 	}
 
-	int iSpecialistLoop;
-
-	// Remove Non-Forced Specialists in Buildings
-	int iNumSpecialistsToRemove;
-	BuildingTypes eBuilding;
-	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
 	{
-		eBuilding = (BuildingTypes) iBuildingLoop;
+		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCityCitizens::DoRealloc_RemoveSpecialists, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+		int iSpecialistLoop;
 
-		// Have this Building in the City?
-		if(GetCity()->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
+		// Remove Non-Forced Specialists in Buildings
+		int iNumSpecialistsToRemove;
+		const std::vector<BuildingTypes>& aOwnedBuildings = GetCity()->GetCityBuildings()->GetOwnedBuildings();
+		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
 		{
+			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+
 			iNumSpecialistsToRemove = GetNumSpecialistsInBuilding(eBuilding) - GetNumForcedSpecialistsInBuilding(eBuilding);	// Don't include Forced guys
 
 			// Loop through guys to remove (if there are any)
@@ -1646,26 +1832,409 @@ void CvCityCitizens::DoReallocateCitizens()
 				DoRemoveSpecialistFromBuilding(eBuilding, /*bForced*/ false);
 			}
 		}
-	}
 
-	// Remove Default Specialists
-	int iNumDefaultsToRemove = GetNumDefaultSpecialists() - GetNumForcedDefaultSpecialists();
-	for(iSpecialistLoop = 0; iSpecialistLoop < iNumDefaultsToRemove; iSpecialistLoop++)
-	{
-		ChangeNumDefaultSpecialists(-1);
+		// Remove Default Specialists
+		int iNumDefaultsToRemove = GetNumDefaultSpecialists() - GetNumForcedDefaultSpecialists();
+		for(iSpecialistLoop = 0; iSpecialistLoop < iNumDefaultsToRemove; iSpecialistLoop++)
+		{
+			ChangeNumDefaultSpecialists(-1);
+		}
 	}
 
 
 
 	// Now put all of the unallocated guys back
-	int iNumToAllocate = GetNumUnassignedCitizens();
-	for(int iUnallocatedLoop = 0; iUnallocatedLoop < iNumToAllocate; iUnallocatedLoop++)
 	{
-		DoAddBestCitizenFromUnassigned();
+		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCityCitizens::DoRealloc_ReAddCitizens, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+		int iNumToAllocate = GetNumUnassignedCitizens();
+		for(int iUnallocatedLoop = 0; iUnallocatedLoop < iNumToAllocate; iUnallocatedLoop++)
+		{
+			DoAddBestCitizenFromUnassigned();
+		}
 	}
 
 	// do a single update, but treat player happiness as constant
 	m_pCity->UpdateAllNonPlotYields();
+}
+
+/// SP_CITIZEN_REALLOC_PLANNED: same assignment as DoReallocateCitizens(), but the assignment is
+/// planned first and only the differences are applied to the City. A City whose citizens are
+/// already where they belong therefore costs a few dozen comparisons instead of a full
+/// "unassign everybody, then assign everybody again" pass.
+void CvCityCitizens::DoReallocateCitizensPlanned()
+{
+	DoValidateForcedWorkingPlots();
+
+	CvCity* pCity = GetCity();
+	CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+
+#if defined(MOD_GLOBAL_CITY_AUTOMATON_WORKERS)
+	const int iPopulation = pCity->getPopulation(true);
+#else
+	const int iPopulation = pCity->getPopulation();
+#endif
+
+	const int iNumSpecialistTypes = GC.getNumSpecialistInfos();
+	const SpecialistTypes eDefaultSpecialist = (SpecialistTypes) GC.getDEFAULT_SPECIALIST();
+
+	// Forced Specialists are never removed, so every plan keeps them where they are
+	std::vector<int> aiForcedSpecialists(iNumSpecialistTypes, 0);
+	int iNumForced = 0;
+	{
+		const std::vector<BuildingTypes>& aOwnedBuildings = pBuildings->GetOwnedBuildings();
+		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
+		{
+			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(pkBuildingInfo == NULL)
+			{
+				continue;
+			}
+
+			const SpecialistTypes eSpecialist = (SpecialistTypes) pkBuildingInfo->GetSpecialistType();
+			if(eSpecialist == NO_SPECIALIST)
+			{
+				continue;
+			}
+
+			const int iForced = GetNumForcedSpecialistsInBuilding(eBuilding);
+			if(iForced > 0)
+			{
+				aiForcedSpecialists[eSpecialist] += iForced;
+				iNumForced += iForced;
+			}
+		}
+	}
+	iNumForced += GetNumForcedDefaultSpecialists();
+
+	// Citizens this pass has to place (the forced ones stay assigned). Reduced below when the
+	// existing specialists have to be kept.
+	int iCitizensToPlace = iPopulation - iNumForced;
+
+	// ---- 1. Value every candidate once ----
+	// Nothing moves before the plan is applied, so the city's excess food is read once here
+	// instead of once per Plot and once per Specialist type.
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+
+	// The values are computed before anything moves. GetPlotValue() and GetSpecialistValue() read
+	// the city's live food rate, which does change as citizens are reassigned, so this plan can
+	// differ slightly from the classical search, which re-values after every assignment.
+#if defined(MOD_GLOBAL_CITY_WORKING)
+	const int iNumPlotIndices = pCity->GetNumWorkablePlots();
+#else
+	const int iNumPlotIndices = NUM_CITY_PLOTS;
+#endif
+
+	std::vector<int> aiPlotValue(iNumPlotIndices, 0);
+	std::vector<CvPlot*> apPlots(iNumPlotIndices, NULL);
+	std::vector<char> abPlotUsable(iNumPlotIndices, 0);
+	std::vector<char> abPlotPlanned(iNumPlotIndices, 0);
+
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
+	{
+		if(iPlotLoop == CITY_HOME_PLOT)
+		{
+			continue;
+		}
+
+		CvPlot* pPlot = GetCityPlotFromIndex(iPlotLoop);
+		if(pPlot == NULL)
+		{
+			continue;
+		}
+
+		// Only Plots this City controls can be worked (this is what the classic search checks)
+		if(pPlot->getWorkingCity() == NULL || pPlot->getWorkingCity()->GetID() != pCity->GetID())
+		{
+			continue;
+		}
+
+		if(!IsCanWork(pPlot))
+		{
+			continue;
+		}
+
+		int iValue = GetPlotValue(pPlot, /*bUseAllowGrowthFlag*/ true, iExcessFoodTimes100);
+		if(IsForcedWorkingPlot(pPlot))
+		{
+			// Forced Plots are picked first, exactly like the +10000 in GetBestCityPlotWithValue()
+			iValue += 10000;
+		}
+
+		apPlots[iPlotLoop] = pPlot;
+		aiPlotValue[iPlotLoop] = iValue;
+		abPlotUsable[iPlotLoop] = 1;
+	}
+
+	std::vector<int> aiSpecialistValue(iNumSpecialistTypes, 0);
+	std::vector<int> aiSpecialistRawValue(iNumSpecialistTypes, 0);
+	std::vector<char> abSpecialistUsable(iNumSpecialistTypes, 0);
+	std::vector<int> aiSpecialistPlanned(iNumSpecialistTypes, 0);
+
+	// With specialist auto-assignment off the classical path never sheds a specialist: it only
+	// stops looking for new ones. Keep every non-forced specialist the city already has and hand
+	// out the remaining citizens, otherwise a city with every plot taken would drop its whole
+	// specialist staff on each such turn.
+	if(IsNoAutoAssignSpecialists())
+	{
+		for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+		{
+			if(iSpecialistLoop == (int) eDefaultSpecialist)
+			{
+				continue;
+			}
+
+			const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+			const int iKept = GetSpecialistCount(eSpecialist) - aiForcedSpecialists[iSpecialistLoop];
+			if(iKept > 0)
+			{
+				aiSpecialistPlanned[iSpecialistLoop] = iKept;
+				iCitizensToPlace -= iKept;
+			}
+		}
+
+		if(iCitizensToPlace < 0)
+		{
+			iCitizensToPlace = 0;
+		}
+	}
+
+	if(!IsNoAutoAssignSpecialists())
+	{
+		for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+		{
+			if(iSpecialistLoop == (int) eDefaultSpecialist)
+			{
+				continue;
+			}
+
+			const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+			const int iSlots = pCity->GetMaxSpecialistCount(eSpecialist);
+			if(iSlots <= 0)
+			{
+				continue;
+			}
+
+			const int iValue = GetSpecialistValue(eSpecialist, iExcessFoodTimes100);
+
+			// Same bias the classical search applies. SP_SPECIALIST_AI_BY_TYPE ranks the TYPES from
+			// the City slot inventory; otherwise the ranking follows GetAIBestSpecialistBuilding()
+			// and reads the slot count of the best building that offers this type.
+			int iBias = 0;
+			if(MOD_SP_SPECIALIST_AI_BY_TYPE)
+			{
+				iBias = ((iSlots - 1) * iValue * 10) / 100;
+			}
+			else
+			{
+				const int iBuildingSlots = GetMaxSpecialistSlotsInBuildingsForType(eSpecialist);
+				if(iBuildingSlots <= 0)
+				{
+					// The classical ranking only sees slots that come from buildings
+					continue;
+				}
+
+				iBias = ((iBuildingSlots - 1) * iValue * 10) / 100;
+			}
+
+			aiSpecialistRawValue[iSpecialistLoop] = iValue;
+			aiSpecialistValue[iSpecialistLoop] = iValue + iBias;
+			abSpecialistUsable[iSpecialistLoop] = 1;
+		}
+	}
+
+	const bool bMayAssignSpecialist =
+		!GET_PLAYER(GetOwner()).isHuman() || !IsNoAutoAssignSpecialists();
+
+	int iNumPlannedSlackers = 0;
+
+	// ---- 2. Greedy plan, decision order identical to DoAddBestCitizenFromUnassigned() ----
+	for(int iCitizen = 0; iCitizen < iCitizensToPlace; iCitizen++)
+	{
+		SpecialistTypes eBestSpecialist = NO_SPECIALIST;
+		int iBestSpecialistValue = -1;
+		for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+		{
+			if(!abSpecialistUsable[iSpecialistLoop])
+			{
+				continue;
+			}
+
+			const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+			const int iAssigned = aiForcedSpecialists[iSpecialistLoop] + aiSpecialistPlanned[iSpecialistLoop];
+
+			// Same two limits IsCanAddSpecialist() enforces
+			if(iAssigned >= pCity->GetMaxSpecialistCount(eSpecialist) || iAssigned >= iPopulation)
+			{
+				continue;
+			}
+
+			if(aiSpecialistValue[iSpecialistLoop] > iBestSpecialistValue)
+			{
+				iBestSpecialistValue = aiSpecialistValue[iSpecialistLoop];
+				eBestSpecialist = eSpecialist;
+			}
+		}
+
+		int iBestPlotIndex = -1;
+		int iBestPlotValue = -1;
+		for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
+		{
+			if(!abPlotUsable[iPlotLoop] || abPlotPlanned[iPlotLoop])
+			{
+				continue;
+			}
+
+			if(aiPlotValue[iPlotLoop] > iBestPlotValue)
+			{
+				iBestPlotValue = aiPlotValue[iPlotLoop];
+				iBestPlotIndex = iPlotLoop;
+			}
+		}
+
+		const bool bSpecialistExists = (eBestSpecialist != NO_SPECIALIST);
+		const bool bBetterThanSlacker = bSpecialistExists && IsBetterThanDefaultSpecialist(eBestSpecialist);
+		// With no Plot left GetBestCityPlotWithValue() reports -1, which any Specialist beats
+		const int iBestPlotValueOrMinusOne = (iBestPlotIndex >= 0) ? iBestPlotValue : -1;
+		const bool bSpecialistBetterThanPlot =
+			bSpecialistExists && aiSpecialistRawValue[eBestSpecialist] >= iBestPlotValueOrMinusOne;
+
+		if(bSpecialistBetterThanPlot && bBetterThanSlacker)
+		{
+			aiSpecialistPlanned[eBestSpecialist]++;
+		}
+		else if(!bSpecialistBetterThanPlot && iBestPlotIndex >= 0)
+		{
+			abPlotPlanned[iBestPlotIndex] = 1;
+		}
+		else if(bMayAssignSpecialist && bBetterThanSlacker)
+		{
+			// Parity with the fallback branch of DoAddBestCitizenFromUnassigned(): a Specialist that
+			// beats the remaining Plots is taken here; one that loses to a slacker is not.
+			aiSpecialistPlanned[eBestSpecialist]++;
+		}
+		else
+		{
+			iNumPlannedSlackers++;
+		}
+	}
+
+	// ---- 3. Apply only the differences ----
+	// Removals first, so the unassigned pool holds exactly the citizens handed out below.
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
+	{
+		if(iPlotLoop == CITY_HOME_PLOT)
+		{
+			continue;
+		}
+
+		CvPlot* pPlot = GetCityPlotFromIndex(iPlotLoop);
+		if(pPlot == NULL || !IsWorkingPlot(pPlot))
+		{
+			continue;
+		}
+
+		if(!abPlotPlanned[iPlotLoop])
+		{
+			SetWorkingPlot(pPlot, false);
+		}
+	}
+
+	for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+	{
+		if(iSpecialistLoop == (int) eDefaultSpecialist)
+		{
+			continue;
+		}
+
+		const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+		const int iTarget = aiForcedSpecialists[iSpecialistLoop] + aiSpecialistPlanned[iSpecialistLoop];
+		int iToRemove = GetSpecialistCount(eSpecialist) - iTarget;
+		if(iToRemove <= 0)
+		{
+			continue;
+		}
+
+		const std::vector<BuildingTypes>& aOwnedBuildings = pBuildings->GetOwnedBuildings();
+		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size() && iToRemove > 0; iBuildingLoop++)
+		{
+			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(pkBuildingInfo == NULL || (SpecialistTypes) pkBuildingInfo->GetSpecialistType() != eSpecialist)
+			{
+				continue;
+			}
+
+			// Only the non-forced ones may go, exactly like DoReallocateCitizens()
+			int iRemovable = GetNumSpecialistsInBuilding(eBuilding) - GetNumForcedSpecialistsInBuilding(eBuilding);
+			while(iRemovable > 0 && iToRemove > 0)
+			{
+				DoRemoveSpecialistFromBuilding(eBuilding, /*bForced*/ false);
+				iRemovable--;
+				iToRemove--;
+			}
+		}
+
+		// Anything left sits in the City pool without a building (slots from policies/Lua)
+		while(iToRemove > 0 && DoRemoveSpecialist(eSpecialist, /*bForced*/ false))
+		{
+			iToRemove--;
+		}
+	}
+
+	const int iTargetDefaultSpecialists = GetNumForcedDefaultSpecialists() + iNumPlannedSlackers;
+	if(GetNumDefaultSpecialists() > iTargetDefaultSpecialists)
+	{
+		ChangeNumDefaultSpecialists(iTargetDefaultSpecialists - GetNumDefaultSpecialists());
+	}
+
+	// Additions
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
+	{
+		if(!abPlotPlanned[iPlotLoop] || IsWorkingPlot(apPlots[iPlotLoop]))
+		{
+			continue;
+		}
+
+		SetWorkingPlot(apPlots[iPlotLoop], true);
+	}
+
+	for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+	{
+		if(iSpecialistLoop == (int) eDefaultSpecialist)
+		{
+			continue;
+		}
+
+		const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+		const int iTarget = aiForcedSpecialists[iSpecialistLoop] + aiSpecialistPlanned[iSpecialistLoop];
+		for(int iToAdd = iTarget - GetSpecialistCount(eSpecialist); iToAdd > 0; iToAdd--)
+		{
+			DoAddSpecialist(eSpecialist, /*bForced*/ false);
+		}
+	}
+
+	if(GetNumDefaultSpecialists() < iTargetDefaultSpecialists)
+	{
+		ChangeNumDefaultSpecialists(iTargetDefaultSpecialists - GetNumDefaultSpecialists());
+	}
+
+	CvAssertMsg(GetNumUnassignedCitizens() == 0, "Planned reallocation left citizens without a job");
+
+	// Release builds drop the assert above, so the same check is repeated behind a switch: a plan
+	// that cannot be applied leaves citizens unassigned, which silently loses yields.
+	if(MOD_SP_CITIZEN_REALLOC_AUDIT && GetNumUnassignedCitizens() != 0)
+	{
+		CUSTOMLOG("Planned citizen reallocation left %d unassigned citizens in city %d (player %d)",
+			GetNumUnassignedCitizens(), pCity->GetID(), GetOwner());
+	}
+
+	// do a single update, but treat player happiness as constant
+	m_pCity->UpdateAllNonPlotYields();
+
+	// Planned reallocation moved citizens and specialists around, so the cached per-turn
+	// yield averages are stale
+	pCity->GetCityStrategyAI()->InvalidateYieldAverages();
 }
 
 
@@ -1710,6 +2279,9 @@ void CvCityCitizens::SetWorkingPlot(CvPlot* pPlot, bool bNewValue, bool bUseUnas
 #endif
 	{
 		m_pabWorkingPlot[iIndex] = bNewValue;
+
+		// The worked plot set changed, so the cached per-turn yield averages are stale
+		GetCity()->GetCityStrategyAI()->InvalidateYieldAverages();
 
 		// Don't look at the center Plot of a City, because we always work it for free
 		if(iIndex != CITY_HOME_PLOT)
@@ -2037,6 +2609,9 @@ void CvCityCitizens::DoDemoteWorstForcedWorkingPlot()
 
 	CvPlot* pLoopPlot;
 
+	// Every forced Plot is valued against the same surplus food
+	const int iExcessFoodTimes100 = m_pCity->getYieldRateTimes100(YIELD_FOOD, false) - (m_pCity->foodConsumption() * 100);
+
 	// Look at all workable Plots
 #if defined(MOD_GLOBAL_CITY_WORKING)
 	for(int iPlotLoop = 0; iPlotLoop < GetCity()->GetNumWorkablePlots(); iPlotLoop++)
@@ -2052,7 +2627,7 @@ void CvCityCitizens::DoDemoteWorstForcedWorkingPlot()
 			{
 				if(IsForcedWorkingPlot(pLoopPlot))
 				{
-					iValue = GetPlotValue(pLoopPlot, false);
+					iValue = GetPlotValue(pLoopPlot, false, iExcessFoodTimes100);
 
 					// First, or worst yet?
 					if(iBestPlotValue == -1 || iValue < iBestPlotValue)
@@ -2130,8 +2705,9 @@ bool CvCityCitizens::IsCanWork(CvPlot* pPlot) const
 	return true;
 }
 
-// Is there a naval blockade on this water tile?
-bool CvCityCitizens::IsPlotBlockaded(CvPlot* pPlot) const
+// Is there a naval blockade on this water tile? This is the uncached 5x5 neighbourhood
+// rule; IsPlotBlockaded() is the cached view of it and the only thing callers should use.
+bool CvCityCitizens::ComputePlotBlockaded(CvPlot* pPlot) const
 {
 	// See if there are any enemy boats near us that are blockading this plot
 	int iBlockadeDistance = /*2*/ GC.getNAVAL_PLOT_BLOCKADE_RANGE();
@@ -2207,33 +2783,54 @@ bool CvCityCitizens::IsPlotBlockaded(CvPlot* pPlot) const
 	return false;
 }
 
-// Is there a naval blockade on any of this city's water tiles?
-bool CvCityCitizens::IsAnyPlotBlockaded() const
+// Is there a naval blockade on this water tile?
+bool CvCityCitizens::IsPlotBlockaded(CvPlot* pPlot) const
 {
-	CvPlot* pLoopPlot;
+	if(m_bBlockadesDirty)
+	{
+		RefreshBlockades();
+	}
 
-	// Look at all workable Plots
+	return std::find(m_vBlockadedPlots.begin(), m_vBlockadedPlots.end(), pPlot->GetPlotIndex()) != m_vBlockadedPlots.end();
+}
+
+// Rebuild the cached list of blockaded workable plots
+void CvCityCitizens::RefreshBlockades(bool bForce) const
+{
+	if(!bForce && !m_bBlockadesDirty)
+	{
+		return;
+	}
+
+	m_vBlockadedPlots.clear();
+
 #if defined(MOD_GLOBAL_CITY_WORKING)
 	for(int iPlotLoop = 0; iPlotLoop < m_pCity->GetNumWorkablePlots(); iPlotLoop++)
 #else
 	for(int iPlotLoop = 0; iPlotLoop < NUM_CITY_PLOTS; iPlotLoop++)
 #endif
 	{
-		if(iPlotLoop != CITY_HOME_PLOT)
-		{
-			pLoopPlot = GetCityPlotFromIndex(iPlotLoop);
+		CvPlot* pLoopPlot = GetCityPlotFromIndex(iPlotLoop);
 
-			if(pLoopPlot != NULL)
-			{
-				if(IsPlotBlockaded(pLoopPlot))
-				{
-					return true;
-				}
-			}
+		// The city plot itself is land, so the water-only blockade rule never hits it
+		if(pLoopPlot != NULL && ComputePlotBlockaded(pLoopPlot))
+		{
+			m_vBlockadedPlots.push_back(pLoopPlot->GetPlotIndex());
 		}
 	}
 
-	return false;
+	m_bBlockadesDirty = false;
+}
+
+// Is there a naval blockade on any of this city's water tiles?
+bool CvCityCitizens::IsAnyPlotBlockaded() const
+{
+	if(m_bBlockadesDirty)
+	{
+		RefreshBlockades();
+	}
+
+	return !m_vBlockadedPlots.empty();
 }
 
 /// If we're working this plot make sure we're allowed, and if we're not then correct the situation
@@ -2255,6 +2852,8 @@ void CvCityCitizens::DoVerifyWorkingPlot(CvPlot* pPlot)
 /// Check all Plots by this City to see if we can actually be working them (if we are)
 void CvCityCitizens::DoVerifyWorkingPlots()
 {
+	RefreshBlockades();
+
 	int iI;
 	CvPlot* pPlot;
 
@@ -2518,18 +3117,12 @@ int CvCityCitizens::GetNumSpecialistsInBuildings(SpecialistTypes eSpecialist)
 {
 	int iNumSpecialists = 0;
 
-	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
+	const std::vector<BuildingTypes>& aOwnedBuildings = GetCity()->GetCityBuildings()->GetOwnedBuildings();
+	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
 	{
-		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuildingLoop);
+		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
 
 		if(m_aiNumSpecialistsInBuilding[eBuilding] <= 0)
-		{
-			continue;
-		}
-
-		// A building the City no longer owns holds nobody; skipping it keeps the total here
-		// from running ahead of the city-wide count of this type.
-		if(GetCity()->GetCityBuildings()->GetNumBuilding(eBuilding) <= 0)
 		{
 			continue;
 		}
@@ -2556,14 +3149,10 @@ BuildingTypes CvCityCitizens::GetSpecialistRemovalBuilding(SpecialistTypes eSpec
 	BuildingTypes eBestBuilding = NO_BUILDING;
 	int iMostSpecialists = 0;
 
-	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
+	const std::vector<BuildingTypes>& aOwnedBuildings = GetCity()->GetCityBuildings()->GetOwnedBuildings();
+	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
 	{
-		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuildingLoop);
-
-		if(GetCity()->GetCityBuildings()->GetNumBuilding(eBuilding) <= 0)
-		{
-			continue;
-		}
+		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
 
 		if(m_aiNumSpecialistsInBuilding[eBuilding] <= iMostSpecialists)
 		{
@@ -2592,14 +3181,10 @@ BuildingTypes CvCityCitizens::GetSpecialistProviderBuilding(SpecialistTypes eSpe
 	BuildingTypes eBestBuilding = NO_BUILDING;
 	int iBestFreeSlots = 0;
 
-	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
+	const std::vector<BuildingTypes>& aOwnedBuildings = GetCity()->GetCityBuildings()->GetOwnedBuildings();
+	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
 	{
-		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuildingLoop);
-
-		if(GetCity()->GetCityBuildings()->GetNumBuilding(eBuilding) <= 0)
-		{
-			continue;
-		}
+		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
 
 		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
 		if(pkBuildingInfo == NULL || (SpecialistTypes) pkBuildingInfo->GetSpecialistType() != eSpecialist)
@@ -2607,7 +3192,19 @@ BuildingTypes CvCityCitizens::GetSpecialistProviderBuilding(SpecialistTypes eSpe
 			continue;
 		}
 
-		const int iFreeSlots = pkBuildingInfo->GetSpecialistCount() - m_aiNumSpecialistsInBuilding[eBuilding];
+		const int iNumAssigned = m_aiNumSpecialistsInBuilding[eBuilding];
+
+		// The building only supplies the seat: both searches hand the citizen to the building with
+		// the most free slots, so the limits below are the same either way. They mirror the two
+		// checks DoAddSpecialistInternal() makes, so a building that cannot take the citizen is not
+		// offered in the first place.
+		if(iNumAssigned >= pkBuildingInfo->GetSpecialistCount() ||
+		        iNumAssigned >= GC.getMAX_SPECIALISTS_FROM_BUILDING())
+		{
+			continue;
+		}
+
+		const int iFreeSlots = pkBuildingInfo->GetSpecialistCount() - iNumAssigned;
 		if(iFreeSlots > iBestFreeSlots)
 		{
 			iBestFreeSlots = iFreeSlots;

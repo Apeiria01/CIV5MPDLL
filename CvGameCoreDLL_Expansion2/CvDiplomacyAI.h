@@ -620,6 +620,8 @@ public:
 	void DoOpenBordersExchange(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoOpenBordersOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoResearchAgreementOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
+	void DoTradeAgreementOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
+	void DoNonAggressionPactOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoRenewExpiredDeal(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	//void DoResearchAgreementPlan(PlayerTypes ePlayer, DiploStatementTypes &eStatement);
 
@@ -750,8 +752,11 @@ public:
 
 	// Working With Player
 	bool IsDoFAcceptable(PlayerTypes ePlayer);
+	bool IsResearchAgreementQuestWithPlayer(PlayerTypes ePlayer);
+	//! Drops the per-turn cache of "this player holds a research-agreement quest against X".
+	void InvalidateResearchAgreementQuestCache();
 	bool IsTooEarlyForDoF(PlayerTypes ePlayer);
-	bool IsDoFMessageTooSoon(PlayerTypes ePlayer) const;
+	bool IsDoFMessageTooSoon(PlayerTypes ePlayer);
 
 	bool IsDoFEverAsked(PlayerTypes ePlayer) const;
 
@@ -1111,12 +1116,17 @@ public:
 	int GetAidPointAnnexReserve(PlayerTypes eMinor);
 	int GetAidPointReservedForMinor(PlayerTypes eMinor);
 	UnitTypes GetAidPointGreatPersonChoice();
-	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor);
+	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTypes eMinor);
 	void DoAidPointGreatPersonSpend(PlayerTypes eMajor, bool* pabPoolUsed);
 	void DoAidPointRerollSpend(PlayerTypes eMajor, bool* pabPoolUsed);
 	void DoAidPointGiftUnitSpend(PlayerTypes eMajor, bool* pabPoolUsed);
 	void DoAidPointBullySpend(PlayerTypes eMajor, bool* pabPoolUsed);
 	void DoAidPointCongressSpend(PlayerTypes eMajor, bool* pabPoolUsed);
+	//! Picks a hostile rival and a city-state pool, then buys a denouncement. Called from the
+	//! per-turn aid-point budget, not the moment this player denounces someone.
+	void DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUsed = NULL);
+	void DoAidPointPermanentVoteSpend(PlayerTypes eMajor, bool* pabPoolUsed);
+	void DoAidPointEmergencyProposalSpend(PlayerTypes eMajor, bool* pabPoolUsed);
 #endif
 
 	bool IsPlayerValid(PlayerTypes eOtherPlayer, bool bMyTeamIsValid = false);
@@ -1493,10 +1503,16 @@ private:
 	// Quest AI runtime state (not serialized)
 	int m_iLastCityStateQuestTurn;
 	BuildingTypes m_eCityStateQuestBuildingTarget;
+	int m_iResearchAgreementQuestCacheTurn;
+	bool m_abResearchAgreementQuestTarget[MAX_MAJOR_CIVS];
 
 	// Economic Aid point AI runtime state (not serialized)
 	int m_iLastCityStateAidPointTurn;
 	int m_aiAidPointBullyTurn[MAX_CIV_PLAYERS];
+
+	// Last turn a city-state denounce was bought for this target; serialized since DLL version
+	// 168 so the throttle survives a reload (older saves start with -1 = no throttle).
+	short m_aiAidPointDenounceTurn[MAX_MAJOR_CIVS];
 
 	char* m_paeWarFace;
 	char* m_paeWarState;

@@ -1,0 +1,3 @@
+# review.tsv: LOCAL ONLY (D202). Symbols the matcher did not carry with high or medium confidence,
+# with the candidate if any. Answer each in hand-review.tsv (name<TAB>va<TAB>research reference).
+name	kind	anchor_va	candidate_va	method	votes	confidence

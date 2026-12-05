@@ -21,6 +21,21 @@ extern "C" ICvGameContext1* DllGetGameContext()
 	return CvDllGameContext::GetSingleton();
 }
 
+#if defined(SP_OUT_OF_PROCESS)
+// The 64-bit host (server.exe) reads this number after it loads the DLL and refuses a DLL with
+// another one (CvOutOfProcessInterface.h says when it is raised). Exported here rather than in
+// CvGameCoreDLL.def, which the 32-bit build shares.
+#include "CvOutOfProcessInterface.h"
+
+#if defined(SP64_RENDER_EVENTS)
+#include "VP64RenderEvents.inl"
+#endif
+extern "C" __declspec(dllexport) unsigned int DllGetOutOfProcessInterfaceVersion()
+{
+	return VP_OUT_OF_PROCESS_INTERFACE_VERSION;
+}
+#endif
+
 
 typedef bool(__thiscall *SetRichPresence_t)(void* ThisPointer, const char* Key, const char* Value);
 typedef const char* (__thiscall *GetPersonaName_t)(void* ThisPointer, const char *);
@@ -31,6 +46,13 @@ extern "C" {
     void __cdecl __std_terminate() { abort(); }
 }
 void __cdecl operator delete(void* ptr, unsigned int) throw() { ::operator delete(ptr); }
+#if defined(VP32_CLANG)
+// clang-cl emits sized array deallocation; the VS2008 CRT has no such overload.
+void __cdecl operator delete[](void* ptr, unsigned int) throw() { ::operator delete[](ptr); }
+// StackWalker's _MSC_VER >= 1900 branch asks the VS2015+ CRT for the current exception context; the VS2008 CRT
+// has no such export, and StackWalker already copes with NULL (it falls back to the EXE's exception record).
+extern "C" void** __cdecl __current_exception_context() { return nullptr; }
+#endif
 
 //------------------------------------------------------------------------------
 BOOL APIENTRY DllMain(HANDLE hModule,

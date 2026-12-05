@@ -39,9 +39,9 @@ void VoteSelectionData::read(FDataStream& kStream)
 
 	kStream >> iId;
 	kStream >> eVoteSource;
-	size_t iSize;
+	unsigned int iSize;   // Custom (x64): the save format has a 32-bit count
 	kStream >> iSize;
-	size_t i = 0;
+	unsigned int i = 0;
 	for(i = 0; i < iSize; ++i)
 	{
 		VoteSelectionSubData kData;
@@ -68,7 +68,7 @@ void VoteSelectionData::write(FDataStream& kStream) const
 
 	kStream << iId;
 	kStream << eVoteSource;
-	kStream << aVoteOptions.size();
+	kStream << static_cast<unsigned int>(aVoteOptions.size());
 	for(std::vector<VoteSelectionSubData>::const_iterator it = aVoteOptions.begin(); it != aVoteOptions.end(); ++it)
 	{
 		kStream << (*it).eVote;

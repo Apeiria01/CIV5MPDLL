@@ -314,6 +314,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(IsHasBuilding);
 #if defined(MOD_API_LUA_EXTENSIONS)
 	Method(GetNumBuildingClass);
+	Method(GetNumBuildingClassActive);
 	Method(IsHasBuildingClass);
 	Method(SetNumRealBuildingClass);
 #endif
@@ -2447,6 +2448,21 @@ int CvLuaCity::lGetNumBuildingClass(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//int getNumBuildingClassActive(BuildingClassTypes eBuildingClassType);
+int CvLuaCity::lGetNumBuildingClassActive(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const BuildingClassTypes eBuildingClassType = (BuildingClassTypes)lua_tointeger(L, 2);
+	if (eBuildingClassType == NO_BUILDINGCLASS)
+	{
+		lua_pushinteger(L, 0);
+		return 1;
+	}
+	lua_pushinteger(L, pkCity->GetNumBuildingClassActive(eBuildingClassType));
+
+	return 1;
+}
+//------------------------------------------------------------------------------
 //bool isHasBuildingClass(BuildingClassTypes eBuildingClassType);
 int CvLuaCity::lIsHasBuildingClass(lua_State* L)
 {
@@ -2766,10 +2782,12 @@ int CvLuaCity::lChangePopulation(lua_State* L)
 }
 
 //------------------------------------------------------------------------------
-//int getRealPopulation();
+//long long getRealPopulation();
 int CvLuaCity::lGetRealPopulation(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvCity::getRealPopulation);
+	// as a Lua number (a double, exact to 2^53): lua_pushinteger would cut it to 32 bits
+	lua_pushnumber(L, static_cast<lua_Number>(GetInstance(L)->getRealPopulation()));
+	return 1;
 }
 //------------------------------------------------------------------------------
 //int getHighestPopulation();
@@ -5179,7 +5197,7 @@ int CvLuaCity::lHasDiplomat(lua_State* L)
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
 	const PlayerTypes iPlayer = toValue<PlayerTypes>(L, 2);
-	if(iPlayer != NO_PLAYER && pkCity->isCapital())
+	if(iPlayer != NO_PLAYER && iPlayer < MAX_MAJOR_CIVS && pkCity->isCapital())   // Custom (x64): the array stops at MAX_MAJOR_CIVS
 	{
 		int iSpyIndex = pkCity->GetCityEspionage()->m_aiSpyAssignment[iPlayer];
 		bResult = (iSpyIndex != -1 && GET_PLAYER(iPlayer).GetEspionage()->IsDiplomat(iSpyIndex));
@@ -5193,7 +5211,7 @@ int CvLuaCity::lHasSpy(lua_State* L)
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
 	const PlayerTypes iPlayer = toValue<PlayerTypes>(L, 2);
-	if(iPlayer != NO_PLAYER)
+	if(iPlayer != NO_PLAYER && iPlayer < MAX_MAJOR_CIVS)   // Custom (x64): the array stops at MAX_MAJOR_CIVS
 	{
 		int iSpyIndex = pkCity->GetCityEspionage()->m_aiSpyAssignment[iPlayer];
 		bResult = (iSpyIndex != -1 && !GET_PLAYER(iPlayer).GetEspionage()->IsDiplomat(iSpyIndex));
@@ -5206,7 +5224,9 @@ int CvLuaCity::lHasCounterSpy(lua_State* L)
 {
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
-	bResult = (pkCity->GetCityEspionage()->m_aiSpyAssignment[pkCity->getOwner()] != -1);
+	const PlayerTypes eCounterOwner = pkCity->getOwner();   // Custom (x64): city-states are past the array
+	bResult = (eCounterOwner >= 0 && eCounterOwner < MAX_MAJOR_CIVS &&
+	           pkCity->GetCityEspionage()->m_aiSpyAssignment[eCounterOwner] != -1);
 	lua_pushboolean(L, bResult);
 	return 1;
 }
@@ -5214,7 +5234,9 @@ int CvLuaCity::lHasCounterSpy(lua_State* L)
 int CvLuaCity::lGetCounterSpy(lua_State* L)
 {
 	CvCity* pkCity = GetInstance(L);
-	lua_pushinteger(L, pkCity->GetCityEspionage()->m_aiSpyAssignment[pkCity->getOwner()]);
+	const PlayerTypes eCounterOwner = pkCity->getOwner();   // Custom (x64): city-states are past the array
+	lua_pushinteger(L, (eCounterOwner >= 0 && eCounterOwner < MAX_MAJOR_CIVS)
+	                     ? pkCity->GetCityEspionage()->m_aiSpyAssignment[eCounterOwner] : -1);
 	return 1;
 }
 #endif

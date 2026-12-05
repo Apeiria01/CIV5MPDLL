@@ -32,6 +32,9 @@ extern "C" unsigned int _ftoui3(const float x) {
 	return (unsigned int)_mm_cvt_ss2si(_mm_set_ss(x));
 }
 static const unsigned long long _Int32ToUInt32[] = { 0ULL, 0x41F0000000000000ULL };
+#if defined(_M_X64)
+extern "C" double __cdecl _ltod3(const __int64 x) { return (double)x; }
+#else
 extern "C"  __declspec(naked) double _cdecl _ltod3(const __int64 x) {
 	__asm
 	{
@@ -46,6 +49,7 @@ extern "C"  __declspec(naked) double _cdecl _ltod3(const __int64 x) {
 		retn
 	}
 }
+#endif
 
 /// This function will return the CvPlot associated with the Index (0 to 36) of a City at iX,iY.  The lower the Index the closer the Plot is to the City (roughly)
 CvPlot* plotCity(int iX, int iY, int iIndex)

@@ -158,11 +158,12 @@ public:
 	////////////////////////////////////////////////////////////////////////
 	explicit FFastList() : BASE_TYPE() {};
 	explicit FFastList( unsigned int uiCapacity ) : BASE_TYPE(uiCapacity) {};
-	explicit TYPE( const TYPE& rhs ) : BASE_TYPE( rhs ) {};
+	explicit FFastList( const TYPE& rhs ) : BASE_TYPE( rhs ) {};
 
 	//Copy operator
-	const TYPE& operator = ( const TYPE& rhs ){  
-		return BASE_TYPE::operator= ( rhs );  
+	const TYPE& operator=(const TYPE& rhs) { 
+		BASE_TYPE::operator=(rhs);
+		return *this;
 	};
 
 	////////////////////////////////////////////////////////////////////////
@@ -284,17 +285,17 @@ public:
 	// Base iterator class which defined all iterator-ness except whether
 	// access is const or non-const.
 	////////////////////////////////////////////////////////////////////////
-	template< class TAIL >
+	template< class IT_TAIL >
 	class base_iterator : 
 		public std::iterator<std::bidirectional_iterator_tag, MultiListNodePolicy<T> >, 
-		public TAIL
+		public IT_TAIL
 	{
 	public:
-		explicit base_iterator() : m_uiCurrPos( ANCHOR_NODE_INDEX ), TAIL(NULL) {};
+		explicit base_iterator() : m_uiCurrPos( ANCHOR_NODE_INDEX ), IT_TAIL(NULL) {};
 		explicit base_iterator( unsigned int uiPos, TYPE* pVec )
-			: m_uiCurrPos( uiPos ), TAIL( pVec ) {};
+			: m_uiCurrPos( uiPos ), IT_TAIL( pVec ) {};
 		explicit base_iterator( unsigned int uiPos, const TYPE* pVec )
-			: m_uiCurrPos( uiPos ), TAIL( pVec ) {};
+			: m_uiCurrPos( uiPos ), IT_TAIL( pVec ) {};
 
 		~base_iterator(){};
 
@@ -361,7 +362,7 @@ public:
 
 	protected:
 		unsigned int m_uiCurrPos;
-		friend class TYPE;
+		friend TYPE;
 	};
 
 	////////////////////////////////////////////////////////////////////////
@@ -474,7 +475,8 @@ public:
 		unsigned int uiOldFirst = m_uiFirst;
 		m_uiFirst = uiNewIndex;
 		m_uiSize++;
-		if( m_uiLast == ANCHOR_NODE_INDEX ) m_uiLast = m_uiFirst;
+		if( m_uiLast == ANCHOR_NODE_INDEX )
+			m_uiLast = m_uiFirst;
 		InsertBefore( m_uiFirst, uiOldFirst );
 	};
 
@@ -491,7 +493,8 @@ public:
 		unsigned int uiOldLast = m_uiLast;
 		m_uiLast = uiNewIndex;
 		m_uiSize++;
-		if( m_uiFirst == ANCHOR_NODE_INDEX ) m_uiFirst = m_uiLast;
+		if( m_uiFirst == ANCHOR_NODE_INDEX )
+			m_uiFirst = m_uiLast;
 		InsertAfter(m_uiLast, uiOldLast);
 	};
 
@@ -540,7 +543,7 @@ public:
 		return iterator( index, this );
 	};
 	const_iterator get_iterator_const( unsigned int index ) const{ 
-		assert( get_allocator().is_element_valid( index ) )
+		assert( get_allocator().is_element_valid( index ) );
 			return const_iterator( index, this );
 	};
 
@@ -667,8 +670,10 @@ protected:
 			T& kEnd = get_allocator()[uiEnd];
 			unsigned int uiNext = kEnd.LIST_GetNext();
 			unsigned int uiPrev = kEnd.LIST_GetPrev();
-			if( uiNext != ANCHOR_NODE_INDEX ) get_allocator()[uiNext].LIST_SetPrev( uiPrev );
-			if( uiPrev != ANCHOR_NODE_INDEX ) get_allocator()[uiPrev].LIST_SetNext( uiNext );
+			if( uiNext != ANCHOR_NODE_INDEX )
+				get_allocator()[uiNext].LIST_SetPrev( uiPrev );
+			if( uiPrev != ANCHOR_NODE_INDEX )
+				get_allocator()[uiPrev].LIST_SetNext( uiNext );
 			kEnd.LIST_SetDeleted(true);
 			get_allocator().FreeIfDeleted(uiEnd);
 
@@ -695,9 +700,12 @@ protected:
 	FCustomList_Tail_Member( const TYPE& rhs ) : m_kAllocator( rhs.m_kAllocator ) {};
 	~FCustomList_Tail_Member(){ m_kAllocator.clear(); };
 
-	const TYPE& operator = ( const TYPE& rhs ){
-		m_kAllocator = rhs.m_kAllocator;
-	};
+	const TYPE& operator=(const TYPE& rhs) {
+		if (this != &rhs) {  // Check for self-assignment
+			m_kAllocator = rhs.m_kAllocator;
+		}
+		return *this;  // Return a reference to the current object
+	}
 
 	T_ALLOCATOR m_kAllocator;
 
@@ -722,9 +730,12 @@ public:
 	FCustomList( const TYPE& rhs )
 		: CORE( rhs ) {};
 
-	const TYPE& operator=( const TYPE& rhs ){
-		CORE = rhs;
-	};
+	const TYPE& operator=(const TYPE& rhs) {
+		if (this != &rhs) {  // Check for self-assignment
+			CORE::operator=(rhs);  // Call the base class's assignment operator
+		}
+		return *this;  // Return a reference to the current object
+	}
 };
 
 ////////////////////////////////////////////////////////////////////////
@@ -766,9 +777,12 @@ public:
 	FCustomList( T_ALLOCATOR* pAlloc ) : CORE( pAlloc ) {};
 	FCustomList( const TYPE& rhs ) : CORE( rhs ) {};
 
-	const TYPE& operator=( const TYPE& rhs ){
-		CORE = rhs;
-	};
+	const TYPE& operator=(const TYPE& rhs) {
+		if (this != &rhs) {  // Check for self-assignment
+			CORE::operator=(rhs);  // Call the base class's assignment operator
+		}
+		return *this;  // Return a reference to the current object
+	}
 };
 
 
@@ -880,11 +894,13 @@ public:
 	~FMultiList(){};
 
 	//Copy operator
-	const TYPE& operator = ( const TYPE& rhs )
-	{
-		m_pAlloc = rhs.m_pAlloc;
-		m_kVector = rhs.m_kVector;
-	};
+	const TYPE& operator=(const TYPE& rhs) {
+		if (this != &rhs) {  // Check for self-assignment
+			m_pAlloc = rhs.m_pAlloc;
+			m_kVector = rhs.m_kVector;
+		}
+		return *this;  // Return a reference to the current object
+	}
 
 	////////////////////////////////////////////////////////////////////////
 	// Methods to insert/remove elements from the list
@@ -1131,7 +1147,7 @@ protected:
 		unsigned int m_uiCurrList;
 		unsigned int m_uiCurrPos;
 		const TYPE* m_pFastList;
-		friend class TYPE;
+		friend TYPE;
 	};
 
 public:
@@ -1268,7 +1284,8 @@ public:
 		unsigned int uiOldFirst = kLD.uiFirst;
 		kLD.uiFirst = uiNewIndex;
 		kLD.uiSize++;
-		if( kLD.uiLast == ANCHOR_NODE_INDEX ) kLD.uiLast = kLD.uiFirst;
+		if( kLD.uiLast == ANCHOR_NODE_INDEX )
+			kLD.uiLast = kLD.uiFirst;
 		InsertBefore(kLD.uiFirst, uiOldFirst);
 	};
 
@@ -1286,7 +1303,8 @@ public:
 		unsigned int uiOldLast = kLD.uiLast;
 		kLD.uiLast = uiNewIndex;
 		kLD.uiSize++;
-		if( kLD.uiFirst == ANCHOR_NODE_INDEX ) kLD.uiFirst = kLD.uiLast;
+		if( kLD.uiFirst == ANCHOR_NODE_INDEX )
+			kLD.uiFirst = kLD.uiLast;
 		InsertAfter(kLD.uiLast, uiOldLast);
 	};
 
@@ -1379,7 +1397,7 @@ public:
 		return iterator(index, this, uiList);
 	};
     const_iterator get_iterator_const(unsigned int index, unsigned int uiList) const{ 
-		assert( m_pVec->is_element_valid( index ) )
+		assert( m_pVec->is_element_valid( index ) );
 		return const_iterator(index, this, uiList);
 	};
     
@@ -1510,8 +1528,10 @@ protected:
 			T& kEnd = (*m_pVec)[uiEnd];
 			unsigned int uiNext = kEnd.LIST_GetNext();
 			unsigned int uiPrev = kEnd.LIST_GetPrev();
-			if( uiNext != ANCHOR_NODE_INDEX ) (*m_pVec)[uiNext].LIST_SetPrev( uiPrev );
-			if( uiPrev != ANCHOR_NODE_INDEX ) (*m_pVec)[uiPrev].LIST_SetNext( uiNext );
+			if( uiNext != ANCHOR_NODE_INDEX )
+				(*m_pVec)[uiNext].LIST_SetPrev( uiPrev );
+			if( uiPrev != ANCHOR_NODE_INDEX )
+				(*m_pVec)[uiPrev].LIST_SetNext( uiNext );
 			kEnd.LIST_SetDeleted(true);
 			m_pVec->FreeIfDeleted(uiEnd);
 

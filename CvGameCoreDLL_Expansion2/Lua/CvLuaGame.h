@@ -36,6 +36,7 @@ public:
 protected:
 
 	static int lCanHandleAction(lua_State* L);
+	static int lCanHandleActions(lua_State* L);
 	static int lHandleAction(lua_State* L);
 #ifdef MOD_API_MP_PLOT_SIGNAL
 	static int lHandleMultiplayerTeamSignal(lua_State* L);
@@ -292,13 +293,27 @@ protected:
 	static int lDoSetNextGreatPersonChoiceFromMajor(lua_State* L);
 	static int lDoSetPendingGiftUnitFromMajor(lua_State* L);
 	static int lDoHastenCongressWithAidPointsFromMajor(lua_State* L);
+	static int lDoMinorCivDenounceWithAidPoints(lua_State* L);
+	static int lCanMinorCivDenounceWithAidPoints(lua_State* L);
+	static int lCanBuyPermanentVoteWithAidPoints(lua_State* L);
+	static int lDoMinorCivPeaceWithAidPoints(lua_State* L);
+	static int lDoBuyPermanentVoteWithAidPoints(lua_State* L);
+	static int lDoRequestEmergencyProposalWithAidPoints(lua_State* L);
+	static int lGetAidPointCostDenounce(lua_State* L);
+	static int lGetAidPointCostPeace(lua_State* L);
+	static int lGetAidPointCostPermanentVote(lua_State* L);
+	static int lGetAidPointCostEmergencyProposal(lua_State* L);
+	static int lCanRequestEmergencyProposal(lua_State* L);
+	static int lHasAidPointPermanentVote(lua_State* L);
 	static int lGetAidPointCostRerollQuests(lua_State* L);
+	static int lGetAidPointActions(lua_State* L);
 	static int lGetAidPointCostNextGreatPerson(lua_State* L);
 	static int lGetAidPointCostPendingGiftUnit(lua_State* L);
 	static int lGetAidPointCostHastenCongress(lua_State* L);
 	static int lGetAidPointHastenCongressTurns(lua_State* L);
 	static int lGetAidPointCostAnnexCityState(lua_State* L);
 	static int lGetBullyTreasurySharePercent(lua_State* L);
+	static int lGetTradeAgreementRouteGoldPercent(lua_State* L);
 	static int lGetBullyGoldAidPointCost(lua_State* L);
 	static int lGetMinorGiftUnitChoices(lua_State* L);
 	static int lGetCityStateFaithBeliefPurchaseCost(lua_State* L);

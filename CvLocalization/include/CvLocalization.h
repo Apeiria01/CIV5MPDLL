@@ -485,6 +485,12 @@ namespace Localization
 // << operator helpers.
 std::ostream& operator << (std::ostream& out, Localization::String& s);
 //------------------------------------------------------------------------------
+inline Localization::String& operator << (Localization::String& s, long val)
+{
+	s.PushArgument(static_cast<int>(val));
+	return s;
+}
+
 template<typename T>
 Localization::String& operator << (Localization::String& s, const T& val)
 {

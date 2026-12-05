@@ -94,6 +94,8 @@ enum MinorCivQuestTypes
 	MINOR_CIV_QUEST_CONTEST_CITIES_FOUNDED,
 	MINOR_CIV_QUEST_CONTEST_CITIES_CAPTURED,
 
+	MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY,
+
 	NUM_MINOR_CIV_QUEST_TYPES,
 };
 FDataStream& operator<<(FDataStream&, const MinorCivQuestTypes&);
@@ -161,7 +163,9 @@ public:
 	void SetHandled(bool bValue);
 
 	// Starting and finishing
-	void DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget = NO_PLAYER);
+	//! Initialises the quest's target data and sends the start notification. Returns false when the
+	//! target cannot be resolved any more (the caller must not keep the quest in that case).
+	bool DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget = NO_PLAYER);
 	void DoStartQuestUsingExistingData(CvMinorCivQuest* pExistingQuest);
 	bool DoFinishQuest();
 	bool DoCancelQuest();
@@ -207,6 +211,9 @@ enum EconomicAidTerminationReason
 	ECON_AID_TERM_WAR,           // player declared war on the city-state: settled as mid-round quit (ally -20 + locked)
 	ECON_AID_TERM_ALLY_PACT,     // city-state joined via ally pact: terminate without penalty, can rejoin this round after peace
 };
+
+// Number of cities a city-state spread-building quest asks the player to build the building in
+#define MINOR_CIV_QUEST_SPREAD_BUILDING_CITIES 3
 
 class CvMinorCivAI
 {
@@ -342,6 +349,7 @@ public:
 
 	// SP extended quests: drop a single active quest of the given type from the player's list
 	void CancelQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType);
+	void CancelBannedBuildingQuests();
 
 	int GetNumDisplayedQuestsForPlayer(PlayerTypes ePlayer);
 	bool IsDisplayedQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType);
@@ -379,12 +387,16 @@ public:
 	UnitTypes GetBestGreatPersonForQuest(PlayerTypes ePlayer);
 	TechTypes GetBestTechForQuest(PlayerTypes ePlayer);
 	BuildingTypes GetBestNationalWonderForQuest(PlayerTypes ePlayer);
-	BuildingTypes GetBestBuildingForQuest(PlayerTypes ePlayer);
+	BuildingTypes GetBestBuildingForQuest(PlayerTypes ePlayer, int iTargetCities = MINOR_CIV_QUEST_SPREAD_BUILDING_CITIES);
 	PlayerTypes GetBestCityStateToFind(PlayerTypes ePlayer);
 	PlayerTypes GetBestTradeRouteTargetForQuest(PlayerTypes ePlayer);
 	PlayerTypes GetBestWarTargetForQuest(PlayerTypes ePlayer);
 	PlayerTypes GetBestOriginalCapitalTargetForQuest(PlayerTypes ePlayer);
 	PlayerTypes GetBestResearchAgreementTargetForQuest(PlayerTypes ePlayer);
+	bool CanPairForResearchAgreementQuest(PlayerTypes ePlayer, PlayerTypes eOther);
+	bool HasResearchAgreementTargetForQuest(PlayerTypes ePlayer);
+	CvCity* GetBestTradeRouteToCityTargetForQuest(PlayerTypes ePlayer);
+	bool HasTradeRouteToCityTargetForQuest(PlayerTypes ePlayer);
 	PlayerTypes GetBestCityStateTarget(PlayerTypes eForPlayer);
 	PlayerTypes GetMostRecentBullyForQuest() const;
 	bool IsWantsMinorDead(PlayerTypes eMinor);
@@ -604,6 +616,10 @@ public:
 
 	int CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, CvString* sTooltipSink = NULL);
 
+	// Inputs of CalculateBullyMetric that are cached across calls
+	const std::vector<int>& GetBullyScanPlots(int iAnchorPlot);
+	const std::vector<int>& GetBullyGlobalMilitaryScore();
+
 	int GetBullyInfluenceLoss(PlayerTypes eBullyPlayer, int iOriginalLoss);
 
 	bool CanMajorBullyGold(PlayerTypes ePlayer);
@@ -631,6 +647,9 @@ public:
 	// SP extended quests: turn on which this major last staged a coup against us (-1 = never)
 	int GetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer) const;
 	void SetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer, int iTurn);
+	//! Cooldown of the aid-point denounce action for this (target major, this city-state) pair.
+	void SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn);
+	bool IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const;
 
 	// ****************
 	// *** Election ***
@@ -736,6 +755,13 @@ private:
 	int m_aiNumGoldGifted[MAX_MAJOR_CIVS];
 	int m_aiTurnLastBullied[MAX_MAJOR_CIVS];
 	int m_aiTurnLastRiggedElection[MAX_MAJOR_CIVS]; // SP extended quests: last turn a major staged a coup here
+	// SP: last turn this city-state was paid to denounce a major (indexed by the target major),
+	// used as the cooldown of the aid-point denounce action for that (target, city-state) pair.
+	int m_aiTurnLastAidPointDenounce[MAX_MAJOR_CIVS];
+	// SP extended quests: memoised answer to "can this major reach any city with an international
+	// trade route", valid for m_aiTradeRouteQuestTargetTurn only. Derived state, not serialised.
+	int m_aiTradeRouteQuestTargetTurn[MAX_MAJOR_CIVS];
+	bool m_abTradeRouteQuestTarget[MAX_MAJOR_CIVS];
 	int m_aiTurnLastPledged[MAX_MAJOR_CIVS];
 	int m_aiTurnLastBrokePledge[MAX_MAJOR_CIVS];
 	bool m_abUnitSpawningDisabled[MAX_MAJOR_CIVS];
@@ -766,6 +792,12 @@ private:
 
 	int m_aiMajorScratchPad[MAX_MAJOR_CIVS];
 	bool m_bDisableNotifications;
+
+	// Bully metric caches, derived state only (not serialized)
+	std::vector<int> m_vBullyScanPlots;              // plot indices around the capital, in scan order
+	int m_iBullyScanAnchorPlot;                      // capital plot index m_vBullyScanPlots was built for
+	int m_iBullyRankingsTurn;                        // turn m_vBullyMilitaryScoreByPlayer was built for
+	std::vector<int> m_vBullyMilitaryScoreByPlayer;  // 0..75 global military score by player
 };
 
 

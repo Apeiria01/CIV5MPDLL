@@ -129,15 +129,19 @@ public:
 #if defined(MOD_PROMOTIONS_CROSS_ICE)
 	bool isAdjacentToIce() const;
 #endif
-	bool isCoastalLand(int iMinWaterSize = -1) const;
+	bool isCoastalLand(int iMinWaterSize = -1, bool bUseCachedValue = true) const;
 	bool isCoastalArea(int iMinWaterSize = -1) const;
 	int GetSizeLargestAdjacentWater() const;
 
 	bool isVisibleWorked() const;
 	bool isWithinTeamCityRadius(TeamTypes eTeam, PlayerTypes eIgnorePlayer = NO_PLAYER) const;
 
-	bool isLake() const;
-	bool isFreshWater() const;
+	bool isLake(bool bUseCachedValue = true) const;
+	bool isFreshWater(bool bUseCachedValue = true) const;
+
+	// Cached water flags (lazily rebuilt, never serialized)
+	void invalidateWaterFlags();	// marks this plot and its neighbours for a rebuild
+	void dirtyWaterFlags();			// marks only this plot for a rebuild
 
 	bool isRiverCrossingFlowClockwise(DirectionTypes eDirection) const;
 	bool isRiverSide() const;
@@ -626,7 +630,16 @@ public:
 	bool hasYield() const;
 	void updateYield();
 
+	// Bumped by every plot mutation that can change the plot yields. AI side caches store
+	// the value they were built with so that they can drop stale entries. Not serialized.
+	static unsigned sm_uiYieldStamp;
+	static unsigned GetYieldStamp() { return sm_uiYieldStamp; }
+
 	int getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer) const;
+	// Same as above but with the values that do not depend on eYield already resolved by the
+	// caller (see CvBuilderTaskingAI::UpdateProjectedPlotYields). The improvement has to have
+	// the NO_IMPROVEMENT fallback and the improvement creation replacement applied already.
+	int getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer, CvCity* pOwningCity, bool bIgnoreFeature, bool bIgnoreResource, ImprovementTypes eImprovement, RouteTypes eRoute) const;
 
 	int countNumAirUnits(TeamTypes eTeam) const;
 
@@ -868,6 +881,9 @@ public:
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
 	int CvPlot::ComputeYieldFromOtherAdjacentImprovement(CvImprovementEntry& kImprovement, YieldTypes eYield) const;
 	int CvPlot::ComputeYieldToOtherAdjacentImprovement(CvImprovementEntry& kImprovement, YieldTypes eYield) const;
+	// Same as ComputeYieldToOtherAdjacentImprovement() but fills every yield at once.
+	// Returns 0 (and leaves the array zeroed) when the adjacent yield boost is off.
+	int calcAdjacentImprovementYieldForAllYields(ImprovementTypes eImprovement, int (&aiYieldOut)[NUM_YIELD_TYPES]) const;
 #endif
 	
 #if defined(MOD_ROG_CORE)
@@ -1066,6 +1082,10 @@ protected:
 	bool m_bImprovedByGiftFromMajor:1;
 	bool m_bIsAdjacentToLand:1;				// Cached value, do not serialize
 	bool m_bIsImpassable:1;					// Cached value, do not serialize
+	mutable bool m_bIsAdjacentToWater:1;	// Cached value, do not serialize
+	mutable bool m_bIsLake:1;				// Cached value, do not serialize
+	mutable bool m_bIsFreshwater:1;			// Cached value, do not serialize
+	mutable bool m_bWaterFlagsValid:1;		// Cached value, do not serialize
 
 	CvArchaeologyData m_kArchaeologyData;
 
@@ -1079,6 +1099,9 @@ protected:
 	void processArea(CvArea* pArea, int iChange);
 	void doImprovementUpgrade();
 	void updateImpassable();
+
+	// Cached water flags (lazily rebuilt, never serialized)
+	void updateWaterFlags() const;
 
 
 	// added so under cheat mode we can access protected stuff

@@ -2,6 +2,11 @@
 //  Copyright (c) 2007 Firaxis Games, Inc. All rights reserved.
 //---------------------------------------------------------------------------------------
 
+#ifdef	VP32_STRING_BLOCK_HOOK
+// openfires 32-bit build only (see FStringA.inl): SBA-aware free of FString buffers.
+void FireFreeNoTracking( void* pBlock );
+#endif
+
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Classes
 
@@ -1023,7 +1028,11 @@ inline void FStringW::Release( FStringWData* pkData )
 #endif	//	ENABLE_FSTRING_STATS
 
 		// Free any memory associated with the string
+#ifdef	VP32_STRING_BLOCK_HOOK
+		FireFreeNoTracking( pkData );
+#else
 		delete [] ( byte* )pkData;
+#endif
 	}
 }
 #endif	//	!_NDS

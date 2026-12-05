@@ -1084,6 +1084,12 @@ bool CvTeam::canDeclareWar(TeamTypes eTeam) const
 		return false;
 	}
 
+	// A Non-Aggression Pact in force between the two teams forbids declaring war
+	if(GC.getGame().GetGameDeals()->IsNonAggressionPactActive(GetID(), eTeam))
+	{
+		return false;
+	}
+
 	if(!canChangeWarPeace(eTeam))
 	{
 		return false;
@@ -1685,6 +1691,10 @@ void CvTeam::DoMakePeace(TeamTypes eTeam, bool bBumpUnits, bool bSuppressNotific
 		setAtWar(eTeam, false);
 		GET_TEAM(eTeam).setAtWar(GetID(), false);
 #endif
+
+		// Peace can make trade routes valid again within the same turn, so drop the cached
+		// reachability instead of waiting for the next turn
+		GC.getGame().GetGameTrade()->InvalidateTradePathCache();
 
 #if defined(MOD_EVENTS_WAR_AND_PEACE)
 		if (MOD_EVENTS_WAR_AND_PEACE) {
@@ -3333,23 +3343,61 @@ void CvTeam::changeCityWorkingChange(int iChange)
 {
 	if(iChange != 0)
 	{
+		std::vector<std::pair<CvCity*, int> > vReleasedCitizens;
+
 		for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
 			CvPlayer& kLoopPlayer = GET_PLAYER((PlayerTypes)iPlayer);
 			if (kLoopPlayer.isAlive()) {
 				if (kLoopPlayer.getTeam() == GetID()) {
+					// A change the clamp swallows does not move the range; acting on the raw delta
+					// would release citizens from plots the city still works.
+					if(kLoopPlayer.getWorkPlotDistance() == kLoopPlayer.getWorkPlotDistanceWithChange(iChange))
+					{
+						continue;
+					}
+
 					CvCity* pLoopCity;
 					int iLoop;
 		
 					for (pLoopCity = kLoopPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kLoopPlayer.nextCity(&iLoop)) {
 						int iOldPlots = pLoopCity->GetNumWorkablePlots();
 						int iNewPlots = pLoopCity->GetNumWorkablePlots(iChange);
-			
+						int iReleased = 0;
+
+						CvCityCitizens* pCitizens = pLoopCity->GetCityCitizens();
+
+						// Release citizens and forced assignments from the plots leaving the range
+						for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+							CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
+
+							if (pLoopPlot) {
+								if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+								{
+									pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+								}
+
+								if (pCitizens->IsWorkingPlot(pLoopPlot))
+								{
+									pCitizens->SetWorkingPlot(pLoopPlot, false);
+									iReleased++;
+								}
+							}
+						}
+
+						if (iReleased > 0)
+						{
+							vReleasedCitizens.push_back(std::make_pair(pLoopCity, iReleased));
+						}
+
+						// Exactly one city gains or loses each plot, whatever the size of the change
+						const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 						for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 							CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
 
 							if (pLoopPlot) {
-								pLoopPlot->changeCityRadiusCount(iChange);
-								pLoopPlot->changePlayerCityRadiusCount(kLoopPlayer.GetID(), iChange);
+								pLoopPlot->changeCityRadiusCount(iRadiusChange);
+								pLoopPlot->changePlayerCityRadiusCount(kLoopPlayer.GetID(), iRadiusChange);
 							}
 						}
 					}
@@ -3358,6 +3406,16 @@ void CvTeam::changeCityWorkingChange(int iChange)
 		}
 
 		m_iCityWorkingChange = (m_iCityWorkingChange + iChange);
+
+		// Reassign what the smaller ranges released, now that the new range is in force
+		for (size_t iI = 0; iI < vReleasedCitizens.size(); ++iI)
+		{
+			CvCityCitizens* pCitizens = vReleasedCitizens[iI].first->GetCityCitizens();
+			for (int iJ = 0; iJ < vReleasedCitizens[iI].second; ++iJ)
+			{
+				pCitizens->DoAddBestCitizenFromUnassigned();
+			}
+		}
 	}
 }
 #endif
@@ -3805,6 +3863,12 @@ bool CvTeam::isHasMet(TeamTypes eIndex)	const
 {
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eIndex < MAX_TEAMS, "eIndex is expected to be within maximum bounds (invalid Index)");
+	// x64: the asserts above are off in release; a NO_TEAM/-1 index (e.g. eWinningTeam when no
+	// team owns a unique majority of original capitals) would read m_abHasMet[-1]. Guard it.
+	if(eIndex < 0 || eIndex >= MAX_TEAMS)
+	{
+		return false;
+	}
 	return m_abHasMet[eIndex];
 }
 
@@ -4558,6 +4622,30 @@ int CvTeam::GetResearchAgreementStartTurn(TeamTypes eIndex) const
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eIndex < MAX_TEAMS, "eIndex is expected to be within maximum bounds (invalid Index)");
 	return m_aiResearchAgreementStartTurn[eIndex];
+}
+
+//	--------------------------------------------------------------------------------
+bool CvTeam::IsNonAggressionPact(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return false;
+	return GC.getGame().GetGameDeals()->IsNonAggressionPactActive(GetID(), eIndex);
+}
+
+//	--------------------------------------------------------------------------------
+int CvTeam::GetNonAggressionPactTurnsLeft(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return 0;
+	return GC.getGame().GetGameDeals()->GetNonAggressionPactTurnsLeft(GetID(), eIndex);
+}
+
+//	--------------------------------------------------------------------------------
+int CvTeam::GetNonAggressionPactCooldown(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return 0;
+	return GC.getGame().GetGameDeals()->GetNonAggressionPactCooldownTurns(GetID(), eIndex);
 }
 //	--------------------------------------------------------------------------------
 bool CvTeam::IsHasTradeAgreement(TeamTypes eIndex) const
@@ -7578,6 +7666,10 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 							strMessage = Localization::Lookup("TXT_KEY_NTFN_PLAYER_ERA");
 
 							CvEraInfo* pkEraInfo = GC.getEraInfo(eNewValue);
+							if(pkEraInfo == NULL)
+							{
+								continue;
+							}
 							const char* szEraTextKey = pkEraInfo->GetTextKey();
 
 							// Notify player has met this team
@@ -7648,7 +7740,7 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 			}
 
 			CvEraInfo* pEraInfo = GC.getEraInfo(eNewValue);
-			if(pEraInfo->getSpiesGrantedForPlayer() > 0)
+			if(pEraInfo != NULL && pEraInfo->getSpiesGrantedForPlayer() > 0)
 			{
 				PlayerTypes ePlayer;
 				for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)

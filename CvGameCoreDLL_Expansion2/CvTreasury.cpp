@@ -70,6 +70,10 @@ void CvTreasury::Uninit()
 /// Update treasury for a turn
 void CvTreasury::DoGold()
 {
+	// saved, no longer read by the game (GetExpensePerTurnUnitMaintenance computes it); set here, at a fixed point of
+	// the turn, so that the save does not depend on who last read the gold rate (bug 0116)
+	m_iExpensePerTurnUnitMaintenance = GetExpensePerTurnUnitMaintenance();
+
 	int iGoldChange;
 
 	iGoldChange = m_pPlayer->calculateGoldRateTimes100();
@@ -736,6 +740,19 @@ int CvTreasury::CalculateUnitSupply(int& iPaidUnits, int& iBaseSupplyCost)
 	CvAssert(iFinalCost >= 0);
 
 	return iFinalCost;
+}
+
+/// Unit maintenance for the turn, computed from the current state on each call. It used to return the value the
+/// last CalculatePreInflatedCosts() stored, so a read of the gold rate (UI Lua such as the top panel or the civ
+/// ribbon, or a headless host's per-turn checkpoint) changed what the AI read later in the turn: unit production,
+/// vassal maintenance, the economic AI (bug 0116, one-off 9044).
+int CvTreasury::GetExpensePerTurnUnitMaintenance()
+{
+	int iFreeUnits = 0;
+	int iPaidUnits = 0;
+	int iBaseUnitCost = 0;
+	int iExtraCost = 0;
+	return CalculateUnitCost(iFreeUnits, iPaidUnits, iBaseUnitCost, iExtraCost);
 }
 
 /// Costs to the player (prior to applying inflation)

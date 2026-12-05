@@ -79,6 +79,9 @@ CvTechEntry::CvTechEntry(void):
 	m_piPrereqOrTechs(NULL),
 	m_piPrereqAndTechs(NULL),
 	m_pabFreePromotion(NULL)
+#if defined(MOD_ROG_CORE)
+	, m_ppiTechYieldChanges(NULL)
+#endif
 {
 }
 
@@ -91,6 +94,9 @@ CvTechEntry::~CvTechEntry(void)
 	SAFE_DELETE_ARRAY(m_piPrereqOrTechs);
 	SAFE_DELETE_ARRAY(m_piPrereqAndTechs);
 	SAFE_DELETE_ARRAY(m_pabFreePromotion);
+#if defined(MOD_ROG_CORE)
+	CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
+#endif
 }
 
 bool CvTechEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility)
@@ -251,6 +257,11 @@ bool CvTechEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 			m_ppiTechYieldChanges[SpecialistID][YieldID] = yield;
 		}
 	}
+#endif
+
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+#if defined(MOD_ROG_CORE)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechYieldChanges);
 #endif
 
 	return true;
@@ -1702,6 +1713,11 @@ void CvPlayerTechs::AddFlavorAsStrategies(int iPropagatePercent)
 		}
 	}
 
+#if defined(SP_OUT_OF_PROCESS)
+	// A host-created player has no leader flavors until the host assigns the leader.
+	if(iBiggestFlavor == 0)
+		return;
+#endif
 	// Now populate the AI with the current flavor information
 #if defined(MOD_AI_SMART_V3)
 	int iDifficultyBonus = (200 - ((GC.getGame().getHandicapInfo().getAIGrowthPercent() + GC.getGame().getHandicapInfo().getAITrainPercent()) / 2));

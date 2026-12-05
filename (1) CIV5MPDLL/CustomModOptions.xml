@@ -30,6 +30,9 @@
 
     <Row Class="5" Name="GLOBAL_EARLY_COOP_WAR_LOCK" Value="0"/>
 
+    <!-- Exe interop framework (YieldIconManager culling, etc) -->
+    <Row Class="5" Name="BIN_HOOKS" Value="1"/>
+
     <!-- Changes the stacking limits based on what the tile is (city, fort, plain, etc) (v19) -->
     <!-- See also: "Global - 2 Units Per Fort" -->
     <!-- See also: "Global - 3 Units Per City" -->
@@ -1199,6 +1202,14 @@
     <Row Class="6" Name="SP_FASTER_AI" Value="0"/>
     <Row Class="6" Name="SP_UNIQUE_CITYSTATE" Value="0"/>
     <Row Class="6" Name="SP_CITYSTATE_BASIC" Value="0"/>
+    <!-- Policy/belief building-class bonuses count all (non-obsolete) buildings of the class in a city -->
+    <Row Class="6" Name="SP_BUILDING_CLASS_COUNT_ALL_TYPES" Value="0"/>
+    <!-- Specialist AI searches the best Specialist TYPE in the City-owned slot inventory instead of
+         every building; set to 0 to use the original per-building search -->
+    <Row Class="6" Name="SP_SPECIALIST_AI_BY_TYPE" Value="0"/>
+    <!-- Citizen reallocation plans the whole assignment and applies only the differences -->
+    <Row Class="6" Name="SP_CITIZEN_REALLOC_PLANNED" Value="0"/>
+    <Row Class="6" Name="SP_CITIZEN_REALLOC_AUDIT" Value="0"/>
     <Row Class="6" Name="LUXURY_ERA_DECAY" Value="0"/>
 
     <!-- Wittenberg: base faith cost of the CSUA self-chosen belief purchase, scaled by the game speed FaithPercent -->
@@ -1206,18 +1217,12 @@
     <!-- La Venta: base faith cost of the CSUA idle pantheon belief purchase, doubled per purchase, scaled by FaithPercent -->
     <Row Class="5" Name="SP_PANTHEON_BELIEF_PURCHASE_BASE_COST" Value="500"/>
 
-    <!-- Economic Aid point spending (Super Power V11) -->
-    <Row Class="5" Name="SP_AID_POINT_COST_REROLL_QUESTS" Value="20"/>
-    <Row Class="5" Name="SP_AID_POINT_COST_NEXT_GREAT_PERSON" Value="50"/>
-    <Row Class="5" Name="SP_AID_POINT_COST_PENDING_GIFT_UNIT" Value="10"/>
+    <!-- Economic Aid point spending (Super Power V11). Prices live in the AidPointActions table
+         (DefaultCost), which is the single source of truth; there are no cost options any more. -->
     <!-- Cost (aid points) and effect (turns) of pulling the next World Congress / United Nations session forward -->
-    <Row Class="5" Name="SP_AID_POINT_COST_HASTEN_CONGRESS" Value="20"/>
     <Row Class="5" Name="SP_AID_POINT_HASTEN_CONGRESS_TURNS" Value="3"/>
     <!-- Share of the city-state treasury seized when a major bullies gold (percent, 0 = disabled) -->
     <Row Class="5" Name="SP_BULLY_TREASURY_SHARE_PERCENT" Value="25"/>
-    <!-- Extra aid points (on top of the gold) the Austria UA pays to buy a city-state out; charged from
-         the (major, city-state) aid point pool. Must match the SP-side DLL_Options.xml override. -->
-    <Row Class="5" Name="SP_AID_POINT_COST_ANNEX_CITY_STATE" Value="50"/>
 
     <Row Class="6" Name="TRAITS_SPREAD_RELIGION_AFTER_KILLING" Value="0"/>
     <Row Class="6" Name="TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY" Value="0"/>

@@ -299,7 +299,7 @@ int										 getActiveSlotCount();
 int										 readActiveSlotCountFromSaveGame(FDataStream& loadFrom, bool bReadVersion);
 
 extern const std::vector<TeamTypes>& sr_TeamTypes;
-static TeamTypes     teamType(PlayerTypes p)
+static inline TeamTypes     teamType(PlayerTypes p)
 {
 	if(p >= 0 && p < MAX_PLAYERS)
 		return sr_TeamTypes[p];

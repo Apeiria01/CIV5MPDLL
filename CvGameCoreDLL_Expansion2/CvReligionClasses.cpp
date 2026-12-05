@@ -134,6 +134,8 @@ CvReligion::CvReligion(ReligionTypes eReligion, PlayerTypes eFounder, CvCity* pH
 	: m_eReligion(eReligion)
 	, m_eFounder(eFounder)
 	, m_eOriginalFounder(eFounder)
+	, m_iHolyCityX(-1)
+	, m_iHolyCityY(-1)
 	, m_bPantheon(bPantheon)
 	, m_bEnhanced(false)
 	, m_iNumFirstConversions(0)
@@ -1010,7 +1012,7 @@ void CvGameReligions::FoundPantheon(PlayerTypes ePlayer, BeliefTypes eBelief)
 				// Message slightly different for founder player
 				if(newReligion.m_eFounder == eNotifyPlayer)
 				{
-					Localization::String localizedText = GetLocalizedText("TXT_KEY_NOTIFICATION_PANTHEON_FOUNDED_ACTIVE_PLAYER");
+					Localization::String localizedText(GetLocalizedText("TXT_KEY_NOTIFICATION_PANTHEON_FOUNDED_ACTIVE_PLAYER").c_str());
 					localizedText << pBelief->getShortDescription() << pBelief->GetDescriptionKey();
 
 #if defined(MOD_API_EXTENSIONS)
@@ -2042,7 +2044,9 @@ bool CvGameReligions::HasCreatedReligion(PlayerTypes ePlayer) const
 	{
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
 		if (MOD_RELIGION_LOCAL_RELIGIONS && bIgnoreLocal) {
-			return !(GC.getReligionInfo(GetReligionCreatedByPlayer(ePlayer))->IsLocalReligion());
+			// The religion id comes from the save, so it may be absent from this build's table
+			CvReligionEntry* pkCreatedReligion = GC.getReligionInfo(GetReligionCreatedByPlayer(ePlayer));
+			return (pkCreatedReligion == NULL || !pkCreatedReligion->IsLocalReligion());
 		}
 #endif
 
@@ -2196,7 +2200,9 @@ int CvGameReligions::GetNumReligionsFounded() const
 		if(!it->m_bPantheon)
 		{
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
-			if (MOD_RELIGION_LOCAL_RELIGIONS && bIgnoreLocal && GC.getReligionInfo(it->m_eReligion)->IsLocalReligion()) {
+			// The id comes from the save, so a mod change can leave one this build has no entry for
+			CvReligionEntry* pkLoopReligion = (it->m_eReligion != NO_RELIGION) ? GC.getReligionInfo(it->m_eReligion) : NULL;
+			if (MOD_RELIGION_LOCAL_RELIGIONS && bIgnoreLocal && pkLoopReligion != NULL && pkLoopReligion->IsLocalReligion()) {
 				continue;
 			}
 #endif
@@ -2492,7 +2498,9 @@ int CvGameReligions::GetAdjacentCityReligiousPressure (ReligionTypes eReligion, 
 	}
 
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
-	if (MOD_RELIGION_LOCAL_RELIGIONS && GC.getReligionInfo(eReligion)->IsLocalReligion()) {
+	// The religion id can be absent from this build's table (save from another database)
+	CvReligionEntry* pkReligion = (eReligion != NO_RELIGION) ? GC.getReligionInfo(eReligion) : NULL;
+	if (MOD_RELIGION_LOCAL_RELIGIONS && pkReligion != NULL && pkReligion->IsLocalReligion()) {
 		// Can only spread a local religion to our own cities or City States
 		if (pToCity->getOwner() < MAX_MAJOR_CIVS && pFromCity->getOwner() != pToCity->getOwner()) {
 			return iPressure;
@@ -3040,7 +3048,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameReligions& readFrom)
 	saveTo << readFrom.GetMinimumFaithNextPantheon();
 
 	ReligionList::const_iterator it;
-	saveTo << readFrom.m_CurrentReligions.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_CurrentReligions.size());
 	for(it = readFrom.m_CurrentReligions.begin(); it != readFrom.m_CurrentReligions.end(); it++)
 	{
 		saveTo << *it;
@@ -5269,7 +5277,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvCityReligions& readFrom)
 	saveTo << readFrom.GetReligiousPressureModifier();
 
 	ReligionInCityList::const_iterator it;
-	saveTo << readFrom.m_ReligionStatus.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_ReligionStatus.size());
 	for(it = readFrom.m_ReligionStatus.begin(); it != readFrom.m_ReligionStatus.end(); it++)
 	{
 		saveTo << *it;
@@ -6127,8 +6135,14 @@ ReligionTypes CvReligionAI::GetReligionToSpread() const
 		int iValue = 0;
 		if (LuaSupport::CallAccumulator(pkScriptSystem, "GetReligionToSpread", args.get(), iValue))
 		{
-			eRtnValue = (ReligionTypes)iValue;
-			return eRtnValue;
+			// The accumulator comes from a Lua script: only accept an id this machine actually has,
+			// or every caller that looks the religion up would index past the table. An unusable
+			// answer falls through to the religion this player founded, rather than stopping here.
+			if (iValue >= 0 && iValue < GC.getNumReligionInfos())
+			{
+				eRtnValue = (ReligionTypes)iValue;
+				return eRtnValue;
+			}
 		}
 	}
 
@@ -7521,7 +7535,9 @@ int CvReligionAI::ScoreCityForMissionary(CvCity* pCity, UnitHandle pUnit)
 	ReligionTypes eMyReligion = GetReligionToSpread();
 	
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
-	if (MOD_RELIGION_LOCAL_RELIGIONS && GC.getReligionInfo(eMyReligion)->IsLocalReligion()) {
+	// GetReligionToSpread can answer NO_RELIGION, and the getter returns NULL for it
+	CvReligionEntry* pkMyReligion = (eMyReligion != NO_RELIGION) ? GC.getReligionInfo(eMyReligion) : NULL;
+	if (MOD_RELIGION_LOCAL_RELIGIONS && pkMyReligion != NULL && pkMyReligion->IsLocalReligion()) {
 		if (pCity->getOwner() != pUnit->getOwner()) {
 			return iScore;
 		}
@@ -7596,7 +7612,9 @@ int CvReligionAI::ScoreCityForInquisitor(CvCity* pCity, UnitHandle pUnit)
 	ReligionTypes eMyReligion = GetReligionToSpread();
 
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
-	if (MOD_RELIGION_LOCAL_RELIGIONS && GC.getReligionInfo(eMyReligion)->IsLocalReligion()) {
+	// GetReligionToSpread can answer NO_RELIGION, and the getter returns NULL for it
+	CvReligionEntry* pkMyReligion = (eMyReligion != NO_RELIGION) ? GC.getReligionInfo(eMyReligion) : NULL;
+	if (MOD_RELIGION_LOCAL_RELIGIONS && pkMyReligion != NULL && pkMyReligion->IsLocalReligion()) {
 		if (pCity->getOwner() != pUnit->getOwner()) {
 			return iScore;
 		}

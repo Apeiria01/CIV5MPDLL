@@ -123,7 +123,7 @@ void CvCityConnections::Write(FDataStream& kStream) const
 		kStream << m_aRouteInfos[ui].m_cRouteState;
 	}
 
-	kStream << m_aiCityPlotIDs.size();
+	kStream << static_cast<unsigned int>(m_aiCityPlotIDs.size());
 	for(uint ui = 0; ui < m_aiCityPlotIDs.size(); ui++)
 	{
 		kStream << m_aiCityPlotIDs[ui];

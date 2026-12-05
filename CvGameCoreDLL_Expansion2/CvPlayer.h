@@ -68,12 +68,41 @@ typedef std::vector< std::pair<UnitClassTypes, PromotionTypes> > UnitClassPromot
 typedef std::vector< std::pair<CivilizationTypes, LeaderHeadTypes> > CivLeaderArray;
 typedef FStaticVector<int, 180*92, true, c_eCiv5GameplayDLL, 0> CvPlotsVector; // allocate the size of HUGE Terra world just in case (this is max that we ship with)
 
+// x64: a player's replay data per data set was std::map<unsigned int, int> (one tree node per turn).
+// The turns of a data set are written in ascending order and are very sparse (one entry per turn), so a
+// sorted vector with binary search is smaller and faster; the save format is the same (see CvPlayer.cpp).
+class CvReplayTurnData
+{
+public:
+	typedef std::pair<unsigned int, int> value_type;
+	typedef std::vector<value_type>::size_type size_type;
+	typedef std::vector<value_type>::const_iterator const_iterator;
+
+	const_iterator begin() const { return m_entries.begin(); }
+	const_iterator end() const { return m_entries.end(); }
+	size_type size() const { return m_entries.size(); }
+	bool empty() const { return m_entries.empty(); }
+
+	const_iterator find(unsigned int uiTurn) const;
+	// Sets the value for a turn, replacing the old one if the turn is already present.
+	void set(unsigned int uiTurn, int iValue);
+	// Adds the value only if the turn is not present yet, like std::map::insert.
+	void insert(unsigned int uiTurn, int iValue);
+
+	friend FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom);
+	friend FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo);
+
+private:
+	size_type lowerBound(unsigned int uiTurn) const;
+	std::vector<value_type> m_entries;
+};
+
 class CvPlayer : public CvGameObjectExtractable
 {
 	friend class CvPlayerPolicies;
 
 public:
-	typedef std::map<unsigned int, int> TurnData;
+	typedef CvReplayTurnData TurnData;
 
 
 	CvPlayer();
@@ -107,6 +136,8 @@ public:
 #if defined(MOD_GLOBAL_CITY_WORKING)
 	int getBuyPlotDistance() const;
 	int getWorkPlotDistance() const;
+	//! Distance if the player's (or its team's) working change moved by iChange, clamped at the end
+	int getWorkPlotDistanceWithChange(int iChange) const;
 	int GetNumWorkablePlots() const;
 #endif
 
@@ -367,7 +398,7 @@ public:
 	int getTotalPopulation() const;
 	int getAveragePopulation() const;
 	void changeTotalPopulation(int iChange);
-	long getRealPopulation() const;
+	long long getRealPopulation() const;
 
 	int GetNewCityExtraPopulation() const;
 	void ChangeNewCityExtraPopulation(int iChange);
@@ -631,6 +662,20 @@ public:
 
 	int GetExtraLeagueVotes() const;
 	void ChangeExtraLeagueVotes(int iChange);
+
+	// Super Power V11: one permanent World Congress vote purchase per city-state.
+	bool HasAidPointPermanentVote(PlayerTypes eMinor) const;
+	void SetAidPointPermanentVote(PlayerTypes eMinor);
+	// Percent modifier from adopted policies applied to one aid-point action (negative = cheaper)
+	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
+	// Cost of one aid-point action with this player's policy discount applied
+	int GetAidPointCost(AidPointActionTypes eAction) const;
+	// Convenience wrappers used by the current call sites
+	int GetAidPointCostDenounce() const;
+	int GetAidPointCostPermanentVote() const;
+	// Aid points granted on quest completion / contest victory, summed over adopted policies
+	int GetAidPointQuestReward() const;
+	int GetAidPointContestReward() const;
 
 	int GetWoundedUnitDamageMod() const;
 	void SetWoundedUnitDamageMod(int iValue);
@@ -1891,6 +1936,8 @@ public:
 	int GetCSAWoundedFixedDamage() const;
 	// Vatican CS UA: spread speed of the founder's religion (ally +50% / friend +20%)
 	int GetCSUAReligionSpreadSpeedModifier() const;
+	// Ife CS UA: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int GetCSUAHolySiteMinSpreadsLeft() const;
 	// Vatican CS UA: Papal Recognition league delegate votes granted to each following civilization (mainstream votes)
 	int GetCSUAPapalRecognitionVotes() const;
 	// Vatican CS UA: Papal Recognition league delegate votes granted to the ally per following civilization (including itself)
@@ -1920,6 +1967,8 @@ public:
 	bool GetCSUAAnyFaithBeliefPurchase() const;
 	// Wittenberg CS UA: keep this % of the followers when an inquisitor clears the city-state's religion
 	int GetCSUAInquisitorRetentionPercent() const;
+	// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+	bool IsCSUAInquisitorCanUseOnCityState() const;
 	// Wittenberg CS UA: does this city-state's own UA grant the faith-belief-purchase ability?
 	bool HasCSUABeliefPurchaseUA() const;
 	// La Venta CS UA: +X% great-person rate per masterpiece/artifact the player owns
@@ -2092,6 +2141,10 @@ public:
 	void ChangeTurnsSinceSettledLastCity(int iChange);
 
 	int GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea);
+	void updatePlotFoundValues();
+	int getPlotFoundValue(int iX, int iY);
+	void setPlotFoundValue(int iX, int iY, int iValue);
+	void invalidatePlotFoundValues();
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
 
 	// New Victory Stuff
@@ -2202,6 +2255,7 @@ public:
 	void DoUnitBornYield(UnitClassTypes eUnitClass);
 	void DoCityStateUASpyKill(int iProgressGained);
 	int GetSpyKillGainSpyProgressPerKill() const;
+	int GetSpyKillGainSpyPointsPerKill() const;
 	CvEconomicAI* GetEconomicAI() const;
 	CvMilitaryAI* GetMilitaryAI() const;
 	CvCitySpecializationAI* GetCitySpecializationAI() const;
@@ -2429,6 +2483,7 @@ public:
 	const std::vector<PolicyResourceInfo>& GetCityResourcesFromPolicy() const;
 	int GetGlobalHappinessFromFaithPercent() const;
 	void ChangeGlobalHappinessFromFaithPercent(int iChange);
+	int GetLocalHappinessFromFaithPercent() const;
 
 	int GetHappinessInWLTKDCities() const;
 	void ChangeHappinessInWLTKDCities(int iChange);
@@ -2733,6 +2788,7 @@ protected:
 	int m_iConversionModifier;
 #endif
 	int m_iExtraLeagueVotes;
+	unsigned long long m_uiAidPointPermanentVoteMask;
 	FAutoVariable<int, CvPlayer> m_iAdvancedStartPoints;
 	FAutoVariable<int, CvPlayer> m_iAttackBonusTurns;
 	int m_iCultureBonusTurns;
@@ -3216,6 +3272,17 @@ protected:
 
 	std::vector<PolicyResourceInfo> m_vCityResourcesFromPolicy;
 	int m_iGlobalHappinessFromFaithPercent = 0;
+	// Derived sum of Policy.LocalHappinessFromFaithPercent, recomputed on the first query after
+	// processPolicies() runs. Not serialised: an unset cache just costs one policy scan.
+	mutable int m_iLocalHappinessFromFaithPercentCache = 0;
+	mutable bool m_bLocalHappinessFromFaithPercentValid = false;
+	// Derived per-policy aid-point sums (cost discount per action, quest and contest rewards).
+	// Not serialised; rebuilt on the first query after processPolicies() runs.
+	mutable int m_aiAidPointCostModifierCache[NUM_AID_POINT_ACTION_TYPES];
+	mutable int m_iAidPointQuestRewardCache = 0;
+	mutable int m_iAidPointContestRewardCache = 0;
+	mutable bool m_bAidPointPolicyCacheValid = false;
+	void BuildAidPointPolicyCache() const;
 	int m_iHappinessInWLTKDCities = 0;
 
 	// Obsolete: only used to read old saves
@@ -3433,6 +3500,10 @@ protected:
 	std::vector<int> m_aiNegateWarmongerTurn;
 
 	std::vector<int> m_viSecondCapitals;
+
+	// not serialized: rebuilt on demand each turn
+	std::vector<int> m_viPlotFoundValues;
+	int m_iPlotFoundValuesUpdateTurn;
 
 	std::tr1::unordered_set<UnitTypes> m_sCanTrainUnitsFromCapturedOriginalCapitals;
 	std::tr1::unordered_set<BuildingTypes> m_sCanConstructBuildingsFromCapturedOriginalCapitals;

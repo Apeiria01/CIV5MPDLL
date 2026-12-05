@@ -1,4 +1,4 @@
-/*	-------------------------------------------------------------------------------------------------------
+﻿/*	-------------------------------------------------------------------------------------------------------
 	© 1991-2012 Take-Two Interactive Software and its subsidiaries.  Developed by Firaxis Games.  
 	Sid Meier's Civilization V, Civ, Civilization, 2K Games, Firaxis Games, Take-Two Interactive Software 
 	and their respective logos are all trademarks of Take-Two interactive Software, Inc.  
@@ -60,6 +60,8 @@
 #include <tchar.h>
 #include <assert.h>
 #include <map>
+#define _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS
+#include <string>
 #include <hash_map>
 #include <limits>
 #include <unordered_set>
@@ -79,11 +81,14 @@ typedef wchar_t          wchar;
 #define MIN(a, b) std::min(a, b)
 
 // AI_PERF macros are always available; runtime control via GC.getAIPerfLogging()
-// (default off, enable via CustomModOption GLOBAL_AI_PERF_LOGGING=1 or Lua SetAIPerfLogging(true))
+// (default off). The engine turns it on from config.ini "AIPerfLog = 1"; a mod that defines
+// a GLOBAL_AI_PERF_LOGGING CustomModOptions row, or Lua SetAIPerfLogging(true), also enables it.
+// The FORMAT variants only build their label while logging is on; cvStopWatch ignores the name
+// when disabled and the CvString outlives the timer, so the const char* never dangles.
 #define AI_PERF_LOGGING
 #define AI_PERF(perfFileName, baseStringName) cvStopWatch kPerfTimer(baseStringName, perfFileName, FILogFile::kDontTimeStamp, !GC.getAIPerfLogging(), true)
-#define AI_PERF_FORMAT(perfFileName, FormatValue) CvString szPerfString; szPerfString.Format##FormatValue; cvStopWatch kPerfTimer(szPerfString, perfFileName, FILogFile::kDontTimeStamp, !GC.getAIPerfLogging(), true)
-#define AI_PERF_FORMAT_NESTED(perfFileName, FormatValue) CvString szPerfString2; szPerfString2.Format##FormatValue; cvStopWatch kPerfTimer2(szPerfString2, perfFileName, FILogFile::kDontTimeStamp, !GC.getAIPerfLogging(), true)
+#define AI_PERF_FORMAT(perfFileName, FormatValue) const bool _bPerfLogging = GC.getAIPerfLogging(); CvString szPerfString; if(_bPerfLogging) szPerfString.Format FormatValue; cvStopWatch kPerfTimer(szPerfString, perfFileName, FILogFile::kDontTimeStamp, !_bPerfLogging, true)
+#define AI_PERF_FORMAT_NESTED(perfFileName, FormatValue) const bool _bPerfLoggingNested = GC.getAIPerfLogging(); CvString szPerfString2; if(_bPerfLoggingNested) szPerfString2.Format FormatValue; cvStopWatch kPerfTimer2(szPerfString2, perfFileName, FILogFile::kDontTimeStamp, !_bPerfLoggingNested, true)
 
 #include <FireWorks/FDefNew.h>
 #include <FireWorks/FFireTypes.h>

@@ -702,7 +702,7 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 	{
 		if(iNameOffset == -1)
 		{
-			iNameOffset = GC.getGame().getJonRandNum(iNumNames, "Unit name selection");
+			iNameOffset = GC.getGame().randRangeExclusive(0, iNumNames, CvSeeder::fromRaw(0x1a5c9e20).mix(iID).mix(eOwner));
 		}
 	
 		for(iI = 0; iI < iNumNames; iI++)
@@ -1004,7 +1004,7 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 			CvCityReligions *pCityReligions = pPlotCity->GetCityReligions();
 
 			int totalFollowers = pPlotCity->getPopulation();
-			int randFollower = GC.getGame().getJonRandNum(totalFollowers, "Religious Settlers: Picking a random religion for the settler") + 1;
+			int randFollower = GC.getGame().randRangeExclusive(0, totalFollowers, CvSeeder::fromRaw(0x1a5c9e21).mix(GetID()).mix(pPlotCity->GetID())) + 1;
 
 			for (int i = RELIGION_PANTHEON; i < GC.getNumReligionInfos(); i++)
 			{
@@ -2703,11 +2703,11 @@ CvUnit *CvUnit::createCaptureUnit(const CvUnitCaptureDefinition &kCaptureDef)
 #ifdef MOD_BATTLE_CAPTURE_NEW_RULE
 		if (MOD_BATTLE_CAPTURE_NEW_RULE)
 		{
-			int iMoveRandPercent = GC.getGame().getJonRandNum(25, "Capture Move Rand") + 1 + 25; // 26 - 50%
+			int iMoveRandPercent = GC.getGame().randRangeExclusive(0, 25, CvSeeder::fromRaw(0x1a5c9e19).mix(pkCapturedUnit->GetID()).mix(pkCapturedUnit->plot()->GetPseudoRandomSeed())) + 1 + 25; // 26 - 50%
 			pkCapturedUnit->setMoves(pkCapturedUnit->maxMoves() * iMoveRandPercent / 100);
 			if(pkCapturedUnit->IsCombatUnit())
 			{
-				int iDamagePecent = 100 - (GC.getGame().getJonRandNum(25, "Capture Damage Rand") + 1 + 25); // 51 - 75%
+				int iDamagePecent = 100 - (GC.getGame().randRangeExclusive(0, 25, CvSeeder::fromRaw(0x1a5c9e1a).mix(pkCapturedUnit->GetID()).mix(pkCapturedUnit->plot()->GetPseudoRandomSeed())) + 1 + 25); // 51 - 75%
 				pkCapturedUnit->setDamage(pkCapturedUnit->GetMaxHitPoints() * iDamagePecent / 100);
 			}
 		}
@@ -4449,7 +4449,7 @@ int CvUnit::getCombatDamage(int iStrength, int iOpponentStrength, int iCurrentDa
 	int iRoll = 0;
 	if(bIncludeRand)
 	{
-		iRoll = /*400*/ GC.getGame().getJonRandNum(GC.getATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "Unit Combat Damage");
+		iRoll = /*400*/ GC.getGame().randRangeExclusive(0, GC.getATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c01).mix(GetID()).mix(iStrength).mix(iOpponentStrength).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iRoll *= iDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iRoll /= GetMaxHitPoints();
@@ -8571,7 +8571,7 @@ void CvUnit::DoAttrition()
 	{
 		if(isEnemy(pPlot->getTeam(), pPlot) && getEnemyDamageChance() > 0 && getEnemyDamage() > 0)
 		{
-			if(GC.getGame().getJonRandNum(100, "Enemy Territory Damage Chance") < getEnemyDamageChance())
+			if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e22).mix(GetID()).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) < getEnemyDamageChance())
 			{
 				strAppendText =  GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION");
 #if defined(MOD_API_UNIT_STATS)
@@ -8583,7 +8583,7 @@ void CvUnit::DoAttrition()
 		}
 		else if(getNeutralDamageChance() > 0 && getNeutralDamage() > 0)
 		{
-			if(GC.getGame().getJonRandNum(100, "Neutral Territory Damage Chance") < getNeutralDamageChance())
+			if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e23).mix(GetID()).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) < getNeutralDamageChance())
 			{
 				strAppendText =  GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION");
 #if defined(MOD_API_UNIT_STATS)
@@ -8705,7 +8705,7 @@ void CvUnit::DoAttrition()
 					GetReligionData()->SetReligiousStrength(iStrength - iStrengthLoss);
 					if (pPlot && pPlot->GetActiveFogOfWarMode() == FOGOFWARMODE_OFF)
 					{
-						Localization::String string = GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION");
+						Localization::String string(GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION").c_str());
 
 						char text[256];
 						sprintf_s (text, "%s [COLOR_WHITE]-%d [ICON_PEACE][ENDCOLOR]", string.toUTF8(), iStrengthLoss);
@@ -8720,6 +8720,30 @@ void CvUnit::DoAttrition()
 			}
 		}
 	}
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: a unit may airlift from its own team's city, or from the city of
+// a city-state that is its ally (the unit can stand on/next to that city under open
+// borders). Kept separate so the relocation and non-relocation paths share the rule.
+static bool IsAirliftOriginFriendlyCity(const CvCity* pCity, PlayerTypes eUnitOwner, TeamTypes eUnitTeam)
+{
+	if (pCity == NULL)
+		return false;
+
+	if (pCity->getTeam() == eUnitTeam)
+		return true;
+
+	const PlayerTypes eCityOwner = pCity->getOwner();
+	if (eCityOwner == NO_PLAYER || eCityOwner == eUnitOwner)
+		return true;
+
+	CvPlayer& kCityOwner = GET_PLAYER(eCityOwner);
+	if (!kCityOwner.isMinorCiv())
+		return false;
+
+	CvMinorCivAI* pMinorAI = kCityOwner.GetMinorCivAI();
+	return pMinorAI != NULL && pMinorAI->IsAllies(eUnitOwner);
 }
 
 //	--------------------------------------------------------------------------------
@@ -8869,7 +8893,7 @@ const CvPlot* CvUnit::getAirliftFromPlot(const CvPlot* pPlot) const
 #endif
 
 #if defined(MOD_GLOBAL_RELOCATION)
-	if(pCity->getTeam() != getTeam())
+	if(!IsAirliftOriginFriendlyCity(pCity, getOwner(), getTeam()))
 	{
 		return NULL;
 	}
@@ -8887,7 +8911,7 @@ const CvPlot* CvUnit::getAirliftFromPlot(const CvPlot* pPlot) const
 #if defined(MOD_GLOBAL_RELOCATION)
 	// Moved earlier on
 #else
-	if(pCity->getTeam() != getTeam())
+	if(!IsAirliftOriginFriendlyCity(pCity, getOwner(), getTeam()))
 	{
 		return false;
 	}
@@ -10684,8 +10708,8 @@ bool CvUnit::pillage()
 				int iPillageGold = 0;
 
 				// TODO: add scripting support for "doPillageGold"
-				iPillageGold = GC.getGame().getJonRandNum(pkImprovement->GetPillageGold(), "Pillage Gold 1");
-				iPillageGold += GC.getGame().getJonRandNum(pkImprovement->GetPillageGold(), "Pillage Gold 2");
+				iPillageGold = GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e24).mix(GetID()).mix(plot()->GetPseudoRandomSeed()));
+				iPillageGold += GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e25).mix(GetID()).mix(plot()->GetPseudoRandomSeed()));
 
 #if defined(MOD_EVENTS_UNIT_ACTIONS)
 				if (MOD_EVENTS_UNIT_ACTIONS) {
@@ -11613,7 +11637,19 @@ bool CvUnit::CanRemoveHeresy(const CvPlot* pPlot) const
 		{
 			return false;
 		}
-		else if(pCity->getOwner() != getOwner())
+	}
+
+	if(pCity->getOwner() != getOwner())
+	{
+		bool bCSUAAllowed = false;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+		if (MOD_SP_UNIQUE_CITYSTATE && GET_PLAYER(pCity->getOwner()).isMinorCiv())
+		{
+			bCSUAAllowed = GET_PLAYER(getOwner()).IsCSUAInquisitorCanUseOnCityState();
+		}
+#endif
+		if (!bCSUAAllowed)
 		{
 			return false;
 		}
@@ -13427,7 +13463,19 @@ bool CvUnit::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible,
 	{
 		if (GetReligionData()->GetReligion() != NO_RELIGION && GetReligionData()->GetSpreadsLeft() < m_pUnitInfo->GetReligionSpreads())
 		{
-			return false;
+			// City-state UA (Ife): the ally's great prophet may still construct a Holy Site while it keeps
+			// at least N spread charges. 0 (the default) keeps the vanilla rule, where only a prophet that
+			// has never spread religion may build. Only the Holy Site is relaxed, not the other builds.
+			bool bAllowed = false;
+			const int iMinSpreadsLeft = GET_PLAYER(getOwner()).GetCSUAHolySiteMinSpreadsLeft();
+			if (iMinSpreadsLeft > 0 && pkBuildInfo->getImprovement() == GC.getInfoTypeForString("IMPROVEMENT_HOLY_SITE"))
+			{
+				bAllowed = (GetReligionData()->GetSpreadsLeft() >= iMinSpreadsLeft);
+			}
+			if (!bAllowed)
+			{
+				return false;
+			}
 		}
 	}
 
@@ -14359,10 +14407,10 @@ int CvUnit::upgradePrice(UnitTypes eUnit) const
 	CvTechEntry* pkTechInfo = GC.getTechInfo(eTech);
 	if(pkTechInfo)
 	{
-		const EraTypes eUpgradeEra = (EraTypes) pkTechInfo->GetEra();
+		const int iUpgradeEra = pkTechInfo->GetEra();
 
 		double fMultiplier = 1.0f;
-		fMultiplier += (eUpgradeEra* /*0.3*/ GC.getUNIT_UPGRADE_COST_MULTIPLIER_PER_ERA());
+		fMultiplier += (iUpgradeEra* /*0.3*/ GC.getUNIT_UPGRADE_COST_MULTIPLIER_PER_ERA());
 
 		iPrice = int(iPrice * fMultiplier);
 	}
@@ -14947,6 +14995,158 @@ bool CvUnit::hasMoved()	const
 {
 	VALIDATE_OBJECT
 	return (getMoves() < maxMoves());
+}
+
+
+//	--------------------------------------------------------------------------------
+// Cheap arrival precheck used by TurnsToReachTarget(): returns 0 when the unit is already
+// standing on the target, MAX_INT when it provably cannot arrive within iTargetTurns turns,
+// and -1 when a real path search is required. Only an optimistic upper bound of the distance
+// the unit could possibly cover is compared here, so MAX_INT is never returned for a target
+// the pathfinder would report as reachable.
+int CvUnit::GetTurnsToReachTargetEstimate(CvPlot* pTarget, int iFlags, int iTargetTurns) const
+{
+	VALIDATE_OBJECT
+
+	// No SP pathfinder flag changes how many plots a unit can cover in a turn.
+	UNREFERENCED_PARAMETER(iFlags);
+
+	if(pTarget == NULL)
+	{
+		return MAX_INT;
+	}
+
+	// Without an upper bound there is nothing to prune.
+	if(iTargetTurns == MAX_INT)
+	{
+		return (pTarget == plot()) ? 0 : -1;
+	}
+
+	// 0 is not a plain turn count: the 0 returned by TurnsToReachTarget means "arrived with
+	// moves left", which this model cannot decide. Negative or absurd bounds fall back too.
+	if(iTargetTurns <= 0 || iTargetTurns > 1000)
+	{
+		return -1;
+	}
+
+	// Air units move by mission range / rebasing rules, not by ground movement.
+	if(getDomainType() == DOMAIN_AIR)
+	{
+		return -1;
+	}
+
+	int iDistance = plotDistance(getX(), getY(), pTarget->getX(), pTarget->getY());
+
+	// Move points spendable per turn. maxMoves() already covers baseMoves(), the extra move
+	// promotions, ExtraMoveTimesXX and the great general stack movement. The pathfinder refills
+	// with baseMoves() of the domain it walks in (CvAStar.cpp, PathAdd), so both domain values
+	// are taken into account as well: a unit may embark or disembark along the way.
+	int iPointsPerTurn = maxMoves();
+	// Moves already spent this turn are irrelevant for the bound, but a mod can hand out
+	// more than maxMoves(), so take the larger of the two.
+	if(movesLeft() > iPointsPerTurn)
+	{
+		iPointsPerTurn = movesLeft();
+	}
+	int iLandPoints = baseMoves(DOMAIN_LAND) * GC.getMOVE_DENOMINATOR() + GetExtraMoveTimesXX();
+	if(iLandPoints > iPointsPerTurn)
+	{
+		iPointsPerTurn = iLandPoints;
+	}
+	int iSeaPoints = baseMoves(DOMAIN_SEA) * GC.getMOVE_DENOMINATOR() + GetExtraMoveTimesXX();
+	if(iSeaPoints > iPointsPerTurn)
+	{
+		iPointsPerTurn = iSeaPoints;
+	}
+
+	// Cheapest possible cost of a single plot. Half of the standard cost leaves room for the
+	// double movement promotions; route movement can be cheaper still.
+	int iMinCost = GC.getMOVE_DENOMINATOR() / 2;
+
+	if(getDomainType() == DOMAIN_LAND && !flatMovementCost())
+	{
+		CvTeam& kTeam = GET_TEAM(getTeam());
+
+		// Any plot can carry a route somebody else built (CvPlot::isValidRoute does not check
+		// tech or ownership), so every route in the game data must be considered, not just the
+		// ones this team could build.
+		for(int iRoute = 0; iRoute < GC.getNumRouteInfos(); iRoute++)
+		{
+			const RouteTypes eRoute = (RouteTypes)iRoute;
+			CvRouteInfo* pRouteInfo = GC.getRouteInfo(eRoute);
+			if(pRouteInfo == NULL)
+			{
+				continue;
+			}
+
+			// The unit's own route modifiers are included so that a cheaper-than-standard
+			// route cost is not missed.
+			int iRouteCost = pRouteInfo->getMovementCost() + kTeam.getRouteChange(eRoute) + getRouteMovementChanges(eRoute);
+			if(iRouteCost < 1)
+			{
+				iRouteCost = 1;
+			}
+			if(iRouteCost < iMinCost)
+			{
+				iMinCost = iRouteCost;
+			}
+
+			// The movement code multiplies the flat route cost by the unit's base moves and
+			// never lets a plot cost less than one point; using the undivided value (and
+			// clamping to one point) keeps the bound on the safe side.
+			int iRouteFlatCost = pRouteInfo->getFlatMovementCost();
+			if(iRouteFlatCost < 1)
+			{
+				iRouteFlatCost = 1;
+			}
+			if(iRouteFlatCost < iMinCost)
+			{
+				iMinCost = iRouteFlatCost;
+			}
+		}
+	}
+
+	if(iMinCost <= 0)
+	{
+		iMinCost = 1;
+	}
+
+	// Move points available within the bound (iMoves * iTargetTurns, expressed in move points).
+	int iRange = iPointsPerTurn * iTargetTurns;
+
+	if(iRange <= 0)
+	{
+		// Corrected versus the reference implementation: a zero range can only be satisfied
+		// on the spot.
+		if(canAirlift(plot()))
+		{
+			return -1;
+		}
+
+		return (pTarget == plot()) ? 0 : MAX_INT;
+	}
+
+	// A turn can always end by entering one extra plot with whatever points are left
+	// (CvAStar::PathCost allows spending the remainder on one step), hence the margin.
+	if((iDistance - iTargetTurns) * iMinCost > iRange)
+	{
+		// SP has airlifting. If the unit could airlift from where it stands, its arrival turn is
+		// not bounded by walking speed, so give up on pruning. The check is done only here so the
+		// city lookups cost nothing on the common (non-pruning) path.
+		if(canAirlift(plot()))
+		{
+			return -1;
+		}
+
+		return MAX_INT;
+	}
+
+	if(pTarget == plot())
+	{
+		return 0;
+	}
+
+	return -1;
 }
 
 
@@ -16980,11 +17180,11 @@ int CvUnit::GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* 
 
 				// Open Ground
 				if(pTargetPlot->isOpenGround())
-					iModifier += openRangedAttackModifier();
+					iModifier += openAttackModifier() + openRangedAttackModifier();
 
 				// Rough Ground
 				if(pTargetPlot->isRoughGround())
-					iModifier += roughRangedAttackModifier();
+					iModifier += roughAttackModifier() + roughRangedAttackModifier();
 
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 				iModifier += GetTotalHeightMod(*pTargetPlot);
@@ -17562,7 +17762,7 @@ int CvUnit::GetAirCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bInc
 	int iAttackerRoll = 0;
 	if(bIncludeRand)
 	{
-		iAttackerRoll = /*300*/ GC.getGame().getJonRandNum(GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "Unit Ranged Combat Damage");
+		iAttackerRoll = /*300*/ GC.getGame().randRangeExclusive(0, GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c02).mix(GetID()).mix(pDefender ? pDefender->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iAttackerRoll *= iAttackerDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iAttackerRoll /= GetMaxHitPoints();
@@ -17705,7 +17905,7 @@ int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bI
 	int iAttackerRoll = 0;
 	if(bIncludeRand)
 	{
-		iAttackerRoll = /*300*/ GC.getGame().getJonRandNum(GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "Unit Ranged Combat Damage");
+		iAttackerRoll = /*300*/ GC.getGame().randRangeExclusive(0, GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c03).mix(GetID()).mix(pDefender ? pDefender->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iAttackerRoll *= iAttackerDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iAttackerRoll /= GetMaxHitPoints();
@@ -17762,6 +17962,13 @@ int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bI
 //	--------------------------------------------------------------------------------
 int CvUnit::GetAirStrikeDefenseDamage(const CvUnit* pAttacker, bool bIncludeRand) const
 {
+	// Lua's Unit:GetAirStrikeDefenseDamage can be called with a nil attacker; without one there is
+	// no attacker strength to compare the unit against, so there is no damage to report.
+	if(pAttacker == NULL)
+	{
+		return 0;
+	}
+
 	int iAttackerStrength = pAttacker->GetMaxRangedCombatStrength(this, /*pCity*/ NULL, true, /*bForRangedAttack*/ false);
 	int iDefenderStrength = 0;
 
@@ -17785,7 +17992,7 @@ int CvUnit::GetAirStrikeDefenseDamage(const CvUnit* pAttacker, bool bIncludeRand
 	int iDefenderRoll = 0;
 	if(bIncludeRand)
 	{
-		iDefenderRoll = /*200*/ GC.getGame().getJonRandNum(GC.getAIR_STRIKE_SAME_STRENGTH_POSSIBLE_EXTRA_DEFENSE_DAMAGE(), "Unit Air Strike Combat Damage");
+		iDefenderRoll = /*200*/ GC.getGame().randRangeExclusive(0, GC.getAIR_STRIKE_SAME_STRENGTH_POSSIBLE_EXTRA_DEFENSE_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c04).mix(GetID()).mix(pAttacker ? pAttacker->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iDefenderRoll *= iDefenderDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iDefenderRoll /= GetMaxHitPoints();
@@ -18161,7 +18368,7 @@ int CvUnit::GetInterceptionDamage(const CvUnit* pAttacker, bool bIncludeRand, bo
 	int iInterceptorRoll = 0;
 	if(bIncludeRand)
 	{
-		iInterceptorRoll = /*300*/ GC.getGame().getJonRandNum(GC.getINTERCEPTION_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "Interception Combat Damage");
+		iInterceptorRoll = /*300*/ GC.getGame().randRangeExclusive(0, GC.getINTERCEPTION_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c05).mix(GetID()).mix(pAttacker ? pAttacker->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iInterceptorRoll *= iInterceptorDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iInterceptorRoll /= GetMaxHitPoints();
@@ -18293,7 +18500,7 @@ int CvUnit::GetParadropInterceptionDamage(const CvUnit* pAttacker, bool bInclude
 	int iInterceptorRoll = 0;
 	if(bIncludeRand)
 	{
-		iInterceptorRoll = /*300*/ GC.getGame().getJonRandNum(GC.getINTERCEPTION_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "Interception Combat Damage");
+		iInterceptorRoll = /*300*/ GC.getGame().randRangeExclusive(0, GC.getINTERCEPTION_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), CvSeeder::fromRaw(0x4b1d2c06).mix(GetID()).mix(pAttacker ? pAttacker->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iInterceptorRoll *= iInterceptorDamageRatio;
 #if defined(MOD_UNITS_MAX_HP)
 		iInterceptorRoll /= GetMaxHitPoints();
@@ -23359,6 +23566,11 @@ void CvUnit::DoAdjacentPlotDamage(CvPlot* pWhere, int iValue)
 			for (int iUnitIndex = 0; iUnitIndex < pLoopPlot->getNumUnits(); iUnitIndex++)
 			{
 				CvUnit* pEnemyUnit = pLoopPlot->getUnitByIndex(iUnitIndex);
+
+				// Delayed casualties stay on the plot until cleanup; they must not be damaged or
+				// credited as kills again, or a second splash would pay the kill rewards twice.
+				if (pEnemyUnit != NULL && pEnemyUnit->isDelayedDeath())
+					continue;
 
 				if (pEnemyUnit != NULL && pEnemyUnit->isEnemy(getTeam()))
 				{
@@ -28584,7 +28796,7 @@ void CvUnit::write(FDataStream& kStream) const
 	kStream << m_iCityAttackPlunderModifier;
 	kStream << m_iExtraPopConsume;
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
-	kStream << m_sAuraPromotions.size();
+	kStream << static_cast<unsigned int>(m_sAuraPromotions.size());
 	for (auto iter = m_sAuraPromotions.begin(); iter != m_sAuraPromotions.end(); iter++)
 	{
 		kStream << (int) *iter;
@@ -28757,7 +28969,7 @@ void CvUnit::write(FDataStream& kStream) const
 #endif
 
 #ifdef MOD_PROMOTION_SPLASH_DAMAGE
-	kStream << m_asSplashInfoVec.size();
+	kStream << static_cast<unsigned int>(m_asSplashInfoVec.size());
 	for (int i = 0; i < m_asSplashInfoVec.size(); i++)
 	{
 		m_asSplashInfoVec[i].write(kStream);
@@ -28769,7 +28981,7 @@ void CvUnit::write(FDataStream& kStream) const
 #endif
 
 #ifdef MOD_PROMOTION_COLLATERAL_DAMAGE
-	kStream << m_asCollateralInfoVec.size();
+	kStream << static_cast<unsigned int>(m_asCollateralInfoVec.size());
 	for (int i = 0; i < m_asCollateralInfoVec.size(); i++)
 	{
 		m_asCollateralInfoVec[i].write(kStream);
@@ -28780,7 +28992,7 @@ void CvUnit::write(FDataStream& kStream) const
 #endif
 
 #ifdef MOD_PROMOTION_COLLECTIONS
-	kStream << m_sPromotionCollections.size();
+	kStream << static_cast<unsigned int>(m_sPromotionCollections.size());
 	for (auto iter = m_sPromotionCollections.begin(); iter != m_sPromotionCollections.end(); iter++)
 	{
 		kStream << (int) iter->first;
@@ -28789,7 +29001,7 @@ void CvUnit::write(FDataStream& kStream) const
 #endif
 
 #ifdef MOD_PROMOTION_CITY_DESTROYER
-	kStream << m_mapDestroyBuildings.size();
+	kStream << static_cast<unsigned int>(m_mapDestroyBuildings.size());
 	for (auto iter = m_mapDestroyBuildings.begin(); iter != m_mapDestroyBuildings.end(); iter++)
 	{
 		kStream << (int) iter->first;
@@ -28805,14 +29017,14 @@ void CvUnit::write(FDataStream& kStream) const
 #endif
 
 #ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
-	kStream << m_mapAutoRemovePromotions.size();
+	kStream << static_cast<unsigned int>(m_mapAutoRemovePromotions.size());
 	for (auto iter = m_mapAutoRemovePromotions.begin(); iter != m_mapAutoRemovePromotions.end(); iter++)
 	{
 		kStream << (int) iter->first;
 		kStream << iter->second;
 	}
 
-	kStream << m_sPromotionsThatCanBeActionCleared.size();
+	kStream << static_cast<unsigned int>(m_sPromotionsThatCanBeActionCleared.size());
 	for (auto iter = m_sPromotionsThatCanBeActionCleared.begin(); iter != m_sPromotionsThatCanBeActionCleared.end(); iter++)
 	{
 		kStream << (int) *iter;
@@ -32123,7 +32335,7 @@ int CvUnit::AI_promotionValue(PromotionTypes ePromotion)
 		// Unknown promotion? Always give at least a random priority with some flavor
 		if (iValue == 0)
 		{
-			iTemp = lowPriority + GC.getGame().getJonRandNum(20, "AI Promote Unknown");
+			iTemp = lowPriority + GC.getGame().randRangeExclusive(0, 20, CvSeeder::fromRaw(0x1a5c9e26).mix(GetID()).mix(ePromotion).mix(GC.getGame().getGameTurn()));
 			iValue = GetPromotionValue(1, 0, iFlavorOffDef, iTemp);
 
 			// Logging to keep track on promotions not handled on the script.
@@ -32136,7 +32348,7 @@ int CvUnit::AI_promotionValue(PromotionTypes ePromotion)
 		}
 
 		//AMS: Higher random from original 15 to 25
-		iValue += GC.getGame().getJonRandNum(25, "AI Promote");
+		iValue += GC.getGame().randRangeExclusive(0, 25, CvSeeder::fromRaw(0x1a5c9e27).mix(GetID()).mix(ePromotion).mix(GC.getGame().getGameTurn()));
 	}
 	else
 	{
@@ -32850,7 +33062,7 @@ int CvUnit::AI_promotionValue(PromotionTypes ePromotion)
 
 	if(iValue > 0)
 	{
-		iValue += GC.getGame().getJonRandNum(15, "AI Promote");
+		iValue += GC.getGame().randRangeExclusive(0, 15, CvSeeder::fromRaw(0x1a5c9e28).mix(GetID()).mix(ePromotion).mix(GC.getGame().getGameTurn()));
 	}
 #if defined(MOD_AI_SMART_V3)
 	}

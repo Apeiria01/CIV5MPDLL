@@ -15,6 +15,11 @@ CustomMods::CustomMods() :
 // I would rather have all of this shit here (where it need never be read more than once) to make the calling of events cleaner in the main code
 int CustomMods::eventHook(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		// No script system (the engine call failed; before 2026-11-29 this pushed onto a NULL/uninitialised handle
+		// and took the server down). Nothing can be raised: behave as a game with no listener.
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -41,6 +46,9 @@ int CustomMods::eventHook(const char* szName, const char* p, ...) {
 
 int CustomMods::eventTestAll(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -67,6 +75,9 @@ int CustomMods::eventTestAll(const char* szName, const char* p, ...) {
 
 int CustomMods::eventTestAny(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -93,6 +104,9 @@ int CustomMods::eventTestAny(const char* szName, const char* p, ...) {
 
 int CustomMods::eventAccumulator(int &iValue, const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -118,6 +132,9 @@ int CustomMods::eventAccumulator(int &iValue, const char* szName, const char* p,
 }
 
 int CustomMods::eventHook(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult;
@@ -130,6 +147,9 @@ int CustomMods::eventHook(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventTestAll(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult = false;
@@ -146,6 +166,9 @@ int CustomMods::eventTestAll(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventTestAny(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult = false;
@@ -162,6 +185,9 @@ int CustomMods::eventTestAny(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventAccumulator(int &iValue, const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		if (LuaSupport::CallAccumulator(pkScriptSystem, szName, args.get(), iValue)) {
@@ -484,6 +510,8 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(API_UNIT_CANNOT_BE_RANGED_ATTACKED);
 		MOD_OPT_CACHE(API_TRADE_ROUTE_YIELD_RATE);
 
+		MOD_OPT_CACHE(BIN_HOOKS);
+
 		MOD_OPT_CACHE(CONFIG_GAME_IN_XML);
 		MOD_OPT_CACHE(CONFIG_AI_IN_XML);
 
@@ -610,6 +638,10 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(SP_FASTER_AI);
 		MOD_OPT_CACHE(SP_UNIQUE_CITYSTATE);
 		MOD_OPT_CACHE(SP_CITYSTATE_BASIC);
+		MOD_OPT_CACHE(SP_SPECIALIST_AI_BY_TYPE);
+		MOD_OPT_CACHE(SP_CITIZEN_REALLOC_PLANNED);
+	MOD_OPT_CACHE(SP_CITIZEN_REALLOC_AUDIT);
+		MOD_OPT_CACHE(SP_BUILDING_CLASS_COUNT_ALL_TYPES);
 		MOD_OPT_CACHE(LUXURY_ERA_DECAY);
 
 		MOD_OPT_CACHE(TRAITS_SPREAD_RELIGION_AFTER_KILLING);

@@ -17,6 +17,8 @@
 #include "CvLuaSupport.h"
 #include "CvLuaCity.h"
 #include "CvLuaGame.h"
+#include "CvLuaMajorCivIndex.h"
+#include "CvAidPointActions.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
 #include "CvLuaLeague.h"
@@ -93,13 +95,21 @@ void CvLuaGame::RegistStaticFunctions() {
 	REGIST_STATIC_FUNCTION(CvLuaGame::lDoSetNextGreatPersonChoiceFromMajor);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lDoSetPendingGiftUnitFromMajor);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lDoHastenCongressWithAidPointsFromMajor);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lDoMinorCivDenounceWithAidPoints);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lCanMinorCivDenounceWithAidPoints);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lCanBuyPermanentVoteWithAidPoints);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lDoMinorCivPeaceWithAidPoints);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lDoBuyPermanentVoteWithAidPoints);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lDoRequestEmergencyProposalWithAidPoints);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointCostRerollQuests);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointActions);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointCostNextGreatPerson);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointCostPendingGiftUnit);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointCostHastenCongress);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointHastenCongressTurns);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetAidPointCostAnnexCityState);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetBullyTreasurySharePercent);
+	REGIST_STATIC_FUNCTION(CvLuaGame::lGetTradeAgreementRouteGoldPercent);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetBullyGoldAidPointCost);
 	REGIST_STATIC_FUNCTION(CvLuaGame::lGetMinorGiftUnitChoices);
 
@@ -134,16 +144,27 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	// The matching Do* entry points live in RegistStaticFunctions and are reached through
 	// SendAndExecuteLuaFunction so that they execute on every client in multiplayer.
 	Method(GetAidPointCostRerollQuests);
+	Method(GetAidPointActions);
 	Method(GetAidPointCostNextGreatPerson);
 	Method(GetAidPointCostPendingGiftUnit);
 	Method(GetAidPointCostHastenCongress);
 	Method(GetAidPointHastenCongressTurns);
 	Method(GetAidPointCostAnnexCityState);
+	Method(GetAidPointCostDenounce);
+	Method(GetAidPointCostPeace);
+	Method(GetAidPointCostPermanentVote);
+	Method(GetAidPointCostEmergencyProposal);
+	Method(CanRequestEmergencyProposal);
+	Method(CanMinorCivDenounceWithAidPoints);
+	Method(CanBuyPermanentVoteWithAidPoints);
+	Method(HasAidPointPermanentVote);
 	Method(GetBullyTreasurySharePercent);
+	Method(GetTradeAgreementRouteGoldPercent);
 	Method(GetBullyGoldAidPointCost);
 	Method(GetMinorGiftUnitChoices);
 
 	Method(CanHandleAction);
+	Method(CanHandleActions);
 	Method(HandleAction);
 #ifdef MOD_API_MP_PLOT_SIGNAL
 	Method(HandleMultiplayerTeamSignal);
@@ -584,7 +605,7 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(ChangeNuclearWinterNaturalReduction);
 #endif
 #if defined(MOD_GLOBAL_MAX_PLOT_BUILD)
-	Method(IsPlotExceedMaxBuild, PlayerTypes, int);
+	Method(IsPlotExceedMaxBuild);
 #endif
 	Method(DoOptionalUCCode);
 	Method(CheckDllVersion);
@@ -602,6 +623,56 @@ int CvLuaGame::lCanHandleAction(lua_State* L)
 	const bool bTestVisible = luaL_optbool(L, 3, 0);
 	const bool bResult = GetInstance()->canHandleAction(iAction, pkPlot, bTestVisible);
 	lua_pushboolean(L, bResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+// table CanHandleActions(CvPlot* pPlot, bool bTestVisible [, table aiActions])
+// CanHandleAction for every visible action (GameInfoActions[i].Visible, the actions a unit panel tests), or for each
+// action ID in the array aiActions, all in one call: returns a table with the key true for each action ID that
+// CanHandleAction(iAction, pPlot, bTestVisible) would return true for. The engine's interface state (shift key, city
+// selection, head selected unit, interface modes) is read once for the whole call instead of once an action.
+// Hidden actions are left out by default because some cannot be tested without their mission data: CanStartMission
+// stops the game on MISSION_MOVE_TO_UNIT with no target (a PRECONDITION), as CanHandleAction does for that action.
+int CvLuaGame::lCanHandleActions(lua_State* L)
+{
+	CvPlot* pkPlot = CvLuaPlot::GetInstance(L, 1, false);
+	const bool bTestVisible = luaL_optbool(L, 2, false);
+	CvGame* pkGame = GetInstance();
+
+	const int iNumActions = GC.getNumActionInfos();
+	CvGame::ActionTestCache kCache;
+	// read before the result table is pushed: with two arguments that table would be index 3
+	const bool bList = lua_gettop(L) >= 3 && lua_istable(L, 3);
+
+	lua_createtable(L, 0, 0);
+	const int iResult = lua_gettop(L);
+	if(bList)
+	{
+		const int iCount = (int)lua_objlen(L, 3);
+		for(int i = 1; i <= iCount; i++)
+		{
+			lua_rawgeti(L, 3, i);
+			const int iAction = lua_isnumber(L, -1) ? (int)lua_tointeger(L, -1) : -1;
+			lua_pop(L, 1);
+			if(iAction >= 0 && iAction < iNumActions && pkGame->canHandleAction(iAction, pkPlot, bTestVisible, &kCache))
+			{
+				lua_pushboolean(L, 1);
+				lua_rawseti(L, iResult, iAction);
+			}
+		}
+	}
+	else
+	{
+		for(int iAction = 0; iAction < iNumActions; iAction++)
+		{
+			const CvActionInfo* pkActionInfo = GC.getActionInfo(iAction);
+			if(pkActionInfo && pkActionInfo->isVisible() && pkGame->canHandleAction(iAction, pkPlot, bTestVisible, &kCache))
+			{
+				lua_pushboolean(L, 1);
+				lua_rawseti(L, iResult, iAction);
+			}
+		}
+	}
 	return 1;
 }
 //------------------------------------------------------------------------------
@@ -2108,6 +2179,10 @@ int CvLuaGame::lDoControl(lua_State* L)
 int CvLuaGame::lDoMinorPledgeProtection(lua_State* L)
 {
 	const int iMajor = lua_tointeger(L, 1);
+	if (!CvLuaIsMajorCivIndex(L, (PlayerTypes)iMajor, "Game", "DoMinorPledgeProtection"))
+	{
+		return 1;
+	}
 	const int iMinor = lua_tointeger(L, 2);
 	const bool bProtect = lua_toboolean(L, 3);
 	GC.getGame().DoMinorPledgeProtection((PlayerTypes)iMajor, (PlayerTypes)iMinor, bProtect);
@@ -2227,6 +2302,108 @@ int CvLuaGame::lDoHastenCongressWithAidPointsFromMajor(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//bool CanMinorCivDenounceWithAidPoints(int iMajorCivID, int iMinorCivID, int iTargetCivID);
+int CvLuaGame::lCanMinorCivDenounceWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	const int iTarget = lua_tointeger(L, 3);
+	lua_pushboolean(L, GC.getGame().CanMinorCivDenounceWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor, (PlayerTypes)iTarget));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool CanBuyPermanentVoteWithAidPoints(int iMajorCivID, int iMinorCivID);
+int CvLuaGame::lCanBuyPermanentVoteWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	lua_pushboolean(L, GC.getGame().CanBuyPermanentVoteWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool DoMinorCivDenounceWithAidPoints(int iMajorCivID, int iMinorCivID, int iTargetCivID);
+int CvLuaGame::lDoMinorCivDenounceWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	const int iTarget = lua_tointeger(L, 3);
+	lua_pushboolean(L, GC.getGame().DoMinorCivDenounceWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor, (PlayerTypes)iTarget));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool DoMinorCivPeaceWithAidPoints(int iMajorCivID, int iMinorCivID, int iTargetCivID);
+int CvLuaGame::lDoMinorCivPeaceWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	const int iTarget = lua_tointeger(L, 3);
+	lua_pushboolean(L, GC.getGame().DoMinorCivPeaceWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor, (PlayerTypes)iTarget));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool DoBuyPermanentVoteWithAidPoints(int iMajorCivID, int iMinorCivID);
+int CvLuaGame::lDoBuyPermanentVoteWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	lua_pushboolean(L, GC.getGame().DoBuyPermanentVoteWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool DoRequestEmergencyProposalWithAidPoints(int iMajorCivID, int iMinorCivID);
+int CvLuaGame::lDoRequestEmergencyProposalWithAidPoints(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	lua_pushboolean(L, GC.getGame().DoRequestEmergencyProposalWithAidPoints((PlayerTypes)iMajor, (PlayerTypes)iMinor));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAidPointCostDenounce();
+int CvLuaGame::lGetAidPointCostDenounce(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetAidPointCostDenounce());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAidPointCostPeace();
+int CvLuaGame::lGetAidPointCostPeace(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetAidPointCostPeace());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAidPointCostPermanentVote();
+int CvLuaGame::lGetAidPointCostPermanentVote(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetAidPointCostPermanentVote());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAidPointCostEmergencyProposal();
+int CvLuaGame::lGetAidPointCostEmergencyProposal(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetAidPointCostEmergencyProposal());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool CanRequestEmergencyProposal(int iMajorCivID);
+int CvLuaGame::lCanRequestEmergencyProposal(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	lua_pushboolean(L, GC.getGame().CanRequestEmergencyProposal((PlayerTypes)iMajor));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool HasAidPointPermanentVote(int iMajorCivID, int iMinorCivID);
+int CvLuaGame::lHasAidPointPermanentVote(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	lua_pushboolean(L, GC.getGame().HasAidPointPermanentVote((PlayerTypes)iMajor, (PlayerTypes)iMinor));
+	return 1;
+}
+//------------------------------------------------------------------------------
 //int GetAidPointCostRerollQuests();
 int CvLuaGame::lGetAidPointCostRerollQuests(lua_State* L)
 {
@@ -2269,10 +2446,78 @@ int CvLuaGame::lGetAidPointCostAnnexCityState(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//table GetAidPointActions(int iPlayer);
+int CvLuaGame::lGetAidPointActions(lua_State* L)
+{
+	const int iPlayer = lua_tointeger(L, 1);
+
+	lua_newtable(L);
+	int iIndex = 1;
+
+	Database::Connection* pDB = GC.GetGameDatabase();
+	Database::Results kResults;
+	if(pDB != NULL && pDB->Execute(kResults, "select Type, TextTag, HelpTag, InSpendList from AidPointActions"))
+	{
+		while(kResults.Step())
+		{
+			const char* szType = kResults.GetText(0);
+			const AidPointActionTypes eAction = GetAidPointActionTypeFromString(szType);
+
+			lua_newtable(L);
+			lua_pushstring(L, "Type");
+			lua_pushstring(L, (szType != NULL) ? szType : "");
+			lua_settable(L, -3);
+
+			lua_pushstring(L, "TextTag");
+			{
+				// A NULL column would push nil, and the UI concatenates this straight into a string
+				const char* szTextTag = kResults.GetText(1);
+				lua_pushstring(L, (szTextTag != NULL) ? szTextTag : "");
+			}
+			lua_settable(L, -3);
+
+			lua_pushstring(L, "HelpTag");
+			{
+				const char* szHelpTag = kResults.GetText(2);
+				lua_pushstring(L, (szHelpTag != NULL) ? szHelpTag : "");
+			}
+			lua_settable(L, -3);
+
+			lua_pushstring(L, "InSpendList");
+			lua_pushboolean(L, kResults.GetInt(3) != 0);
+			lua_settable(L, -3);
+
+			lua_pushstring(L, "ID");
+			lua_pushinteger(L, eAction);
+			lua_settable(L, -3);
+
+			int iCost = 0;
+			if(eAction != NO_AID_POINT_ACTION && iPlayer >= 0 && iPlayer < MAX_CIV_PLAYERS)
+			{
+				iCost = GET_PLAYER((PlayerTypes)iPlayer).GetAidPointCost(eAction);
+			}
+			lua_pushstring(L, "Cost");
+			lua_pushinteger(L, iCost);
+			lua_settable(L, -3);
+
+			lua_rawseti(L, -2, iIndex++);
+		}
+	}
+
+	return 1;
+}
+//------------------------------------------------------------------------------
 //int GetBullyTreasurySharePercent();
 int CvLuaGame::lGetBullyTreasurySharePercent(lua_State* L)
 {
 	lua_pushinteger(L, GC.getGame().GetBullyTreasurySharePercent());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetTradeAgreementRouteGoldPercent();
+int CvLuaGame::lGetTradeAgreementRouteGoldPercent(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetTradeAgreementRouteGoldPercent());
 	return 1;
 }
 //------------------------------------------------------------------------------
@@ -2293,12 +2538,13 @@ int CvLuaGame::lGetBullyGoldAidPointCost(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
-//table GetMinorGiftUnitChoices(int iMajorCivID);
+//table GetMinorGiftUnitChoices(int iMajorCivID, int iMinorCivID);
 int CvLuaGame::lGetMinorGiftUnitChoices(lua_State* L)
 {
 	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
 	std::vector<UnitTypes> veChoices;
-	GC.getGame().GetMinorGiftUnitChoices((PlayerTypes)iMajor, veChoices);
+	GC.getGame().GetMinorGiftUnitChoices((PlayerTypes)iMajor, (PlayerTypes)iMinor, veChoices);
 
 	lua_createtable(L, (int)veChoices.size(), 0);
 	for(size_t i = 0; i < veChoices.size(); i++)
@@ -2381,6 +2627,10 @@ int CvLuaGame::lDoCityStateFaithPantheonPurchaseFromMajor(lua_State* L)
 //void DoMinorGiftTileImprovement(int iMajorCivID, int iMinorCivID, iPlotX, iPlotY);
 int CvLuaGame::lDoMinorGiftTileImprovement(lua_State* L)
 {
+	if (!CvLuaIsMajorCivIndex(L, (PlayerTypes)lua_tointeger(L, 1), "Game", "DoMinorGiftTileImprovement"))
+	{
+		return 0;
+	}
 	return BasicLuaMethod(L, &CvGame::DoMinorGiftTileImprovement);
 }
 //------------------------------------------------------------------------------
@@ -2388,6 +2638,10 @@ int CvLuaGame::lDoMinorGiftTileImprovement(lua_State* L)
 int CvLuaGame::lDoMinorBullyGold(lua_State* L)
 {
 	const int iBully = lua_tointeger(L, 1);
+	if (!CvLuaIsMajorCivIndex(L, (PlayerTypes)iBully, "Game", "DoMinorBullyGold"))
+	{
+		return 1;
+	}
 	const int iMinor = lua_tointeger(L, 2);
 	GC.getGame().DoMinorBullyGold((PlayerTypes)iBully, (PlayerTypes)iMinor);
 
@@ -2398,6 +2652,10 @@ int CvLuaGame::lDoMinorBullyGold(lua_State* L)
 int CvLuaGame::lDoMinorBullyUnit(lua_State* L)
 {
 	const int iBully = lua_tointeger(L, 1);
+	if (!CvLuaIsMajorCivIndex(L, (PlayerTypes)iBully, "Game", "DoMinorBullyUnit"))
+	{
+		return 1;
+	}
 	const int iMinor = lua_tointeger(L, 2);
 	GC.getGame().DoMinorBullyUnit((PlayerTypes)iBully, (PlayerTypes)iMinor);
 
@@ -2635,7 +2893,17 @@ int CvLuaGame::lGetVariableCitySizeFromPopulation(lua_State* L)
 int CvLuaGame::lGetResearchAgreementCost(lua_State* L)
 {
 	const PlayerTypes ePlayer1 = (PlayerTypes) lua_tointeger(L, 1);
+	if (ePlayer1 != MAX_MAJOR_CIVS && !CvLuaIsMajorCivIndex(L, ePlayer1, "Game", "GetResearchAgreementCost"))
+	{
+		lua_pushinteger(L, 0);
+		return 1;
+	}
 	const PlayerTypes ePlayer2 = (PlayerTypes) lua_tointeger(L, 2);
+	if (ePlayer2 != MAX_MAJOR_CIVS && !CvLuaIsMajorCivIndex(L, ePlayer2, "Game", "GetResearchAgreementCost"))
+	{
+		lua_pushinteger(L, 0);
+		return 1;
+	}
 	int iCost = GC.getGame().GetResearchAgreementCost(ePlayer1, ePlayer2);
 	lua_pushinteger(L, iCost);
 

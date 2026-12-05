@@ -136,16 +136,68 @@ inline int hexDistance(int iDX, int iDY)
 //
 inline int plotDistance(int iX1, int iY1, int iX2, int iY2)
 {
+	// This helper is one of the hottest, so read the map size and the wrap flags once
+	// instead of three times. The arithmetic below is the arithmetic of
+	// wrapCoordDifference()/dxWrap()/dyWrap(), which stay unchanged for their other
+	// callers, and the comparison order is preserved exactly.
+	const CvMap& kMap = GC.getMap();
+	const uint uiGridWidth = kMap.getGridWidth();
+	const uint uiGridHeight = kMap.getGridHeight();
+	const bool bWrapX = kMap.isWrapX();
+	const bool bWrapY = kMap.isWrapY();
+
 	int iDX;
-	int iWrappedDX = dxWrap(iX2 - iX1);
-	int iWrappedDY = dyWrap(iY2 - iY1);
+	int iWrappedDX = iX2 - iX1;
+	int iWrappedDY = iY2 - iY1;
+
+	// dxWrap(iX2 - iX1)
+	if(bWrapX)
+	{
+		if(iWrappedDX > (int)(uiGridWidth >> 1))
+		{
+			iWrappedDX -= (int)uiGridWidth;
+		}
+		else if(iWrappedDX < -(int)(uiGridWidth >> 1))
+		{
+			iWrappedDX += (int)uiGridWidth;
+		}
+	}
+
+	// dyWrap(iY2 - iY1)
+	if(bWrapY)
+	{
+		if(iWrappedDY > (int)(uiGridHeight >> 1))
+		{
+			iWrappedDY -= (int)uiGridHeight;
+		}
+		else if(iWrappedDY < -(int)(uiGridHeight >> 1))
+		{
+			iWrappedDY += (int)uiGridHeight;
+		}
+	}
+
 	int iDY = abs(iWrappedDY);
 
 	// convert to hex-space coordinates - the coordinate system axes are E and NE (not orthogonal)
 	int iHX1 = xToHexspaceX(iX1, iY1);
 	int iHX2 = xToHexspaceX(iX1 + iWrappedDX, iY1 + iWrappedDY);
 
-	iDX = abs(dxWrap(iHX2 - iHX1));
+	// dxWrap(iHX2 - iHX1)
+	int iWrappedHexDX = iHX2 - iHX1;
+
+	if(bWrapX)
+	{
+		if(iWrappedHexDX > (int)(uiGridWidth >> 1))
+		{
+			iWrappedHexDX -= (int)uiGridWidth;
+		}
+		else if(iWrappedHexDX < -(int)(uiGridWidth >> 1))
+		{
+			iWrappedHexDX += (int)uiGridWidth;
+		}
+	}
+
+	iDX = abs(iWrappedHexDX);
 
 	if((iHX2 - iHX1 >= 0) == (iWrappedDY >= 0))  // the signs match
 	{

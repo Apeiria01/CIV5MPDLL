@@ -1,0 +1,6 @@
+{
+  "id": 1,
+  "type": "SP_HALO",
+  "selectedOnly": true,
+  "ring": { "radius": 26, "height": 12, "width": 0.35, "segments": 96, "color": [0.55, 0.2, 1.0, 0.9], "additive": true, "depthTest": false }
+}

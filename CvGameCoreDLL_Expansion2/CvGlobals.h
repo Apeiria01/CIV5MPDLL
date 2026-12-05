@@ -349,6 +349,12 @@ public:
 	int getNumGreatPersonInfos();
 	std::vector<CvGreatPersonInfo*>& getGreatPersonInfo();
 	CvGreatPersonInfo* getGreatPersonInfo(GreatPersonTypes eGreatPersonNum);
+
+	// First-hit lookup tables for the great person rows; rebuilt when the rows are reloaded and never serialized
+	void CacheGreatPersonLookups();
+	void ClearGreatPersonLookups();
+	std::map<SpecialistTypes, GreatPersonTypes>& getSpecialistToGreatPersonCache();
+	std::map<UnitClassTypes, GreatPersonTypes>& getUnitClassToGreatPersonCache();
 #endif
 
 	int getNumTerrainInfos();
@@ -640,7 +646,7 @@ public:
 
 	int getNumEraInfos();
 	std::vector<CvEraInfo*>& getEraInfo();
-	CvEraInfo* getEraInfo(EraTypes eEraNum);
+	_Ret_maybenull_ CvEraInfo* getEraInfo(EraTypes eEraNum);
 
 	int getNumHurryInfos();
 	std::vector<CvHurryInfo*>& getHurryInfo();
@@ -5704,6 +5710,24 @@ public:
 	{
 		return m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER;
 	}
+
+	// SP: extra gold (percent) international trade routes earn between Trade Agreement partners
+	inline int getTRADE_AGREEMENT_ROUTE_GOLD_PERCENT()
+	{
+		return m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT;
+	}
+
+	// SP: turns before the same (target, city-state) pair may be denounced again with aid points
+	inline int getSP_AID_POINT_DENOUNCE_COOLDOWN()
+	{
+		return m_iSP_AID_POINT_DENOUNCE_COOLDOWN;
+	}
+
+	// SP: how many city-states the AI may pay to denounce one target in a turn (0 = no limit)
+	inline int getSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN()
+	{
+		return m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
+	}
 	inline int getMIN_UNIT_GOLDEN_AGE_TURNS()
 	{
 		return m_iMIN_UNIT_GOLDEN_AGE_TURNS;
@@ -6846,7 +6870,7 @@ public:
 	inline int getMAXIMUM_ACQUIRE_PLOT_DISTANCE()
 	{
 #if defined(MOD_GLOBAL_CITY_WORKING)
-		return std::min(m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE, MAX_CITY_RADIUS);
+		return (std::min)(m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE, MAX_CITY_RADIUS);
 #else
 		return m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE;
 #endif
@@ -8032,6 +8056,8 @@ protected:
 #endif
 #if defined(MOD_API_UNIFIED_YIELDS)
 	std::vector<CvGreatPersonInfo*> m_paGreatPersonInfo;
+	std::map<SpecialistTypes, GreatPersonTypes> m_specialistToGreatPersonCache;
+	std::map<UnitClassTypes, GreatPersonTypes> m_unitClassToGreatPersonCache;
 #endif
 	std::vector<CvTerrainInfo*> m_paTerrainInfo;
 	std::vector<CvYieldInfo*> m_paYieldInfo;
@@ -9427,6 +9453,9 @@ protected:
 
 #if defined(MOD_ROG_CORE)
 	int m_iORIGINAL_CAPITAL_MODMAX;
+	int m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT;
+	int m_iSP_AID_POINT_DENOUNCE_COOLDOWN;
+	int m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
 #endif
 	int m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER;
 	int m_iMIN_UNIT_GOLDEN_AGE_TURNS;

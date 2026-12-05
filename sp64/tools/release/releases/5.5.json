@@ -1,0 +1,16 @@
+{
+ "format": 1,
+ "tag": "5.5",
+ "upstream_commit": "0000000000000000000000000000000000000000",
+ "mods": [
+  {"folder": "(1) Community Patch", "guid": "d1b6328c-ff44-4b0d-aad7-c657f83610cd", "version": 152},
+  {"folder": "(2) Vox Populi", "guid": "8411a7a8-dad3-4622-a18e-fcc18324c799", "version": 17}
+ ],
+ "game_dir": "d:/steam/steamapps/common/Sid Meier's Civilization V",
+ "test_db": "C:/Users/123/Documents/My Games/Sid Meier's Civilization 5/cache/Civ5DebugDatabase.db",
+ "test_db_sha256": "ed1d21ab68f5dfe983713d1fa6c16a1703e718e0a165dd10d93dbd5309326cd5",
+ "loc_db": "C:/Windows/System32/ntdll.dll",
+ "reference_saves": {},
+ "reference_counts": {},
+ "economic_strategies": 1
+}

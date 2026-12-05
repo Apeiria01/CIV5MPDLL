@@ -412,6 +412,9 @@ public:
 	int GetLocalHappinessCapModifier() const;
 	// Monaco: golden-age building maintenance modifier for the ally
 	int GetGoldenAgeBuildingMaintenanceMod() const;
+	// Monaco: the gold-gift wager also grants economic aid points with this city-state
+	// (points = gifted gold / this divisor; 0 = off)
+	int GetGoldDonationAidPointDivisor() const;
 	int GetFoodKeptModifierPerLuxury() const;
 	int GetTradeRouteGoldModifierPerLuxuryType() const;
 	// Panama (BaNaMa)
@@ -470,6 +473,8 @@ public:
 	int GetSpyGarrisonYieldModifiers(int i) const;
 	// Prague: killing an enemy spy grants spy progress toward a new spy (100 = kill 1 gain 1)
 	int GetSpyKillGainSpyProgress() const;
+	// Prague: killing an enemy spy grants this many Spy Points directly (plain points, 50 = +50, independent feature)
+	int GetSpyKillGainSpyPoints() const;
 	// Melbourne: a city that owns the specified improved resource grants yield percentage modifiers (per YieldType)
 	int GetResourceYieldModifiers(int i, int j) const;
 	// Antananarivo
@@ -506,6 +511,8 @@ public:
 	bool GetFaithBeliefPurchase() const;
 	// Wittenberg: keep this % of the followers when an inquisitor clears the city-state's religion
 	int GetInquisitorRetentionPercent() const;
+	// Wittenberg: the ally's inquisitors may remove heresy in city-state cities
+	bool GetInquisitorCanUseOnCityState() const;
 	// La Venta: the ally may spend faith to add an idle pantheon belief to the religion the ally leads (true = enabled)
 	bool GetFaithPantheonPurchase() const;
 	// La Venta: +X% great-person rate per masterpiece/artifact the ally owns
@@ -544,6 +551,9 @@ public:
 	int GetImmigrantCashCapBase() const;
 	// Yerevan: global happiness per worked holy-site improvement (100 = +1, no local cap)
 	int GetHolySiteHappiness() const;
+	// Ife: minimum remaining spread charges a great prophet needs to still construct a Holy Site
+	// (0 = vanilla rule: only a prophet that has never spread may build). 2 = spreads left > 1.
+	int GetHolySiteMinSpreadsLeft() const;
 	const std::vector<LiteracyYieldModifierEntry>& GetLiteracyYieldModifiers() const { return m_vLiteracyYieldModifiers; }
 	const std::vector<BornGreatPersonNationwideYieldEntry>& GetBornGreatPersonYieldModifiers() const { return m_vBornGreatPersonYieldModifiers; }
 	const std::vector<AdjacentImprovementYieldChangeEntry>& GetAdjacentImprovementYieldChanges() const { return m_vAdjacentImprovementYieldChanges; }
@@ -653,6 +663,7 @@ private:
 	int m_iLocalHappinessCapModifier;
 	// Monaco
 	int m_iGoldenAgeBuildingMaintenanceMod;
+	int m_iGoldDonationAidPointDivisor;
 	// Panama
 	int m_iTradeRouteGoldModifierPerDistance;
 	int m_iUnhappinessReductionPerCrossContinentRoute;
@@ -689,6 +700,7 @@ private:
 	// Prague
 	int* m_piSpyGarrisonYieldModifiers;
 	int m_iSpyKillGainSpyProgress;
+	int m_iSpyKillGainSpyPoints;
 	// Melbourne
 	int** m_ppiResourceYieldModifiers;
 	// Antananarivo
@@ -721,6 +733,7 @@ private:
 	// Wittenberg
 	bool m_bFaithBeliefPurchase;
 	int m_iInquisitorRetentionPercent;
+	bool m_bInquisitorCanUseOnCityState;
 	// La Venta
 	bool m_bFaithPantheonPurchase;
 	int m_iGreatPersonRateModifierPerGreatWork;
@@ -744,6 +757,8 @@ private:
 	int* m_piGoldenAgeYieldModifiers;
 	// Yerevan
 	int m_iHolySiteHappiness;
+	// Ife
+	int m_iHolySiteMinSpreadsLeft;
 	std::vector<LiteracyYieldModifierEntry> m_vLiteracyYieldModifiers;
 	std::vector<BornGreatPersonNationwideYieldEntry> m_vBornGreatPersonYieldModifiers;
 	std::vector<AdjacentImprovementYieldChangeEntry> m_vAdjacentImprovementYieldChanges;
@@ -989,6 +1004,7 @@ public:
 	int GetSpyGarrisonYieldModifier(YieldTypes eYieldType) const;
 	bool HasSpyGarrisonYieldModifiers() const;
 	int GetSpyKillGainSpyProgress() const;
+	int GetSpyKillGainSpyPoints() const;
 	int GetResourceYieldModifier(ResourceTypes eResource, YieldTypes eYield) const;
 	bool HasResourceYieldModifiers() const;
 	// Antananarivo
@@ -1013,6 +1029,7 @@ public:
 	// Wittenberg
 	bool AnyFaithBeliefPurchase() const;
 	int GetInquisitorRetentionPercent() const;
+	bool IsInquisitorCanUseOnCityState() const;
 	// La Venta
 	bool AnyFaithPantheonPurchase() const;
 	int GetGreatPersonRateModifierPerGreatWork() const;
@@ -1047,6 +1064,8 @@ public:
 
 	// Yerevan: global happiness per worked holy-site improvement (100 = +1, no local cap)
 	int GetHolySiteHappiness() const;
+	// Ife: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int GetHolySiteMinSpreadsLeft() const;
 	const std::vector<LiteracyYieldModifierEntry>& GetLiteracyYieldModifiers() const { return m_vLiteracyYieldModifiers; }
 	const std::vector<BornGreatPersonNationwideYieldEntry>& GetBornGreatPersonYieldModifiers() const { return m_vBornGreatPersonYieldModifiers; }
 	const std::vector<AdjacentImprovementYieldChangeEntry>& GetAdjacentImprovementYieldChanges() const { return m_vAdjacentImprovementYieldChanges; }
@@ -1286,6 +1305,7 @@ protected:
 	std::vector<int> m_aiSpyGarrisonYieldModifiers;
 	int m_iSpyGarrisonYieldModifierCount;
 	int m_iSpyKillGainSpyProgress;
+	int m_iSpyKillGainSpyPoints;
 	// Melbourne
 	int** m_ppiResourceYieldModifiers;
 	int m_iResourceYieldModifierCount;
@@ -1310,6 +1330,7 @@ protected:
 	// Wittenberg
 	int m_iFaithBeliefPurchaseCount;
 	int m_iInquisitorRetentionPercent;
+	int m_iInquisitorCanUseOnCityStateCount;
 	// La Venta
 	int m_iFaithPantheonPurchaseCount;
 	int m_iGreatPersonRateModifierPerGreatWork;
@@ -1335,6 +1356,8 @@ protected:
 	std::vector<int> m_aiCachedGreatWorkCount;
 	// Yerevan
 	int m_iHolySiteHappiness;
+	// Ife
+	int m_iHolySiteMinSpreadsLeft;
 	std::vector<LiteracyYieldModifierEntry> m_vLiteracyYieldModifiers;
 	std::vector<BornGreatPersonNationwideYieldEntry> m_vBornGreatPersonYieldModifiers;
 	std::vector<AdjacentImprovementYieldChangeEntry> m_vAdjacentImprovementYieldChanges;

@@ -18,10 +18,13 @@
 #include "CvPreGame.h"
 #include <CvLocalization.h>
 #include <map>
+#include <memory>
 
 #include "CvDealClasses.h"
 
 class CvPlot;
+class CvUnit;
+class ICvUnit1;
 class CvCity;
 class CvReplayMessage;
 class CvReplayInfo;
@@ -113,6 +116,31 @@ public:
 	bool selectionListIgnoreBuildingDefense();
 
 	bool canHandleAction(int iAction, CvPlot* pPlot = NULL, bool bTestVisible = false);
+	// The engine's interface state that canHandleAction reads: the shift key, whether a city is selected, the head
+	// selected unit and CanDoInterfaceMode per mode. While one ActionTestCache lives each is asked of the engine at most
+	// once, so a batch of action tests made inside one call (Game.CanHandleActions) asks the engine once, not once an
+	// action. Only for tests made while that state cannot change: nothing in the batch selects, presses or opens anything.
+	class ActionTestCache
+	{
+	public:
+		ActionTestCache();
+		~ActionTestCache();
+		bool shiftKey();
+		bool isCitySelection();
+		CvUnit* headSelectedUnit();
+		bool canDoInterfaceMode(InterfaceModeTypes eMode, bool bTestVisible);
+	private:
+		ActionTestCache(const ActionTestCache&);
+		ActionTestCache& operator=(const ActionTestCache&);
+		int m_iRead;
+		bool m_bShift;
+		bool m_bCitySelection;
+		std::auto_ptr<ICvUnit1> m_pHeadSelectedUnit;
+		CvUnit* m_pkHeadSelectedUnit;
+		signed char m_aiInterfaceMode[2][NUM_INTERFACEMODE_TYPES + 1]; // [bTestVisible][eMode + 1]: -1 not asked yet
+	};
+	// The same test with the engine's interface state read through pCache (NULL: asked of the engine, as above).
+	bool canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible, ActionTestCache* pCache);
 	void handleAction(int iAction);
 
 	bool canDoControl(ControlTypes eControl);
@@ -229,6 +257,7 @@ public:
 	int getMinutesPlayed() const;
 	void setTurnSlice(int iNewValue);
 	void changeTurnSlice(int iChange);
+	int GetCacheStamp() const;
 
 	void resetTurnTimer(bool resetGameTurnStart = true);
 	int getMaxTurnLen();
@@ -619,7 +648,22 @@ public:
 	// Pull the next World Congress / United Nations session forward by a fixed number of turns.
 	// The League countdown is global (shared by every player), so this is a network-synced action.
 	bool DoHastenCongressWithAidPointsFromMajor(PlayerTypes eMajor, PlayerTypes eCostMinor);
-	// Aid point costs for the spending actions above (0 = disabled)
+	// Super Power V11: four additional aid-point actions.
+	//! Buy a denouncement of eTarget at city-state eMinor. bRequirePayerDenounce keeps the human rule
+	//! that the payer must already have denounced the target; the AI may buy one to block a rival
+	//! that is close to a diplomatic victory, before it denounces that rival itself.
+	bool DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Rules-only check for the purchase above (ignores the aid-point balance and the price).
+	bool CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Rules-only check for DoBuyPermanentVoteWithAidPoints (ignores the aid-point balance).
+	bool CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);
+	bool DoBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool DoRequestEmergencyProposalWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool CanRequestEmergencyProposal(PlayerTypes eMajor);
+	bool HasAidPointPermanentVote(PlayerTypes eMajor, PlayerTypes eMinor);
+	// Base aid-point costs (0 = disabled). These do NOT include player policy modifiers;
+	// use CvPlayer::GetAidPointCost(action) for the price a specific player pays.
 	int GetAidPointCostRerollQuests();
 	int GetAidPointCostNextGreatPerson();
 	int GetAidPointCostPendingGiftUnit();
@@ -629,11 +673,23 @@ public:
 	int GetAidPointCostAnnexCityState();
 	// Turns the League countdown is pulled forward per hasten purchase (0 = disabled)
 	int GetAidPointHastenCongressTurns();
+	int GetAidPointCostDenounce();
+	int GetAidPointCostPeace();
+	int GetAidPointCostPermanentVote();
+	int GetAidPointCostEmergencyProposal();
+	// Base cost of a fixed-cost aid-point action before any player policy modifier
+	int GetAidPointBaseCost(AidPointActionTypes eAction);
+	//! Drop the cached AidPointActions data so the table is read again.
+	void ResetAidPointActions();
+	// Whether policies may apply a per-action cost modifier (AidPointActions.Discountable)
+	bool IsAidPointActionDiscountable(AidPointActionTypes eAction);
 	// Share of a city-state treasury seized when a major bullies gold (percent, 0 = disabled)
 	int GetBullyTreasurySharePercent();
+	// Extra gold (percent) international trade routes earn between Trade Agreement partners
+	int GetTradeAgreementRouteGoldPercent() const;
 	// Every unit type a city-state may gift to ePlayer (same filter as GetCompetitiveSpawnUnitType,
 	// but returns all valid candidates for the aid-point unit picker UI)
-	void GetMinorGiftUnitChoices(PlayerTypes ePlayer, std::vector<UnitTypes>& veChoices);
+	void GetMinorGiftUnitChoices(PlayerTypes ePlayer, PlayerTypes eMinor, std::vector<UnitTypes>& veChoices);
 	// How many city-states currently reserve a pending gift unit of eUnitClass for eMajor. A limited
 	// (national) unit class can only be delivered once, so these reservations share its slots.
 	int GetPendingGiftUnitCountForClass(PlayerTypes eMajor, UnitClassTypes eUnitClass) const;
@@ -778,6 +834,7 @@ protected:
 	int m_iEstimateEndTurn;
 	int m_iDefaultEstimateEndTurn;
 	int m_iTurnSlice;
+	int m_iCacheStamp; // not serialized (bug 0116)
 	int m_iCutoffSlice;
 	int m_iNumCities;
 	int m_iTotalPopulation;
@@ -833,7 +890,7 @@ protected:
 	bool m_bTutorialEverAttacked;
 	bool m_bEverRightClickMoved;
 	bool m_bCombatWarned;
-	std::tr1::unordered_set<std::string> m_AdvisorMessagesViewed;
+	std::set<std::string> m_AdvisorMessagesViewed;
 	// slewis - tutorial values
 
 	HandicapTypes m_eHandicap;

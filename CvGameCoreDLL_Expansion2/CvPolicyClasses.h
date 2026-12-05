@@ -194,6 +194,9 @@ public:
 	bool IsNoOccupiedUnhappinessGarrisonedCity() const;
 	int GetMilitaryUnitGiftExtraInfluence() const;
 	int GetProtectedMinorPerTurnInfluence() const;
+	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
+	int GetAidPointQuestReward() const;
+	int GetAidPointContestReward() const;
 	int GetAfraidMinorPerTurnInfluence() const;
 	int GetMinorBullyScoreModifier() const;
 	int GetMinorLocalBullyScoreModifier() const;
@@ -389,6 +392,7 @@ public:
 	std::vector<PolicyFreeBuildingClassInfo>& GetFreeBuildingClassCityStatesInfo();
 
 	int GetGlobalHappinessFromFaithPercent() const;
+	int GetLocalHappinessFromFaithPercent() const;
 	int GetHappinessInWLTKDCities() const;
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF
@@ -554,6 +558,9 @@ private:
 	bool m_bNoOccupiedUnhappinessGarrisonedCity;
 	int m_iMilitaryUnitGiftExtraInfluence;
 	int m_iProtectedMinorPerTurnInfluence;
+	int* m_piAidPointCostModifiers;
+	int m_iAidPointQuestReward;
+	int m_iAidPointContestReward;
 	int m_iAfraidMinorPerTurnInfluence;
 	int m_iMinorBullyScoreModifier;
 	int m_iMinorLocalBullyScoreModifier;
@@ -726,6 +733,7 @@ private:
 	std::vector<PolicyYieldInfo> m_vHappinessYieldModifier;
 	std::vector<PolicyYieldInfo> m_vYieldPercentPerCityFollowingReligion;
 	int m_iGlobalHappinessFromFaithPercent = 0;
+	int m_iLocalHappinessFromFaithPercent = 0;
 	int m_iHappinessInWLTKDCities = 0;
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF

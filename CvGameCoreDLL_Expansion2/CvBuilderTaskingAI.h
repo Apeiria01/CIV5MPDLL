@@ -52,6 +52,24 @@ struct BuilderDirective
 	short m_sMoveTurnsAway;
 };
 
+// Cached result of the plot evaluation for one (plot, build) pair. The score is unit
+// independent, the build cost only depends on the plot and the player, so both can be
+// shared between the workers of a player. The stamp tells when the cached values have
+// to be dropped (the plot yield inputs changed).
+struct SCachedPlotScore
+{
+	SCachedPlotScore() :
+		iScore(0)
+		, iBuildCost(0)
+		, uiYieldStamp(0)
+	{
+	}
+
+	int iScore;
+	int iBuildCost;
+	unsigned uiYieldStamp;
+};
+
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  CLASS:      CvBuilderTaskingAI
 //!  \brief		Deals with what builders need to deal with
@@ -77,18 +95,19 @@ public:
 
 	bool EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDirectives, UINT uaDirectives, std::list<CvPlot*>& lPlayerPlots, bool bKeepOnlyBest = false, bool bOnlyEvaluateWorkersPlot = false, bool bLimit = false);
 
-	void AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
-	void AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
+	void AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds);
+	void AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds);
 	void AddRouteDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
 	void AddRepairDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
-	void AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
-	void AddRemoveUselessRoadDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
+	void AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds);
+	void AddRemoveUselessRoadDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds);
 	void AddScrubFalloutDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway);
 
-	bool ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot);  // determines all the logistics if the builder should get to the plot
+	bool ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot, const std::tr1::unordered_set<int>& missionPlots);  // determines all the logistics if the builder should get to the plot
 	int FindTurnsAway(CvUnit* pUnit, CvPlot* pPlot, bool bLimit = false);  // returns -1 if no path can be found, otherwise it returns the # of turns to get there
 
 	int GetBuildCostWeight(int iWeight, CvPlot* pPlot, BuildTypes eBuild);
+	int GetBuildCostWeight(int iWeight, int iBuildCost);
 	int GetBuildTimeWeight(CvUnit* pUnit, CvPlot* pPlot, BuildTypes eBuild, bool bIgnoreFeatureTime = false, int iAdditionalTime = 0);
 	int GetResourceWeight(ResourceTypes eResource, ImprovementTypes eImprovement, int iQuantity);
 	bool IsImprovementBeneficial(CvPlot* pPlot, const CvBuildInfo& kBuild, YieldTypes eYield, bool bIsBreakEvenOK = false);
@@ -123,15 +142,23 @@ protected:
 	void UpdateCurrentPlotYields(CvPlot* pPlot);
 	void UpdateProjectedPlotYields(CvPlot* pPlot, BuildTypes eBuild);
 
+	int GetCachedPlotScore(CvPlot* pPlot, BuildTypes eBuild, ImprovementTypes eImprovement, ImprovementTypes eExistingImprovement, int* piBuildCost = NULL);
+
 	CvPlayer* m_pPlayer;
 	BuildTypes m_eRepairBuild;
 	CvPlotsVector m_aiPlots;
 	bool m_bLogging;
 	int m_iNumCities;
 
+	std::vector<BuildTypes> m_aePlayerBuilds; // builds the player may use, refilled once per turn in Update()
+	std::vector<BuildTypes> m_aeBuildForImprovement; // reverse lookup, first build that creates an improvement
+
 	CvPlot* m_pTargetPlot;
 	int m_aiCurrentPlotYields[NUM_YIELD_TYPES];
 	int m_aiProjectedPlotYields[NUM_YIELD_TYPES];
+
+	std::tr1::unordered_map<unsigned long long, SCachedPlotScore> m_mPlotScores; // key is (plot index << 8) | build
+	unsigned m_uiPlotScoreStamp;
 
 	FeatureTypes m_eFalloutFeature;
 	BuildTypes m_eFalloutRemove;

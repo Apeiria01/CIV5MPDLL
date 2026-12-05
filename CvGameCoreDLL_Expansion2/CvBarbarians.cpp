@@ -276,8 +276,8 @@ void CvBarbarians::Read(FDataStream& kStream, uint uiParentVersion)
 	int iWorldNumPlots = GC.getMap().numPlots();
 	MapInit(iWorldNumPlots);	// Map will have been initialized/unserialized by now so this is ok.
 
-	kStream >> ArrayWrapper<short>(iWorldNumPlots, m_aiPlotBarbCampSpawnCounter);
-	kStream >> ArrayWrapper<short>(iWorldNumPlots, m_aiPlotBarbCampNumUnitsSpawned);
+	{ ArrayWrapper<short> w(iWorldNumPlots, m_aiPlotBarbCampSpawnCounter); kStream >> w; }
+	{ ArrayWrapper<short> w(iWorldNumPlots, m_aiPlotBarbCampNumUnitsSpawned); kStream >> w; }
 }
 
 //	---------------------------------------------------------------------------

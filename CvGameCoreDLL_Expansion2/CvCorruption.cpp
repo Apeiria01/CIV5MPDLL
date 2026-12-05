@@ -22,6 +22,8 @@ bool CvCorruptionLevel::CacheResults(Database::Results& kResults, CvDatabaseUtil
 	m_eCityHallBuildingClass = static_cast<BuildingClassTypes>(GC.getInfoTypeForString(kResults.GetText("CityHallBuildingClass")));
 	m_ePublicSecurityBuildingClass = static_cast<BuildingClassTypes>(GC.getInfoTypeForString(kResults.GetText("PublicSecurityBuildingClass")));
 	m_iCorruptionUnhappiness = kResults.GetInt("CorruptionUnhappiness");
+
+	return true;
 }
 
 int CvCorruptionLevel::GetScoreLowerBound(int iMapWidth, int iMapHeight) const

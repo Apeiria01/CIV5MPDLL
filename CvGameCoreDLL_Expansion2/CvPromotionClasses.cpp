@@ -4320,7 +4320,7 @@ void CvUnitPromotions::Reset()
 #ifdef MOD_API_PROMOTION_TO_PROMOTION_MODIFIERS
 inline FDataStream& operator<<(FDataStream& os, const std::tr1::unordered_map<PromotionTypes, int>& promotionIntMap)
 {
-	os << promotionIntMap.size();
+	os << static_cast<unsigned int>(promotionIntMap.size());
 	for (auto iter = promotionIntMap.begin(); iter != promotionIntMap.end(); ++iter)
 	{
 		os << (int)iter->first;
@@ -4708,7 +4708,7 @@ void PromotionArrayHelpers::ReadV3(FDataStream& kStream, CvBitfield& kPromotions
 			else
 			{
 				CvString szError;
-				szError.Format("LOAD ERROR: Promotion Type not found: %s", sTemp);
+				szError.Format("LOAD ERROR: Promotion Type not found: %s", (const char*)sTemp);
 				GC.LogMessage(szError.GetCString());
 				CvAssertMsg(false, szError);
 				bool bDummy;

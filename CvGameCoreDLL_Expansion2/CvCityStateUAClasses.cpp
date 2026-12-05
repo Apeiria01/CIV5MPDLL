@@ -364,6 +364,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_piGreatPersonOneShotModifier(nullptr)
 	, m_piSpyGarrisonYieldModifiers(nullptr)
 	, m_iSpyKillGainSpyProgress(0)
+	, m_iSpyKillGainSpyPoints(0)
 	, m_ppiResourceYieldModifiers(NULL)
 	, m_iCoastalCityGrowthThresholdModifier(0)
 	, m_iDiplomaticPrestigePerCity(0)
@@ -372,6 +373,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_piBuildingClassHappiness(nullptr)
 	, m_iLocalHappinessCapModifier(0)
 	, m_iGoldenAgeBuildingMaintenanceMod(0)
+	, m_iGoldDonationAidPointDivisor(0)
 	, m_piTradeRouteGoldPerSurplusResource(nullptr)
 	, m_bHasBuildingClassYieldModifiers(false)
 	, m_bHasResourceYieldModifiers(false)
@@ -388,6 +390,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_iFaithInfluencePurchasePerTurnLimit(0)
 	, m_bFaithBeliefPurchase(false)
 	, m_iInquisitorRetentionPercent(0)
+	, m_bInquisitorCanUseOnCityState(false)
 	, m_bFaithPantheonPurchase(false)
 	, m_iGreatPersonRateModifierPerGreatWork(0)
 	, m_iFaithRefundPerDonationPercent(0)
@@ -403,6 +406,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_piFaithGPClassCostModifier(nullptr)
 	, m_piGoldenAgeYieldModifiers(nullptr)
 	, m_iHolySiteHappiness(0)
+	, m_iHolySiteMinSpreadsLeft(0)
 	, m_iGreatPersonRateModifierPerNationalWonder(0)
 	, m_iLeagueVotesPerDoF(0)
 	, m_iWorldWonderHappiness(0)
@@ -562,6 +566,8 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 	m_iLocalHappinessCapModifier						= kResults.GetInt("LocalHappinessCapModifier");
 	//Monaco: golden-age building maintenance modifier for the ally
 	m_iGoldenAgeBuildingMaintenanceMod				= kResults.GetInt("GoldenAgeBuildingMaintenanceMod");
+	// Monaco: divisor for the economic aid points earned by the gold-gift wager (0 = off)
+	m_iGoldDonationAidPointDivisor				= kResults.GetInt("GoldDonationAidPointDivisor");
 	m_iFoodKeptModifierPerLuxury						= kResults.GetInt("FoodKeptModifierPerLuxury");
 	m_iTradeRouteGoldModifierPerLuxuryType			= kResults.GetInt("TradeRouteGoldModifierPerLuxuryType");
 	m_iTradeRouteGoldModifierPerDistance				= kResults.GetInt("TradeRouteGoldModifierPerDistance");
@@ -575,6 +581,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 
 	m_iEnemyCityNoHealBesiegeCount					= kResults.GetInt("EnemyCityNoHealBesiegeCount");
 	m_iSpyKillGainSpyProgress						= kResults.GetInt("SpyKillGainSpyProgress");
+	m_iSpyKillGainSpyPoints						= kResults.GetInt("SpyKillGainSpyPoints");
 
 	m_iCoastalCityGrowthThresholdModifier			= kResults.GetInt("CoastalCityGrowthThresholdModifier");
 	m_iDiplomaticPrestigePerCity					= kResults.GetInt("DiplomaticPrestigePerCity");
@@ -637,6 +644,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 	m_iFaithInfluencePurchasePerTurnLimit = kResults.GetInt("FaithInfluencePurchasePerTurnLimit");
 	m_bFaithBeliefPurchase = kResults.GetBool("FaithBeliefPurchase");
 	m_iInquisitorRetentionPercent = kResults.GetInt("InquisitorRetentionPercent");
+	m_bInquisitorCanUseOnCityState = kResults.GetBool("InquisitorCanUseOnCityState");
 	m_bFaithPantheonPurchase = kResults.GetBool("FaithPantheonPurchase");
 	m_iGreatPersonRateModifierPerGreatWork = kResults.GetInt("GreatPersonRateModifierPerGreatWork");
 	m_iFaithRefundPerDonationPercent = kResults.GetInt("FaithRefundPerDonationPercent");
@@ -935,6 +943,8 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 	kUtility.PopulateArrayByValue(m_piHappinessYieldModifierCaps, "Yields", "CityStateUAEffect_HappinessYieldModifiers", "YieldType", "EffectType", GetType(), "Cap");
 	//Yerevan: global happiness per worked holy-site improvement (basis points, 100 = +1 global happiness per worked holy site)
 	m_iHolySiteHappiness = kResults.GetInt("HolySiteHappiness");
+	//Ife: minimum remaining spread charges a great prophet needs to still construct a Holy Site
+	m_iHolySiteMinSpreadsLeft = kResults.GetInt("HolySiteMinSpreadsLeft");
 	//Yerevan: literacy rate (owned techs / total techs x 100) grants a yield % modifier per YieldType (YieldMod = basis per literacy point)
 	{
 		m_vLiteracyYieldModifiers.clear();
@@ -1320,6 +1330,11 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 		}
 	}
 
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldModifiers);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldModifiers);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldModifiers);
+
 	return true;
 }
 
@@ -1416,6 +1431,7 @@ int CvCityStateUAEffectEntry::GetGoldenAgeThresholdPerPopulation() const { retur
 int CvCityStateUAEffectEntry::GetLuxuryHappinessModifier() const { return m_iLuxuryHappinessModifier; }
 int CvCityStateUAEffectEntry::GetLocalHappinessCapModifier() const { return m_iLocalHappinessCapModifier; }
 int CvCityStateUAEffectEntry::GetGoldenAgeBuildingMaintenanceMod() const { return m_iGoldenAgeBuildingMaintenanceMod; }
+int CvCityStateUAEffectEntry::GetGoldDonationAidPointDivisor() const { return m_iGoldDonationAidPointDivisor; }
 int CvCityStateUAEffectEntry::GetFoodKeptModifierPerLuxury() const { return m_iFoodKeptModifierPerLuxury; }
 int CvCityStateUAEffectEntry::GetTradeRouteGoldModifierPerLuxuryType() const { return m_iTradeRouteGoldModifierPerLuxuryType; }
 int CvCityStateUAEffectEntry::GetTradeRouteGoldModifierPerDistance() const { return m_iTradeRouteGoldModifierPerDistance; }
@@ -1453,6 +1469,11 @@ int CvCityStateUAEffectEntry::GetSpyGarrisonYieldModifiers(int i) const
 int CvCityStateUAEffectEntry::GetSpyKillGainSpyProgress() const
 {
 	return m_iSpyKillGainSpyProgress;
+}
+
+int CvCityStateUAEffectEntry::GetSpyKillGainSpyPoints() const
+{
+	return m_iSpyKillGainSpyPoints;
 }
 
 int CvCityStateUAEffectEntry::GetResourceYieldModifiers(int i, int j) const
@@ -1515,6 +1536,7 @@ int CvCityStateUAEffectEntry::GetFaithInfluencePurchaseCostDivisor() const { ret
 int CvCityStateUAEffectEntry::GetFaithInfluencePurchasePerTurnLimit() const { return m_iFaithInfluencePurchasePerTurnLimit; }
 bool CvCityStateUAEffectEntry::GetFaithBeliefPurchase() const { return m_bFaithBeliefPurchase; }
 int CvCityStateUAEffectEntry::GetInquisitorRetentionPercent() const { return m_iInquisitorRetentionPercent; }
+bool CvCityStateUAEffectEntry::GetInquisitorCanUseOnCityState() const { return m_bInquisitorCanUseOnCityState; }
 bool CvCityStateUAEffectEntry::GetFaithPantheonPurchase() const { return m_bFaithPantheonPurchase; }
 int CvCityStateUAEffectEntry::GetGreatPersonRateModifierPerGreatWork() const { return m_iGreatPersonRateModifierPerGreatWork; }
 int CvCityStateUAEffectEntry::GetGreatPersonRateModifierPerNationalWonder() const { return m_iGreatPersonRateModifierPerNationalWonder; }
@@ -1529,6 +1551,7 @@ int CvCityStateUAEffectEntry::GetImmigrantYieldModifier(int i) const { CvAssertM
 bool CvCityStateUAEffectEntry::HasImmigrantYieldModifiers() const { return m_piImmigrantYieldModifiers != NULL; }
 int CvCityStateUAEffectEntry::GetCoastalCityHappiness() const { return m_iCoastalCityHappiness; }
 int CvCityStateUAEffectEntry::GetHolySiteHappiness() const { return m_iHolySiteHappiness; }
+int CvCityStateUAEffectEntry::GetHolySiteMinSpreadsLeft() const { return m_iHolySiteMinSpreadsLeft; }
 int CvCityStateUAEffectEntry::GetHappinessYieldModifier(int i) const { CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds"); CvAssertMsg(i > -1, "Index out of bounds"); return m_piHappinessYieldModifiers ? m_piHappinessYieldModifiers[i] : 0; }
 int CvCityStateUAEffectEntry::GetHappinessYieldModifierCap(int i) const { CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds"); CvAssertMsg(i > -1, "Index out of bounds"); return m_piHappinessYieldModifierCaps ? m_piHappinessYieldModifierCaps[i] : 0; }
 int CvCityStateUAEffectEntry::GetImmigrantCashPercent() const { return m_iImmigrantCashPercent; }
@@ -1828,6 +1851,7 @@ CvPlayerCityStateUA::CvPlayerCityStateUA()
 	, m_ppiBuildingClassYieldModifiers(NULL)
 	, m_iSpyGarrisonYieldModifierCount(0)
 	, m_iSpyKillGainSpyProgress(0)
+	, m_iSpyKillGainSpyPoints(0)
 	, m_ppiResourceYieldModifiers(NULL)
 	, m_iResourceYieldModifierCount(0)
 	, m_iCoastalCityGrowthThresholdModifier(0)
@@ -1842,6 +1866,7 @@ CvPlayerCityStateUA::CvPlayerCityStateUA()
 	, m_iFaithInfluencePurchasePerTurnLimit(0)
 	, m_iFaithBeliefPurchaseCount(0)
 	, m_iInquisitorRetentionPercent(0)
+	, m_iInquisitorCanUseOnCityStateCount(0)
 	, m_iFaithPantheonPurchaseCount(0)
 	, m_iGreatPersonRateModifierPerGreatWork(0)
 	, m_iFaithRefundPerDonationPercent(0)
@@ -1852,6 +1877,7 @@ CvPlayerCityStateUA::CvPlayerCityStateUA()
 	, m_iImmigrantCashCapBase(0)
 	, m_iCoastalCityHappiness(0)
 	, m_iHolySiteHappiness(0)
+	, m_iHolySiteMinSpreadsLeft(0)
 	, m_iCachedLiteracyPercent(0)
 	, m_iCachedWorkedHolySites(0)
 	, m_iCachedHappyLuxuryCount(0)
@@ -1963,6 +1989,7 @@ void CvPlayerCityStateUA::Reset()
 	m_iResearchAgreementBreakBonusPercent = 0;
 	m_iBuildingClassYieldModifierCount = 0;
 	m_iSpyKillGainSpyProgress = 0;
+	m_iSpyKillGainSpyPoints = 0;
 	m_iSpyGarrisonYieldModifierCount = 0;
 	m_aiSpyGarrisonYieldModifiers.assign(NUM_YIELD_TYPES, 0);
 	m_iResourceYieldModifierCount = 0;
@@ -1980,6 +2007,7 @@ void CvPlayerCityStateUA::Reset()
 	m_iFaithInfluencePurchasePerTurnLimit = 0;
 	m_iFaithBeliefPurchaseCount = 0;
 	m_iInquisitorRetentionPercent = 0;
+	m_iInquisitorCanUseOnCityStateCount = 0;
 	m_iFaithPantheonPurchaseCount = 0;
 	m_iGreatPersonRateModifierPerGreatWork = 0;
 	m_iFaithRefundPerDonationPercent = 0;
@@ -1997,6 +2025,7 @@ void CvPlayerCityStateUA::Reset()
 	m_aiGoldenAgeYieldModifiers.assign(NUM_YIELD_TYPES, 0);
 	m_aiCachedGreatWorkCount.clear();
 	m_iHolySiteHappiness = 0;
+	m_iHolySiteMinSpreadsLeft = 0;
 	m_vLiteracyYieldModifiers.clear();
 	m_vBornGreatPersonYieldModifiers.clear();
 	m_vAdjacentImprovementYieldChanges.clear();
@@ -2260,6 +2289,7 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 	m_iResearchAgreementBreakBonusPercent			+= pEffect->GetResearchAgreementBreakBonusPercent() * iChange;
 	m_iEnemyCityNoHealBesiegeCount					+= pEffect->GetEnemyCityNoHealBesiegeCount() * iChange;
 	m_iSpyKillGainSpyProgress						+= pEffect->GetSpyKillGainSpyProgress() * iChange;
+	m_iSpyKillGainSpyPoints						+= pEffect->GetSpyKillGainSpyPoints() * iChange;
 	m_iCoastalCityGrowthThresholdModifier			+= pEffect->GetCoastalCityGrowthThresholdModifier() * iChange;
 	m_iDiplomaticPrestigePerCity					+= pEffect->GetDiplomaticPrestigePerCity() * iChange;
 	{
@@ -2360,6 +2390,7 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 	m_iFaithInfluencePurchasePerTurnLimit += pEffect->GetFaithInfluencePurchasePerTurnLimit() * iChange;
 	m_iFaithBeliefPurchaseCount += (pEffect->GetFaithBeliefPurchase() ? iChange : 0);
 	m_iInquisitorRetentionPercent += pEffect->GetInquisitorRetentionPercent() * iChange;
+	m_iInquisitorCanUseOnCityStateCount += (pEffect->GetInquisitorCanUseOnCityState() ? iChange : 0);
 	m_iFaithPantheonPurchaseCount += (pEffect->GetFaithPantheonPurchase() ? iChange : 0);
 	m_iGreatPersonRateModifierPerGreatWork += pEffect->GetGreatPersonRateModifierPerGreatWork() * iChange;
 	m_iFaithRefundPerDonationPercent += pEffect->GetFaithRefundPerDonationPercent() * iChange;
@@ -2570,6 +2601,7 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 	}
 	// Yerevan: global happiness per worked holy site + literacy / born-great-person / adjacent-improvement sub-tables
 	m_iHolySiteHappiness += pEffect->GetHolySiteHappiness() * iChange;
+	m_iHolySiteMinSpreadsLeft += pEffect->GetHolySiteMinSpreadsLeft() * iChange;
 	{
 		const std::vector<LiteracyYieldModifierEntry>& vEntries = pEffect->GetLiteracyYieldModifiers();
 		for (size_t i = 0; i < vEntries.size(); i++)
@@ -2802,7 +2834,18 @@ int CvPlayerCityStateUA::GetBuildingGreatPersonPointsForCity(const CvCity* pCity
 		const BuildingGreatPersonPointsEntry& entry = m_vBuildingGPP[i];
 		if (entry.m_iSpecialist == (int)eSpecialist && entry.m_iPoints > 0)
 		{
-			int iCount = pCity->GetNumBuildingClass((BuildingClassTypes)entry.m_iBuildingClass);
+			int iCount = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			{
+				iCount = pCity->GetNumBuildingClassActive((BuildingClassTypes)entry.m_iBuildingClass);
+			}
+			else
+#endif
+			{
+				iCount = pCity->GetNumBuildingClass((BuildingClassTypes)entry.m_iBuildingClass);
+			}
+
 			iTotal += entry.m_iPoints * iCount;
 		}
 	}
@@ -2848,6 +2891,11 @@ bool CvPlayerCityStateUA::HasSpyGarrisonYieldModifiers() const
 int CvPlayerCityStateUA::GetSpyKillGainSpyProgress() const
 {
 	return m_iSpyKillGainSpyProgress;
+}
+
+int CvPlayerCityStateUA::GetSpyKillGainSpyPoints() const
+{
+	return m_iSpyKillGainSpyPoints;
 }
 
 int CvPlayerCityStateUA::GetResourceYieldModifier(ResourceTypes eResource, YieldTypes eYield) const
@@ -2950,6 +2998,7 @@ int CvPlayerCityStateUA::GetFaithInfluencePurchaseCostDivisor() const { return m
 int CvPlayerCityStateUA::GetFaithInfluencePurchasePerTurnLimit() const { return m_iFaithInfluencePurchasePerTurnLimit; }
 bool CvPlayerCityStateUA::HasFaithInfluencePurchase() const { return m_iFaithInfluencePurchaseCostDivisor > 0; }
 bool CvPlayerCityStateUA::AnyFaithBeliefPurchase() const { return m_iFaithBeliefPurchaseCount > 0; }
+bool CvPlayerCityStateUA::IsInquisitorCanUseOnCityState() const { return m_iInquisitorCanUseOnCityStateCount > 0; }
 bool CvPlayerCityStateUA::AnyFaithPantheonPurchase() const { return m_iFaithPantheonPurchaseCount > 0; }
 int CvPlayerCityStateUA::GetGreatPersonRateModifierPerGreatWork() const { return m_iGreatPersonRateModifierPerGreatWork; }
 int CvPlayerCityStateUA::GetFaithRefundPerDonationPercent() const { return m_iFaithRefundPerDonationPercent; }
@@ -3041,6 +3090,7 @@ void CvPlayerCityStateUA::CacheGreatWorkCounts()
 	}
 }
 int CvPlayerCityStateUA::GetHolySiteHappiness() const { return m_iHolySiteHappiness; }
+int CvPlayerCityStateUA::GetHolySiteMinSpreadsLeft() const { return m_iHolySiteMinSpreadsLeft; }
 bool CvPlayerCityStateUA::HasLiteracyYieldModifiers() const { return !m_vLiteracyYieldModifiers.empty(); }
 bool CvPlayerCityStateUA::HasBornGreatPersonYieldModifiers() const { return !m_vBornGreatPersonYieldModifiers.empty(); }
 bool CvPlayerCityStateUA::HasAdjacentImprovementYieldChanges() const { return !m_vAdjacentImprovementYieldChanges.empty(); }

@@ -2817,6 +2817,27 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_bWLKDCityNoResearchCost = kResults.GetBool("WLKDCityNoResearchCost");
 	m_bGoodyUnitUpgradeFirst = kResults.GetBool("GoodyUnitUpgradeFirst");
 
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldChanges);
+#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiPlotYieldChanges);
+#endif
+#if defined(MOD_API_UNIFIED_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChange);
+#endif
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiSpecialistYieldChanges);
+#if defined(MOD_API_UNIFIED_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiGreatPersonExpendedYield);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldFromUnimprovedFeature);
+#endif
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiUnimprovedFeatureYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldModifierFromAdjacentFeature);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldPerAdjacentFeature);
+
 	return true;
 }
 
@@ -4063,6 +4084,11 @@ int CvPlayerTraits::GetPlotYieldChange(PlotTypes ePlot, YieldTypes eYield) const
 		CvAssertMsg(ePlot < GC.getNumPlotInfos(),  "Invalid ePlot parameter in call to CvPlayerTraits::GetPlotYieldChange()");
 		CvAssertMsg(eYield < NUM_YIELD_TYPES,  "Invalid eYield parameter in call to CvPlayerTraits::GetPlotYieldChange()");
 
+#if defined(SP_OUT_OF_PROCESS)
+		// A trait array that the host has not filled yet must not be indexed past its end.
+		if((int)m_ppiPlotYieldChange.size() <= (int)ePlot)
+			return 0;
+#endif
 		return m_ppiPlotYieldChange[(int)ePlot][(int)eYield];
 	} else {
 		return 0;
@@ -5719,7 +5745,7 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iBaktunPreviousTurn;
 
 	std::vector<MayaBonusChoice>::const_iterator it;
-	kStream << m_aMayaBonusChoices.size();
+	kStream << static_cast<unsigned int>(m_aMayaBonusChoices.size());
 	for(it = m_aMayaBonusChoices.begin(); it != m_aMayaBonusChoices.end(); it++)
 	{
 		kStream << it->m_eUnitType;
@@ -5755,13 +5781,13 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	CvInfosSerializationHelper::WriteHashedDataArray<ResourceTypes>(kStream, m_aiResourceQuantityModifier);
 	MOD_SERIALIZE_WRITE_HASH_VECTOR(kStream, m_aiBuildCostChange, BuildTypes);
 
-	kStream << m_abNoTrain.size();
+	kStream << static_cast<unsigned int>(m_abNoTrain.size());
 	for (uint ui = 0; ui < m_abNoTrain.size(); ui++)
 	{
 		kStream << m_abNoTrain[ui];
 	}
 
-	kStream << m_aFreeTraitUnits.size();
+	kStream << static_cast<unsigned int>(m_aFreeTraitUnits.size());
 	for(uint ui = 0; ui < m_aFreeTraitUnits.size(); ui++)
 	{
 		kStream << m_aFreeTraitUnits[ui].m_iFreeUnit;

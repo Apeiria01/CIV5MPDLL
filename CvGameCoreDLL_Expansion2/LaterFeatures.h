@@ -1,4 +1,7 @@
 #pragma once
+
+#include <utility>
+
 namespace later_std {
 	template<bool _Test, class _Ty = void>
 	struct enable_if
@@ -64,3 +67,21 @@ using index_sequence = cpp11_polyfill::seq<Is...>;
 
 template<size_t N>
 using make_index_sequence = typename cpp11_polyfill::gen_seq<N>::type;
+
+// vp_index_sequence / vp_make_index_sequence: the STL's own when the headers have it (C++14: the x64
+// clang/MSVC 2022 build), the polyfill above otherwise (the 32-bit builds: VC9 headers, and VS2013 in
+// the MSVC path, both without std::index_sequence). Named, not bare: with <utility> included the bare
+// name is ambiguous where std has it.
+#if defined(__cpp_lib_integer_sequence)
+template<size_t... Is>
+using vp_index_sequence = std::index_sequence<Is...>;
+
+template<size_t N>
+using vp_make_index_sequence = std::make_index_sequence<N>;
+#else
+template<size_t... Is>
+using vp_index_sequence = cpp11_polyfill::seq<Is...>;
+
+template<size_t N>
+using vp_make_index_sequence = typename cpp11_polyfill::gen_seq<N>::type;
+#endif

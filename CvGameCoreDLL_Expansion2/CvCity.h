@@ -322,7 +322,7 @@ public:
 	int GetPurchaseCost(ProjectTypes eProject);
 	int GetPurchaseCostFromProduction(int iProduction, bool bIsNoHurry = false);
 
-	int getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iFirstProductionDifference, int iProductionDifference) const;
+	int getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iDifference, int iOverflow) const;
 	void setProduction(int iNewValue);
 	void changeProduction(int iChange);
 	void setProductionTimes100(int iNewValue);
@@ -501,7 +501,7 @@ public:
 	void changeAutomatons(int iChange, bool bReassignPop = true);
 #endif
 
-	long getRealPopulation() const;
+	long long getRealPopulation() const;
 
 	int getHighestPopulation() const;
 	void setHighestPopulation(int iNewValue);
@@ -694,7 +694,7 @@ public:
 	void doRelogionInstantYield(ReligionTypes eReligion);
 	void doBeliefInstantYield(BeliefTypes eBelief);
 #endif	
-	void doBuildingInstantYield(int* iInstantYieldArray);
+	void doBuildingInstantYield(const int* iInstantYieldArray);
 	void doInstantYield(YieldTypes iYield, int iValue);
 #endif
 
@@ -734,6 +734,7 @@ public:
 	void DoAnnex();
 
 	int GetLocalHappiness() const;
+	int CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;
 	void ChangeBaseHappinessFromBuildings(int iChange);
@@ -1297,6 +1298,11 @@ public:
 	bool HasBuildingClass(BuildingClassTypes iBuildingClassType) const;
 	int GetNumBuildingClass(BuildingClassTypes iBuildingClassType) const;
 	void ChangeNumBuildingClass(BuildingClassTypes iBuildingClassType, int iValue);
+	// Like GetNumBuildingClass, but counts only non-obsolete buildings (all types of the class).
+	// Maintained incrementally in processBuilding; rebuilt lazily on first use (e.g. after a load).
+	int GetNumBuildingClassActive(BuildingClassTypes iBuildingClassType) const;
+	void ChangeNumBuildingClassActive(BuildingClassTypes iBuildingClassType, int iValue);
+	void RebuildActiveBuildingClassCounts();
 	bool HasAnyWonder() const;
 	bool HasWonder(BuildingTypes iBuildingType) const;
 	bool IsCivilization(CivilizationTypes iCivilizationType) const;
@@ -1914,6 +1920,9 @@ protected:
 	int m_iDefendedAgainstSpreadUntilTurn = 0;
 
 	std::vector<int> m_paiNumBuildingClasses;
+	// Non-obsolete buildings per class; not serialized (rebuilt lazily on first use).
+	std::vector<int> m_paiNumActiveBuildingClasses;
+	bool m_bActiveBuildingClassCountsValid;
 };
 
 namespace FSerialization

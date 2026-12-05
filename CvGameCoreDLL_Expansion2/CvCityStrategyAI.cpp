@@ -243,8 +243,14 @@ CvCityStrategyAI::CvCityStrategyAI():
 	m_pUnitProductionAI(NULL),
 	m_pProjectProductionAI(NULL),
 	m_pProcessProductionAI(NULL),
-	m_eFocusYield((YieldTypes)NO_YIELD)
+	m_eFocusYield((YieldTypes)NO_YIELD),
+	m_iYieldAveragePlots(0),
+	m_iYieldAverageTurn(-1)
 {
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		m_aiYieldAverageSum[iYield] = 0;
+	}
 }
 
 /// Destructor
@@ -314,6 +320,14 @@ void CvCityStrategyAI::Reset()
 	m_eSpecialization = NO_CITY_SPECIALIZATION;
 	m_eDefaultSpecialization = NO_CITY_SPECIALIZATION;
 	m_eFocusYield = (YieldTypes)NO_YIELD;
+
+	// Yield average cache is not serialized: clear it and force a recompute
+	for(iI = 0; iI < NUM_YIELD_TYPES; iI++)
+	{
+		m_aiYieldAverageSum[iI] = 0;
+	}
+	m_iYieldAveragePlots = 0;
+	m_iYieldAverageTurn = -1;
 
 	// Reset sub AI objects
 	m_pBuildingProductionAI->Reset();
@@ -665,14 +679,20 @@ YieldTypes CvCityStrategyAI::GetDeficientYield(void)
 	return NO_YIELD;
 }
 
-/// Get the average value of the yield for this city
-double CvCityStrategyAI::GetYieldAverage(YieldTypes eYieldType)
+/// Rebuild the yield average sums with a single pass over the player plot list.
+/// All yield types are accumulated together so that GetYieldAverage() never has to walk
+/// the list again during the same turn. Sums and plot count are integers, exactly like
+/// the per-yield loop this replaced, so the averages are bit for bit identical.
+void CvCityStrategyAI::ComputeYieldAverages()
 {
-	CvPlayer* pPlayer = &GET_PLAYER(m_pCity->getOwner());
-	CvPlotsVector& aiPlots = pPlayer->GetPlots();
+	for(uint uiYield = 0; uiYield < NUM_YIELD_TYPES; uiYield++)
+	{
+		m_aiYieldAverageSum[uiYield] = 0;
+	}
+	m_iYieldAveragePlots = 0;
 
-	int iTilesWorked = 0;
-	int iYieldAmount = 0;
+	CvPlotsVector& aiPlots = GET_PLAYER(m_pCity->getOwner()).GetPlots();
+
 	for(uint ui = 0; ui < aiPlots.size(); ui++)
 	{
 		// at the end of the plot list
@@ -687,14 +707,38 @@ double CvCityStrategyAI::GetYieldAverage(YieldTypes eYieldType)
 			continue;
 		}
 
-		iTilesWorked++;
-		iYieldAmount += pPlot->calculateYield(eYieldType);
+		m_iYieldAveragePlots++;
+
+		for(uint uiYield = 0; uiYield < NUM_YIELD_TYPES; uiYield++)
+		{
+			m_aiYieldAverageSum[uiYield] += pPlot->calculateYield((YieldTypes)uiYield);
+		}
+	}
+
+	m_iYieldAverageTurn = GC.getGame().getGameTurn();
+}
+
+/// Mark the yield average cache as stale. Called from every place that can change which
+/// plots are worked or what they produce.
+void CvCityStrategyAI::InvalidateYieldAverages()
+{
+	m_iYieldAverageTurn = -1;
+}
+
+/// Get the average value of the yield for this city
+double CvCityStrategyAI::GetYieldAverage(YieldTypes eYieldType)
+{
+	// The sums are computed once per turn (and after any invalidation) instead of once per
+	// yield type per call
+	if(m_iYieldAverageTurn != GC.getGame().getGameTurn())
+	{
+		ComputeYieldAverages();
 	}
 
 	double fRatio = 0.0;
-	if(iTilesWorked > 0)
+	if(m_iYieldAveragePlots > 0)
 	{
-		fRatio = iYieldAmount / (double)iTilesWorked;
+		fRatio = m_aiYieldAverageSum[eYieldType] / (double)m_iYieldAveragePlots;
 	}
 
 	return fRatio;
@@ -1313,6 +1357,10 @@ void CvCityStrategyAI::ChooseProduction(bool bUseAsyncRandom, BuildingTypes eIgn
 void CvCityStrategyAI::DoTurn()
 {
 	AI_PERF_FORMAT("City-AI-perf.csv", ("CvCityStrategyAI::DoTurn, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), m_pCity->GetPlayer()->getCivilizationShortDescription(), m_pCity->getName().c_str()) );
+
+	// Compute the yield averages once per turn, even if no strategy test asks for them, so
+	// that the up to NUM_YIELD_TYPES scans inside GetDeficientYield() cost nothing later
+	ComputeYieldAverages();
 
 	int iCityStrategiesLoop = 0;
 

@@ -1113,7 +1113,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvVoterDecision& readFrom)
 
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
-	saveTo << readFrom.m_vVotes.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vVotes.size());
 	for (CvResolutionDecision::PlayerVoteList::const_iterator it = readFrom.m_vVotes.begin(); it != readFrom.m_vVotes.end(); it++)
 	{
 		saveTo << *it;
@@ -2238,6 +2238,7 @@ CvLeague::CvLeague(void)
 	m_vActiveResolutions.clear();
 	m_vMembers.clear();
 	m_eHost = NO_PLAYER;
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	m_vProjects.clear();
 	m_iConsecutiveHostedSessions = 0;
 	m_eAssignedName = NO_LEAGUE_NAME;
@@ -2260,6 +2261,7 @@ CvLeague::CvLeague(LeagueTypes eID)
 	m_vActiveResolutions.clear();
 	m_vMembers.clear();
 	m_eHost = NO_PLAYER;
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	m_vProjects.clear();
 	m_iConsecutiveHostedSessions = 0;
 	m_eAssignedName = NO_LEAGUE_NAME;
@@ -2311,6 +2313,7 @@ void CvLeague::Init(LeagueSpecialSessionTypes eGoverningSpecialSession)
 	CvAssertMsg(m_eID != NO_LEAGUE, "Initializing a CvLeague without a proper ID. Please send Anton your save file and verison.");
 	CvAssert(eGoverningSpecialSession != NO_LEAGUE_SPECIAL_SESSION);
 	m_eLastSpecialSession = eGoverningSpecialSession; // Fake the last special session so we have data to inform the World Congress's status
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	AssignProposalPrivileges();
 	ResetTurnsUntilSession();
 }
@@ -4001,9 +4004,21 @@ int CvLeague::CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUp
 		}
 		iVotes += iDiplomatVotes;
 
+		// Aid-point permanent votes come out of the extra votes: show them under their own source
+		// line instead of crediting them to World Wonders.
+		int iPermanentVotes = 0;
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			if (GET_PLAYER(ePlayer).HasAidPointPermanentVote((PlayerTypes)iMinorLoop))
+				iPermanentVotes++;
+		}
+
 		// Wonders
-		int iWonderVotes = GET_PLAYER(ePlayer).GetExtraLeagueVotes();
+		int iWonderVotes = GET_PLAYER(ePlayer).GetExtraLeagueVotes() - iPermanentVotes;
+		if (iWonderVotes < 0)
+			iWonderVotes = 0;
 		iVotes += iWonderVotes;
+		iVotes += iPermanentVotes;
 
 		// World Religion
 		int iWorldReligionVotes = GetExtraVotesForFollowingReligion(ePlayer);
@@ -4065,6 +4080,14 @@ int CvLeague::CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUp
 				sTemp << iWonderVotes;
 				pMember->sVoteSources += sTemp.toUTF8();
 			}
+
+			// Aid-point votes bought at a city-state seat
+			if (iPermanentVotes > 0)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_MEMBER_DETAILS_PERMANENT_VOTE");
+				sTemp << iPermanentVotes;
+				pMember->sVoteSources += sTemp.toUTF8();
+			}
 			
 			if (iWorldReligionVotes > 0)
 			{
@@ -4107,6 +4130,51 @@ bool CvLeague::CanPropose(PlayerTypes ePlayer)
 		}
 	}
 	return false;
+}
+
+bool CvLeague::CanClaimEmergencyProposal(PlayerTypes ePlayer)
+{
+	if (ePlayer < 0 || ePlayer >= MAX_CIV_PLAYERS)
+		return false;
+
+	if (!IsMember(ePlayer) || !CanEverPropose(ePlayer))
+		return false;
+
+	if (m_eEmergencyProposalPlayer != NO_PLAYER)
+		return false;
+
+	if (IsInSession())
+		return false;
+
+	const int iTurns = GetTurnsUntilSession();
+	if (iTurns <= 0 || iTurns > 3)
+		return false;
+
+	// The action is only for members without any proposal right this session.
+	const Member* pMember = GetMember(ePlayer);
+	if (pMember == NULL)
+		return false;
+
+	if (pMember->bMayPropose || pMember->iProposals > 0)
+		return false;
+
+	return true;
+}
+
+bool CvLeague::DoClaimEmergencyProposal(PlayerTypes ePlayer)
+{
+	if (!CanClaimEmergencyProposal(ePlayer))
+		return false;
+
+	Member* pMember = GetMember(ePlayer);
+	if (pMember == NULL)
+		return false;
+
+	pMember->bMayPropose = true;
+	pMember->iProposals = 1;
+	m_eEmergencyProposalPlayer = ePlayer;
+	GC.GetEngineUserInterface()->setDirty(LeagueScreen_DIRTY_BIT, true);
+	return true;
 }
 
 bool CvLeague::CanEverPropose(PlayerTypes ePlayer)
@@ -5868,6 +5936,33 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 		sTemp << sEntries;
 		vsEffects.push_back(sTemp.toUTF8());
 	}
+	if (effects.iWorldBankInterestBasisPoints != 0)
+	{
+		CvString sBaseRate;
+		sBaseRate.Format("%g", (double)effects.iWorldBankInterestBasisPoints / 100.0);
+		CvString sRouteRate;
+		sRouteRate.Format("%g", (double)effects.iWorldBankRouteInterestBasisPoints / 100.0);
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WORLD_BANK");
+		sTemp << sBaseRate << sRouteRate << effects.iWorldBankIntervalTurns;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iWHOFoodConsumptionModifier != 0)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WHO");
+		sTemp << -effects.iWHOFoodConsumptionModifier << effects.iWHOSanitationFoodKeptPercent;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iIMOOceanRouteGoldModifier != 0)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_GOLD");
+		sTemp << effects.iIMOOceanRouteGoldModifier;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.bIMOForbidWeakPlunder)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER");
+		vsEffects.push_back(sTemp.toUTF8());
+	}
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (effects.bPermanentAlly)
@@ -6430,6 +6525,7 @@ void CvLeague::AssignStartingVotes()
 
 void CvLeague::ClearProposalPrivileges()
 {
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	for (MemberList::iterator it = m_vMembers.begin(); it != m_vMembers.end(); it++)
 	{
 		it->bMayPropose = false;
@@ -7550,6 +7646,7 @@ FDataStream& operator>>(FDataStream& loadFrom, CvLeague& writeTo)
 		writeTo.m_vEnactProposalsOnHold.clear();
 		writeTo.m_vRepealProposalsOnHold.clear();
 	}
+	MOD_SERIALIZE_READ(168, loadFrom, writeTo.m_eEmergencyProposalPlayer, NO_PLAYER);
 
 	return loadFrom;
 }
@@ -7566,22 +7663,22 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 	saveTo << readFrom.m_bInSession;
 	saveTo << readFrom.m_iTurnsUntilSession;
 	saveTo << readFrom.m_iNumResolutionsEverEnacted;
-	saveTo << readFrom.m_vEnactProposals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vEnactProposals.size());
 	for (EnactProposalList::const_iterator it = readFrom.m_vEnactProposals.begin(); it != readFrom.m_vEnactProposals.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vRepealProposals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vRepealProposals.size());
 	for (RepealProposalList::const_iterator it = readFrom.m_vRepealProposals.begin(); it != readFrom.m_vRepealProposals.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vActiveResolutions.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vActiveResolutions.size());
 	for (ActiveResolutionList::const_iterator it = readFrom.m_vActiveResolutions.begin(); it != readFrom.m_vActiveResolutions.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vMembers.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vMembers.size());
 	for (CvLeague::MemberList::const_iterator it = readFrom.m_vMembers.begin(); it != readFrom.m_vMembers.end(); it++)
 	{
 		saveTo << it->ePlayer;
@@ -7595,7 +7692,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 		saveTo << it->bAlwaysBeenHost;
 	}
 	saveTo << readFrom.m_eHost;
-	saveTo << readFrom.m_vProjects.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vProjects.size());
 	for (CvLeague::ProjectList::const_iterator it = readFrom.m_vProjects.begin(); it != readFrom.m_vProjects.end(); it++)
 	{
 		saveTo << it->eType;
@@ -7612,16 +7709,17 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 	saveTo << readFrom.m_szCustomName;
 	saveTo << readFrom.m_eLastSpecialSession;
 	saveTo << readFrom.m_eCurrentSpecialSession;
-	saveTo << readFrom.m_vEnactProposalsOnHold.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vEnactProposalsOnHold.size());
 	for (EnactProposalList::const_iterator it = readFrom.m_vEnactProposalsOnHold.begin(); it != readFrom.m_vEnactProposalsOnHold.end(); ++it)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vRepealProposalsOnHold.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vRepealProposalsOnHold.size());
 	for (RepealProposalList::const_iterator it = readFrom.m_vRepealProposalsOnHold.begin(); it != readFrom.m_vRepealProposalsOnHold.end(); ++it)
 	{
 		saveTo << *it;
 	}
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_eEmergencyProposalPlayer);
 
 	return saveTo;
 }
@@ -8520,7 +8618,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameLeagues& readFrom)
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 	saveTo << readFrom.m_iGeneratedIDCount;
-	saveTo << readFrom.m_vActiveLeagues.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vActiveLeagues.size());
 	for (uint iLeague = 0; iLeague < readFrom.m_vActiveLeagues.size(); iLeague++)
 	{
 		saveTo << readFrom.m_vActiveLeagues[iLeague];
@@ -8612,7 +8710,7 @@ void CvLeagueAI::Write(FDataStream& kStream)
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
-	kStream << m_vVoteCommitmentList.size();
+	kStream << static_cast<unsigned int>(m_vVoteCommitmentList.size());
 	for (VoteCommitmentList::iterator it = m_vVoteCommitmentList.begin(); it != m_vVoteCommitmentList.end(); ++it)
 	{
 		kStream << it->eToPlayer;

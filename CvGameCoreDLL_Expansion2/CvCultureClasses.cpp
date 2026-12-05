@@ -190,7 +190,9 @@ CvString CvGameCulture::GetGreatWorkTooltip(int iIndex, PlayerTypes eOwner) cons
 	}
 	szTooltip += GET_PLAYER(pWork->m_ePlayer).getCivilizationShortDescription();
 	szTooltip += "[NEWLINE]";
-	szTooltip += GC.getEraInfo(pWork->m_eEra)->GetDescription();
+	// A great work whose era never got filled in holds NO_ERA, and the getter returns NULL for it
+	CvEraInfo* pkEraInfo = GC.getEraInfo(pWork->m_eEra);
+	szTooltip += (pkEraInfo != NULL) ? pkEraInfo->GetDescription() : "";
 	szTooltip += " (";
 	szTooltip += strYearString;
 	szTooltip += ")";
@@ -290,7 +292,8 @@ CvString CvGameCulture::GetGreatWorkEra(int iIndex) const
 		GC.getGame().getStartYear(),
 		GC.getGame().getGameSpeedType());
 
-	szEra += GC.getEraInfo(pWork->m_eEra)->GetDescription();
+	CvEraInfo* pkEraInfo = GC.getEraInfo(pWork->m_eEra);
+	szEra += (pkEraInfo != NULL) ? pkEraInfo->GetDescription() : "";
 	szEra += " (";
 	szEra += strYearString;
 	szEra += ")";
@@ -304,7 +307,8 @@ CvString CvGameCulture::GetGreatWorkEraAbbreviation(int iIndex) const
 	CvString szEra = "";
 
 	const CvGreatWork *pWork = &m_CurrentGreatWorks[iIndex];
-	szEra = GC.getEraInfo(pWork->m_eEra)->getAbbreviation();
+	CvEraInfo* pkEraInfo = GC.getEraInfo(pWork->m_eEra);
+	szEra = (pkEraInfo != NULL) ? pkEraInfo->getAbbreviation() : "";
 
 	return szEra;	
 }
@@ -315,7 +319,8 @@ CvString CvGameCulture::GetGreatWorkEraShort(int iIndex) const
 	CvString szEra = "";
 
 	const CvGreatWork *pWork = &m_CurrentGreatWorks[iIndex];
-	szEra = GC.getEraInfo(pWork->m_eEra)->getShortDesc();
+	CvEraInfo* pkEraInfo = GC.getEraInfo(pWork->m_eEra);
+	szEra = (pkEraInfo != NULL) ? pkEraInfo->getShortDesc() : "";
 
 	return szEra;	
 }
@@ -793,7 +798,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameCulture& readFrom)
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 
 	GreatWorkList::const_iterator it;
-	saveTo << readFrom.m_CurrentGreatWorks.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_CurrentGreatWorks.size());
 	for(it = readFrom.m_CurrentGreatWorks.begin(); it != readFrom.m_CurrentGreatWorks.end(); it++)
 	{
 		saveTo << *it;
@@ -878,7 +883,15 @@ void CvPlayerCulture::Init(CvPlayer* pPlayer)
 	ResetDigCompletePlots();
 
 	m_iLastTurnLifetimeCulture = 0;
+
+	// The public opinion values are only set by DoPublicOpinion, which returns early without an
+	// ideology; start them at the values it resets them to so nothing reads an uninitialized member.
+	m_eOpinion = NO_PUBLIC_OPINION;
+	m_ePreferredIdeology = NO_POLICY_BRANCH_TYPE;
 	m_iOpinionUnhappiness = 0;
+	m_strOpinionTooltip = "";
+	m_strOpinionUnhappinessTooltip = "";
+	m_eOpinionBiggestInfluence = NO_PLAYER;
 
 	for (int iI = 0; iI < MAX_MAJOR_CIVS; iI++)
 	{
@@ -2859,7 +2872,8 @@ InfluenceLevelTypes CvPlayerCulture::GetInfluenceLevel(PlayerTypes ePlayer) cons
 
 		if (iLifetimeCulture > 0)
 		{
-			iPercent = iInfluenceOn * 100 / iLifetimeCulture;
+			// 64 bits: influence can pass INT_MAX / 100 in a long game
+			iPercent = (int)((long long)iInfluenceOn * 100 / iLifetimeCulture);
 		}
 
 		eRtnValue = INFLUENCE_LEVEL_UNKNOWN;
@@ -2900,8 +2914,10 @@ InfluenceLevelTrend CvPlayerCulture::GetInfluenceTrend(PlayerTypes ePlayer) cons
 	// PctTurn2 = InfluenceT2 / LifetimeCultureT2
 	
 	// So if looking at is PctT2 > PctT1, can see if  (InfluenceT2 * LifetimeCultureT1) > (InfluenceT1 * LifetimeCultureT2)
-	int iLHS = GetInfluenceOn(ePlayer) * kOtherPlayer.GetCulture()->GetLastTurnLifetimeCulture();
-	int iRHS = GetLastTurnInfluenceOn(ePlayer) * kOtherPlayer.GetJONSCultureEverGenerated();
+	// Both factors are lifetime totals, so the products pass INT_MAX well before the late game and
+	// the comparison below would go either way on the sign. Compare in 64 bits.
+	const long long iLHS = (long long)GetInfluenceOn(ePlayer) * kOtherPlayer.GetCulture()->GetLastTurnLifetimeCulture();
+	const long long iRHS = (long long)GetLastTurnInfluenceOn(ePlayer) * kOtherPlayer.GetJONSCultureEverGenerated();
 
 	if (kOtherPlayer.GetCulture()->GetLastTurnLifetimeCulture() > 0 && kOtherPlayer.GetJONSCultureEverGenerated() > 0)
 	{
@@ -3010,7 +3026,8 @@ PlayerTypes CvPlayerCulture::GetCivLowestInfluence(bool bCheckOpenBorders) const
 
 				if (iLifetimeCulture > 0)
 				{
-					iPercent = iInfluenceOn * 100 / iLifetimeCulture;
+					// 64 bits, as above
+					iPercent = (int)((long long)iInfluenceOn * 100 / iLifetimeCulture);
 				}
 
 				if (iPercent < iLowestPercent)
@@ -3815,9 +3832,13 @@ void CvPlayerCulture::DoPublicOpinion()
 
 	if (m_ePreferredIdeology != NO_POLICY_BRANCH_TYPE)
 	{
-		Localization::String locText = Localization::Lookup("TXT_KEY_CO_OPINION_TT_PREFERRED_IDEOLOGY");
-		locText << GC.getPolicyBranchInfo(m_ePreferredIdeology)->GetDescription();
-		m_strOpinionTooltip += locText.toUTF8();
+		CvPolicyBranchEntry* pkIdeology = GC.getPolicyBranchInfo(m_ePreferredIdeology);
+		if (pkIdeology != NULL)
+		{
+			Localization::String locText = Localization::Lookup("TXT_KEY_CO_OPINION_TT_PREFERRED_IDEOLOGY");
+			locText << pkIdeology->GetDescription();
+			m_strOpinionTooltip += locText.toUTF8();
+		}
 	}
 
 	if (m_iOpinionUnhappiness > 0)
@@ -4366,7 +4387,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerCulture& readFrom)
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 
 	vector<CvPlot *>::const_iterator it;
-	saveTo << readFrom.m_aDigCompletePlots.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aDigCompletePlots.size());
 	for(it = readFrom.m_aDigCompletePlots.begin(); it != readFrom.m_aDigCompletePlots.end(); it++)
 	{
 		CvPlot *pPlot = *it;
@@ -4625,19 +4646,31 @@ void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
 				continue;
 			}
 
-			CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
-			BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
-
-			if(eBuilding != NO_BUILDING)
+			int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
 			{
-				if(m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
-				{
-#if defined(MOD_BUGFIX_MINOR)
-					iReligiousArtTourism += pReligion->m_Beliefs.GetBuildingClassTourism(eBuildingClass) * m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding);
-#else
-					iReligiousArtTourism += pReligion->m_Beliefs.GetBuildingClassTourism(eBuildingClass);
+				// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+				iNumBuildingClass = m_pCity->GetNumBuildingClassActive(eBuildingClass);
+			}
+			else
 #endif
+			{
+				CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
+				BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+				if(eBuilding != NO_BUILDING)
+				{
+					iNumBuildingClass = m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding);
 				}
+			}
+
+			if(iNumBuildingClass > 0)
+			{
+#if defined(MOD_BUGFIX_MINOR)
+				iReligiousArtTourism += pReligion->m_Beliefs.GetBuildingClassTourism(eBuildingClass) * iNumBuildingClass;
+#else
+				iReligiousArtTourism += pReligion->m_Beliefs.GetBuildingClassTourism(eBuildingClass);
+#endif
 			}
 		}
 		if(bShouldBuildTip && iReligiousArtTourism != 0)
@@ -4759,28 +4792,44 @@ int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
 	int iBuildingModTotal = 0;
 	for(int iBuildingClassLoop = 0; iBuildingClassLoop < GC.getNumBuildingClassInfos(); iBuildingClassLoop++)
 	{
+		const BuildingClassTypes eBuildingClass = (BuildingClassTypes)iBuildingClassLoop;
+
 		CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
-		BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings((BuildingClassTypes)iBuildingClassLoop);
-		if (eBuilding != NO_BUILDING)
+		BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+
+		int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+		if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
 		{
-			CvBuildingEntry *pkEntry = GC.getBuildingInfo(eBuilding);
-			if (pkEntry)
-			{
-				iBuildingMod = kPlayer.GetPlayerPolicies()->GetBuildingClassTourismModifier((BuildingClassTypes)iBuildingClassLoop);
-				if (iBuildingMod != 0 && m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
-				{
-					if(bShouldBuildTip)
-					{
-						toolTipSink += "[NEWLINE][ICON_BULLET]";
-						toolTipSink += GetLocalizedText("TXT_KEY_CO_CITY_TOURISM_BUILDING_BONUS", iBuildingMod, pkEntry->GetDescription());
-					}
-#if defined(MOD_BUGFIX_MINOR)
-					iModifier += iBuildingMod * m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding);
-#else
-					iModifier += iBuildingMod;
+			// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+			iNumBuildingClass = m_pCity->GetNumBuildingClassActive(eBuildingClass);
+		}
+		else
 #endif
+		{
+			if (eBuilding != NO_BUILDING)
+			{
+				iNumBuildingClass = m_pCity->GetCityBuildings()->GetNumBuilding(eBuilding);
+			}
+		}
+
+		iBuildingMod = kPlayer.GetPlayerPolicies()->GetBuildingClassTourismModifier(eBuildingClass);
+		if (iBuildingMod != 0 && iNumBuildingClass > 0)
+		{
+			if(bShouldBuildTip && eBuilding != NO_BUILDING)
+			{
+				CvBuildingEntry *pkEntry = GC.getBuildingInfo(eBuilding);
+				if (pkEntry)
+				{
+					toolTipSink += "[NEWLINE][ICON_BULLET]";
+					toolTipSink += GetLocalizedText("TXT_KEY_CO_CITY_TOURISM_BUILDING_BONUS", iBuildingMod, pkEntry->GetDescription());
 				}
 			}
+#if defined(MOD_BUGFIX_MINOR)
+			iModifier += iBuildingMod * iNumBuildingClass;
+#else
+			iModifier += iBuildingMod;
+#endif
 		}
 	}
 
@@ -5042,7 +5091,8 @@ CvString CvCityCulture::GetThemingTooltip(BuildingClassTypes eBuildingClass) con
 				{
 					int iGreatWork = m_pCity->GetCityBuildings()->GetBuildingGreatWork(eBuildingClass, 0);
 					CvGreatWork work = GC.getGame().GetGameCulture()->m_CurrentGreatWorks[iGreatWork];
-					CvString szEraString = GC.getEraInfo(work.m_eEra)->getShortDesc();
+					CvEraInfo* pkWorkEra = GC.getEraInfo(work.m_eEra);
+					CvString szEraString = (pkWorkEra != NULL) ? pkWorkEra->getShortDesc() : "";
 					CvString szCivAdj = GET_PLAYER(m_pCity->getOwner()).getCivilizationAdjectiveKey();
 					switch (iIndex)
 					{

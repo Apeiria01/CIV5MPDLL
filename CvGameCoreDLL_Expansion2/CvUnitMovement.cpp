@@ -383,7 +383,7 @@ bool CvUnitMovement::IsSlowedByZOC(const CvUnit* pUnit, const CvPlot* pFromPlot,
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 		// Belgrade UA: an ally's units exert ZOC at +1 range. iScanRange is the largest ZOC radius any
 		// source may have this turn. When no player holds a ZOC-range bonus (the common case) it stays 1
-		// and the scan below is a 3x3 window; when any bonus exists it expands globally to 5x5.
+		// and the scan below only visits the six neighbours; when any bonus exists it expands to 5x5.
 		int iScanRange = 1;
 		if (MOD_SP_UNIQUE_CITYSTATE && AnyPlayerHasZOCRangeBonus())
 		{
@@ -393,124 +393,155 @@ bool CvUnitMovement::IsSlowedByZOC(const CvUnit* pUnit, const CvPlot* pFromPlot,
 		int iScanRange = 1;
 #endif
 
-		// Scan the neighbourhood of the start plot within iScanRange for ZOC sources. For iScanRange == 1
-		// the plotDistance filter keeps exactly the six hex neighbours (the same source set as the original
-		// implementation), though the loop itself now visits 3x3 plots instead of 6 directions.
-		for(int iDX = -iScanRange; iDX <= iScanRange; iDX++)
+		// Scan the neighbourhood of the start plot within iScanRange for ZOC sources. For the common
+		// iScanRange == 1 the sources are exactly the six hex neighbours, which CvMap precomputes; the
+		// expanded Belgrade window still walks its square window and filters by plotDistance.
+		const int iScanWidth = iScanRange * 2 + 1;
+		CvPlot** ppNeighbors = NULL;
+		int iNumScanPlots = iScanWidth * iScanWidth;
+		if(iScanRange == 1)
 		{
-			for(int iDY = -iScanRange; iDY <= iScanRange; iDY++)
+			ppNeighbors = GC.getMap().getNeighborsUnchecked(pFromPlot);
+			iNumScanPlots = NUM_DIRECTION_TYPES;
+		}
+
+		for(int iScan = 0; iScan < iNumScanPlots; iScan++)
+		{
+			CvPlot* pAdjPlot = NULL;
+			int iFromDist = 1;
+			if(ppNeighbors != NULL)
 			{
-				CvPlot* pAdjPlot = GC.getMap().plot(iFromPlotX + iDX, iFromPlotY + iDY);
+				pAdjPlot = ppNeighbors[iScan];
+				if(NULL == pAdjPlot)
+				{
+					continue;
+				}
+			}
+			else
+			{
+				const int iDX = iScan / iScanWidth - iScanRange;
+				const int iDY = iScan % iScanWidth - iScanRange;
+
+				pAdjPlot = GC.getMap().plot(iFromPlotX + iDX, iFromPlotY + iDY);
 				if(NULL == pAdjPlot)
 				{
 					continue;
 				}
 
 				// A ZOC source must be strictly away from, yet within reach of, the mover's start plot.
-				int iFromDist = plotDistance(iFromPlotX, iFromPlotY, pAdjPlot->getX(), pAdjPlot->getY());
+				iFromDist = plotDistance(iFromPlotX, iFromPlotY, pAdjPlot->getX(), pAdjPlot->getY());
 				if(iFromDist <= 0 || iFromDist > iScanRange)
 				{
 					continue;
 				}
+			}
 
-				// check city zone of control (cities always exert ZOC at radius 1)
-				if(iFromDist == 1 && pAdjPlot->isEnemyCity(*pUnit))
+			// check city zone of control (cities always exert ZOC at radius 1)
+			if(iFromDist == 1 && pAdjPlot->isEnemyCity(*pUnit))
+			{
+				// Destination adjacent to enemy city?
+				if(plotDistance(iToPlotX, iToPlotY, pAdjPlot->getX(), pAdjPlot->getY()) == 1)
 				{
-					// Destination adjacent to enemy city?
-					if(plotDistance(iToPlotX, iToPlotY, pAdjPlot->getX(), pAdjPlot->getY()) == 1)
-					{
-						return true;
-					}
+					return true;
+				}
+			}
+
+			pAdjUnitNode = pAdjPlot->headUnitNode();
+			// Loop through all units to see if there's an enemy unit here
+			while(pAdjUnitNode != NULL)
+			{
+				// The mover's own units cannot impose ZOC on it, so skip them before the
+				// GET_PLAYER lookup. Barbarians are the exception: their team is handled
+				// specially below, so their units must still be examined
+				if(pAdjUnitNode->eOwner == pUnit->getOwner() && pUnit->getTeam() != BARBARIAN_TEAM)
+				{
+					pAdjUnitNode = pAdjPlot->nextUnitNode(pAdjUnitNode);
+					continue;
 				}
 
-				pAdjUnitNode = pAdjPlot->headUnitNode();
-				// Loop through all units to see if there's an enemy unit here
-				while(pAdjUnitNode != NULL)
+				if((pAdjUnitNode->eOwner >= 0) && pAdjUnitNode->eOwner < MAX_PLAYERS)
 				{
-					if((pAdjUnitNode->eOwner >= 0) && pAdjUnitNode->eOwner < MAX_PLAYERS)
+					pLoopUnit = (GET_PLAYER(pAdjUnitNode->eOwner).getUnit(pAdjUnitNode->iID));
+				}
+				else
+				{
+					pLoopUnit = NULL;
+				}
+
+				pAdjUnitNode = pAdjPlot->nextUnitNode(pAdjUnitNode);
+
+				if(!pLoopUnit) continue;
+
+				TeamTypes unit_loop_team_type = pLoopUnit->getTeam();
+
+				if(pLoopUnit->isInvisible(unit_team_type,false)) continue;
+
+				// Combat unit?
+				if(!pLoopUnit->IsCombatUnit())
+				{
+					continue;
+				}
+
+				// At war with this unit's team?
+				if(unit_loop_team_type == BARBARIAN_TEAM || kUnitTeam.isAtWar(unit_loop_team_type))
+				{
+
+					// Same Domain?
+
+					DomainTypes loop_unit_domain_type = pLoopUnit->getDomainType();
+					if(loop_unit_domain_type != unit_domain_type)
 					{
-						pLoopUnit = (GET_PLAYER(pAdjUnitNode->eOwner).getUnit(pAdjUnitNode->iID));
+						// this is valid
+						if(loop_unit_domain_type == DOMAIN_SEA && unit_domain_type)
+						{
+							// continue on
+						}
+#if defined(MOD_BUGFIX_HOVERING_PATHFINDER)
+						// hovering units always exert a ZOC
+						else if (pLoopUnit->IsHoveringUnit()) {
+							// continue on
+						}
+#endif
+						else
+						{
+							continue;
+						}
 					}
-					else
-					{
-						pLoopUnit = NULL;
-					}
 
-					pAdjUnitNode = pAdjPlot->nextUnitNode(pAdjUnitNode);
-
-					if(!pLoopUnit) continue;
-
-					TeamTypes unit_loop_team_type = pLoopUnit->getTeam();
-
-					if(pLoopUnit->isInvisible(unit_team_type,false)) continue;
-
-					// Combat unit?
-					if(!pLoopUnit->IsCombatUnit())
+					// Embarked?
+					if(unit_domain_type == DOMAIN_LAND && pLoopUnit->isEmbarked())
 					{
 						continue;
 					}
 
-					// At war with this unit's team?
-					if(unit_loop_team_type == BARBARIAN_TEAM || kUnitTeam.isAtWar(unit_loop_team_type))
-					{
-
-						// Same Domain?
-
-						DomainTypes loop_unit_domain_type = pLoopUnit->getDomainType();
-						if(loop_unit_domain_type != unit_domain_type)
-						{
-							// this is valid
-							if(loop_unit_domain_type == DOMAIN_SEA && unit_domain_type)
-							{
-								// continue on
-							}
-#if defined(MOD_BUGFIX_HOVERING_PATHFINDER)
-							// hovering units always exert a ZOC
-							else if (pLoopUnit->IsHoveringUnit()) {
-								// continue on
-							}
-#endif
-							else
-							{
-								continue;
-							}
-						}
-
-						// Embarked?
-						if(unit_domain_type == DOMAIN_LAND && pLoopUnit->isEmbarked())
-						{
-							continue;
-						}
-
-						// Belgrade UA: this source's own ZOC radius is 1 unless its owner holds a
-						// ZOC-range bonus (read per source, so normal units keep radius 1).
-						int iSrcRange = 1;
+					// Belgrade UA: this source's own ZOC radius is 1 unless its owner holds a
+					// ZOC-range bonus (read per source, so normal units keep radius 1).
+					int iSrcRange = 1;
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-						if (MOD_SP_UNIQUE_CITYSTATE)
+					if (MOD_SP_UNIQUE_CITYSTATE)
+					{
+						CvPlayerCityStateUA* pSrcCSUA = GET_PLAYER(pLoopUnit->getOwner()).GetPlayerCityStateUA();
+						if (pSrcCSUA != NULL && pSrcCSUA->GetZOCRangeBonus() > 0)
 						{
-							CvPlayerCityStateUA* pSrcCSUA = GET_PLAYER(pLoopUnit->getOwner()).GetPlayerCityStateUA();
-							if (pSrcCSUA != NULL && pSrcCSUA->GetZOCRangeBonus() > 0)
-							{
-								iSrcRange = 1 + pSrcCSUA->GetZOCRangeBonus();
-							}
+							iSrcRange = 1 + pSrcCSUA->GetZOCRangeBonus();
 						}
+					}
 #endif
 
-						// The mover's start must be inside this source's ZOC range...
-						if(iFromDist > iSrcRange)
-						{
-							continue;
-						}
+					// The mover's start must be inside this source's ZOC range...
+					if(iFromDist > iSrcRange)
+					{
+						continue;
+					}
 
-						// Don't check Enemy Unit's plot
-						if(!bIsVisibleEnemyUnit)
+					// Don't check Enemy Unit's plot
+					if(!bIsVisibleEnemyUnit)
+					{
+						// ...and its destination must also be inside the source's ZOC range.
+						int iToDist = plotDistance(iToPlotX, iToPlotY, pAdjPlot->getX(), pAdjPlot->getY());
+						if(iToDist > 0 && iToDist <= iSrcRange)
 						{
-							// ...and its destination must also be inside the source's ZOC range.
-							int iToDist = plotDistance(iToPlotX, iToPlotY, pAdjPlot->getX(), pAdjPlot->getY());
-							if(iToDist > 0 && iToDist <= iSrcRange)
-							{
-								return true;
-							}
+							return true;
 						}
 					}
 				}

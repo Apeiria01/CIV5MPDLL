@@ -191,6 +191,7 @@ CvTacticalAnalysisMap::CvTacticalAnalysisMap(void) :
 	m_iTurnBuilt = -1;
 	m_bAtWar = false;
 	m_DominanceZones.clear();
+	m_vZoneEnemyDominated.clear();
 }
 
 /// Destructor
@@ -236,6 +237,7 @@ void CvTacticalAnalysisMap::RefreshDataForNextPlayer(CvPlayer* pPlayer)
 			if(!m_pPlayer->isBarbarian())
 			{
 				m_DominanceZones.clear();
+				m_vZoneEnemyDominated.clear();
 
 				AddTemporaryZones();
 
@@ -966,6 +968,17 @@ void CvTacticalAnalysisMap::PrioritizeZones()
 		pZone = &m_DominanceZones[iI];
 		eTacticalDominanceFlags eDominance = ComputeDominance(pZone);
 
+		// Record the result for the O(1) zone lookups done on every visible plot later
+		const int iZoneID = pZone->GetDominanceZoneID();
+		if(iZoneID >= 0)
+		{
+			if(iZoneID >= (int)m_vZoneEnemyDominated.size())
+			{
+				m_vZoneEnemyDominated.resize(iZoneID + 1, 0);
+			}
+			m_vZoneEnemyDominated[iZoneID] = (eDominance == TACTICAL_DOMINANCE_ENEMY) ? 1 : 0;
+		}
+
 		// Establish a base value for the region
 		iBaseValue = 1;
 
@@ -1205,21 +1218,18 @@ bool CvTacticalAnalysisMap::IsInEnemyDominatedZone(CvPlot* pPlot)
 {
 	CvTacticalAnalysisCell* pCell;
 	int iPlotIndex;
-	CvTacticalDominanceZone* pZone;
 
 	iPlotIndex = GC.getMap().plotNum(pPlot->getX(), pPlot->getY());
 	pCell = GetCell(iPlotIndex);
 
-	for(int iI = 0; iI < GetNumZones(); iI++)
+	// Plots that were never assigned to a zone can never be in an enemy dominated one
+	const int iZoneID = pCell->GetDominanceZone();
+	if(iZoneID < 0 || iZoneID >= (int)m_vZoneEnemyDominated.size())
 	{
-		pZone = GetZone(iI);
-		if(pZone->GetDominanceZoneID() == pCell->GetDominanceZone())
-		{
-			return (pZone->GetDominanceFlag() == TACTICAL_DOMINANCE_ENEMY);
-		}
+		return false;
 	}
 
-	return false;
+	return m_vZoneEnemyDominated[iZoneID] != 0;
 }
 
 /// Who is dominant in this one zone?

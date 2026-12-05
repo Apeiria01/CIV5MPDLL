@@ -174,6 +174,9 @@ CREATE TABLE CityStateUAEffects (
     EnemyCityNoHealBesiegeCount                      integer DEFAULT 0,
     -- Prague: killing an enemy spy grants spy progress toward a new spy (100 = kill 1 gain 1, 20 = kill 5 gain 1)
     SpyKillGainSpyProgress                           integer DEFAULT 0,
+    -- Prague: killing an enemy spy grants this many Spy Points directly to the spy-point pool (plain points, 50 = +50).
+    -- Independent from SpyKillGainSpyProgress above; both apply when a spy is killed.
+    SpyKillGainSpyPoints                             integer DEFAULT 0,
     -- Antananarivo: coastal city food growth threshold modifier (ordinary modifier, -20 = -20%)
     CoastalCityGrowthThresholdModifier              integer DEFAULT 0,
     -- Antananarivo: diplomatic prestige per city (value = prestige * 100; 10 = 0.1 prestige per city)
@@ -196,6 +199,8 @@ CREATE TABLE CityStateUAEffects (
     FaithBeliefPurchase boolean DEFAULT 0,
     -- Wittenberg: when this religion is cleansed from a city-state city by an inquisitor/great prophet, keep this % of the followers
     InquisitorRetentionPercent integer DEFAULT 0,
+    -- Wittenberg: the ally's inquisitors may remove heresy in city-state cities (including the adjacent-city check)
+    InquisitorCanUseOnCityState boolean DEFAULT 0,
     -- La Venta: ally may buy an idle pantheon belief and add it to the ally-led religion (price doubles per purchase)
     FaithPantheonPurchase boolean DEFAULT 0,
     -- La Venta: +X% great-person rate per masterpiece/artifact the ally owns
@@ -216,6 +221,11 @@ CREATE TABLE CityStateUAEffects (
     -- Yerevan: global happiness per worked holy-site improvement (IMPROVEMENT_HOLY_SITE), accumulated in GetHappinessFromMinorCivs
     -- (basis points, 100 = +1 global happiness per worked holy site; no local-population cap). Ally = 300.
     HolySiteHappiness integer DEFAULT 0,
+    -- Ife: minimum remaining spread charges a great prophet needs to still construct a Holy Site.
+    -- 0 = vanilla (only a prophet that has never spread may build); 2 = the ally may spend up to two
+    -- spread charges and still plant the Holy Site (the unit panel shows the remaining count, so 2
+    -- means "left > 1"). Consumed by CvUnit::canBuild, for the BUILD_HOLY_SITE build only.
+    HolySiteMinSpreadsLeft integer DEFAULT 0,
     -- Kiev: +X% great-person rate per national wonder the ally/friend has completed (plain percent).
     -- The palace counts as a national wonder, so every player always has at least one.
     GreatPersonRateModifierPerNationalWonder integer DEFAULT 0,
@@ -236,6 +246,10 @@ CREATE TABLE CityStateUAEffects (
     -- (plain percent, -50 = -50%). Merged into the same pool as Policies.BuildingGoldMaintenanceMod in
     -- CvTreasury::GetBuildingGoldMaintenance; the final maintenance is floored at 0.
     GoldenAgeBuildingMaintenanceMod integer DEFAULT 0,
+    -- Monaco: the gold-gift wager also grants economic aid points with this city-state:
+    -- points = gifted gold / this divisor (integer division; 0 = off, 500 = 1 point per 500 gold).
+    -- Consumed in CvMinorCivAI::DoGoldGift next to the wager roll, through the granted effect entry.
+    GoldDonationAidPointDivisor integer DEFAULT 0,
     -- Optional note appended to this city-state's gold-gift tooltip while the effect is active (e.g. a
     -- first-gift wager or refund). A Language text key; NULL/empty = no note. Keyed to the effect (hence
     -- the city-state), so the UI shows it only on the panel of a city-state that actually grants one.

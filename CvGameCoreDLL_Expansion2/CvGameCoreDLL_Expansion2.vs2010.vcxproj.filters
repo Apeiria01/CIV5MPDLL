@@ -1079,6 +1079,9 @@
       <Filter>Lua</Filter>
     </ClInclude>
     <ClInclude Include="Lua\CvLuaPlayer.h">
+    <ClInclude Include="Lua\CvLuaMajorCivIndex.h">
+      <Filter>Lua</Filter>
+    </ClInclude>
       <Filter>Lua</Filter>
     </ClInclude>
     <ClInclude Include="Lua\CvLuaPlot.h">

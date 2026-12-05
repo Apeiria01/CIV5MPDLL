@@ -1,5 +1,27 @@
 --******************** New Yield Bonus ********************--
 alter table Policies add ScienceModifierFromRANum integer default 0;
+-- Aid point action master data, keyed by Type like the other info tables.
+-- This table is the single source of truth: an action with no row here is not available at all,
+-- and DefaultCost is its price (CvGame::GetAidPointBaseCost).
+create table AidPointActions (
+    Type text primary key,
+    DefaultCost integer default 0,
+    Discountable boolean default 0, -- 0 = policy cost modifiers are ignored for this action
+    InSpendList boolean default 1,  -- 1 = shown in the city-state aid-point spend list
+    TextTag text,
+    HelpTag text
+);
+
+-- Per-policy cost modifiers for individual aid point actions (negative = cheaper)
+create table Policy_AidPointCostModifiers (
+    PolicyType text not null references Policies(Type),
+    ActionType text not null references AidPointActions(Type),
+    Modifier integer default 0,
+    primary key (PolicyType, ActionType)
+);
+-- Aid points granted when completing a city-state quest / winning a city-state contest
+alter table Policies add AidPointQuestReward integer default 0;
+alter table Policies add AidPointContestReward integer default 0;
 create table Policy_CityNumberCityYieldModifier (
     PolicyType text references Policies(Type),
     YieldType text references Yields(Type),
@@ -67,6 +89,9 @@ alter table Policies add TourismModifierPerGPCreation boolean default 0;
 alter table Policies add DiplomatPropagandaModifier integer default 0;
 
 alter table Policies add GlobalHappinessFromFaithPercent integer not null default 0;
+-- Local happiness from city faith output (percent form; 10 = +1 local happiness per 10 faith/turn).
+-- Faith converted from local happiness itself is excluded to avoid a feedback loop.
+alter table Policies add LocalHappinessFromFaithPercent integer not null default 0;
 alter table Policies add HappinessInWLTKDCities integer not null default 0;
 alter table Policies add HappinessPerReligionInCity integer default 0;
 alter table Policies add HappinessPerPolicy integer default 0;

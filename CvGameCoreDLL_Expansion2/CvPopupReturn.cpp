@@ -193,49 +193,49 @@ void PopupReturn::write(FDataStream& kStream) const
 	unsigned int iI;
 	//char szString[1024];
 
-	kStream <<  m_aiSelectedRadioButton.size() ;
+	kStream << static_cast<unsigned int>(m_aiSelectedRadioButton.size()) ;
 	for(iI = 0; iI < m_aiSelectedRadioButton.size(); iI++)
 	{
 		kStream <<  m_aiSelectedRadioButton[iI] ;
 	}
 
-	kStream <<  m_aiBitField.size() ;
+	kStream << static_cast<unsigned int>(m_aiBitField.size()) ;
 	for(iI = 0; iI < m_aiBitField.size(); iI++)
 	{
 		kStream <<  m_aiBitField[iI] ;
 	}
 
-	kStream <<  m_aszEditBoxString.size() ;
+	kStream << static_cast<unsigned int>(m_aszEditBoxString.size()) ;
 	for(iI = 0; iI < m_aszEditBoxString.size(); iI++)
 	{
 		kStream <<  m_aszEditBoxString[iI] ;
 	}
 
-	kStream <<  m_aiSpinnerWidgetValues.size() ;
+	kStream << static_cast<unsigned int>(m_aiSpinnerWidgetValues.size()) ;
 	for(iI = 0; iI < m_aiSpinnerWidgetValues.size(); iI++)
 	{
 		kStream <<  m_aiSpinnerWidgetValues[iI] ;
 	}
 
-	kStream <<  m_aiPulldownID.size() ;
+	kStream << static_cast<unsigned int>(m_aiPulldownID.size()) ;
 	for(iI = 0; iI < m_aiPulldownID.size(); iI++)
 	{
 		kStream <<  m_aiPulldownID[iI] ;
 	}
 
-	kStream <<  m_aiListBoxID.size() ;
+	kStream << static_cast<unsigned int>(m_aiListBoxID.size()) ;
 	for(iI = 0; iI < m_aiListBoxID.size(); iI++)
 	{
 		kStream <<  m_aiListBoxID[iI] ;
 	}
 
-	kStream <<  m_aiSpinBoxID.size() ;
+	kStream << static_cast<unsigned int>(m_aiSpinBoxID.size()) ;
 	for(iI = 0; iI < m_aiSpinBoxID.size(); iI++)
 	{
 		kStream <<  m_aiSpinBoxID[iI] ;
 	}
 
-	kStream <<  m_aiButtonID.size() ;
+	kStream << static_cast<unsigned int>(m_aiButtonID.size()) ;
 	for(iI = 0; iI < m_aiButtonID.size(); iI++)
 	{
 		kStream <<  m_aiButtonID[iI] ;

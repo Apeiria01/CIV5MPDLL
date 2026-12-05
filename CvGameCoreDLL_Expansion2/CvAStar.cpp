@@ -99,13 +99,16 @@ CvAStar::CvAStar()
 
 	m_pData = NULL;
 
-	m_pOpen = NULL;
-	m_pOpenTail = NULL;
 	m_pClosed = NULL;
 	m_pBest = NULL;
 	m_pStackHead = NULL;
 
+	m_uiOpenSerialGenerator = 0;
+
+	m_iCurrentGenerationID = 0;
+
 	m_ppaaNodes = NULL;
+	m_papNeighbors = NULL;
 
 	m_bIsMPCacheSafe = false;
 	m_bDataChangeInvalidatesCache = false;
@@ -122,15 +125,32 @@ CvAStar::~CvAStar()
 /// Frees allocated memory
 void CvAStar::DeInit()
 {
+	// The heap holds no ownership; the nodes are destroyed below.
+	m_vOpenHeap.clear();
+	m_childNodes.clear();
+
 	if(m_ppaaNodes != NULL)
 	{
 		for(int iI = 0; iI < m_iColumns; iI++)
 		{
+			// Nodes were placement-newed onto aligned memory; run their destructors
+			// (FStaticVector frees its overflow allocation only in the destructor).
+			for(int iJ = 0; iJ < m_iRows; iJ++)
+			{
+				m_ppaaNodes[iI][iJ].~CvAStarNode();
+			}
 			FFREEALIGNED(m_ppaaNodes[iI]);
 		}
 
 		FFREEALIGNED(m_ppaaNodes);
 		m_ppaaNodes=0;
+	}
+
+	// The neighbour table only holds pointers into m_ppaaNodes, so it can be freed on its own.
+	if(m_papNeighbors != NULL)
+	{
+		FFREEALIGNED(m_papNeighbors);
+		m_papNeighbors = 0;
 	}
 }
 
@@ -169,8 +189,10 @@ void CvAStar::Initialize(int iColumns, int iRows, bool bWrapX, bool bWrapY, CvAP
 	m_bWrapY = bWrapY;
 	m_bForceReset = false;
 
-	m_pOpen = NULL;
-	m_pOpenTail = NULL;
+	m_vOpenHeap.clear();
+	m_vOpenHeap.reserve(128);	// avoid the first few reallocations of a per-turn hot structure
+	m_uiOpenSerialGenerator = 0;
+
 	m_pClosed = NULL;
 	m_pBest = NULL;
 	m_pStackHead = NULL;
@@ -186,6 +208,11 @@ void CvAStar::Initialize(int iColumns, int iRows, bool bWrapX, bool bWrapY, CvAP
 			m_ppaaNodes[iI][iJ].m_iY = iJ;
 		}
 	}
+
+	// Flat neighbour table: the hex neighbours of every coordinate depend only on (columns, rows, wrap),
+	// so they are computed once here instead of on every CreateChildren expansion.
+	m_papNeighbors = reinterpret_cast<CvAStarNode**>(FMALLOCALIGNED(sizeof(CvAStarNode*) * m_iColumns * m_iRows * 6, 64, c_eCiv5GameplayDLL, 0));
+	PrecalcNeighbors();
 }
 
 //	--------------------------------------------------------------------------------
@@ -208,6 +235,10 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 	m_iYstart = iYstart;
 	m_iInfo = iInfo;
 
+	// New search: invalidate the per-node cache data computed by previous searches
+	if(++m_iCurrentGenerationID == 0)
+		m_iCurrentGenerationID = 1;
+
 	if (udInitializeFunc)
 		udInitializeFunc(m_pData, this);
 
@@ -222,16 +253,18 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 
 	if(!bReuse)
 	{
-		// XXX should we just be doing a memset here?
-		if(m_pOpen)
+		// Clear the open heap. It can hold shadow nodes from the two-layer path finder,
+		// so clear the nodes themselves, not just the container.
+		for(uint i = 0; i < m_vOpenHeap.size(); i++)
 		{
-			while(m_pOpen)
-			{
-				temp = m_pOpen->m_pNext;
-				m_pOpen->clear();
-				m_pOpen = temp;
-			}
+			m_vOpenHeap[i]->clear();
 		}
+		m_vOpenHeap.clear();
+		m_childNodes.clear();
+
+		// Every node takes a fresh serial below, so restarting the counter is safe and keeps the
+		// tie-breaking order from depending on how many insertions the process has done so far.
+		m_uiOpenSerialGenerator = 0;
 
 		if(m_pClosed)
 		{
@@ -263,10 +296,8 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 		}
 		temp->m_iTotalCost = temp->m_iKnownCost + temp->m_iHeuristicCost;
 
-		m_pOpen = temp;
-		m_pOpenTail = temp;
+		AddToOpen(temp);	// Heap is empty here, so this fires ASNL_STARTOPEN
 
-		udFunc(udNotifyList, NULL, m_pOpen, ASNL_STARTOPEN, m_pData);
 		udFunc(udValid, NULL, temp, 0, m_pData);
 		udFunc(udNotifyChild, NULL, temp, ASNC_INITIALADD, m_pData);
 	}
@@ -342,22 +373,22 @@ CvAStarNode* CvAStar::GetBest()
 {
 	CvAStarNode* temp;
 
-	if(!m_pOpen)
+	if(m_vOpenHeap.empty())
 	{
 		return NULL;
 	}
 
-	temp = m_pOpen;
+	// Pop the heap root: move the last element to the root and sift it down.
+	temp = m_vOpenHeap[0];
 
-	m_pOpen = temp->m_pNext;
-	if(m_pOpen != NULL)
+	CvAStarNode* last = m_vOpenHeap.back();
+	m_vOpenHeap.pop_back();
+	if(!m_vOpenHeap.empty())
 	{
-		m_pOpen->m_pPrev = NULL;
+		m_vOpenHeap[0] = last;
+		OpenHeapSiftDown(0);
 	}
-	else
-	{
-		m_pOpenTail = NULL;
-	}
+	temp->m_iOpenIndex = -1;
 
 	udFunc(udNotifyList, NULL, temp, ASNL_DELETEOPEN, m_pData);
 
@@ -376,6 +407,48 @@ CvAStarNode* CvAStar::GetBest()
 }
 
 //	--------------------------------------------------------------------------------
+// Hex-direction offsets used to enumerate the six neighbours of a node.
+static const int s_CvAStarChildHexX[6] = { 0, 1,  1,  0, -1, -1, };
+static const int s_CvAStarChildHexY[6] = { 1, 0, -1, -1,  0,  1, };
+
+//	--------------------------------------------------------------------------------
+/// Precomputes the six hex neighbours of every node into a flat (x * m_iRows + y) * 6 table
+void CvAStar::PrecalcNeighbors()
+{
+	if((m_papNeighbors == NULL) || (m_ppaaNodes == NULL))
+	{
+		return;
+	}
+
+	for(int iCol = 0; iCol < m_iColumns; iCol++)
+	{
+		for(int iRow = 0; iRow < m_iRows; iRow++)
+		{
+			const int iBase = (iCol * m_iRows + iRow) * 6;
+
+			for(int i = 0; i < 6; i++)
+			{
+				// Same hex math as the old CreateChildren loop, verbatim.
+				int x = iCol - ((iRow >= 0) ? (iRow>>1) : ((iRow - 1)/2));
+				x += s_CvAStarChildHexX[i];
+				int y = yRange(iRow + s_CvAStarChildHexY[i]);
+				x += ((y >= 0) ? (y>>1) : ((y - 1)/2));
+				x = xRange(x);
+
+				if(isValid(x, y))
+				{
+					m_papNeighbors[iBase + i] = &(m_ppaaNodes[x][y]);
+				}
+				else
+				{
+					m_papNeighbors[iBase + i] = NULL;
+				}
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
 /// Creates children for the node
 void CvAStar::CreateChildren(CvAStarNode* node)
 {
@@ -384,26 +457,18 @@ void CvAStar::CreateChildren(CvAStarNode* node)
 	int x, y;
 	int i;
 
-	static int s_CvAStarChildHexX[6] = { 0, 1,  1,  0, -1, -1, };
-	static int s_CvAStarChildHexY[6] = { 1, 0, -1, -1,  0,  1, };
-
+	const int iNeighborBase = (node->m_iX * m_iRows + node->m_iY) * 6;
 	for(i = 0; i < range; i++)
 	{
-		x = node->m_iX - ((node->m_iY >= 0) ? (node->m_iY>>1) : ((node->m_iY - 1)/2));
-		x += s_CvAStarChildHexX[i];
-		y = yRange(node->m_iY + s_CvAStarChildHexY[i]);
-		x += ((y >= 0) ? (y>>1) : ((y - 1)/2));
-		x = xRange(x);
-
-		PREFETCH_FASTAR_NODE(&(m_ppaaNodes[x][y]));
-		if(isValid(x, y))
+		check = m_papNeighbors[iNeighborBase + i];
+		if(check == NULL)
 		{
-			check = &(m_ppaaNodes[x][y]);
+			continue;
+		}
 
-			if(udFunc(udValid, node, check, 0, m_pData))
-			{
-				LinkChild(node, check);
-			}
+		if(udFunc(udValid, node, check, 0, m_pData))
+		{
+			LinkChild(node, check);
 		}
 	}
 
@@ -438,8 +503,7 @@ void CvAStar::LinkChild(CvAStarNode* node, CvAStarNode* check)
 
 	if(check->m_eCvAStarListType == CVASTARLIST_OPEN)
 	{
-		node->m_apChildren.push_back(check);
-		node->m_iNumChildren++;
+		AddChild(node, check);
 
 		if(iKnownCost < check->m_iKnownCost)
 		{
@@ -455,8 +519,7 @@ void CvAStar::LinkChild(CvAStarNode* node, CvAStarNode* check)
 	}
 	else if(check->m_eCvAStarListType == CVASTARLIST_CLOSED)
 	{
-		node->m_apChildren.push_back(check);
-		node->m_iNumChildren++;
+		AddChild(node, check);
 
 		if(iKnownCost < check->m_iKnownCost)
 		{
@@ -489,192 +552,145 @@ void CvAStar::LinkChild(CvAStarNode* node, CvAStarNode* check)
 
 		AddToOpen(check);
 
-		node->m_apChildren.push_back(check);
-		node->m_iNumChildren++;
+		AddChild(node, check);
 	}
 }
 
 //	--------------------------------------------------------------------------------
-/// Add node to open list
+/// x64: appends check to node's children, kept contiguous in m_childNodes (CvAStar.h).
+void CvAStar::AddChild(CvAStarNode* node, CvAStarNode* check)
+{
+	if(node->m_iNumChildren == 0)
+		node->m_iFirstChild = static_cast<unsigned int>(m_childNodes.size());
+	else if(node->m_iFirstChild + node->m_iNumChildren != m_childNodes.size())
+	{
+		//the children are normally all added in one go; otherwise move the existing ones to the end first
+		unsigned int iNewFirst = static_cast<unsigned int>(m_childNodes.size());
+		for(unsigned int i = 0; i < node->m_iNumChildren; i++)
+		{
+			CvAStarNode* pChild = m_childNodes[node->m_iFirstChild + i]; //copy first, push_back may reallocate
+			m_childNodes.push_back(pChild);
+		}
+		node->m_iFirstChild = iNewFirst;
+	}
+	m_childNodes.push_back(check);
+	node->m_iNumChildren++;
+}
+
+//	--------------------------------------------------------------------------------
+/// Open-heap ordering: by total cost, ties by insertion serial (FIFO, deterministic).
+//	--------------------------------------------------------------------------------
+bool CvAStar::OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const
+{
+	if(a->m_iTotalCost != b->m_iTotalCost)
+	{
+		return a->m_iTotalCost < b->m_iTotalCost;
+	}
+	return a->m_uiOpenSerial < b->m_uiOpenSerial;
+}
+
+//	--------------------------------------------------------------------------------
+/// Sift the element at iIndex up towards the heap root.
+//	--------------------------------------------------------------------------------
+void CvAStar::OpenHeapSiftUp(int iIndex)
+{
+	CvAStarNode* node = m_vOpenHeap[iIndex];
+
+	while(iIndex > 0)
+	{
+		const int iParent = (iIndex - 1) >> 1;
+		CvAStarNode* parent = m_vOpenHeap[iParent];
+
+		if(!OpenNodeLess(node, parent))
+		{
+			break;
+		}
+
+		m_vOpenHeap[iIndex] = parent;
+		parent->m_iOpenIndex = iIndex;
+		iIndex = iParent;
+	}
+
+	m_vOpenHeap[iIndex] = node;
+	node->m_iOpenIndex = iIndex;
+}
+
+//	--------------------------------------------------------------------------------
+/// Sift the element at iIndex down towards the heap leaves.
+//	--------------------------------------------------------------------------------
+void CvAStar::OpenHeapSiftDown(int iIndex)
+{
+	CvAStarNode* node = m_vOpenHeap[iIndex];
+	const int iSize = (int)m_vOpenHeap.size();
+
+	for(;;)
+	{
+		int iChild = (iIndex << 1) + 1;
+		if(iChild >= iSize)
+		{
+			break;
+		}
+		// pick the smaller of the two children
+		if(iChild + 1 < iSize && OpenNodeLess(m_vOpenHeap[iChild + 1], m_vOpenHeap[iChild]))
+		{
+			iChild++;
+		}
+
+		CvAStarNode* child = m_vOpenHeap[iChild];
+		if(!OpenNodeLess(child, node))
+		{
+			break;
+		}
+
+		m_vOpenHeap[iIndex] = child;
+		child->m_iOpenIndex = iIndex;
+		iIndex = iChild;
+	}
+
+	m_vOpenHeap[iIndex] = node;
+	node->m_iOpenIndex = iIndex;
+}
+
+//	--------------------------------------------------------------------------------
+/// Add node to open heap. The node must not already be in the heap.
+//	--------------------------------------------------------------------------------
 void CvAStar::AddToOpen(CvAStarNode* addnode)
 {
-	CvAStarNode* node;
+	FAssert(addnode->m_iOpenIndex < 0);	// a node already in the heap would corrupt the indices
 
 	addnode->m_eCvAStarListType = CVASTARLIST_OPEN;
 
-	if(!m_pOpen)
-	{
-		m_pOpen = addnode;
-		m_pOpenTail = addnode;
-		m_pOpen->m_pNext = NULL;
-		m_pOpen->m_pPrev = NULL;
+	const bool bWasEmpty = m_vOpenHeap.empty();
+	addnode->m_uiOpenSerial = m_uiOpenSerialGenerator++;
+	addnode->m_iOpenIndex = (int)m_vOpenHeap.size();
+	m_vOpenHeap.push_back(addnode);
+	OpenHeapSiftUp(addnode->m_iOpenIndex);
 
+	// Notify after the node is fully in the heap: the callback may reenter AddToOpen
+	// (two-layer path finder adds its partial-move shadow node from PathNodeAdd).
+	// Note: ASNL_STARTOPEN now only means "first node in the heap"; the old list version
+	// also fired it for head insertions. Registered callbacks treat both ops alike.
+	if(bWasEmpty)
+	{
 		udFunc(udNotifyList, NULL, addnode, ASNL_STARTOPEN, m_pData);
-
-		return;
 	}
-
-	if(addnode->m_iTotalCost <= m_pOpen->m_iTotalCost)
+	else
 	{
-		addnode->m_pNext = m_pOpen;
-		m_pOpen->m_pPrev = addnode;
-		m_pOpen = addnode;
-
-		udFunc(udNotifyList, m_pOpen->m_pNext, m_pOpen, ASNL_STARTOPEN, m_pData);
-	}
-	else if(addnode->m_iTotalCost >= m_pOpenTail->m_iTotalCost)
-	{
-		addnode->m_pPrev = m_pOpenTail;
-		m_pOpenTail->m_pNext = addnode;
-		m_pOpenTail = addnode;
-
-		udFunc(udNotifyList, addnode->m_pPrev, addnode, ASNL_ADDOPEN, m_pData);
-	}
-	else if(abs(addnode->m_iTotalCost-m_pOpenTail->m_iTotalCost) < abs(addnode->m_iTotalCost-m_pOpen->m_iTotalCost))  //(addnode->m_iTotalCost > m_iOpenListAverage) // let's start at the end and work forwards
-	{
-		CvAStarNode* next;
-		node = m_pOpenTail;
-		next = NULL;
-
-		while(node)
-		{
-			if(addnode->m_iTotalCost < node->m_iTotalCost)
-			{
-				next = node;
-				node = node->m_pPrev;
-			}
-			else
-			{
-				if(next)
-				{
-					next->m_pPrev = addnode;
-					addnode->m_pNext = next;
-					addnode->m_pPrev = node;
-					node->m_pNext = addnode;
-					if(node->m_pNext == NULL)
-					{
-						m_pOpenTail = node;
-					}
-
-					udFunc(udNotifyList, addnode->m_pPrev, addnode, ASNL_ADDOPEN, m_pData);
-				}
-				else // we should just add it to the end of the list
-				{
-					addnode->m_pPrev = m_pOpenTail;
-					m_pOpenTail->m_pNext = addnode;
-					m_pOpenTail = addnode;
-
-					udFunc(udNotifyList, addnode->m_pPrev, addnode, ASNL_ADDOPEN, m_pData);
-				}
-
-				return;
-			}
-		}
-
-		// we made it to the start of this list - insert it at the beginning - we shouldn't ever get here, but...
-		next->m_pPrev = addnode;
-		addnode->m_pNext = next;
-		m_pOpen = addnode;
-
-		udFunc(udNotifyList, m_pOpen->m_pNext, m_pOpen, ASNL_STARTOPEN, m_pData);
-	}
-	else // let's start at the beginning as it should be closer
-	{
-		CvAStarNode* prev;
-		node = m_pOpen;
-		prev = NULL;
-
-		while(node)
-		{
-			if(addnode->m_iTotalCost > node->m_iTotalCost)
-			{
-				prev = node;
-				node = node->m_pNext;
-			}
-			else
-			{
-				if(prev)
-				{
-					prev->m_pNext = addnode;
-					addnode->m_pPrev = prev;
-					addnode->m_pNext = node;
-					node->m_pPrev = addnode;
-					if(node->m_pNext == NULL)
-					{
-						m_pOpenTail = node;
-					}
-
-					udFunc(udNotifyList, prev, addnode, ASNL_ADDOPEN, m_pData);
-				}
-				else
-				{
-					addnode->m_pNext = m_pOpen;
-					m_pOpen->m_pPrev = addnode;
-					m_pOpen = addnode;
-
-					udFunc(udNotifyList, m_pOpen->m_pNext, m_pOpen, ASNL_STARTOPEN, m_pData);
-				}
-
-				return;
-			}
-		}
-
-		// we made it to the end of this list - insert it at the end - we shouldn't ever get here, but...
-		prev->m_pNext = addnode;
-		addnode->m_pPrev = prev;
-		m_pOpenTail = addnode;
-
-		udFunc(udNotifyList, prev, addnode, ASNL_ADDOPEN, m_pData);
+		udFunc(udNotifyList, NULL, addnode, ASNL_ADDOPEN, m_pData);
 	}
 }
 
 //	--------------------------------------------------------------------------------
-/// Connect in a node
+/// Re-order a node whose total cost just decreased (sift up; serial unchanged).
+//	--------------------------------------------------------------------------------
 void CvAStar::UpdateOpenNode(CvAStarNode* node)
 {
-	CvAStarNode* temp;
-
 	FAssert(node->m_eCvAStarListType == CVASTARLIST_OPEN);
+	FAssert(node->m_iOpenIndex >= 0);	// an OPEN node must always be in the heap
 
-	if((node->m_pPrev != NULL) && (node->m_iTotalCost < node->m_pPrev->m_iTotalCost))
+	if(node->m_iOpenIndex >= 0)
 	{
-		// have node free float for now
-		node->m_pPrev->m_pNext = node->m_pNext;
-		if(node->m_pNext)
-		{
-			node->m_pNext->m_pPrev = node->m_pPrev;
-		}
-		else
-		{
-			m_pOpenTail = node->m_pPrev;
-		}
-		// scoot down the list till we find where node goes (without connecting up as we go)
-		temp = node->m_pPrev;
-		while((temp != NULL) && (node->m_iTotalCost < temp->m_iTotalCost))
-		{
-			temp = temp->m_pPrev;
-		}
-		// connect node up
-		if(temp != NULL)
-		{
-			node->m_pNext = temp->m_pNext;
-			node->m_pPrev = temp;
-			if(temp->m_pNext)
-			{
-				temp->m_pNext->m_pPrev = node;
-			}
-			temp->m_pNext = node;
-		}
-		else
-		{
-			node->m_pNext = m_pOpen;
-			node->m_pPrev = NULL;
-			if(node->m_pNext)
-			{
-				node->m_pNext->m_pPrev = node;
-			}
-			m_pOpen = node;
-		}
+		OpenHeapSiftUp(node->m_iOpenIndex);
 	}
 }
 
@@ -698,7 +714,7 @@ void CvAStar::UpdateParents(CvAStarNode* node)
 
 		for(i = 0; i < iNumChildren; i++)
 		{
-			kid = parent->m_apChildren[i];
+			kid = m_childNodes[parent->m_iFirstChild + i];
 
 			iKnownCost = (parent->m_iKnownCost + udFunc(udCost, parent, kid, 0, m_pData));
 
@@ -1242,31 +1258,37 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 
 	// Cache values for this node that we will use in the loop
 	CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
-	kToNodeCacheData.bPlotVisibleToTeam = pToPlot->isVisible(eUnitTeam);
-	kToNodeCacheData.iNumFriendlyUnitsOfType = pToPlot->getNumFriendlyUnitsOfType(pUnit);
-#if defined(MOD_GLOBAL_STACKING_RULES)
-	kToNodeCacheData.iUnitPlotLimit = pToPlot->getUnitLimit();
-#endif
-	kToNodeCacheData.bIsMountain = pToPlot->isMountain();
-#ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
-	kToNodeCacheData.bIsCity = pToPlot->isCity();
-#endif
-	kToNodeCacheData.bIsWater = (pToPlot->isWater() && !pToPlot->IsAllowsWalkWater());
-#if defined(MOD_PATHFINDER_TERRAFIRMA)
-	kToNodeCacheData.bIsTerraFirma = pToPlot->isTerraFirma(pUnit) && !pToPlot->IsAllowsWalkWater();
-#endif
-	kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
-	kToNodeCacheData.bIsRevealedToTeam = pToPlot->isRevealed(eUnitTeam);
-	kToNodeCacheData.bContainsOtherFriendlyTeamCity = false;
-	CvCity* pCity = pToPlot->getPlotCity();
-	if(pCity)
+	// These values only depend on (plot, unit, team, owner), all of which are fixed for the duration of
+	// one GeneratePath call, so compute them at most once per search instead of on every visit.
+	if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
 	{
-		if(unit_owner != pCity->getOwner() && !kUnitTeam.isAtWar(pCity->getTeam()))
-			kToNodeCacheData.bContainsOtherFriendlyTeamCity = true;
+		kToNodeCacheData.bPlotVisibleToTeam = pToPlot->isVisible(eUnitTeam);
+		kToNodeCacheData.iNumFriendlyUnitsOfType = pToPlot->getNumFriendlyUnitsOfType(pUnit);
+#if defined(MOD_GLOBAL_STACKING_RULES)
+		kToNodeCacheData.iUnitPlotLimit = pToPlot->getUnitLimit();
+#endif
+		kToNodeCacheData.bIsMountain = pToPlot->isMountain();
+#ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
+		kToNodeCacheData.bIsCity = pToPlot->isCity();
+#endif
+		kToNodeCacheData.bIsWater = (pToPlot->isWater() && !pToPlot->IsAllowsWalkWater());
+#if defined(MOD_PATHFINDER_TERRAFIRMA)
+		kToNodeCacheData.bIsTerraFirma = pToPlot->isTerraFirma(pUnit) && !pToPlot->IsAllowsWalkWater();
+#endif
+		kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+		kToNodeCacheData.bIsRevealedToTeam = pToPlot->isRevealed(eUnitTeam);
+		kToNodeCacheData.bContainsOtherFriendlyTeamCity = false;
+		CvCity* pCity = pToPlot->getPlotCity();
+		if(pCity)
+		{
+			if(unit_owner != pCity->getOwner() && !kUnitTeam.isAtWar(pCity->getTeam()))
+				kToNodeCacheData.bContainsOtherFriendlyTeamCity = true;
+		}
+		kToNodeCacheData.bContainsEnemyCity = pToPlot->isEnemyCity(*pUnit);
+		kToNodeCacheData.bContainsVisibleEnemy = pToPlot->isVisibleEnemyUnit(pUnit);
+		kToNodeCacheData.bContainsVisibleEnemyDefender = pToPlot->getBestDefender(NO_PLAYER, unit_owner, pUnit).pointer() != NULL;
+		kToNodeCacheData.iGenerationID = finder->GetCurrentGenerationID();
 	}
-	kToNodeCacheData.bContainsEnemyCity = pToPlot->isEnemyCity(*pUnit);
-	kToNodeCacheData.bContainsVisibleEnemy = pToPlot->isVisibleEnemyUnit(pUnit);
-	kToNodeCacheData.bContainsVisibleEnemyDefender = pToPlot->getBestDefender(NO_PLAYER, unit_owner, pUnit).pointer() != NULL;
 
 	// If this is the first node in the path, it is always valid (starting location)
 	if (parent == NULL)
@@ -2825,7 +2847,6 @@ int JoinLandmass(CvAStarNode* parent, CvAStarNode* node, int data, const void* p
 /// Constructor
 CvTwoLayerPathFinder::CvTwoLayerPathFinder()
 {
-	CvAStar::CvAStar();
 	m_ppaaPartialMoveNodes = NULL;
 }
 
@@ -3880,7 +3901,8 @@ bool CanReachInXTurns(UnitHandle pUnit, CvPlot* pTarget, int iTurns, bool bIgnor
 	// Distance not too far, now use pathfinder
 	else
 	{
-		int iTurnsCalculated = TurnsToReachTarget(pUnit, pTarget, false /*bReusePaths*/, bIgnoreUnits);
+		// The caller only compares the result with iTurns, so the search can be bounded.
+		int iTurnsCalculated = TurnsToReachTarget(pUnit, pTarget, false /*bReusePaths*/, bIgnoreUnits, false /*bIgnoreStacking*/, iTurns);
 		if (piTurns)
 			*piTurns = iTurnsCalculated;
 		return (iTurnsCalculated <= iTurns);
@@ -3891,10 +3913,18 @@ bool CanReachInXTurns(UnitHandle pUnit, CvPlot* pTarget, int iTurns, bool bIgnor
 /// How many turns will it take a unit to get to a target plot (returns MAX_INT if can't reach at all; returns 0 if makes it in 1 turn and has movement left)
 // Should call it with bIgnoreStacking true if want foolproof way to see if can make it in 0 turns (since that way doesn't open
 // open the 2nd layer of the pathfinder)
-int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths, bool bIgnoreUnits, bool bIgnoreStacking)
+int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths, bool bIgnoreUnits, bool bIgnoreStacking, int iTargetTurns)
 {
 	int rtnValue = MAX_INT;
 	CvAStarNode* pNode = NULL;
+
+	// Cheap precheck: a bounded call only needs to know whether the target is reachable within
+	// iTargetTurns, which is often decided by distance alone.
+	int iEstimate = pUnit->GetTurnsToReachTargetEstimate(pTarget, MOVE_UNITS_IGNORE_DANGER | (bIgnoreStacking ? MOVE_IGNORE_STACKING : 0), iTargetTurns);
+	if(iEstimate >= 0)
+	{
+		return iEstimate;
+	}
 
 	if(pTarget == pUnit->plot())
 	{

@@ -28,7 +28,7 @@ This will execute the methods with given arguments on all the clients in a multi
 
 
 # How to Compile
-You **must** have both [VS2008](https://download.microsoft.com/download/E/8/E/E8EEB394-7F42-4963-A2D8-29559B738298/VS2008ExpressWithSP1ENUX1504728.iso), [VS2013](https://myvs.download.prss.microsoft.com/dbazure/en_visual_studio_professional_2013_x86_dvd_3175298.iso?t=20b44cc7-ed5a-4a76-9514-51e1ebaad274&e=1699803876&h=0094af4ce79c36111db41852cadfc5863ccbfc662a40602bcdfe20a56eac89d9&su=1) tool chain installed. In project configuration, enter the page *VC++ directory*, change executable path to your *VS2013* compiler path (Usually **"\Microsoft Visual Studio 12.0\VC\bin"** and **"\Microsoft Visual Studio 12.0\Common7\IDE"**), the remaining set to *VS2008* tool chain's path.  
+The 32-bit build needs LLVM clang-cl and Python only: the VC9 (VS 2008) and Windows SDK 6.0A headers and libraries are vendored under `third_party/vc9-runtime`, and every x86 build passes `-fms-compatibility-version=15.00` (so `_MSC_VER` is 1500 and the code is the VC9 one). No VS 2008/VS 2013 install is needed. The IDE project still opens in VS 2022.
 
 If you have them installed in the path **"C:\Program Files (x86)"**, you can open the sln file with *VS2022* and compile without modifying configurations. The configurations in *VS2022* is like this:
 

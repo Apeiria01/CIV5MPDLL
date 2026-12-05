@@ -44,6 +44,26 @@ bool CvGreatPersonInfo::CacheResults(Database::Results& kResults, CvDatabaseUtil
 
 GreatPersonTypes GetGreatPersonFromUnitClass(UnitClassTypes eUnitClass)
 {
+	std::map<UnitClassTypes, GreatPersonTypes>& kCache = GC.getUnitClassToGreatPersonCache();
+
+	// The rows are loaded after cacheGlobals(), which only clears the tables, so build them here
+	if (kCache.empty())
+	{
+		GC.CacheGreatPersonLookups();
+	}
+
+	if (!kCache.empty())
+	{
+		std::map<UnitClassTypes, GreatPersonTypes>::const_iterator it = kCache.find(eUnitClass);
+		if (it != kCache.end())
+		{
+			return it->second;
+		}
+
+		return NO_GREATPERSON;
+	}
+
+	// No table yet (the database is not loaded): fall back to the linear scan
 	for (int iI = 0; iI < GC.getNumGreatPersonInfos(); ++iI) {
 		GreatPersonTypes eGreatPerson = (GreatPersonTypes) iI;
 
@@ -57,6 +77,26 @@ GreatPersonTypes GetGreatPersonFromUnitClass(UnitClassTypes eUnitClass)
 
 GreatPersonTypes GetGreatPersonFromSpecialist(SpecialistTypes eSpecialist)
 {
+	std::map<SpecialistTypes, GreatPersonTypes>& kCache = GC.getSpecialistToGreatPersonCache();
+
+	// The rows are loaded after cacheGlobals(), which only clears the tables, so build them here
+	if (kCache.empty())
+	{
+		GC.CacheGreatPersonLookups();
+	}
+
+	if (!kCache.empty())
+	{
+		std::map<SpecialistTypes, GreatPersonTypes>::const_iterator it = kCache.find(eSpecialist);
+		if (it != kCache.end())
+		{
+			return it->second;
+		}
+
+		return NO_GREATPERSON;
+	}
+
+	// No table yet (the database is not loaded): fall back to the linear scan
 	for (int iI = 0; iI < GC.getNumGreatPersonInfos(); ++iI) {
 		GreatPersonTypes eGreatPerson = (GreatPersonTypes) iI;
 

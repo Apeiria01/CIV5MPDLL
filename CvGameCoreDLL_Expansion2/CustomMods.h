@@ -33,7 +33,7 @@
  ****************************************************************************/
 #define MOD_DLL_GUID {0xcf7d28a8, 0x1684, 0x4420, { 0xaf, 0x45, 0x11, 0x7, 0xc, 0xb, 0x8c, 0x4a }} // {CF7D28A8-1684-4420-AF45-11070C0B8C4A}
 #define MOD_DLL_NAME "CIV5 MPDLL"
-#define MOD_DLL_VERSION_NUMBER ((uint) 167)
+#define MOD_DLL_VERSION_NUMBER ((uint) 169)
 #define MOD_DLL_VERSION_STATUS ""			// a (alpha), b (beta) or blank (released)
 #define MOD_DLL_CUSTOM_BUILD_NAME ""
 
@@ -124,6 +124,9 @@
 #define MOD_CONFIG_GAME_IN_XML                      gCustomMods.isCONFIG_GAME_IN_XML()
 // Push various hard-coded values controlling the AI out into XML - see DB/CONFIG/AiInXml.sql for specific values
 #define MOD_CONFIG_AI_IN_XML                        gCustomMods.isCONFIG_AI_IN_XML()
+
+// Exe interop framework: resolves addresses in the running game EXE
+#define MOD_BIN_HOOKS                               gCustomMods.isBIN_HOOKS()
 
 #define MOD_GLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY gCustomMods.isGLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY()
 
@@ -988,6 +991,17 @@
 #define MOD_SP_FASTER_AI	 gCustomMods.isSP_FASTER_AI()
 #define MOD_SP_UNIQUE_CITYSTATE gCustomMods.isSP_UNIQUE_CITYSTATE()
 #define MOD_SP_CITYSTATE_BASIC gCustomMods.isSP_CITYSTATE_BASIC()
+// Specialist AI searches the City-owned slot inventory per Specialist TYPE instead of walking
+// every building that offers a slot (same picks, far less work per unassigned citizen).
+#define MOD_SP_SPECIALIST_AI_BY_TYPE gCustomMods.isSP_SPECIALIST_AI_BY_TYPE()
+// Citizen reallocation plans the whole assignment first and applies only the changes.
+#define MOD_SP_CITIZEN_REALLOC_PLANNED gCustomMods.isSP_CITIZEN_REALLOC_PLANNED()
+// Logs a warning when the planned citizen reallocation leaves citizens without a job. Off by
+// default: the check only exists to catch a divergence in the planned path during testing.
+#define MOD_SP_CITIZEN_REALLOC_AUDIT gCustomMods.isSP_CITIZEN_REALLOC_AUDIT()
+// Policy/belief building-class bonuses count every (non-obsolete) building of the class
+// the city owns, instead of only the civilization's own building for that class.
+#define MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES gCustomMods.isSP_BUILDING_CLASS_COUNT_ALL_TYPES()
 #define MOD_LUXURY_ERA_DECAY gCustomMods.isLUXURY_ERA_DECAY()
 
 #define MOD_TRAITS_SPREAD_RELIGION_AFTER_KILLING gCustomMods.isTRAITS_SPREAD_RELIGION_AFTER_KILLING()
@@ -1134,8 +1148,8 @@ enum BattleTypeTypes
 
 
 // LUA API wrappers
-#define LUAAPIEXTN(method, type, ...) static int l##method(lua_State* L)
-#define LUAAPIIMPL(object, method) int CvLua##object::l##method(lua_State* L) { return BasicLuaMethod(L, &Cv##object::##method); }
+#define LUAAPIEXTN(method, ...) static int l##method(lua_State* L)
+#define LUAAPIIMPL(object, method) int CvLua##object::l##method(lua_State* L) { return BasicLuaMethod(L, &Cv##object::method); }
 #define LUAAPIINLINE(method, hasMethod, type) inline bool method() const { return hasMethod(type); }
 
 
@@ -1197,6 +1211,9 @@ enum BattleTypeTypes
 #define GAMEEVENT_CityCreated					"CityCreated",					"iiibb"
 #define GAMEEVENT_CityPrepared					"CityPrepared",					"iiibb"
 #define GAMEEVENT_CitySoldBuilding				"CitySoldBuilding",				"iii"
+// Event sent when a city-state ability adds a belief to a religion the purchasing major leads.
+//   GameEvents.CityStateFaithBeliefPurchased.Add(function(iPlayer, iMinor, iBelief, iReligion) end)
+#define GAMEEVENT_CityStateFaithBeliefPurchased	"CityStateFaithBeliefPurchased",	"iiii"
 #define GAMEEVENT_CityTrained					"CityTrained",					"iiibb"
 #define GAMEEVENT_CityProjectComplete			"CityProjectComplete",			"iii"
 #define GAMEEVENT_CustomMissionCompleted		"CustomMissionCompleted",		"iiiiiii"
@@ -1399,7 +1416,7 @@ enum BattleTypeTypes
 	}
 #define MOD_SERIALIZE_WRITE_UNORDERED_MAP(stream, map) \
 	CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); \
-	stream << map.size(); \
+	stream << static_cast<unsigned int>(map.size()); \
 	for (auto iter = map.begin(); iter != map.end(); iter++) { \
 		stream << iter->first; \
 		stream << iter->second; \
@@ -1457,7 +1474,7 @@ enum BattleTypeTypes
 }
 #define SERIALIZE_WRITE_UNORDERED_MAP(stream, map) \
 { \
-	stream << map.size(); \
+	stream << static_cast<unsigned int>(map.size()); \
 	for (auto iter = map.begin(); iter != map.end(); iter++) \
 	{ \
 		stream << iter->first; \
@@ -1716,6 +1733,7 @@ public:
 
 	MOD_OPT_DECL(CONFIG_GAME_IN_XML);
 	MOD_OPT_DECL(CONFIG_AI_IN_XML);
+	MOD_OPT_DECL(BIN_HOOKS);
 
 	MOD_OPT_DECL(BUGFIX_DUMMY_POLICIES);
 	MOD_OPT_DECL(BUGFIX_RADARING);
@@ -1838,6 +1856,10 @@ public:
 	MOD_OPT_DECL(SP_FASTER_AI);
 	MOD_OPT_DECL(SP_UNIQUE_CITYSTATE);
 	MOD_OPT_DECL(SP_CITYSTATE_BASIC);
+	MOD_OPT_DECL(SP_SPECIALIST_AI_BY_TYPE);
+	MOD_OPT_DECL(SP_CITIZEN_REALLOC_PLANNED);
+	MOD_OPT_DECL(SP_CITIZEN_REALLOC_AUDIT);
+	MOD_OPT_DECL(SP_BUILDING_CLASS_COUNT_ALL_TYPES);
 	MOD_OPT_DECL(LUXURY_ERA_DECAY);
 
 	MOD_OPT_DECL(TRAITS_SPREAD_RELIGION_AFTER_KILLING);

@@ -21,6 +21,17 @@
 // must be included after all other headers
 #include "LintFree.h"
 
+namespace
+{
+	// Quest notifications name a building whose id comes from the quest data, and the getter returns
+	// NULL for an id this build has no entry for.
+	const char* GetBuildingDescriptionKeySafe(BuildingTypes eBuilding)
+	{
+		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+		return (pkBuildingInfo != NULL) ? pkBuildingInfo->GetDescriptionKey() : "";
+	}
+}
+
 //======================================================================================================
 //					CvMinorCivQuest
 //======================================================================================================
@@ -734,6 +745,13 @@ bool CvMinorCivQuest::IsComplete()
 		if(GC.getGame().GetGameTrade()->IsPlayerConnectedToPlayer(m_eMinor,m_eAssignedPlayer))
 			return true;
 	}
+	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		CvCity* pTargetCity = pPlot ? pPlot->getPlotCity() : NULL;
+		if(pTargetCity && GC.getGame().GetGameTrade()->HasTradeRouteToCity(m_eAssignedPlayer, pTargetCity))
+			return true;
+	}
 	else if(m_eType == MINOR_CIV_QUEST_RESEARCH_TECH)
 	{
 		TechTypes eTech = (TechTypes) m_iData1;
@@ -913,6 +931,10 @@ bool CvMinorCivQuest::IsComplete()
 	else if(m_eType == MINOR_CIV_QUEST_RESEARCH_AGREEMENT)
 	{
 		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+
+		// A quest that was forced without a resolvable target has no target: it can never complete
+		if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+			return false;
 
 		// Has the player signed a research agreement with the target?
 		if(GET_TEAM(pAssignedPlayer->getTeam()).IsHasResearchAgreement(GET_PLAYER(eTarget).getTeam()))
@@ -1311,6 +1333,13 @@ bool CvMinorCivQuest::IsExpired()
 
 bool CvMinorCivQuest::IsObsolete()
 {
+	if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		if(!pPlot || !pPlot->getPlotCity())
+			return true;
+	}
+
 	return (IsRevoked() || IsExpired());
 }
 
@@ -1328,7 +1357,7 @@ void CvMinorCivQuest::SetHandled(bool bValue)
 // Initializes data to track quest progress and sends notification to player.
 // NOTE: Some types initialize data using randomness here. So two otherwise equivalent quests may be initialized with different data.
 // NOTE: Should only be called once.
-void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
+bool CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 {
 	m_iStartTurn = iStartTurn;
 
@@ -1368,7 +1397,8 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 				GAMEEVENTINVOKE_HOOK(GAMEEVENT_QuestSendNotification, m_eAssignedPlayer, m_eMinor, m_eType, GetStartTurn(), GetEndTurn(), m_iData1, m_iData2, true, false, "");
 			}
 
-			return;
+			// The quest script builds and sends the notification itself
+			return true;
 		}
 	} else {
 #endif
@@ -1384,6 +1414,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		CvPlot* pPlot = pMinor->GetMinorCivAI()->GetBestNearbyCampToKill();
 
 		FAssertMsg(pPlot != NULL, "MINOR CIV AI: Somehow we're starting a quest to kill a barb camp but we can't find one nearby. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Oh, and you're about to crash.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(pPlot == NULL)
+			return false;
 
 		m_iData1 = pPlot->getX();
 		m_iData2 = pPlot->getY();
@@ -1402,6 +1436,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		ResourceTypes eResource = pMinor->GetMinorCivAI()->GetNearbyResourceForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eResource != NO_RESOURCE, "MINOR CIV AI: For some reason we got NO_RESOURCE when starting a quest for a major to find a Resource. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eResource == NO_RESOURCE)
+			return false;
 
 		m_iData1 = eResource;
 
@@ -1418,10 +1456,14 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		BuildingTypes eWonder = pMinor->GetMinorCivAI()->GetBestWonderForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eWonder != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to find a Wonder. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eWonder == NO_BUILDING)
+			return false;
 
 		m_iData1 = eWonder;
 
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONSTRUCT_WONDER");
 		strMessage << strBuildingName;
@@ -1434,6 +1476,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		UnitTypes eUnit = pMinor->GetMinorCivAI()->GetBestGreatPersonForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eUnit != NO_UNIT, "MINOR CIV AI: For some reason we got NO_UNIT when starting a quest for a major to find a Great Person. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eUnit == NO_UNIT)
+			return false;
 
 		m_iData1 = eUnit;
 
@@ -1450,6 +1496,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes eTargetCityState = pMinor->GetMinorCivAI()->GetBestCityStateTarget(m_eAssignedPlayer);
 
 		FAssertMsg(eTargetCityState != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to kill a City State. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTargetCityState == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTargetCityState;
 
@@ -1466,6 +1516,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes ePlayerToFind = pMinor->GetMinorCivAI()->GetBestPlayerToFind(m_eAssignedPlayer);
 
 		FAssertMsg(ePlayerToFind != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to find a player. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(ePlayerToFind == NO_PLAYER)
+			return false;
 
 		m_iData1 = ePlayerToFind;
 
@@ -1677,16 +1731,50 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_START_TRADE_ROUTE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_START_TRADE_ROUTE");
 	}
+	// Establish a trade route to a specified city
+	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		CvCity* pTargetCity = pMinor->GetMinorCivAI()->GetBestTradeRouteToCityTargetForQuest(m_eAssignedPlayer);
+		FAssertMsg(pTargetCity != NULL, "MINOR CIV AI: No valid target city for a trade route quest.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(pTargetCity == NULL)
+			return false;
+
+		if(pTargetCity)
+		{
+			m_iData1 = pTargetCity->getX();
+			m_iData2 = pTargetCity->getY();
+
+			strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_TRADE_ROUTE_TO_CITY");
+			strMessage << pTargetCity->getName();
+			strMessage << pMinor->getName();
+			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_TRADE_ROUTE_TO_CITY");
+			strSummary << pTargetCity->getName();
+			strSummary << pMinor->getName();
+		}
+	}
 	// Research a Tech
 	else if(m_eType == MINOR_CIV_QUEST_RESEARCH_TECH)
 	{
 		TechTypes eTech = pMinor->GetMinorCivAI()->GetBestTechForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eTech != NO_TECH, "MINOR CIV AI: For some reason we got NO_TECH when starting a quest for a major to research a Tech. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTech == NO_TECH)
+			return false;
 
 		m_iData1 = eTech;
 
-		const char* strTechName = GC.getTechInfo(eTech)->GetDescriptionKey();
+		// The quest stores the tech id, so an id this build has no entry for must not be accepted
+		CvTechEntry* pkQuestTech = GC.getTechInfo(eTech);
+		if(pkQuestTech == NULL)
+		{
+			return false;
+		}
+
+		const char* strTechName = pkQuestTech->GetDescriptionKey();
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_RESEARCH_TECH");
 		strMessage << strTechName;
@@ -1699,10 +1787,14 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		BuildingTypes eWonder = pMinor->GetMinorCivAI()->GetBestNationalWonderForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eWonder != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to construct a National Wonder.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eWonder == NO_BUILDING)
+			return false;
 
 		m_iData1 = eWonder;
 
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONSTRUCT_NATIONAL_WONDER");
 		strMessage << strBuildingName;
@@ -1713,14 +1805,18 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 	else if(m_eType == MINOR_CIV_QUEST_SPREAD_BUILDING)
 	{
 		BuildingTypes eBuilding = pMinor->GetMinorCivAI()->GetBestBuildingForQuest(m_eAssignedPlayer);
-		int iTargetCities = 3;
+		int iTargetCities = MINOR_CIV_QUEST_SPREAD_BUILDING_CITIES;
 
 		FAssertMsg(eBuilding != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to spread a Building.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eBuilding == NO_BUILDING)
+			return false;
 
 		m_iData1 = eBuilding;
 		m_iData2 = iTargetCities;
 
-		const char* strBuildingName = GC.getBuildingInfo(eBuilding)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eBuilding);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_SPREAD_BUILDING");
 		strMessage << strBuildingName;
@@ -1735,6 +1831,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes eCityState = pMinor->GetMinorCivAI()->GetBestCityStateToFind(m_eAssignedPlayer);
 
 		FAssertMsg(eCityState != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to find a City-State.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eCityState == NO_PLAYER)
+			return false;
 
 		m_iData1 = eCityState;
 
@@ -1751,6 +1851,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestTradeRouteTargetForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to disconnect a trade route.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTarget;
 
@@ -1790,6 +1894,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		}
 
 		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to declare war.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTarget;
 
@@ -1826,6 +1934,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestOriginalCapitalTargetForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to capture an original capital.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTarget;
 
@@ -1848,6 +1960,10 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestWarTargetForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to sanction a civilization.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTarget;
 
@@ -1869,9 +1985,16 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 	// Sign a research agreement with another civilization
 	else if(m_eType == MINOR_CIV_QUEST_RESEARCH_AGREEMENT)
 	{
-		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestResearchAgreementTargetForQuest(m_eAssignedPlayer);
+		PlayerTypes eTarget = eForcedTarget;
+		if(eTarget == NO_PLAYER)
+			eTarget = pMinor->GetMinorCivAI()->GetBestResearchAgreementTargetForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to sign a research agreement.");
+
+		// Release builds do not stop at the assert above, and a script can force this quest type
+		// when no valid target exists, so bail out instead of indexing with NO_PLAYER.
+		if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+			return false;
 
 		m_iData1 = eTarget;
 
@@ -1881,6 +2004,15 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 		strMessage << strCivKey;
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_RESEARCH_AGREEMENT");
 		strSummary << strCivKey;
+
+		// Normal draws mirror the quest onto the target, so both sides are asked.
+		// The mirrored quest carries eForcedTarget and must not mirror again.
+		if(eForcedTarget == NO_PLAYER && eTarget != NO_PLAYER && eTarget != m_eAssignedPlayer)
+		{
+			CvMinorCivAI* pMinorAI = pMinor->GetMinorCivAI();
+			if(!pMinorAI->IsActiveQuestForPlayer(eTarget, MINOR_CIV_QUEST_RESEARCH_AGREEMENT))
+				pMinorAI->AddQuestForPlayer(eTarget, MINOR_CIV_QUEST_RESEARCH_AGREEMENT, iStartTurn, m_eAssignedPlayer);
+		}
 	}
 	// Contest: most world wonders completed
 	else if(m_eType == MINOR_CIV_QUEST_CONTEST_WORLD_WONDERS)
@@ -1954,6 +2086,8 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 #if defined(MOD_EVENTS_QUESTS)
 	}
 #endif
+
+	return true;
 }
 
 // Begins the quest, but with client-provided data rather than initializing data internally.
@@ -2063,6 +2197,12 @@ bool CvMinorCivQuest::DoFinishQuest()
 
 	SetHandled(true); // We are handling the end of the quest, and this should only happen once
 
+	// The quest is over: drop the cached "holds a research-agreement quest" state
+	if(m_eType == MINOR_CIV_QUEST_RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(m_eAssignedPlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
+
 	CvPlayer* pMinor = &GET_PLAYER(m_eMinor);
 
 	bool bWasFriends = pMinor->GetMinorCivAI()->IsFriends(m_eAssignedPlayer);
@@ -2105,6 +2245,15 @@ bool CvMinorCivQuest::DoFinishQuest()
 		if (iRewardAidPoints > 0)
 		{
 			pMinor->GetMinorCivAI()->ChangeEconomicAidPoints(m_eAssignedPlayer, iRewardAidPoints);
+		}
+
+		// Policy-driven aid points for quest completion / contest victory
+		const int iQuestAidPoints = m_pQuestInfo->isContest()
+			? GET_PLAYER(m_eAssignedPlayer).GetAidPointContestReward()
+			: GET_PLAYER(m_eAssignedPlayer).GetAidPointQuestReward();
+		if (iQuestAidPoints > 0)
+		{
+			pMinor->GetMinorCivAI()->ChangeEconomicAidPoints(m_eAssignedPlayer, iQuestAidPoints);
 		}
 
 		// Faith scales with era and game speed, like gold and culture
@@ -2264,7 +2413,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
 	{
 		BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONSTRUCT_WONDER");
 		strMessage << strBuildingName;
@@ -2426,11 +2575,25 @@ bool CvMinorCivQuest::DoFinishQuest()
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_TRADE_ROUTE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_TRADE_ROUTE");
 	}
+	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		CvCity* pTargetCity = pPlot ? pPlot->getPlotCity() : NULL;
+		const char* strCityName = pTargetCity ? pTargetCity->getName() : "";
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
+		strMessage << strCityName;
+		strMessage << pMinor->getName();
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
+		strSummary << strCityName;
+		strSummary << pMinor->getName();
+	}
 	// Research a Tech
 	else if(m_eType == MINOR_CIV_QUEST_RESEARCH_TECH)
 	{
 		TechTypes eTech = (TechTypes) GetPrimaryData();
-		const char* strTechName = GC.getTechInfo(eTech)->GetDescriptionKey();
+		CvTechEntry* pkQuestTech = GC.getTechInfo(eTech);
+		const char* strTechName = (pkQuestTech != NULL) ? pkQuestTech->GetDescriptionKey() : "";
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_RESEARCH_TECH");
 		strMessage << strTechName;
@@ -2442,7 +2605,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER)
 	{
 		BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONSTRUCT_NATIONAL_WONDER");
 		strMessage << strBuildingName;
@@ -2454,7 +2617,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	else if(m_eType == MINOR_CIV_QUEST_SPREAD_BUILDING)
 	{
 		BuildingTypes eBuilding = (BuildingTypes) GetPrimaryData();
-		const char* strBuildingName = GC.getBuildingInfo(eBuilding)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eBuilding);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_SPREAD_BUILDING");
 		strMessage << strBuildingName;
@@ -2650,6 +2813,12 @@ bool CvMinorCivQuest::DoCancelQuest()
 		return false;
 
 	SetHandled(true); // We are handling the end of the quest, and this should only happen once
+
+	// The quest is over: drop the cached "holds a research-agreement quest" state
+	if(m_eType == MINOR_CIV_QUEST_RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(m_eAssignedPlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
 
 	CvPlayer* pMinor = &GET_PLAYER(m_eMinor);
 
@@ -2949,6 +3118,11 @@ void CvMinorCivAI::Reset()
 	m_eMajorBoughtOutBy = NO_PLAYER;
 	m_bDisableNotifications = false;
 
+	m_iBullyScanAnchorPlot = -1;
+	m_vBullyScanPlots.clear();
+	m_iBullyRankingsTurn = -1;
+	m_vBullyMilitaryScoreByPlayer.clear();
+
 	int iI, iJ;
 
 	for(iI = 0; iI < MAX_MAJOR_CIVS; iI++)
@@ -2973,6 +3147,9 @@ void CvMinorCivAI::Reset()
 		m_aiNumGoldGifted[iI] = 0;
 		m_aiTurnLastBullied[iI] = -1;
 		m_aiTurnLastRiggedElection[iI] = -1;
+		m_aiTurnLastAidPointDenounce[iI] = -1;
+		m_aiTradeRouteQuestTargetTurn[iI] = -1;
+		m_abTradeRouteQuestTarget[iI] = false;
 		m_aiTurnLastPledged[iI] = -1;
 		m_aiTurnLastBrokePledge[iI] = -1;
 		m_abUnitSpawningDisabled[iI] = false;
@@ -3084,6 +3261,8 @@ void CvMinorCivAI::Read(FDataStream& kStream)
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// SP extended quests - version 164 gated for old save compatibility
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiTurnLastRiggedElection, int, MAX_MAJOR_CIVS, -1);
+	// SP: aid-point denounce cooldown, new in the 168 build
+	MOD_SERIALIZE_READ_ARRAY(168, kStream, m_aiTurnLastAidPointDenounce, int, MAX_MAJOR_CIVS, -1);
 #endif
 
 	kStream >> m_aiTurnLastPledged;
@@ -3187,6 +3366,7 @@ void CvMinorCivAI::Write(FDataStream& kStream) const
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// SP extended quests
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiTurnLastRiggedElection, int, MAX_MAJOR_CIVS);
+	kStream << m_aiTurnLastAidPointDenounce;
 #endif
 	kStream << m_aiTurnLastPledged;
 	kStream << m_aiTurnLastBrokePledge;
@@ -4611,6 +4791,10 @@ void CvMinorCivAI::DoTurnQuests()
 	// ********************
 	// Check Current Quests
 	// ********************
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// SP: drop building quests whose target can never be completed (legacy saves and banned targets)
+	CancelBannedBuildingQuests();
+#endif
 	DoTestActiveQuests(/*bTestComplete*/ true, /*bTestObsolete*/ true);
 	DoQuestsCleanup();
 
@@ -4889,8 +5073,19 @@ void CvMinorCivAI::AddQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eTy
 	if(IsActiveQuestForPlayer(ePlayer, eType)) return;
 
 	CvMinorCivQuest newQuest(GetPlayer()->GetID(), ePlayer, eType);
-	newQuest.DoStartQuest(iStartTurn, eForcedTarget);
+
+	// The target may have become unresolvable since the validity test (a camp cleared, a wonder
+	// taken, a partner filled its slot): drop the quest instead of keeping a dead one in the slot.
+	if(!newQuest.DoStartQuest(iStartTurn, eForcedTarget))
+		return;
+
 	m_QuestsGiven[ePlayer].push_back(newQuest);
+
+	// The AI caches "which players it holds a research-agreement quest against" for the turn
+	if(eType == MINOR_CIV_QUEST_RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(ePlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
 
 	// Log quest received
 	GET_PLAYER(ePlayer).GetDiplomacyAI()->LogMinorCivQuestReceived(GetPlayer()->GetID(), GetEffectiveFriendshipWithMajorTimes100(ePlayer), GetEffectiveFriendshipWithMajorTimes100(ePlayer), eType);
@@ -5304,6 +5499,12 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 		if(GC.getQUEST_DISABLED_TRADE_ROUTE() == 1)
 			return false;
 	}
+	// Trade Route to a specified city
+	else if(eQuest == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		if(GetTrait() != MINOR_CIV_TRAIT_MERCANTILE)
+			return false;
+	}
 #if defined(MOD_EVENTS_QUESTS)
 	}
 #endif
@@ -5590,6 +5791,13 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 		if(eMostRecentBully == NO_PLAYER)
 			return false;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Jerusalem CS UA: the bully cannot be denounced by anyone, so this quest would be
+		// impossible to complete - don't offer it.
+		if(MOD_SP_UNIQUE_CITYSTATE && GET_PLAYER(eMostRecentBully).IsDenounceImmunity())
+			return false;
+#endif
+
 		// This player must not be the most recent bully
 		if(eMostRecentBully == ePlayer)
 			return false;
@@ -5648,6 +5856,19 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 		// This player must be able to build a trade route either by land or sea
 		if(!GC.getGame().GetGameTrade()->CanCreateTradeRoute(ePlayer,GetPlayer()->GetID(), DOMAIN_LAND) &&
 			!GC.getGame().GetGameTrade()->CanCreateTradeRoute(ePlayer,GetPlayer()->GetID(), DOMAIN_SEA))
+			return false;
+	}
+	// Trade route to a specified city
+	else if(eQuest == MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY)
+	{
+		if(GetTrait() != MINOR_CIV_TRAIT_MERCANTILE)
+			return false;
+
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// Only check that a target exists: the city is drawn once, when the quest starts
+		if(!HasTradeRouteToCityTargetForQuest(ePlayer))
 			return false;
 	}
 	// RESEARCH A TECH
@@ -5877,9 +6098,8 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 		if(IsRecentlyBulliedByMajor(ePlayer))
 			return false;
 
-		PlayerTypes eTarget = GetBestResearchAgreementTargetForQuest(ePlayer);
-
-		if(eTarget == NO_PLAYER)
+		// Only check that a partner exists: the target is drawn once, when the quest starts
+		if(!HasResearchAgreementTargetForQuest(ePlayer))
 			return false;
 	}
 #if defined(MOD_EVENTS_QUESTS)
@@ -6580,6 +6800,51 @@ void CvMinorCivAI::EndAllActiveQuestsForPlayer(PlayerTypes ePlayer)
 	//antonjs: todo: instead, call for cancel quest (with flag for no notif)
 	if(GetNumActiveQuestsForPlayer(ePlayer) > 0)
 		m_QuestsGiven[ePlayer].clear();
+}
+
+// SP: silently drop building quests whose target is banned as a quest target (e.g. a national wonder
+// destroyed on construction). Such a quest can never be completed, and older saves may still hold one.
+void CvMinorCivAI::CancelBannedBuildingQuests()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	for (int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		PlayerTypes ePlayer = (PlayerTypes)iPlayerLoop;
+
+		bool bCancelNationalWonder = false;
+		bool bCancelSpreadBuilding = false;
+
+		for (uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
+		{
+			const CvMinorCivQuest& kQuest = m_QuestsGiven[ePlayer][iQuestLoop];
+
+			MinorCivQuestTypes eQuest = kQuest.GetType();
+			if (eQuest != MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER && eQuest != MINOR_CIV_QUEST_SPREAD_BUILDING)
+				continue;
+
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo((BuildingTypes)kQuest.GetPrimaryData());
+			if (pkBuildingInfo == NULL || !pkBuildingInfo->IsBannedCityStateQuest())
+				continue;
+
+			if (eQuest == MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER)
+				bCancelNationalWonder = true;
+			else
+				bCancelSpreadBuilding = true;
+		}
+
+		if (bCancelNationalWonder)
+			CancelQuestForPlayer(ePlayer, MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER);
+
+		if (bCancelSpreadBuilding)
+			CancelQuestForPlayer(ePlayer, MINOR_CIV_QUEST_SPREAD_BUILDING);
+
+		// Both are personal quests: reseed the countdown like the normal cleanup path does, so the
+		// city-state does not hand out a replacement quest to the same player in the same turn.
+		if (bCancelNationalWonder || bCancelSpreadBuilding)
+			DoTestSeedQuestCountdownForPlayer(ePlayer);
+	}
 }
 
 // SP extended quests: silently drop a single active quest of the given type (no notification, no reward)
@@ -7305,6 +7570,35 @@ BuildingTypes CvMinorCivAI::GetBestNationalWonderForQuest(PlayerTypes ePlayer)
 		if(!GET_PLAYER(ePlayer).canConstruct(eBuilding))
 			continue;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// SP: never hand out a quest for a building that is banned as a quest target.
+		if (MOD_SP_UNIQUE_CITYSTATE && pkBuildingInfo->IsBannedCityStateQuest())
+			continue;
+
+		// SP: CvPlayer::canConstruct only checks player-level requirements, so a city-level one (city size,
+		// per-city prerequisites, coastal/mountain location, local resources, ...) can make the quest
+		// impossible - the level-3 specialist foundations need an 80-population city, for instance.
+		// Only offer the quest when one of the player's cities can construct the building right now.
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPlayer& kQuestPlayer = GET_PLAYER(ePlayer);
+			bool bSomeCityCanBuild = false;
+			int iCityLoop;
+
+			for (CvCity* pLoopCity = kQuestPlayer.firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = kQuestPlayer.nextCity(&iCityLoop))
+			{
+				if (pLoopCity->canConstruct(eBuilding))
+				{
+					bSomeCityCanBuild = true;
+					break;
+				}
+			}
+
+			if (!bSomeCityCanBuild)
+				continue;
+		}
+#endif
+
 		veValidBuildings.push_back(eBuilding);
 	}
 
@@ -7316,7 +7610,7 @@ BuildingTypes CvMinorCivAI::GetBestNationalWonderForQuest(PlayerTypes ePlayer)
 }
 
 /// Best ordinary building for a Quest given to ePlayer (one that any city could construct)?
-BuildingTypes CvMinorCivAI::GetBestBuildingForQuest(PlayerTypes ePlayer)
+BuildingTypes CvMinorCivAI::GetBestBuildingForQuest(PlayerTypes ePlayer, int iTargetCities)
 {
 	FStaticVector<BuildingTypes, 100, true, c_eCiv5GameplayDLL, 0> veValidBuildings;
 
@@ -7347,6 +7641,44 @@ BuildingTypes CvMinorCivAI::GetBestBuildingForQuest(PlayerTypes ePlayer)
 		// Must be able to build it
 		if(!GET_PLAYER(ePlayer).canConstruct(eBuilding))
 			continue;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// SP: skip buildings marked as banned quest targets.
+		if (MOD_SP_UNIQUE_CITYSTATE && pkBuildingInfo->IsBannedCityStateQuest())
+			continue;
+
+		// SP: the quest asks us to spread this building to iTargetCities cities. Require that many cities
+		// that already have it or can construct it right now - CvPlayer::canConstruct alone would accept
+		// targets the player cannot build in enough cities (city-level requirements are invisible to it).
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPlayer& kQuestPlayer = GET_PLAYER(ePlayer);
+			int iExistingCities = 0;
+			int iPotentialCities = 0;
+			int iCityLoop;
+
+			for (CvCity* pLoopCity = kQuestPlayer.firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = kQuestPlayer.nextCity(&iCityLoop))
+			{
+				if (pLoopCity->GetCityBuildings()->GetNumRealBuilding(eBuilding) > 0)
+				{
+					iExistingCities++;
+					iPotentialCities++;
+				}
+				else if (pLoopCity->canConstruct(eBuilding))
+				{
+					iPotentialCities++;
+				}
+			}
+
+			// Already spread far enough? The quest would complete on the next turn and just hand out
+			// free influence, so don't offer it.
+			if (iExistingCities >= iTargetCities)
+				continue;
+
+			if (iPotentialCities < iTargetCities)
+				continue;
+		}
+#endif
 
 		veValidBuildings.push_back(eBuilding);
 	}
@@ -7513,10 +7845,99 @@ PlayerTypes CvMinorCivAI::GetBestOriginalCapitalTargetForQuest(PlayerTypes ePlay
 }
 
 /// Find a civilization a major could sign a research agreement with for us
+/// Hard preconditions for pairing ePlayer and eOther for the research-agreement quest.
+/// Shared by the candidate enumeration, the quest validity test and the quest start path, so a
+/// quest can only be issued when a Research Agreement can actually be signed. This does not draw
+/// random numbers, so it is safe to call while enumerating quests.
+bool CvMinorCivAI::CanPairForResearchAgreementQuest(PlayerTypes ePlayer, PlayerTypes eOther)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return false;
+	if(eOther < 0 || eOther >= MAX_MAJOR_CIVS)
+		return false;
+
+	// Skip the player we are asking
+	if(ePlayer == eOther)
+		return false;
+
+	CvPlayer& kAsker = GET_PLAYER(ePlayer);
+	CvPlayer& kOther = GET_PLAYER(eOther);
+
+	if(!kAsker.isAlive() || !kOther.isAlive())
+		return false;
+
+	// Both sides must have enough influence with us
+	if(GetEffectiveFriendshipWithMajor(ePlayer) <= 30)
+		return false;
+	if(GetEffectiveFriendshipWithMajor(eOther) <= 30)
+		return false;
+
+	// Both sides must have a free personal quest slot; the quest is mirrored onto eOther
+	if(GetNumActivePersonalQuestsForPlayer(ePlayer) >= GetMaxActivePersonalQuestsForPlayer())
+		return false;
+	if(GetNumActivePersonalQuestsForPlayer(eOther) >= GetMaxActivePersonalQuestsForPlayer())
+		return false;
+
+	// Skip teammates: a Research Agreement cannot be signed within the same team
+	const TeamTypes eAskerTeam = kAsker.getTeam();
+	const TeamTypes eOtherTeam = kOther.getTeam();
+	if(eAskerTeam == eOtherTeam)
+		return false;
+
+	// Neither side may be at war with us
+	if(GET_TEAM(GetPlayer()->getTeam()).isAtWar(eOtherTeam))
+		return false;
+
+	// The two sides must not be at war with each other
+	if(GET_TEAM(eAskerTeam).isAtWar(eOtherTeam))
+		return false;
+
+	// The two sides must have met
+	if(!GET_TEAM(eAskerTeam).isHasMet(eOtherTeam))
+		return false;
+
+	// Do not pair up civilizations that are hostile to each other. The quest forces a
+	// Declaration of Friendship on both sides, which would skip the denouncement /
+	// unforgivable checks in CvDiplomacyAI::IsDoFAcceptable.
+	CvDiplomacyAI* pAskerDiploAI = kAsker.GetDiplomacyAI();
+	CvDiplomacyAI* pOtherDiploAI = kOther.GetDiplomacyAI();
+	if(pAskerDiploAI->IsDenouncedPlayer(eOther) || pOtherDiploAI->IsDenouncedPlayer(ePlayer))
+		return false;
+	const MajorCivOpinionTypes eAskerOpinion = pAskerDiploAI->GetMajorCivOpinion(eOther);
+	const MajorCivOpinionTypes eOtherOpinion = pOtherDiploAI->GetMajorCivOpinion(ePlayer);
+	if(eAskerOpinion == MAJOR_CIV_OPINION_UNFORGIVABLE || eAskerOpinion == MAJOR_CIV_OPINION_ENEMY
+		|| eOtherOpinion == MAJOR_CIV_OPINION_UNFORGIVABLE || eOtherOpinion == MAJOR_CIV_OPINION_ENEMY)
+		return false;
+	const MajorCivApproachTypes eAskerApproach = pAskerDiploAI->GetMajorCivApproach(eOther, /*bHideTrueFeelings*/ false);
+	const MajorCivApproachTypes eOtherApproach = pOtherDiploAI->GetMajorCivApproach(ePlayer, /*bHideTrueFeelings*/ false);
+	if(eAskerApproach == MAJOR_CIV_APPROACH_WAR || eAskerApproach == MAJOR_CIV_APPROACH_HOSTILE
+		|| eOtherApproach == MAJOR_CIV_APPROACH_WAR || eOtherApproach == MAJOR_CIV_APPROACH_HOSTILE)
+		return false;
+
+	// They must not already share a research agreement
+	CvTeam& kAskerTeam = GET_TEAM(eAskerTeam);
+	CvTeam& kOtherTeam = GET_TEAM(eOtherTeam);
+	if(kAskerTeam.IsHasResearchAgreement(eOtherTeam))
+		return false;
+
+	// The quest can only be completed if a Research Agreement is actually tradeable: at least one
+	// side must have unlocked it, and neither side may have finished the tech tree.
+	if(!kAskerTeam.IsResearchAgreementTradingAllowed() && !kOtherTeam.IsResearchAgreementTradingAllowed())
+		return false;
+	if(kAskerTeam.GetTeamTechs()->HasResearchedAllTechs() || kOtherTeam.GetTeamTechs()->HasResearchedAllTechs())
+		return false;
+
+	// The mirrored copy must be able to land on the other side
+	if(IsActiveQuestForPlayer(eOther, MINOR_CIV_QUEST_RESEARCH_AGREEMENT))
+		return false;
+
+	return true;
+}
+
+/// Choose a player to pair ePlayer with for the research-agreement quest.
 PlayerTypes CvMinorCivAI::GetBestResearchAgreementTargetForQuest(PlayerTypes ePlayer)
 {
-	// The player we ask must have enough influence with us
-	if(GetEffectiveFriendshipWithMajor(ePlayer) <= 60)
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
 		return NO_PLAYER;
 
 	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidPlayers;
@@ -7524,33 +7945,8 @@ PlayerTypes CvMinorCivAI::GetBestResearchAgreementTargetForQuest(PlayerTypes ePl
 	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
 	{
 		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
-		CvPlayer* pLoopPlayer = &GET_PLAYER(eLoopPlayer);
 
-		if(!pLoopPlayer->isAlive())
-			continue;
-
-		// Skip the player we are asking
-		if(eLoopPlayer == ePlayer)
-			continue;
-
-		// The target must not be at war with us
-		if(GET_TEAM(GetPlayer()->getTeam()).isAtWar(pLoopPlayer->getTeam()))
-			continue;
-
-		// The target must not be at war with the player we ask
-		if(GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(pLoopPlayer->getTeam()))
-			continue;
-
-		// The player we ask must have met them
-		if(!GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isHasMet(pLoopPlayer->getTeam()))
-			continue;
-
-		// The target must also have enough influence with us
-		if(GetEffectiveFriendshipWithMajor(eLoopPlayer) <= 60)
-			continue;
-
-		// They must not already share a research agreement
-		if(GET_TEAM(GET_PLAYER(ePlayer).getTeam()).IsHasResearchAgreement(pLoopPlayer->getTeam()))
+		if(!CanPairForResearchAgreementQuest(ePlayer, eLoopPlayer))
 			continue;
 
 		veValidPlayers.push_back(eLoopPlayer);
@@ -7561,6 +7957,147 @@ PlayerTypes CvMinorCivAI::GetBestResearchAgreementTargetForQuest(PlayerTypes ePl
 
 	int iRandIndex = GC.getGame().getJonRandNum(veValidPlayers.size(), "Finding random player for Minor to give out a quest to sign a research agreement.");
 	return veValidPlayers[iRandIndex];
+}
+
+/// Is there any player ePlayer could be paired with for the research-agreement quest?
+/// Does not draw random numbers, so the random draw happens once, when the quest starts.
+bool CvMinorCivAI::HasResearchAgreementTargetForQuest(PlayerTypes ePlayer)
+{
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		if(CanPairForResearchAgreementQuest(ePlayer, (PlayerTypes) iPlayerLoop))
+			return true;
+	}
+
+	return false;
+}
+
+namespace
+{
+/// Player-level filters for the trade-route-to-city quest target: can ePlayer trade with
+/// eTargetPlayer at all? Cheap, and free of random draws and pathfinding.
+bool IsValidTradeRouteToCityQuestTargetPlayer(CvPlayer& kMinor, CvPlayer& kPlayer, PlayerTypes ePlayer, PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer == ePlayer || eTargetPlayer == kMinor.GetID())
+		return false;
+
+	CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+	if(!kTargetPlayer.isAlive() || kTargetPlayer.isBarbarian())
+		return false;
+
+	if(kPlayer.getTeam() == kTargetPlayer.getTeam())
+		return false;
+
+	if(GET_TEAM(kPlayer.getTeam()).isAtWar(kTargetPlayer.getTeam()))
+		return false;
+
+	if(GET_TEAM(kMinor.getTeam()).isAtWar(kTargetPlayer.getTeam()))
+		return false;
+
+	if(!GET_TEAM(kPlayer.getTeam()).isHasMet(kTargetPlayer.getTeam()))
+		return false;
+
+	if(!GET_TEAM(kMinor.getTeam()).isHasMet(kTargetPlayer.getTeam()))
+		return false;
+
+	return true;
+}
+
+/// Can kPlayer open an international trade route from one of its cities to pTargetCity?
+bool CanQuestPlayerReachCity(CvPlayer& kPlayer, CvCity* pTargetCity)
+{
+	if(pTargetCity == NULL)
+		return false;
+
+	// A city this player already trades with is not a new quest target
+	if(GC.getGame().GetGameTrade()->HasTradeRouteToCity(kPlayer.GetID(), pTargetCity))
+		return false;
+
+	int iOriginLoop;
+	for(CvCity* pOriginCity = kPlayer.firstCity(&iOriginLoop); pOriginCity != NULL; pOriginCity = kPlayer.nextCity(&iOriginLoop))
+	{
+		if(kPlayer.GetTrade()->CanCreateTradeRoute(pOriginCity, pTargetCity, DOMAIN_LAND, TRADE_CONNECTION_INTERNATIONAL, false)
+			|| kPlayer.GetTrade()->CanCreateTradeRoute(pOriginCity, pTargetCity, DOMAIN_SEA, TRADE_CONNECTION_INTERNATIONAL, false))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+}
+
+/// Choose a city that ePlayer can reach with an international trade route.
+CvCity* CvMinorCivAI::GetBestTradeRouteToCityTargetForQuest(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return NULL;
+
+	CvPlayer& kMinor = *GetPlayer();
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+	CvCity* pBestCity = NULL;
+	int iValidCount = 0;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
+	{
+		const PlayerTypes eTargetPlayer = (PlayerTypes) iPlayerLoop;
+		if(!IsValidTradeRouteToCityQuestTargetPlayer(kMinor, kPlayer, ePlayer, eTargetPlayer))
+			continue;
+
+		CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+		int iCityLoop;
+		for(CvCity* pTargetCity = kTargetPlayer.firstCity(&iCityLoop); pTargetCity != NULL; pTargetCity = kTargetPlayer.nextCity(&iCityLoop))
+		{
+			if(!CanQuestPlayerReachCity(kPlayer, pTargetCity))
+				continue;
+
+			// Reservoir sample, so the target does not depend on the player iteration order
+			iValidCount++;
+			if(GC.getGame().getJonRandNum(iValidCount, "Choosing target city for a trade route quest") == 0)
+				pBestCity = pTargetCity;
+		}
+	}
+
+	return pBestCity;
+}
+
+/// Does ePlayer have any city it could reach with an international trade route for this quest?
+/// Memoised for the current turn and free of random draws, so enumerating quests stays cheap.
+bool CvMinorCivAI::HasTradeRouteToCityTargetForQuest(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return false;
+
+	const int iTurn = GC.getGame().getGameTurn();
+	if(m_aiTradeRouteQuestTargetTurn[ePlayer] == iTurn)
+		return m_abTradeRouteQuestTarget[ePlayer];
+
+	bool bFound = false;
+	CvPlayer& kMinor = *GetPlayer();
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS && !bFound; iPlayerLoop++)
+	{
+		const PlayerTypes eTargetPlayer = (PlayerTypes) iPlayerLoop;
+		if(!IsValidTradeRouteToCityQuestTargetPlayer(kMinor, kPlayer, ePlayer, eTargetPlayer))
+			continue;
+
+		CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+		int iCityLoop;
+		for(CvCity* pTargetCity = kTargetPlayer.firstCity(&iCityLoop); pTargetCity != NULL; pTargetCity = kTargetPlayer.nextCity(&iCityLoop))
+		{
+			if(CanQuestPlayerReachCity(kPlayer, pTargetCity))
+			{
+				bFound = true;
+				break;
+			}
+		}
+	}
+
+	m_aiTradeRouteQuestTargetTurn[ePlayer] = iTurn;
+	m_abTradeRouteQuestTarget[ePlayer] = bFound;
+
+	return bFound;
 }
 
 /// Find a Great Person that a Minor would want a major to spawn
@@ -9774,6 +10311,9 @@ bool CvMinorCivAI::DoRerollPersonalQuestsForPlayer(PlayerTypes eMajor)
 	for(uint iKeepLoop = 0; iKeepLoop < kKeep.size(); iKeepLoop++)
 		m_QuestsGiven[eMajor].push_back(kKeep[iKeepLoop]);
 
+	// The reroll may have dropped a research-agreement quest
+	GET_PLAYER(eMajor).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+
 	// Draw one value per slot up front. This runs on every client through a broadcast, so the
 	// shared random stream must advance by the same fixed amount everywhere - drawing inside the
 	// loop would consume a different number of values whenever a client bails out of a draw
@@ -10019,6 +10559,9 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 	kMajor.ChangeFaith(-iCost);
 	SetFaithBeliefPurchasedByMajor(eMajor, true);
 
+	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
+	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
+
 	// Notification (reformation-belief icon) so the ally knows the belief was added.
 	CvString szBeliefName = "";
 	CvBeliefEntry* pBelief = GC.GetGameBeliefs()->GetEntry(eBelief);
@@ -10191,6 +10734,9 @@ bool CvMinorCivAI::DoCityStateFaithPantheonPurchase(PlayerTypes eMajor, BeliefTy
 
 	kMajor.ChangeFaith(-iCost);
 	ChangeFaithPantheonPurchaseCount(eMajor, 1);
+
+	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
+	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
 
 	// Influence reward: after each purchase, the ally gains (excess happiness / 2) influence
 	// with every city-state it has met (including this one). No influence when happiness is negative.
@@ -11677,7 +12223,7 @@ bool CvMinorCivAI::CanMajorBuyout(PlayerTypes eMajor)
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// Super Power V11: the buyout also costs aid points (the Austria UA surcharge), charged from the
 	// pool this city-state has accumulated for eMajor. 0 disables the extra cost entirely.
-	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GC.getGame().GetAidPointCostAnnexCityState() : 0;
+	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_ANNEX_CITY_STATE) : 0;
 	if (iAidPointCost > 0 && GetEconomicAidPoints(eMajor) < iAidPointCost)
 		return false;
 #endif
@@ -11756,7 +12302,7 @@ void CvMinorCivAI::DoBuyout(PlayerTypes eMajor)
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// Super Power V11 (Austria UA): the buyout also burns aid points banked with this city-state, and
 	// with the GainAnnexedCityStateUA trait it permanently keeps the city-state's ally-tier UA effect.
-	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GC.getGame().GetAidPointCostAnnexCityState() : 0;
+	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_ANNEX_CITY_STATE) : 0;
 	if (iAidPointCost > 0)
 	{
 		ChangeEconomicAidPoints(eMajor, -iAidPointCost);
@@ -11936,6 +12482,70 @@ int CvMinorCivAI::GetBullyGoldAmount(PlayerTypes /*eBullyPlayer*/)
 	return iGold;
 }
 
+// Plots around the minor's capital used by the bully metric, cached until the capital plot changes
+const std::vector<int>& CvMinorCivAI::GetBullyScanPlots(int iAnchorPlot)
+{
+	if(iAnchorPlot != m_iBullyScanAnchorPlot)
+	{
+		m_iBullyScanAnchorPlot = iAnchorPlot;
+		m_vBullyScanPlots.clear();
+
+		CvPlot* pAnchorPlot = (iAnchorPlot >= 0) ? GC.getMap().plotByIndexUnchecked(iAnchorPlot) : NULL;
+		CvAssertMsg(pAnchorPlot != NULL, "Anchor plot of the bully scan expected to exist");
+		if(pAnchorPlot != NULL)
+		{
+			const int iComparisonRadius = std::max(GC.getMap().getGridWidth() / 10, 5);
+
+			for(int iDX = -iComparisonRadius; iDX <= iComparisonRadius; iDX++)
+			{
+				for(int iDY = -iComparisonRadius; iDY <= iComparisonRadius; iDY++)
+				{
+					CvPlot* pLoopPlot = ::plotXYWithRangeCheck(pAnchorPlot->getX(), pAnchorPlot->getY(), iDX, iDY, iComparisonRadius);
+
+					if(pLoopPlot != NULL)
+					{
+						m_vBullyScanPlots.push_back(pLoopPlot->GetPlotIndex());
+					}
+				}
+			}
+		}
+	}
+
+	return m_vBullyScanPlots;
+}
+
+// Global military score (0..75) of every major, built from the military might ranking once per turn
+const std::vector<int>& CvMinorCivAI::GetBullyGlobalMilitaryScore()
+{
+	const int iTurn = GC.getGame().getGameTurn();
+
+	if(iTurn != m_iBullyRankingsTurn)
+	{
+		m_iBullyRankingsTurn = iTurn;
+
+		CvWeightedVector<PlayerTypes, MAX_MAJOR_CIVS, true> veMilitaryRankings;
+		for(int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+		{
+			PlayerTypes eMajorLoop = (PlayerTypes) iMajorLoop;
+			if(GET_PLAYER(eMajorLoop).isAlive() && !GET_PLAYER(eMajorLoop).isMinorCiv())
+			{
+				veMilitaryRankings.push_back(eMajorLoop, GET_PLAYER(eMajorLoop).GetMilitaryMight()); // Don't recalculate within a turn, can cause inconsistency
+			}
+		}
+		CvAssertMsg(veMilitaryRankings.size() > 0, "WeightedVector of military might rankings not expected to be size 0");
+		veMilitaryRankings.SortItems();
+
+		m_vBullyMilitaryScoreByPlayer.assign(MAX_MAJOR_CIVS, 0);
+		for(int iRanking = 0; iRanking < veMilitaryRankings.size(); iRanking++)
+		{
+			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
+			m_vBullyMilitaryScoreByPlayer[veMilitaryRankings.GetElement(iRanking)] = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
+		}
+	}
+
+	return m_vBullyMilitaryScoreByPlayer;
+}
+
 // Calculates a basic score for whether the major can bully this minor based on many factors.
 // Negative score if bully attempt is a failure, zero or positive if success.
 // May be modified after return, if the task is easier or harder (ex. bully a worker vs. bully gold)
@@ -11972,32 +12582,17 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	//
 	// +0 ~ +75
 	// **************************
-	CvWeightedVector<PlayerTypes, MAX_MAJOR_CIVS, true> veMilitaryRankings;
 	PlayerTypes eMajorLoop;
 	int iGlobalMilitaryScore = 0;
 	int iAllyMilitaryScore = 0;
-	for(int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+	const std::vector<int>& vMilitaryScoreByPlayer = GetBullyGlobalMilitaryScore();
+	if(eBullyPlayer >= 0 && eBullyPlayer < (int)vMilitaryScoreByPlayer.size())
 	{
-		eMajorLoop = (PlayerTypes) iMajorLoop;
-		if(GET_PLAYER(eMajorLoop).isAlive() && !GET_PLAYER(eMajorLoop).isMinorCiv())
-		{
-			veMilitaryRankings.push_back(eMajorLoop, GET_PLAYER(eMajorLoop).GetMilitaryMight()); // Don't recalculate within a turn, can cause inconsistency
-		}
+		iGlobalMilitaryScore = vMilitaryScoreByPlayer[eBullyPlayer];
 	}
-	CvAssertMsg(veMilitaryRankings.size() > 0, "WeightedVector of military might rankings not expected to be size 0");
-	veMilitaryRankings.SortItems();
-	for(int iRanking = 0; iRanking < veMilitaryRankings.size(); iRanking++)
+	if(eAllyPlayer != NO_PLAYER && eAllyPlayer < (int)vMilitaryScoreByPlayer.size())
 	{
-		if(veMilitaryRankings.GetElement(iRanking) == eBullyPlayer)
-		{
-			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
-			iGlobalMilitaryScore = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
-		}
-		else if(veMilitaryRankings.GetElement(iRanking) == eAllyPlayer)
-		{
-			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
-			iAllyMilitaryScore = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
-		}
+		iAllyMilitaryScore = vMilitaryScoreByPlayer[eAllyPlayer];
 	}
 
 	if(iAllyBullyScoreModifier != 0)
@@ -12021,15 +12616,12 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	//
 	// +0 ~ +125
 	// **************************
-	int iComparisonRadius = std::max(GC.getMap().getGridWidth() / 10, 5);
 	CvCity* pMinorCapital = GetPlayer()->getCapitalCity();
 	if(pMinorCapital == NULL)
 		return iFailScore;
 	CvPlot* pMinorCapitalPlot = pMinorCapital->plot();
 	if(pMinorCapitalPlot == NULL)
 		return iFailScore;
-	int iMinorCapitalX = pMinorCapitalPlot->getX();
-	int iMinorCapitalY = pMinorCapitalPlot->getY();
 	int iMinorLocalPower = 0;
 	int iBullyLocalPower = 0;
 	int iAllyLocalPower = 0;
@@ -12041,43 +12633,39 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	// Include the minor's city power
 	iMinorLocalPower += pMinorCapital->GetPower();
 
-	for(int iDX = -iComparisonRadius; iDX <= iComparisonRadius; iDX++)
+	const std::vector<int>& vScanPlots = GetBullyScanPlots(pMinorCapitalPlot->GetPlotIndex());
+	for(size_t iScan = 0; iScan < vScanPlots.size(); iScan++)
 	{
-		for(int iDY = -iComparisonRadius; iDY <= iComparisonRadius; iDY++)
+		pLoopPlot = GC.getMap().plotByIndexUnchecked(vScanPlots[iScan]);
+		if(pLoopPlot != NULL)
 		{
-			pLoopPlot = ::plotXYWithRangeCheck(iMinorCapitalX, iMinorCapitalY, iDX, iDY, iComparisonRadius);
-
-			if(pLoopPlot != NULL)
+			// If there are Units here, loop through them
+			if(pLoopPlot->getNumUnits() > 0)
 			{
-				// If there are Units here, loop through them
-				if(pLoopPlot->getNumUnits() > 0)
+				pUnitNode = pLoopPlot->headUnitNode();
+
+				while(pUnitNode != NULL)
 				{
-					pUnitNode = pLoopPlot->headUnitNode();
+					pLoopUnit = ::getUnit(*pUnitNode);
+					pUnitNode = pLoopPlot->nextUnitNode(pUnitNode);
 
-					while(pUnitNode != NULL)
+					// Is a combat unit
+					if(pLoopUnit && pLoopUnit->IsCombatUnit())
 					{
-						pLoopUnit = ::getUnit(*pUnitNode);
-						pUnitNode = pLoopPlot->nextUnitNode(pUnitNode);
-
-						// Is a combat unit
-						if(pLoopUnit && pLoopUnit->IsCombatUnit())
+						if(pLoopUnit->getOwner() == eBullyPlayer)
 						{
-							if(pLoopUnit->getOwner() == eBullyPlayer)
-							{
-								iBullyLocalPower += pLoopUnit->GetPower();
-							}
-							else if(pLoopUnit->getOwner() == eMinorPlayer)
-							{
-								iMinorLocalPower += pLoopUnit->GetPower();
-							}
-							else if(pLoopUnit->getOwner() == eAllyPlayer)
-							{
-								iAllyLocalPower += pLoopUnit->GetPower();
-							}
+							iBullyLocalPower += pLoopUnit->GetPower();
+						}
+						else if(pLoopUnit->getOwner() == eMinorPlayer)
+						{
+							iMinorLocalPower += pLoopUnit->GetPower();
+						}
+						else if(pLoopUnit->getOwner() == eAllyPlayer)
+						{
+							iAllyLocalPower += pLoopUnit->GetPower();
 						}
 					}
 				}
-
 			}
 		}
 	}
@@ -12719,6 +13307,33 @@ void CvMinorCivAI::SetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer, int iTu
 	m_aiTurnLastRiggedElection[ePlayer] = iTurn;
 }
 
+/// Last turn this city-state was paid to denounce eTarget (indexed by the target major, so the
+/// cooldown is shared by every major that wants to buy the same denouncement).
+void CvMinorCivAI::SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn)
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return;
+
+	m_aiTurnLastAidPointDenounce[eTarget] = iTurn;
+}
+
+/// Has this city-state been made to denounce eTarget too recently to do it again?
+bool CvMinorCivAI::IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+		return false;
+
+	const int iLastTurn = m_aiTurnLastAidPointDenounce[eTarget];
+	if(iLastTurn < 0)
+		return false;
+
+	// The cooldown is a Define so both the AI and the Lua-facing check share it
+	int iCooldown = GC.getSP_AID_POINT_DENOUNCE_COOLDOWN();
+	if(iCooldown <= 0)
+		iCooldown = 20;
+
+	return (GC.getGame().getGameTurn() - iLastTurn) < iCooldown;
+}
+
 // ****************
 // *** Election ***
 // ****************
@@ -13196,6 +13811,12 @@ void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 				m_aiGoldGambleLastMultiplier[ePlayer] = iMultiplier;
 				if (iMultiplier > 0)
 					GET_PLAYER(ePlayer).GetTreasury()->ChangeGold((iGold * iMultiplier) / 100);
+
+				// Monaco: the wager also earns economic aid points with this city-state, whatever the roll
+				// (points = gifted gold / divisor; e.g. 500 gold of wager = 1 aid point).
+				const int iAidPointDivisor = pEffect->GetGoldDonationAidPointDivisor();
+				if (iAidPointDivisor > 0 && iGold > 0)
+					ChangeEconomicAidPoints(ePlayer, iGold / iAidPointDivisor);
 			}
 		}
 #endif

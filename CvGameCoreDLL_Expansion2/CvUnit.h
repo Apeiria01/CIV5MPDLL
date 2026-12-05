@@ -524,6 +524,10 @@ public:
 	bool canMove() const;
 	bool hasMoved() const;
 
+	// Cheap arrival precheck used by TurnsToReachTarget(): 0 = already at target, MAX_INT = cannot
+	// get there within iTargetTurns, -1 = undecided (a real path search is required).
+	int GetTurnsToReachTargetEstimate(CvPlot* pTarget, int iFlags, int iTargetTurns) const;
+
 	int GetRange() const;
 	int GetNukeDamageLevel() const;
 

@@ -5597,6 +5597,11 @@ bool CvFeatureInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	// Determine of this feature is clearable - set each time the game is started
 	m_bClearable = false;
 
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+#if defined(MOD_API_UNIFIED_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechYieldChanges);
+#endif
+
 	return true;
 }
 
@@ -6000,6 +6005,11 @@ bool CvTerrainInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 #endif
 
 	m_strEffectTypeTag = kResults.GetText("EffectTypeTag");
+
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+#if defined(MOD_API_UNIFIED_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechYieldChanges);
+#endif
 
 	return true;
 }
@@ -6551,6 +6561,16 @@ void CvWorldInfo::readFrom(FDataStream& loadFrom)
 #endif
 	loadFrom >> m_iExtraCityDistance;
 	loadFrom >> m_viHandicapExtraAIStartingUnit;
+
+	// Custom (x64, from the upstream fix): EstimatedNumCities is not serialized, so a loaded
+	// world info carried 0 and the warmonger AI computed a zero offset; take it from the
+	// database entry of this world size.
+	if(GetID() != NO_WORLDSIZE)
+	{
+		Database::SingleResult kEstimatedCivs;
+		if(DB.SelectAt(kEstimatedCivs, "Worlds", GetID()))
+			m_iEstimatedNumCities = kEstimatedCivs.GetInt("EstimatedNumCities");
+	}
 }
 
 // A special reader for version 0 (pre-versioning)

@@ -10,6 +10,8 @@
 #ifndef CIV5_DEALAI_H
 #define CIV5_DEALAI_H
 
+#include <unordered_map>
+
 #include "CvDealClasses.h"
 #include "CvDiplomacyAIEnums.h"
 
@@ -60,6 +62,7 @@ public:
 
 	int GetDealValue(CvDeal* pDeal, int& iValueImOffering, int& iValueTheyreOffering, bool bUseEvenValue);
 	int GetTradeItemValue(TradeableItems eItem, bool bFromMe, PlayerTypes eOtherPlayer, int iData1, int iData2, int iData3, bool bFlag1, int iDuration, bool bUseEvenValue);
+	void ClearCachedDealItemValues() const;
 
 	// Value of individual trade items - bUseEvenValue will see what the mean is between two AI players (us and eOtherPlayer) - will NOT work with a human involved
 
@@ -71,6 +74,7 @@ public:
 	int GetOpenBordersValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue);
 	int GetDefensivePactValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue);
 	int GetResearchAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue);
+	int GetNonAggressionPactValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue);
 	int GetTradeAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue);
 	int GetPeaceTreatyValue(PlayerTypes eOtherPlayer);
 	int GetThirdPartyPeaceValue(bool bFromMe, PlayerTypes eOtherPlayer, TeamTypes eWithTeam);
@@ -120,7 +124,9 @@ public:
 	bool MakeOfferForEmbassy(PlayerTypes eOtherPlayer, CvDeal* pDeal);
 	bool IsMakeOfferForOpenBorders(PlayerTypes eOtherPlayer, CvDeal* pDeal);
 	bool IsMakeOfferForResearchAgreement(PlayerTypes eOtherPlayer, CvDeal* pDeal);
-
+	bool IsMakeOfferForResearchAgreementForced(PlayerTypes eOtherPlayer, CvDeal* pDeal);
+	bool IsMakeOfferForTradeAgreement(PlayerTypes eOtherPlayer, CvDeal* pDeal);
+	bool IsMakeOfferForNonAggressionPact(PlayerTypes eOtherPlayer, CvDeal* pDeal);
 	// Called when the human opens or closes the Trade Screen
 
 	void DoTradeScreenOpened();
@@ -130,6 +136,56 @@ private:
 	CvPlayer* m_pPlayer;
 
 	int m_iCachedValueOfPeaceWithHuman;		// NOT SERIALIZED
+
+	// Parameters of a GetTradeItemValue call; together with the turn slice they identify a cached value
+	struct SDealItemValueParams
+	{
+		TradeableItems eItem;
+		bool bFromMe;
+		PlayerTypes eOtherPlayer;
+		int iData1;
+		int iData2;
+		int iData3;
+		bool bFlag1;
+		int iDuration;
+		bool bUseEvenValue;
+
+		SDealItemValueParams(TradeableItems eItem_, bool bFromMe_, PlayerTypes eOtherPlayer_, int iData1_, int iData2_, int iData3_, bool bFlag1_, int iDuration_, bool bUseEvenValue_) :
+			eItem(eItem_), bFromMe(bFromMe_), eOtherPlayer(eOtherPlayer_), iData1(iData1_), iData2(iData2_), iData3(iData3_), bFlag1(bFlag1_), iDuration(iDuration_), bUseEvenValue(bUseEvenValue_) { }
+
+		bool operator==(const SDealItemValueParams& rhs) const
+		{
+			return eItem == rhs.eItem && bFromMe == rhs.bFromMe && eOtherPlayer == rhs.eOtherPlayer
+				&& iData1 == rhs.iData1 && iData2 == rhs.iData2 && iData3 == rhs.iData3
+				&& bFlag1 == rhs.bFlag1 && iDuration == rhs.iDuration && bUseEvenValue == rhs.bUseEvenValue;
+		}
+	};
+
+	// FNV-1a style mixing of every field; cheap and independent of std::hash availability
+	struct SDealItemValueParamsHash
+	{
+		std::size_t operator() (const SDealItemValueParams& key) const
+		{
+			std::size_t h = 2166136261u;
+			h = (h ^ (std::size_t)key.eItem) * 16777619u;
+			h = (h ^ (std::size_t)key.bFromMe) * 16777619u;
+			h = (h ^ (std::size_t)key.eOtherPlayer) * 16777619u;
+			h = (h ^ (std::size_t)key.iData1) * 16777619u;
+			h = (h ^ (std::size_t)key.iData2) * 16777619u;
+			h = (h ^ (std::size_t)key.iData3) * 16777619u;
+			h = (h ^ (std::size_t)key.bFlag1) * 16777619u;
+			h = (h ^ (std::size_t)key.iDuration) * 16777619u;
+			h = (h ^ (std::size_t)key.bUseEvenValue) * 16777619u;
+			return h;
+		}
+	};
+
+	// tr1 rather than std so the same header still compiles with the VS2008 toolset the project also ships with
+	typedef std::tr1::unordered_map<SDealItemValueParams, int, SDealItemValueParamsHash> DealItemValueMap;
+
+	// Memoized GetTradeItemValue results; only valid within one turn slice. NOT SERIALIZED
+	mutable DealItemValueMap m_dealItemValues;
+	mutable int m_iDealItemValuesTurnSlice;
 
 };
 

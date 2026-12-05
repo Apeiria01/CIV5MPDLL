@@ -51,6 +51,7 @@
 #include "NetworkMessageUtil.h"
 
 #include "CvLuaCity.h"
+#include "CvLuaSupport.h"
 
 
 OBJECT_VALIDATE_DEFINITION(CvCity)
@@ -454,6 +455,8 @@ CvCity::CvCity() :
 	, m_iLastTurnWorkerDisbanded(0)
 	, m_iDefendedAgainstSpreadUntilTurn(0)
 	, m_paiNumBuildingClasses()
+	, m_paiNumActiveBuildingClasses()
+	, m_bActiveBuildingClassCountsValid(false)
 {
 	OBJECT_ALLOCATED
 	FSerialization::citiesToCheck.insert(this);
@@ -882,7 +885,8 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 #if defined(MOD_RELIGION_LOCAL_RELIGIONS)
 		else if (MOD_RELIGION_LOCAL_RELIGIONS) {
 			// Spread a local religion here if one is active
-			if(pReligions->HasCreatedReligion() && GC.getReligionInfo(pReligions->GetReligionCreatedByPlayer())->IsLocalReligion()) {
+			CvReligionEntry* pkLocalReligion = GC.getReligionInfo(pReligions->GetReligionCreatedByPlayer());
+			if(pReligions->HasCreatedReligion() && pkLocalReligion != NULL && pkLocalReligion->IsLocalReligion()) {
 				GetCityReligions()->AdoptReligionFully(pReligions->GetReligionCreatedByPlayer());
 			}
 		}
@@ -1713,6 +1717,14 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	{
 		m_paiNumBuildingClasses[i] = 0;
 	}
+	m_paiNumActiveBuildingClasses.clear();
+	m_paiNumActiveBuildingClasses.resize(GC.getNumBuildingClassInfos());
+	for (int i = 0; i < m_paiNumActiveBuildingClasses.size(); ++i)
+	{
+		m_paiNumActiveBuildingClasses[i] = 0;
+	}
+	// Derived state: rebuild on first use (after a load the team data may not be ready yet).
+	m_bActiveBuildingClassCountsValid = false;
 }
 
 
@@ -2178,6 +2190,10 @@ void CvCity::kill()
 		}
 	}
 
+	// The dying city is inconsistent until it is deleted; Lua hooks would
+	// release the game core lock and let UI scripts read it (see
+	// LuaSupport::DeferredHookScope). They run after the deletion instead.
+	LuaSupport::DeferredHookScope kDeferHooks;
 #if defined(MOD_GLOBAL_VENICE_KEEPS_RESOURCES) || defined(MOD_GLOBAL_CS_MARRIAGE_KEEPS_RESOURCES)
 	PreKill(bKeepResources);
 #else
@@ -2211,6 +2227,7 @@ void CvCity::kill()
 	}
 	GET_PLAYER(getOwner()).deleteCity(m_iID);
 	GET_PLAYER(eOwner).GetCityConnections()->Update();
+	kDeferHooks.Flush();
 
 	// clean up
 	PostKill(bCapital, pPlot, eOwner);
@@ -2343,6 +2360,10 @@ void CvCity::doTurn()
 	GetCityBuildings()->SetSoldBuildingThisTurn(false);
 
 	DoUpdateFeatureSurrounded();
+
+	// Blockades change when units move, so recompute the cached blockaded plots once per
+	// city turn, before the city strategy and the citizen AI read them.
+	GetCityCitizens()->RefreshBlockades(true);
 
 	GetCityStrategyAI()->DoTurn();
 
@@ -4606,7 +4627,7 @@ void CvCity::DoPickResourceDemanded(bool bCurrentResourceInvalid)
 
 	do
 	{
-		iVectorIndex = GC.getGame().getJonRandNum(veValidLuxuryResources.size(), "Picking random Luxury for City to demand.");
+		iVectorIndex = GC.getGame().randRangeExclusive(0, (int)veValidLuxuryResources.size(), CvSeeder::fromRaw(0x1a5c9e2a).mix(GetID()).mix(GC.getGame().getGameTurn()).mix(iNumAttempts));
 		eResource = (ResourceTypes) veValidLuxuryResources[iVectorIndex];
 		bResourceValid = true;
 
@@ -4726,7 +4747,7 @@ void CvCity::DoSeedResourceDemandedCountdown()
 	}
 
 	int iRand = /*10*/ GC.getRESOURCE_DEMAND_COUNTDOWN_RAND();
-	iNumTurns += GC.getGame().getJonRandNum(iRand, "City Resource demanded rand.");
+	iNumTurns += GC.getGame().randRangeExclusive(0, iRand, CvSeeder::fromRaw(0x1a5c9e2b).mix(GetID()).mix(GC.getGame().getGameTurn()));
 
 	SetResourceDemandedCountdown(iNumTurns);
 }
@@ -5888,7 +5909,11 @@ int CvCity::getProductionTurnsLeft(UnitTypes eUnit, int iNum) const
 	iProductionNeeded = getProductionNeeded(eUnit) * 100;
 	iProductionModifier = getProductionModifier(eUnit);
 
-	return getProductionTurnsLeft(iProductionNeeded, iProduction, getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, isFoodProduction(eUnit), (iNum == 0)), getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, isFoodProduction(eUnit), false));
+	// Compute the production difference once; only the first item in the queue sees the overflow
+	const int iDifference = getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, isFoodProduction(eUnit), false);
+	const int iOverflow = (iNum == 0 && !GET_PLAYER(getOwner()).IsAnarchy() && !IsResistance() && !IsRazing()) ? (getOverflowProductionTimes100() + getFeatureProduction() * 100) : 0;
+
+	return getProductionTurnsLeft(iProductionNeeded, iProduction, iDifference, iOverflow);
 }
 
 
@@ -5914,7 +5939,11 @@ int CvCity::getProductionTurnsLeft(BuildingTypes eBuilding, int iNum) const
 
 	iProductionModifier = getProductionModifier(eBuilding);
 
-	return getProductionTurnsLeft(iProductionNeeded, iProduction, getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, (iNum == 0)), getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false));
+	// Compute the production difference once; only the first item in the queue sees the overflow
+	const int iDifference = getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false);
+	const int iOverflow = (iNum == 0 && !GET_PLAYER(getOwner()).IsAnarchy() && !IsResistance() && !IsRazing()) ? (getOverflowProductionTimes100() + getFeatureProduction() * 100) : 0;
+
+	return getProductionTurnsLeft(iProductionNeeded, iProduction, iDifference, iOverflow);
 }
 
 
@@ -5939,7 +5968,11 @@ int CvCity::getProductionTurnsLeft(ProjectTypes eProject, int iNum) const
 	iProductionNeeded = getProductionNeeded(eProject) * 100;
 	iProductionModifier = getProductionModifier(eProject);
 
-	return getProductionTurnsLeft(iProductionNeeded, iProduction, getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, (iNum == 0)), getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false));
+	// Compute the production difference once; only the first item in the queue sees the overflow
+	const int iDifference = getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false);
+	const int iOverflow = (iNum == 0 && !GET_PLAYER(getOwner()).IsAnarchy() && !IsResistance() && !IsRazing()) ? (getOverflowProductionTimes100() + getFeatureProduction() * 100) : 0;
+
+	return getProductionTurnsLeft(iProductionNeeded, iProduction, iDifference, iOverflow);
 }
 
 
@@ -5964,7 +5997,11 @@ int CvCity::getProductionTurnsLeft(SpecialistTypes eSpecialist, int iNum) const
 	iProductionNeeded = getProductionNeeded(eSpecialist) * 100;
 	iProductionModifier = getProductionModifier(eSpecialist);
 
-	return getProductionTurnsLeft(iProductionNeeded, iProduction, getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, (iNum == 0)), getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false));
+	// Compute the production difference once; only the first item in the queue sees the overflow
+	const int iDifference = getProductionDifferenceTimes100(iProductionNeeded, iProduction, iProductionModifier, false, false);
+	const int iOverflow = (iNum == 0 && !GET_PLAYER(getOwner()).IsAnarchy() && !IsResistance() && !IsRazing()) ? (getOverflowProductionTimes100() + getFeatureProduction() * 100) : 0;
+
+	return getProductionTurnsLeft(iProductionNeeded, iProduction, iDifference, iOverflow);
 }
 
 #if defined(MOD_PROCESS_STOCKPILE)
@@ -5991,7 +6028,7 @@ int CvCity::getProductionTurnsLeft(ProcessTypes eProcess, int) const
 		int iProductionModifier = getProductionModifier(eProcess);
 		int iProductionDifference = getProductionDifference(iProductionNeeded, iProduction, iProductionModifier, false, false);
 
-		return getProductionTurnsLeft(iProductionNeeded, iProduction, iProductionDifference, iProductionDifference);
+		return getProductionTurnsLeft(iProductionNeeded, iProduction, iProductionDifference, 0);
 	}
 
 	return INT_MAX;
@@ -5999,22 +6036,22 @@ int CvCity::getProductionTurnsLeft(ProcessTypes eProcess, int) const
 #endif
 
 //	--------------------------------------------------------------------------------
-int CvCity::getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iFirstProductionDifference, int iProductionDifference) const
+int CvCity::getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iDifference, int iOverflow) const
 {
 	VALIDATE_OBJECT
 	int iProductionLeft;
 	int iTurnsLeft;
 
-	iProductionLeft = std::max(0, (iProductionNeeded - iProduction - iFirstProductionDifference));
+	iProductionLeft = std::max(0, (iProductionNeeded - iProduction - iDifference - iOverflow));
 
-	if(iProductionDifference == 0)
+	if(iDifference == 0)
 	{
 		return iProductionLeft + 1;
 	}
 
-	iTurnsLeft = (iProductionLeft / iProductionDifference);
+	iTurnsLeft = (iProductionLeft / iDifference);
 
-	if((iTurnsLeft * iProductionDifference) < iProductionLeft)
+	if((iTurnsLeft * iDifference) < iProductionLeft)
 	{
 		iTurnsLeft++;
 	}
@@ -8735,7 +8772,7 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 						}
 						else {
 							for (size_t k = 0; k < -iChange; k++) {
-								for (auto& ite = m_ppiYieldFromOtherYield.begin(); ite != m_ppiYieldFromOtherYield.end(); ite++) {
+								for (auto ite = m_ppiYieldFromOtherYield.begin(); ite != m_ppiYieldFromOtherYield.end(); ite++) {
 									if ((*ite)[YieldFromYieldStruct::IN_YIELD_TYPE] == (int)eInYieldType
 										&& (*ite)[YieldFromYieldStruct::OUT_YIELD_TYPE] == (int)eOutYieldType
 										&& (*ite)[YieldFromYieldStruct::IN_YIELD_VALUE] == yieldInValue
@@ -8764,6 +8801,14 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 		owningTeam.changeBuildingClassCount(eBuildingClass, iChange);
 		owningPlayer.changeBuildingClassCount(eBuildingClass, iChange);
 		ChangeNumBuildingClass(eBuildingClass, iChange);
+	}
+
+	// Active (= non-obsolete) class counter. The obsolescence transition arrives here with
+	// bObsolete == true and iChange == -1 (or +1 when un-obsoleting), while a building that is
+	// added or removed is only active when it is not obsolete for the owning team.
+	if (bObsolete || !owningTeam.isObsoleteBuilding(eBuilding))
+	{
+		ChangeNumBuildingClassActive(eBuildingClass, iChange);
 	}
 
 	UpdateReligion(GetCityReligions()->GetReligiousMajority());
@@ -9095,25 +9140,37 @@ void CvCity::UpdateReligion(ReligionTypes eNewMajority)
 						continue;
 					}
 
-					CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
-					BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
-
-					if(eBuilding != NO_BUILDING)
+					int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+					if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
 					{
-						if(GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
+						// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+						iNumBuildingClass = GetNumBuildingClassActive(eBuildingClass);
+					}
+					else
+#endif
+					{
+						CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
+						BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+						if(eBuilding != NO_BUILDING)
 						{
-							int iYieldFromBuilding = pReligion->m_Beliefs.GetBuildingClassYieldChange(eBuildingClass, eYield, iFollowers);
+							iNumBuildingClass = GetCityBuildings()->GetNumBuilding(eBuilding);
+						}
+					}
+
+					if(iNumBuildingClass > 0)
+					{
+						int iYieldFromBuilding = pReligion->m_Beliefs.GetBuildingClassYieldChange(eBuildingClass, eYield, iFollowers);
 #if defined(MOD_BUGFIX_MINOR)
-							iYieldFromBuilding *= GetCityBuildings()->GetNumBuilding(eBuilding);
+						iYieldFromBuilding *= iNumBuildingClass;
 #endif
 
-							if (isWorldWonderClass(*pkBuildingClassInfo))
-							{
-								iYieldFromBuilding += pReligion->m_Beliefs.GetYieldChangeWorldWonder(eYield);
-							}
-
-							ChangeBaseYieldRateFromReligion(eYield, iYieldFromBuilding);
+						if (isWorldWonderClass(*pkBuildingClassInfo))
+						{
+							iYieldFromBuilding += pReligion->m_Beliefs.GetYieldChangeWorldWonder(eYield);
 						}
+
+						ChangeBaseYieldRateFromReligion(eYield, iYieldFromBuilding);
 					}
 				}
 			}
@@ -9370,6 +9427,13 @@ void CvCity::changeAddsFreshWater(int iChange)
 	{
 		m_iAddsFreshWater = (m_iAddsFreshWater + iChange);
 		CvAssert(m_iAddsFreshWater >= 0);
+
+		// The cached fresh-water flag of this plot and its neighbours depends on the city
+		CvPlot* pCityPlot = plot();
+		if(pCityPlot != NULL)
+		{
+			pCityPlot->invalidateWaterFlags();
+		}
 	}
 }
 
@@ -10403,10 +10467,11 @@ void CvCity::changeAutomatons(int iChange, bool bReassignPop)
 
 
 //	--------------------------------------------------------------------------------
-long CvCity::getRealPopulation() const
+long long CvCity::getRealPopulation() const
 {
 	VALIDATE_OBJECT
-	return (((long)(pow((double)getPopulation(), 2.8))) * 1000);
+	// 64 bits: from population 183 on, pop^2.8 * 1000 is more than INT_MAX
+	return static_cast<long long>(pow(static_cast<double>(getPopulation()), 2.8)) * 1000;
 }
 
 //	--------------------------------------------------------------------------------
@@ -11769,22 +11834,49 @@ void CvCity::changeCityWorkingChange(int iChange)
 	{
 		int iOldPlots = GetNumWorkablePlots();
 		int iNewPlots = GetNumWorkablePlots(iChange);
-			
+		int iReleased = 0;
+
+		CvCityCitizens* pCitizens = GetCityCitizens();
+
+		// Release citizens and forced assignments from the plots leaving the range before the new
+		// range takes effect, or a citizen stays assigned to a plot the city no longer works.
+		for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+			CvPlot* pLoopPlot = plotCity(getX(), getY(), iI);
+
+			if (pLoopPlot) {
+				if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+				{
+					pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+				}
+
+				if (pCitizens->IsWorkingPlot(pLoopPlot))
+				{
+					pCitizens->SetWorkingPlot(pLoopPlot, false);
+					iReleased++;
+				}
+			}
+		}
+
+		m_iCityWorkingChange = (m_iCityWorkingChange + iChange);
+
+		// Every plot in the changed range gains or loses exactly one city, whatever the size of the
+		// change: passing iChange counted a two-ring change twice on each of those plots.
+		const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 		for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 			CvPlot* pLoopPlot = plotCity(getX(), getY(), iI);
 
 			if (pLoopPlot) {
-				pLoopPlot->changeCityRadiusCount(iChange);
-				pLoopPlot->changePlayerCityRadiusCount(getOwner(), iChange);
-				// remove Citizens when Workable Plots reduce
-				if(iChange < 0)
-				{
-					GetCityCitizens()->SetWorkingPlot(pLoopPlot, false);
-					GetCityCitizens()->SetForcedWorkingPlot(pLoopPlot, false);
-				}
+				pLoopPlot->changeCityRadiusCount(iRadiusChange);
+				pLoopPlot->changePlayerCityRadiusCount(getOwner(), iRadiusChange);
 			}
 		}
-		m_iCityWorkingChange = (m_iCityWorkingChange + iChange);
+
+		// Give the released citizens a plot again, now that the new range is in force
+		for (int iI = 0; iI < iReleased; ++iI)
+		{
+			pCitizens->DoAddBestCitizenFromUnassigned();
+		}
 	}
 }
 #endif
@@ -12303,7 +12395,7 @@ void CvCity::doBeliefInstantYield(BeliefTypes eBelief)
 	}
 }
 #endif
-void CvCity::doBuildingInstantYield(int* iInstantYield)
+void CvCity::doBuildingInstantYield(const int* iInstantYield)
 {
 	VALIDATE_OBJECT
 	if(!iInstantYield) return;
@@ -12394,7 +12486,7 @@ void CvCity::doInstantYield(YieldTypes iYield, int iValue)
 			CvYieldInfo* pYieldInfo = GC.getYieldInfo(iYield);
 			char text[256] = {0};
 			sprintf_s(text, "%s+%d[ENDCOLOR] %s", pYieldInfo->getColorString(), iValue, pYieldInfo->getIconString());
-			SHOW_PLOT_POPUP(plot(), thisPlayer.GetID(), text);
+			SHOW_PLOT_POPUP(plot(), thisPlayer.GetID(), text, 1.0f);
 		}
 #endif
 	}
@@ -12762,6 +12854,80 @@ void CvCity::DoAnnex()
 }
 
 //	--------------------------------------------------------------------------------
+// Local happiness produced by faith. Only "unconverted" faith counts: the faith that a
+// local-happiness-to-faith belief (e.g. BELIEF_D_HLJT) produces is subtracted, so
+// "faith -> local happiness -> faith" cannot feed back into itself.
+int CvCity::CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) const
+{
+	VALIDATE_OBJECT
+
+	CvPlayer& kPlayer = GET_PLAYER(m_eOwner);
+	const int iPercent = kPlayer.GetLocalHappinessFromFaithPercent();
+	if(iPercent <= 0)
+	{
+		return 0;
+	}
+
+	const int iFaith = GetFaithPerTurn(true);
+	if(iFaith <= 0)
+	{
+		return 0;
+	}
+
+	int iConvertedRate = 0;
+	ReligionTypes eMajority = GetCityReligions()->GetReligiousMajority();
+	if(eMajority != NO_RELIGION)
+	{
+		const CvReligion* pReligion = GC.getGame().GetGameReligions()->GetReligion(eMajority, kPlayer.GetID());
+		if(pReligion != NULL)
+		{
+			iConvertedRate += pReligion->m_Beliefs.GetLocalHappinessYieldRate(YIELD_FAITH);
+		}
+	}
+	BeliefTypes eSecondaryPantheon = GetCityReligions()->GetSecondaryReligionPantheonBelief();
+	if(eSecondaryPantheon != NO_BELIEF)
+	{
+		const CvBeliefEntry* pSecondaryPantheon = GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon);
+		if(pSecondaryPantheon != NULL)
+		{
+			iConvertedRate += pSecondaryPantheon->GetLocalHappinessYieldRate(YIELD_FAITH);
+		}
+	}
+
+	if(iConvertedRate <= 0)
+	{
+		return iFaith * iPercent / 100;
+	}
+
+	// The belief conversion is scaled by the same city faith modifier as every other
+	// faith component, so the effective conversion rate must include that modifier.
+	int iFaithModifier = getBaseYieldRateModifier(YIELD_FAITH);
+	if(IsPuppet())
+	{
+		iFaithModifier += GC.getPUPPET_FAITH_MODIFIER();
+	}
+	const int iEffectiveRate = iConvertedRate * iFaithModifier / 100;
+	if(iEffectiveRate <= 0)
+	{
+		return iFaith * iPercent / 100;
+	}
+
+	// Solve the fixed point so the feedback term cancels exactly:
+	//   H = H0 + p/100 * (F - R/100 * H)
+	// where R is the effective conversion rate and p is the local-happiness percent.
+	// The faith-derived term is
+	//   H - H0 = p * (100 * F - R * H0) / (10000 + p * R)
+	const long long iNumerator = (long long)iPercent * (100LL * iFaith - (long long)iEffectiveRate * iLocalHappinessWithoutFaith);
+	const long long iDenominator = 10000LL + (long long)iPercent * iEffectiveRate;
+	const long long iTerm = iNumerator / iDenominator;
+	if(iTerm <= 0)
+	{
+		return 0;
+	}
+	return (int)iTerm;
+}
+
+//	--------------------------------------------------------------------------------
 int CvCity::GetLocalHappiness() const
 {
 	CvPlayer& kPlayer = GET_PLAYER(m_eOwner);
@@ -12815,19 +12981,31 @@ int CvCity::GetLocalHappiness() const
 					continue;
 				}
 
-				CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
-				BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
-
-				if(eBuilding != NO_BUILDING)
+				int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+				if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
 				{
-					if(GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
-					{
-#if defined(MOD_BUGFIX_MINOR)
-						iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers) * GetCityBuildings()->GetNumBuilding(eBuilding);
-#else
-						iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers);
+					// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+					iNumBuildingClass = GetNumBuildingClassActive(eBuildingClass);
+				}
+				else
 #endif
+				{
+					CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
+					BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+					if(eBuilding != NO_BUILDING)
+					{
+						iNumBuildingClass = GetCityBuildings()->GetNumBuilding(eBuilding);
 					}
+				}
+
+				if(iNumBuildingClass > 0)
+				{
+#if defined(MOD_BUGFIX_MINOR)
+					iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers) * iNumBuildingClass;
+#else
+					iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers);
+#endif
 				}
 			}
 		}
@@ -12838,40 +13016,147 @@ int CvCity::GetLocalHappiness() const
 	iLocalHappiness += kPlayer.getPolicyModifiers(POLICYMOD_HAPPINESS_PER_RELIGION_IN_CITY) * GetCityReligions()->GetNumReligionsWithFollowers();
 
 	// Policy Building Mods
+	// The original loop visited every building class in the game for every owned policy.
+	// Collect the buildings this city owns once and visit those instead: the same products
+	// are added for the same (policy, class) pairs, in a different order but the same sum.
+	// (Same idea as Community Patch PR #13523.)
+	// By default a class contributes only when the city owns that class's civilization
+	// building; SP_BUILDING_CLASS_COUNT_ALL_TYPES lifts that restriction so every building
+	// of the class counts.
 	int iSpecialPolicyBuildingHappiness = 0;
-	int iBuildingClassLoop;
-	BuildingClassTypes eBuildingClass;
-	for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
+	typedef std::pair<BuildingTypes, int> OwnedBuilding;
+	std::vector<OwnedBuilding> aBuildingsHere;
+	aBuildingsHere.reserve(64);
+	CvCityBuildings* pkCityBuildings = GetCityBuildings();
+	const std::vector<BuildingTypes>& aOwnedBuildings = pkCityBuildings->GetOwnedBuildings();
+	for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
 	{
-		PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
-		CvPolicyEntry* pkPolicyInfo = GC.getPolicyInfo(ePolicy);
-		if(pkPolicyInfo)
-		{
-			if(kPlayer.GetPlayerPolicies()->HasPolicy(ePolicy) && !kPlayer.GetPlayerPolicies()->IsPolicyBlocked(ePolicy))
-			{
-				for(iBuildingClassLoop = 0; iBuildingClassLoop < GC.getNumBuildingClassInfos(); iBuildingClassLoop++)
-				{
-					eBuildingClass = (BuildingClassTypes) iBuildingClassLoop;
+		const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+		aBuildingsHere.push_back(std::make_pair(eBuilding, pkCityBuildings->GetNumBuilding(eBuilding)));
+	}
 
-					CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
-					if(!pkBuildingClassInfo)
+	// With SP_BUILDING_CLASS_COUNT_ALL_TYPES the count is per class, not per owned building type:
+	// collect each class the city still uses once, so a class holding several building types
+	// (a unique building and its replacement, say) is not summed several times.
+	bool bCountAllClassTypes = false;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+	bCountAllClassTypes = MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES;
+#endif
+	std::vector<BuildingClassTypes> aActiveClassesHere;
+	aActiveClassesHere.reserve(32);
+	if(bCountAllClassTypes)
+	{
+		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size(); iBuildingLoop++)
+		{
+			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+
+			// Obsolete buildings are no longer counted by the class-based effects
+			if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding))
+			{
+				continue;
+			}
+
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(!pkBuildingInfo)
+			{
+				continue;
+			}
+
+			const BuildingClassTypes eBuildingClass = (BuildingClassTypes)pkBuildingInfo->GetBuildingClassType();
+			if(!GC.getBuildingClassInfo(eBuildingClass))
+			{
+				continue;
+			}
+
+			bool bAlreadyListed = false;
+			for(size_t iClassLoop = 0; iClassLoop < aActiveClassesHere.size(); iClassLoop++)
+			{
+				if(aActiveClassesHere[iClassLoop] == eBuildingClass)
+				{
+					bAlreadyListed = true;
+					break;
+				}
+			}
+
+			if(!bAlreadyListed)
+			{
+				aActiveClassesHere.push_back(eBuildingClass);
+			}
+		}
+	}
+
+	if(!aBuildingsHere.empty())
+	{
+		for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
+		{
+			PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
+			CvPolicyEntry* pkPolicyInfo = GC.getPolicyInfo(ePolicy);
+			if(!pkPolicyInfo)
+			{
+				continue;
+			}
+
+			if(!kPlayer.GetPlayerPolicies()->HasPolicy(ePolicy) || kPlayer.GetPlayerPolicies()->IsPolicyBlocked(ePolicy))
+			{
+				continue;
+			}
+
+			if(bCountAllClassTypes)
+			{
+				// One lookup per (policy, class) pair, using the non-obsolete class counter
+				for(size_t iClassLoop = 0; iClassLoop < aActiveClassesHere.size(); iClassLoop++)
+				{
+					const BuildingClassTypes eBuildingClass = aActiveClassesHere[iClassLoop];
+
+					int iHappiness = pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass);
+					if(iHappiness == 0)
 					{
 						continue;
 					}
 
-					BuildingTypes eBuilding = (BuildingTypes)kPlayer.getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
-					if(eBuilding != NO_BUILDING && GetCityBuildings()->GetNumBuilding(eBuilding) > 0) // slewis - added the NO_BUILDING check for the ConquestDLX scenario which has civ specific wonders
+					iSpecialPolicyBuildingHappiness += iHappiness * GetNumBuildingClassActive(eBuildingClass);
+				}
+
+				continue;
+			}
+
+			for(size_t iBuildingHere = 0; iBuildingHere < aBuildingsHere.size(); iBuildingHere++)
+			{
+				BuildingTypes eBuilding = aBuildingsHere[iBuildingHere].first;
+				CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+				if(!pkBuildingInfo)
+				{
+					continue;
+				}
+
+				BuildingClassTypes eBuildingClass = (BuildingClassTypes)pkBuildingInfo->GetBuildingClassType();
+				if(!GC.getBuildingClassInfo(eBuildingClass))
+				{
+					continue;
+				}
+
+				// Without SP_BUILDING_CLASS_COUNT_ALL_TYPES only the civilization's building for
+				// the class counts (the ConquestDLX scenario has civ specific wonders whose class
+				// building is different or missing).
+				{
+					CvCivilizationInfo& playerCivilizationInfo = kPlayer.getCivilizationInfo();
+					if((BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass) != eBuilding)
 					{
-						if(pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass) != 0)
-						{
-#if defined(MOD_BUGFIX_MINOR)
-							iSpecialPolicyBuildingHappiness += pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass) * GetCityBuildings()->GetNumBuilding(eBuilding);
-#else
-							iSpecialPolicyBuildingHappiness += pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass);
-#endif
-						}
+						continue;
 					}
 				}
+
+				int iHappiness = pkPolicyInfo->GetBuildingClassHappiness(eBuildingClass);
+				if(iHappiness == 0)
+				{
+					continue;
+				}
+
+#if defined(MOD_BUGFIX_MINOR)
+				iSpecialPolicyBuildingHappiness += iHappiness * aBuildingsHere[iBuildingHere].second;
+#else
+				iSpecialPolicyBuildingHappiness += iHappiness;
+#endif
 			}
 		}
 	}
@@ -12909,7 +13194,19 @@ int CvCity::GetLocalHappiness() const
 			int iBCHappy = pCityStateUA->GetBuildingClassHappiness((BuildingClassTypes)iBC);
 			if (iBCHappy != 0)
 			{
-				iLocalHappiness += iBCHappy * GetNumBuildingClass((BuildingClassTypes)iBC);
+				int iNumClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+				if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+				{
+					iNumClass = GetNumBuildingClassActive((BuildingClassTypes)iBC);
+				}
+				else
+#endif
+				{
+					iNumClass = GetNumBuildingClass((BuildingClassTypes)iBC);
+				}
+
+				iLocalHappiness += iBCHappy * iNumClass;
 			}
 		}
 	}
@@ -12919,6 +13216,9 @@ int CvCity::GetLocalHappiness() const
 	{
 		iLocalHappiness += kPlayer.GetHappinessInWLTKDCities();
 	}
+
+	// Local happiness from faith (counts toward the population cap; unconverted faith only)
+	iLocalHappiness += CalculateLocalHappinessFromFaith(iLocalHappiness);
 
 	int iLocalHappinessCap = getPopulation();
 
@@ -13666,7 +13966,18 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 		iTempMod = 0;
 		for (int iBC = 0; iBC < GC.getNumBuildingClassInfos(); iBC++)
 		{
-			int iCount = GetNumBuildingClass((BuildingClassTypes)iBC);
+			int iCount = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			{
+				iCount = GetNumBuildingClassActive((BuildingClassTypes)iBC);
+			}
+			else
+#endif
+			{
+				iCount = GetNumBuildingClass((BuildingClassTypes)iBC);
+			}
+
 			if (iCount > 0)
 				iTempMod += pCityStateUA->GetBuildingClassYieldModifier((BuildingClassTypes)iBC, eIndex) * iCount;
 		}
@@ -13750,6 +14061,9 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (pCityStateUA && pCityStateUA->HasImprovementYieldModifiers())
 	{
+		// Aggregate all worked improvements into a single modifier so the tooltip shows one
+		// "City Modifier" line instead of one line per improvement.
+		int iImprovementMod = 0;
 		for (int iPlot = 0; iPlot < GetNumWorkablePlots(); iPlot++)
 		{
 			CvPlot* pPlot = GetCityCitizens()->GetCityPlotFromIndex(iPlot);
@@ -13760,11 +14074,13 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 				continue;
 			iTempMod = pCityStateUA->GetImprovementYieldModifier(eImp, eIndex);
 			if (iTempMod != 0)
-			{
-				iModifier += iTempMod;
-				if (toolTipSink)
-					GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_YIELD", iTempMod);
-			}
+				iImprovementMod += iTempMod;
+		}
+		if (iImprovementMod != 0)
+		{
+			iModifier += iImprovementMod;
+			if (toolTipSink)
+				GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_YIELD", iImprovementMod);
 		}
 	}
 #endif
@@ -14592,7 +14908,13 @@ int CvCity::getCrimeFromSpy() const
 {
 	int iNumOtherSpy = getNumForeignSpy();
 
-	if (GetCityEspionage()->m_aiSpyAssignment[getOwner()] != -1)
+	// Custom (x64): m_aiSpyAssignment is sized MAX_MAJOR_CIVS while a player id runs to
+	// MAX_CIV_PLAYERS; a city-state's or barbarian's city (owner past the majors) indexed
+	// it past its end and the FArray assert ended the game in the city-state turn
+	// (CvEspionageClasses.cpp:1452 guards the same hazard). Non-majors own no spy.
+	const PlayerTypes eCrimeOwner = getOwner();
+	if (eCrimeOwner >= 0 && eCrimeOwner < MAX_MAJOR_CIVS &&
+	    GetCityEspionage()->m_aiSpyAssignment[eCrimeOwner] != -1)
 	{
 		iNumOtherSpy -= 1;
 	}
@@ -15355,7 +15677,7 @@ int CvCity::GetBaseYieldRateFromOtherYield(YieldTypes eYield) const
 			// It is disabled to get yields from the yields
 			continue;
 		}
-		for (auto& ite = m_ppiYieldFromOtherYield.begin(); ite != m_ppiYieldFromOtherYield.end(); ite++) {
+		for (auto ite = m_ppiYieldFromOtherYield.begin(); ite != m_ppiYieldFromOtherYield.end(); ite++) {
 			if ((*ite)[YieldFromYieldStruct::IN_YIELD_TYPE] == eInYield && (*ite)[YieldFromYieldStruct::OUT_YIELD_TYPE] == eYield) {
 				const int iInputThreshold = (*ite)[YieldFromYieldStruct::IN_YIELD_VALUE];
 				
@@ -17641,7 +17963,7 @@ CvPlot* CvCity::GetNextBuyablePlot(void)
 	CvPlot* pPickedPlot = NULL;
 	if(iListLength > 0)
 	{
-		int iPickedIndex = GC.getGame().getJonRandNum(iListLength, "GetNextBuyablePlot picker");
+		int iPickedIndex = GC.getGame().randRangeExclusive(0, iListLength, CvSeeder::fromRaw(0x1a5c9e2c).mix(GetID()).mix(iListLength).mix(GC.getGame().getGameTurn()));
 		pPickedPlot = GC.getMap().plotByIndex(aiPlotList[iPickedIndex]);
 	}
 
@@ -18134,6 +18456,9 @@ void CvCity::DoAcquirePlot(int iPlotX, int iPlotY)
 	GET_PLAYER(getOwner()).AddAPlot(pPlot);
 	pPlot->setOwner(getOwner(), GetID(), /*bCheckUnits*/ true, /*bUpdateResources*/ true);
 
+	// A new workable plot of this player, so the cached per-turn yield averages are stale
+	GetCityStrategyAI()->InvalidateYieldAverages();
+
 	DoUpdateCheapestPlotInfluence();
 }
 
@@ -18578,7 +18903,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 	UnitTypes eTrainUnit;
 	UnitAITypes eTrainAIUnit;
 	bool bWasFoodProduction;
-	bool bStart;
+	bool bStart = false;
 	bool bMessage;
 	int iCount;
 	int iProductionNeeded;
@@ -18619,7 +18944,17 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 	if(bFinish && pOrderNode->bSave)
 	{
 		pushOrder(pOrderNode->eOrderType, pOrderNode->iData1, pOrderNode->iData2, true, false, true);
+		pOrderNode = getOrderFromQueue(iNum);	// appending can move the queue's storage
 	}
+
+	if(pOrderNode == NULL)
+	{
+		return;
+	}
+
+	// Remember which order this is: finishing it runs code that can change the queue, so the node
+	// pointer cannot be trusted across the switch below.
+	const OrderData order = *pOrderNode;
 
 #if defined(MOD_ROG_CORE)
 	bool bUpdateStrength = false;
@@ -18630,11 +18965,11 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 	eCreateProject = NO_PROJECT;
 	eSpecialist = NO_SPECIALIST;
 
-	switch(pOrderNode->eOrderType)
+	switch(order.eOrderType)
 	{
 	case ORDER_TRAIN:
-		eTrainUnit = ((UnitTypes)(pOrderNode->iData1));
-		eTrainAIUnit = ((UnitAITypes)(pOrderNode->iData2));
+		eTrainUnit = ((UnitTypes)(order.iData1));
+		eTrainAIUnit = ((UnitAITypes)(order.iData2));
 		CvAssertMsg(eTrainUnit != NO_UNIT, "eTrainUnit is expected to be assigned a valid unit type");
 		CvAssertMsg(eTrainAIUnit != NO_UNITAI, "eTrainAIUnit is expected to be assigned a valid unit AI type");
 
@@ -18707,7 +19042,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 
 	case ORDER_CONSTRUCT:
 	{
-		eConstructBuilding = ((BuildingTypes)(pOrderNode->iData1));
+		eConstructBuilding = ((BuildingTypes)(order.iData1));
 
 		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eConstructBuilding);
 
@@ -18857,7 +19192,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 	}
 
 	case ORDER_CREATE:
-		eCreateProject = ((ProjectTypes)(pOrderNode->iData1));
+		eCreateProject = ((ProjectTypes)(order.iData1));
 
 		GET_TEAM(getTeam()).changeProjectMaking(eCreateProject, -1);
 		kOwner.changeProjectMaking(eCreateProject, -1);
@@ -18914,7 +19249,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 
 		if(bFinish)
 		{
-			eSpecialist = ((SpecialistTypes)(pOrderNode->iData1));
+			eSpecialist = ((SpecialistTypes)(order.iData1));
 
 #if defined(MOD_EVENTS_CITY)
 			if (MOD_EVENTS_CITY) {
@@ -18941,9 +19276,9 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 	case ORDER_MAINTAIN:
 
 #if defined(MOD_ROG_CORE)
-		if ((ProcessTypes)pOrderNode->iData1 != NO_PROCESS)
+		if ((ProcessTypes)order.iData1 != NO_PROCESS)
 		{
-			CvProcessInfo* pkProcessInfo = GC.getProcessInfo((ProcessTypes)pOrderNode->iData1);
+			CvProcessInfo* pkProcessInfo = GC.getProcessInfo((ProcessTypes)order.iData1);
 			if (pkProcessInfo && pkProcessInfo->getDefenseValue() != 0)
 			{
 				bUpdateStrength = true;
@@ -18964,17 +19299,45 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 		m_unitBeingBuiltForOperation.Invalidate();
 	}
 
-	if(pOrderNode == headOrderQueueNode())
+	// Finishing the order runs code (instant yields, AI policy choice, Lua hooks) that can change this
+	// queue. The re-push above appends, and a hook can insert at the front, which shifts every index.
+	// So look the order up by content instead of trusting its old index, and delete only a match:
+	// deleting a stale node would remove another order or underflow the queue, while not deleting this
+	// one would leave it to be completed a second time.
+	pOrderNode = getOrderFromQueue(iNum);
+	if(pOrderNode == NULL
+		|| pOrderNode->eOrderType != order.eOrderType
+		|| pOrderNode->iData1 != order.iData1
+		|| pOrderNode->iData2 != order.iData2
+		|| pOrderNode->bSave != order.bSave)
 	{
-		bStart = true;
-		stopHeadOrder();
-	}
-	else
-	{
-		bStart = false;
+		pOrderNode = NULL;
+		for(int i = 0; i < getOrderQueueLength(); i++)
+		{
+			OrderData* pCandidate = getOrderFromQueue(i);
+			if(pCandidate != NULL
+				&& pCandidate->eOrderType == order.eOrderType
+				&& pCandidate->iData1 == order.iData1
+				&& pCandidate->iData2 == order.iData2
+				&& pCandidate->bSave == order.bSave)
+			{
+				pOrderNode = pCandidate;
+				break;
+			}
+		}
 	}
 
-	m_orderQueue.deleteNode(pOrderNode);
+	CvAssertMsg(pOrderNode != NULL, "The order was removed from the queue while it was being finished");
+	if(pOrderNode != NULL)
+	{
+		if(pOrderNode == headOrderQueueNode())
+		{
+			bStart = true;
+			stopHeadOrder();
+		}
+
+		m_orderQueue.deleteNode(pOrderNode);
+	}
 	pOrderNode = NULL;
 	if(bFinish)
 	{
@@ -21634,6 +21997,9 @@ void CvCity::read(FDataStream& kStream)
 	}
 	kStream >> m_paiNumBuildingClasses;
 
+	// The active class counter is derived state and is rebuilt lazily on first use, once the
+	// whole game state (including team techs/obsolete building counts) is available.
+
 	CvCityManager::OnCityCreated(this);
 }
 
@@ -22734,6 +23100,12 @@ bool CvCity::canRangeStrikeAt(int iX, int iY) const
 	if(NULL == pTargetPlot)
 		return false;
 
+	// A plot without units has no defender, so it cannot be a ranged strike target.
+	// Answer before the line-of-sight and distance tests, which most scanned plots would fail anyway;
+	// canRangedStrikeTarget() below would reach the same answer via getBestDefender(), which walks this list.
+	if(pTargetPlot->headUnitNode() == NULL)
+		return false;
+
 	if(!pTargetPlot->isVisible(getTeam()))
 		return false;
 
@@ -22915,7 +23287,10 @@ int CvCity::rangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncl
 	int iAttackerRoll = 0;
 	if(bIncludeRand)
 	{
-		iAttackerRoll = GC.getGame().getJonRandNum(/*300*/ GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(), "City Ranged Attack Damage");
+		// Seeded from the participants rather than drawn from the shared random stream, so the value
+		// does not depend on how many rolls came before it on this machine (see CvUnit::GetRangeCombatDamage).
+		iAttackerRoll = GC.getGame().randRangeExclusive(0, /*300*/ GC.getRANGE_ATTACK_SAME_STRENGTH_POSSIBLE_EXTRA_DAMAGE(),
+			CvSeeder::fromRaw(0x4b1d2c07).mix(GetID()).mix(pDefender != NULL ? pDefender->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 	}
 	else
 	{
@@ -22959,6 +23334,13 @@ int CvCity::rangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncl
 //	--------------------------------------------------------------------------------
 int CvCity::GetAirStrikeDefenseDamage(const CvUnit* pAttacker, bool bIncludeRand) const
 {
+	// Lua's City:GetAirStrikeDefenseDamage accepts a nil attacker (see lGetAirStrikeDefenseDamage).
+	// Without one there is no attacker strength to compare the city against, so there is no damage to report.
+	if(pAttacker == NULL)
+	{
+		return 0;
+	}
+
 	int iAttackerStrength = pAttacker->GetMaxRangedCombatStrength(NULL, /*pCity*/ NULL, true, false);
 	int iDefenderStrength = getStrengthValue(false);
 
@@ -22970,7 +23352,9 @@ int CvCity::GetAirStrikeDefenseDamage(const CvUnit* pAttacker, bool bIncludeRand
 	int iDefenderRoll = 0;
 	if(bIncludeRand)
 	{
-		iDefenderRoll = /*200*/ GC.getGame().getJonRandNum(GC.getAIR_STRIKE_SAME_STRENGTH_POSSIBLE_EXTRA_DEFENSE_DAMAGE(), "Unit Air Strike Combat Damage");
+		// Seeded from the participants; see the note on the ranged roll above.
+		iDefenderRoll = /*200*/ GC.getGame().randRangeExclusive(0, GC.getAIR_STRIKE_SAME_STRENGTH_POSSIBLE_EXTRA_DEFENSE_DAMAGE(),
+			CvSeeder::fromRaw(0x4b1d2c08).mix(GetID()).mix(pAttacker != NULL ? pAttacker->GetID() : 0).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn()));
 		iDefenderRoll *= iDefenderDamageRatio;
 		iDefenderRoll /= GetMaxHitPoints();
 	}
@@ -23778,6 +24162,77 @@ int CvCity::GetNumBuildingClass(BuildingClassTypes iBuildingClassType) const
 void CvCity::ChangeNumBuildingClass(BuildingClassTypes iBuildingClassType, int iValue)
 {
 	m_paiNumBuildingClasses[iBuildingClassType] += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+/// Like GetNumBuildingClass, but only counts buildings that are not obsolete for the owning team.
+int CvCity::GetNumBuildingClassActive(BuildingClassTypes iBuildingClassType) const
+{
+	if (iBuildingClassType < 0)
+		return 0;
+
+	if (!m_bActiveBuildingClassCountsValid)
+	{
+		const_cast<CvCity*>(this)->RebuildActiveBuildingClassCounts();
+	}
+
+	// Also guards the call out of Lua, which can pass any index
+	if (iBuildingClassType >= (int)m_paiNumActiveBuildingClasses.size())
+		return 0;
+
+	return m_paiNumActiveBuildingClasses[iBuildingClassType];
+}
+
+void CvCity::ChangeNumBuildingClassActive(BuildingClassTypes iBuildingClassType, int iValue)
+{
+	if (iBuildingClassType < 0 || iBuildingClassType >= (int)m_paiNumActiveBuildingClasses.size())
+	{
+		CvAssertMsg(false, "Building class index out of range for the active class counter");
+		return;
+	}
+
+	m_paiNumActiveBuildingClasses[iBuildingClassType] += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+/// Rebuilds the active class counter from the city's buildings. Called lazily on first use
+/// (and thus after a load), because the counter is derived state and is not serialized.
+void CvCity::RebuildActiveBuildingClassCounts()
+{
+	m_paiNumActiveBuildingClasses.assign(GC.getNumBuildingClassInfos(), 0);
+
+	CvCityBuildings* pCityBuildings = GetCityBuildings();
+	for (int i = 0; i < GC.getNumBuildingInfos(); i++)
+	{
+		const BuildingTypes eBuilding = (BuildingTypes)i;
+
+		// Count the real and the free copies separately: CvCity::processBuilding is called once for
+		// each of them, so the incremental counter adds them both. Using GetNumBuilding here would
+		// return max(real, free) and make the counter jump after a load.
+		const int iNumHere = pCityBuildings->GetNumRealBuilding(eBuilding) + pCityBuildings->GetNumFreeBuilding(eBuilding);
+		if (iNumHere <= 0)
+		{
+			continue;
+		}
+		if (GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding))
+		{
+			continue;
+		}
+
+		const CvBuildingEntry* pEntry = GC.getBuildingInfo(eBuilding);
+		if (pEntry == NULL)
+		{
+			continue;
+		}
+
+		const int iClass = pEntry->GetBuildingClassType();
+		if (iClass >= 0 && iClass < (int)m_paiNumActiveBuildingClasses.size())
+		{
+			m_paiNumActiveBuildingClasses[iClass] += iNumHere;
+		}
+	}
+
+	m_bActiveBuildingClassCountsValid = true;
 }
 
 bool CvCity::HasAnyWonder() const
@@ -25128,7 +25583,7 @@ bool CvCity::CanGrowNormally() const
 		return true;
 	}
 
-	for (auto& it = info->GetBuildingsSupportGrowth().begin(); it != info->GetBuildingsSupportGrowth().end(); it++)
+	for (auto it = info->GetBuildingsSupportGrowth().begin(); it != info->GetBuildingsSupportGrowth().end(); it++)
 	{
 		auto eBuilding = *it;
 		if (HasBuilding(eBuilding))
