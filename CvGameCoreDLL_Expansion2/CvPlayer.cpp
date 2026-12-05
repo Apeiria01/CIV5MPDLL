@@ -17,6 +17,7 @@
 #include "CvGameCoreUtils.h"
 #include "CvPlayerAI.h"
 #include "CvPlayer.h"
+#include "CvCityStateUAClasses.h"
 #include "CvGameCoreUtils.h"
 #include "CvInfos.h"
 #include "CvAStar.h"
@@ -69,6 +70,7 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaPlayer.h"
+#include "CvLuaSupport.h"
 
 //------------------------------------------------------------------------------
 // CvPlayer Version History
@@ -188,6 +190,7 @@ CvPlayer::CvPlayer() :
 	, m_iUnhappinessFromUnitsMod("CvPlayer::m_iUnhappinessFromUnitsMod", m_syncArchive)
 	, m_iUnhappinessMod("CvPlayer::m_iUnhappinessMod", m_syncArchive)
 	, m_iCityCountUnhappinessMod("CvPlayer::m_iCityCountUnhappinessMod", m_syncArchive)
+	, m_iCorruptionUnhappinessModifier("CvPlayer::m_iCorruptionUnhappinessModifier", m_syncArchive)
 	, m_iOccupiedPopulationUnhappinessMod("CvPlayer::m_iOccupiedPopulationUnhappinessMod", m_syncArchive)
 	, m_iCapitalUnhappinessMod("CvPlayer::m_iCapitalUnhappinessMod", m_syncArchive)
 	, m_iCityRevoltCounter("CvPlayer::m_iCityRevoltCounter", m_syncArchive)
@@ -202,6 +205,7 @@ CvPlayer::CvPlayer() :
 	, m_iConversionModifier(0)
 #endif
 	, m_iExtraLeagueVotes(0)
+	, m_uiAidPointPermanentVoteMask(0)
 	, m_iSpecialPolicyBuildingHappiness("CvPlayer::m_iSpecialPolicyBuildingHappiness", m_syncArchive)
 	, m_iWoundedUnitDamageMod("CvPlayer::m_iWoundedUnitDamageMod", m_syncArchive)
 	, m_iUnitUpgradeCostMod("CvPlayer::m_iUnitUpgradeCostMod", m_syncArchive)
@@ -215,6 +219,11 @@ CvPlayer::CvPlayer() :
 	, m_iAttackBonusTurns("CvPlayer::m_iAttackBonusTurns", m_syncArchive)
 	, m_iCultureBonusTurns(0)
 	, m_iTourismBonusTurns(0)
+	, m_iSpyPoints(0)
+	, m_iSpyPointsTotal(0)
+	, m_iSpyPointsThresholdModifier(0)
+	, m_iSpyPointsCreated(0)
+	, m_iSpyPointsPerTurn(0)
 	, m_iGoldenAgeProgressMeter("CvPlayer::m_iGoldenAgeProgressMeter", m_syncArchive, true)
 	, m_iGoldenAgeMeterMod("CvPlayer::m_iGoldenAgeMeterMod", m_syncArchive)
 	, m_iGoldenAgeUnitCombatModifier("CvPlayer::m_iGoldenAgeUnitCombatModifier", m_syncArchive)
@@ -253,6 +262,7 @@ CvPlayer::CvPlayer() :
 	, m_iGreatAdmiralsThresholdModifier(0)
 	, m_iAlwaysWeLoveKindDayInGoldenAge()
 	, m_iNoResistance()
+	, m_iTechBoostFromCityWonderBuildings(0)
 	, m_iUpgradeAllTerritory()
 	, m_iNoTechForWonder()
 	, m_iNoTechForProject()
@@ -271,6 +281,12 @@ CvPlayer::CvPlayer() :
 	, m_iDomesticGreatGeneralRateModFromBldgs("CvPlayer::m_iDomesticGreatGeneralRateModFromBldgs", m_syncArchive)
 	, m_iGreatScientistBeakerModifier(0)
 	, m_iGreatScientistBeakerPolicyModifier(0)
+	, m_iInstantTourismBombWhenFirstConquerMajorCapital(0)
+	, m_iNaturalWonderFirstFinderTech(0)
+	, m_iNaturalWonderFirstFinderPolicies(0)
+	, m_iNaturalWonderSubsequentFinderTech(0)
+	, m_iNaturalWonderSubsequentFinderPolicies(0)
+
 	, m_iProductionBeakerMod(0)
 	, m_iGreatPersonExpendGold(0)
 	, m_iMaxGlobalBuildingProductionModifier("CvPlayer::m_iMaxGlobalBuildingProductionModifier", m_syncArchive)
@@ -310,6 +326,10 @@ CvPlayer::CvPlayer() :
 	, m_iUnitFortificationModifier("CvPlayer::m_iUnitFortificationModifier", m_syncArchive)
 	, m_iUnitBaseHealModifier("CvPlayer::m_iUnitBaseHealModifier", m_syncArchive)
 	, m_iWonderProductionModifier("CvPlayer::m_iWonderProductionModifier", m_syncArchive)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	, m_iTotalGoldDonated("CvPlayer::m_iTotalGoldDonated", m_syncArchive)
+
+#endif
 	, m_iSettlerProductionModifier("CvPlayer::m_iSettlerProductionModifier", m_syncArchive)
 	, m_iCapitalSettlerProductionModifier("CvPlayer::m_iCapitalSettlerProductionModifier", m_syncArchive)
 	, m_iUnitProductionMaintenanceMod("CvPlayer::m_iUnitProductionMaintenanceMod", m_syncArchive)
@@ -389,7 +409,31 @@ CvPlayer::CvPlayer() :
 	, m_iGlobalRangedStrikeModifier(0)
 	, m_iResearchTotalCostModifier(0)
 	, m_iResearchTotalCostModifierGoldenAge(0)
+	, m_iImmigrationRegressandModifier(0)
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	, m_iTotalImmigrantsReceived(0)
+	, m_iTotalImmigrantsEmigrated(0)
+#endif
 	, m_iLiberatedInfluence(0)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	, m_iExtraDiplomaticPrestige(0)
+	, m_iCityStateAllyCount(0)
+	, m_iMinorCivAlliesThresholdModifier(0)
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	, m_eOverlord(NO_PLAYER)
+	, m_aScienceTimes100FromVassals()
+	, m_aCultureFromVassals()
+	, m_aFaithFromVassals()
+	, m_aGoldFromVassals()
+	, m_iScienceTimes100ToOverlord(0)
+	, m_iCultureToOverlord(0)
+	, m_iFaithToOverlord(0)
+	, m_iGoldToOverlord(0)
+	, m_iGoldFromVassalDeals(0)
+	, m_iGoldPerTurnFromVassalDeals(0)
+#endif
+	, m_iPrestigeExemptAllyCount(0)
 	, m_iExtraUnitPlayerInstances(0)
 	, m_iConquestCasualtiesModifier(0)
 	, m_iWaterTileDamageGlobal(0)
@@ -461,6 +505,7 @@ CvPlayer::CvPlayer() :
 	, m_aiDomainFreeExperiencePerGreatWorkGlobal()
 	, m_aiDomainFreeExperiencesPerTurnGlobal()
 	, m_aiDomainEnemyCombatModifierGlobal()
+	, m_aiDomainFriendsCombatModifierGlobal()
 	, m_piDomainFreeExperience()
 	, m_piUnitTypePrmoteHealGlobal()
 #endif
@@ -473,6 +518,7 @@ CvPlayer::CvPlayer() :
 	, m_aiImmigrationCounter()
 #endif
 	, m_aiNegateWarmongerTurn()
+	, m_iPlotFoundValuesUpdateTurn(-1)
 	, m_aiPolicyModifiers("CvPlayer::m_aiPolicyModifiers", m_syncArchive)
 
 	, m_aiCoastalCityYieldChange("CvPlayer::m_aiCoastalCityYieldChange", m_syncArchive)
@@ -547,6 +593,7 @@ CvPlayer::CvPlayer() :
 	, m_ownedNaturalWonders()
 	, m_iMaxEffectiveCities(1)
 	, m_iLastSliceMoved(0)
+	, m_iNoProgressCount(0)
 	, m_eEndTurnBlockingType(NO_ENDTURN_BLOCKING_TYPE)
 	, m_iEndTurnBlockingNotificationIndex(0)
 	, m_activeWaitingForEndTurnMessage(false)
@@ -581,6 +628,9 @@ CvPlayer::CvPlayer() :
 	m_pCityConnections = FNEW(CvCityConnections, c_eCiv5GameplayDLL, 0);
 	m_pTreasury = FNEW(CvTreasury, c_eCiv5GameplayDLL, 0);
 	m_pTraits = FNEW(CvPlayerTraits, c_eCiv5GameplayDLL, 0);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_pCityStateUA = FNEW(CvPlayerCityStateUA, c_eCiv5GameplayDLL, 0);
+#endif
 	m_pEspionage = FNEW(CvPlayerEspionage, c_eCiv5GameplayDLL, 0);
 	m_pEspionageAI = FNEW(CvEspionageAI, c_eCiv5GameplayDLL, 0);
 	m_pTrade = FNEW(CvPlayerTrade, c_eCiv5GameplayDLL, 0);
@@ -596,6 +646,14 @@ CvPlayer::CvPlayer() :
 	m_pDiplomacyRequests = NULL;
 	m_iNextOperationID = 0;
 	m_aiPlots.clear();
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	memset(m_abConqueredCityStateUA, 0, sizeof(m_abConqueredCityStateUA));
+	memset(m_abBoughtCityStateAllyUA, 0, sizeof(m_abBoughtCityStateAllyUA));
+	memset(m_abBoughtCityStateFriendUA, 0, sizeof(m_abBoughtCityStateFriendUA));
+#endif
 	m_bfEverConqueredBy.ClearAll();
 	m_aiGreatWorkYieldChange.clear();
 	m_aiSiphonLuxuryCount.clear();
@@ -634,6 +692,9 @@ CvPlayer::~CvPlayer()
 	SAFE_DELETE(m_pDiplomacyRequests);
 	SAFE_DELETE(m_pTreasury);
 	SAFE_DELETE(m_pTraits);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	SAFE_DELETE(m_pCityStateUA);
+#endif
 	SAFE_DELETE(m_pEspionage);
 	SAFE_DELETE(m_pEspionageAI);
 	SAFE_DELETE(m_pTrade);
@@ -729,6 +790,7 @@ void CvPlayer::init(PlayerTypes eID)
 
 		CvAssert(m_pTraits);
 		m_pTraits->InitPlayerTraits();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints());
 		GetBuilderTaskingAI()->UpdateKeepFeatures(this);
 
 		// Special handling for the Polynesian trait's overriding of embarked unit graphics
@@ -760,6 +822,12 @@ void CvPlayer::init(PlayerTypes eID)
 		changeWonderProductionModifier(GetPlayerTraits()->GetWonderProductionModifier());
 		ChangeRouteGoldMaintenanceMod(GetPlayerTraits()->GetImprovementMaintenanceModifier());
 		ChangeExtraUnitPlayerInstances(GetPlayerTraits()->GetExtraUnitPlayerInstances());
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Trait diplomatic prestige is applied here reload-safely (after CvPlayer::Reset zeroes this
+		// counter each (re)start), mirroring ChangeExtraUnitPlayerInstances. Traits no longer do a
+		// symmetric add/remove, which avoided the hot-restart garbage-read bug in CvPlayerTraits::Reset.
+		ChangeExtraDiplomaticPrestige(GetPlayerTraits()->GetDiplomaticPrestige());
+#endif
 		ChangeConquestCasualtiesModifier(GetPlayerTraits()->GetConquestCasualtiesModifier());
 		for(iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 		{
@@ -816,6 +884,11 @@ void CvPlayer::init(PlayerTypes eID)
 //	--------------------------------------------------------------------------------
 void CvPlayer::uninit()
 {
+	// Derived policy cache, rebuilt on first use
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_iLocalHappinessFromFaithPercentCache = 0;
+	m_bAidPointPolicyCacheValid = false;
+
 	m_paiNumResourceUsed.clear();
 	m_paiNumResourceAvailableCache.clear();
 	m_paiNumResourceTotal.clear();
@@ -918,6 +991,9 @@ void CvPlayer::uninit()
 #endif
 
 	m_ppaaiImprovementYieldChange.clear();
+	m_paiImprovementHappinessFromPolicies.clear();
+	m_aiGreatPersonPointsFromPolicies.clear();
+	m_aiYieldPerGlobalPop.clear();
 	m_ppaaiBuildingClassYieldMod.clear();
 
 	m_UnitCycle.Clear();
@@ -971,6 +1047,7 @@ void CvPlayer::uninit()
 	m_iUnhappinessFromUnitsMod = 0;
 	m_iUnhappinessMod = 0;
 	m_iCityCountUnhappinessMod = 0;
+	m_iCorruptionUnhappinessModifier = 0;
 	m_iOccupiedPopulationUnhappinessMod = 0;
 	m_iCapitalUnhappinessMod = 0;
 	m_iCityRevoltCounter = 0;
@@ -994,6 +1071,7 @@ void CvPlayer::uninit()
 	m_iConversionModifier = 0;
 #endif
 	m_iExtraLeagueVotes = 0;
+	m_uiAidPointPermanentVoteMask = 0;
 	m_iSpecialPolicyBuildingHappiness = 0;
 	m_iWoundedUnitDamageMod = 0;
 	m_iUnitUpgradeCostMod = 0;
@@ -1045,6 +1123,7 @@ void CvPlayer::uninit()
 	m_iGreatAdmiralsThresholdModifier = 0;
 	m_iAlwaysWeLoveKindDayInGoldenAge = 0;
 	m_iNoResistance = 0;
+	m_iTechBoostFromCityWonderBuildings = 0;
 	m_iUpgradeAllTerritory = 0;
 	m_iNoTechForWonder = 0;
 	m_iNoTechForProject = 0;
@@ -1069,6 +1148,12 @@ void CvPlayer::uninit()
 	m_iGreatScientistRateModifier = 0;
 	m_iGreatScientistBeakerModifier = 0;
 	m_iGreatScientistBeakerPolicyModifier = 0;
+	m_iInstantTourismBombWhenFirstConquerMajorCapital = 0;
+	m_iNaturalWonderFirstFinderTech = 0;
+	m_iNaturalWonderFirstFinderPolicies = 0;
+	m_iNaturalWonderSubsequentFinderTech = 0;
+	m_iNaturalWonderSubsequentFinderPolicies = 0;
+	m_iLastVeniceBuyFoodTurn = -1;
 	m_iProductionBeakerMod = 0;
 	m_iGreatEngineerRateModifier = 0;
 	m_iGreatPersonExpendGold = 0;
@@ -1107,6 +1192,10 @@ void CvPlayer::uninit()
 	m_iUnitFortificationModifier = 0;
 	m_iUnitBaseHealModifier = 0;
 	m_iWonderProductionModifier = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iTotalGoldDonated = 0;
+	m_paiBornGreatPersonCount.clear();
+#endif
 	m_iSettlerProductionModifier = 0;
 	m_iCapitalSettlerProductionModifier = 0;
 	m_iUnitProductionMaintenanceMod = 0;
@@ -1182,7 +1271,34 @@ void CvPlayer::uninit()
 	m_iGlobalRangedStrikeModifier = 0;
 	m_iResearchTotalCostModifier = 0;
 	m_iResearchTotalCostModifierGoldenAge = 0;
+	m_iImmigrationRegressandModifier = 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	m_iTotalImmigrantsReceived = 0;
+	m_iTotalImmigrantsEmigrated = 0;
+#endif
 	m_iLiberatedInfluence = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iExtraDiplomaticPrestige = 0;
+	m_iCityStateAllyCount = 0;
+	m_iMinorCivAlliesThresholdModifier = 0;
+	m_iCityStateUASpyKillProgress = 0;
+	m_iSpyPoints = 0;
+	m_iSpyPointsTotal = 0;
+	m_iSpyPointsThresholdModifier = 0;
+	m_iSpyPointsCreated = 0;
+	m_iSpyPointsPerTurn = 0;
+	m_iCachedHolyCityCount = -1;
+	m_iCachedPapalRecognitionFollowerCount = -1;
+	m_iCachedCoastalCityCount = -1;
+	m_iCSUAFaithInfluencePurchaseUsed = 0;
+	m_iNumWarPeacesCompleted = 0;
+	m_iNumTimesDeclaredWarOn = 0;
+#endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
+	m_iPrestigeExemptAllyCount = 0;
+	m_vecPermanentAllies.clear();
 	m_iExtraUnitPlayerInstances = 0;
 	m_iConquestCasualtiesModifier = 0;
 	m_iWaterTileDamageGlobal = 0;
@@ -1234,6 +1350,7 @@ void CvPlayer::uninit()
 	m_iStrategicResourceMod = 0;
 	m_iSpecialistCultureChange = 0;
 	m_iGreatPeopleSpawnCounter = 0;
+	m_eNextGreatPersonChoice = NO_UNIT;
 	m_iFreeTechCount = 0;
 	m_iMedianTechPercentage = 50;
 	m_iNumFreePolicies = 0;
@@ -1247,6 +1364,7 @@ void CvPlayer::uninit()
 	m_iFaithPurchaseIndex = 0;
 	m_iMaxEffectiveCities = 1;
 	m_iLastSliceMoved = 0;
+	m_iNoProgressCount = 0;
 
 	m_iDishonestyCounter = 0;
 #ifdef MOD_GLOBAL_WAR_CASUALTIES
@@ -1262,6 +1380,9 @@ void CvPlayer::uninit()
 #endif
 #ifdef MOD_GLOBAL_CORRUPTION
 	m_iCorruptionScoreModifierFromPolicy = 0;
+	m_iGoldenAgeCorruptionScoreReduction = 0;
+	m_iLocalHappinessCorruptionScoreMod = 0;
+	m_iCorruptionScoreGlobalChangeFromBuilding = 0;
 	m_iCorruptionLevelReduceByOneRC = 0;
 	m_iCorruptionPolicyCostModifier = 0;
 #endif
@@ -1275,6 +1396,9 @@ void CvPlayer::uninit()
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
 	m_mAuraPromotionUnits.clear();
 #endif
+
+	m_mCityStateGiftUnitFreePromotions.clear();
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_iNumCropsTotal = 0;
 	m_iNumCropsUsed = 0;
@@ -1295,6 +1419,10 @@ void CvPlayer::uninit()
 	m_bExtendedGame = false;
 	m_bFoundedFirstCity = false;
 	m_iNumCitiesFounded = 0;
+	m_iNumWorldWondersBuilt = 0;
+	m_iNumFollowersConverted = 0;
+	m_iNumCitiesCaptured = 0;
+	m_iNumGreatPeopleBorn = 0;
 	m_bStrike = false;
 	m_bCramped = false;
 	m_bLostCapital = false;
@@ -1337,6 +1465,25 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	// tutorial info
 	m_bEverPoppedGoody = false;
 
+	// Player-level open borders (array is REALLY_MAX_PLAYERS wide; init the whole range)
+	for(int iI = 0; iI < REALLY_MAX_PLAYERS; iI++)
+	{
+		m_abPlayerOpenBorders[iI] = false;
+	}
+	m_bPlayerOBsValid = false;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanent per-city-state conquest record
+	// (array is MAX_CIV_PLAYERS wide; init the whole range)
+	// Venice-style buyout: same shape for the purchased city-states
+	for(int iI = 0; iI < MAX_CIV_PLAYERS; iI++)
+	{
+		m_abConqueredCityStateUA[iI] = false;
+		m_abBoughtCityStateAllyUA[iI] = false;
+		m_abBoughtCityStateFriendUA[iI] = false;
+	}
+#endif
+
 	m_aiCityYieldChange.clear();
 	m_aiCityYieldChange.resize(NUM_YIELD_TYPES, 0);
 
@@ -1347,6 +1494,8 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_aiDomainFreeExperiencesPerTurnGlobal.resize(NUM_DOMAIN_TYPES, 0);
 	m_aiDomainEnemyCombatModifierGlobal.clear();
 	m_aiDomainEnemyCombatModifierGlobal.resize(NUM_DOMAIN_TYPES, 0);
+	m_aiDomainFriendsCombatModifierGlobal.clear();
+	m_aiDomainFriendsCombatModifierGlobal.resize(NUM_DOMAIN_TYPES, 0);
 
 	m_piDomainFreeExperience.clear();
 	m_piUnitTypePrmoteHealGlobal.clear();
@@ -1365,6 +1514,10 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 #endif
 	m_aiNegateWarmongerTurn.clear();
 	m_aiNegateWarmongerTurn.resize(MAX_CIV_PLAYERS, 0);
+
+	// Found-value cache, not serialized: rebuilt on demand each turn
+	m_iPlotFoundValuesUpdateTurn = -1;
+	m_viPlotFoundValues.clear();
 
 	m_ownedNaturalWonders.clear();
 
@@ -1593,6 +1746,9 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 		m_pDangerPlots->Init(eID, false /*bAllocate*/);
 		m_pTreasury->Init(this);
 		m_pTraits->Init(GC.GetGameTraits(), this);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		m_pCityStateUA->Init(this);
+#endif
 		m_pEspionage->Init(this);
 		m_pEspionageAI->Init(this);
 		m_pTrade->Init(this);
@@ -1756,6 +1912,14 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 
 		m_ppaaiImprovementYieldChange.clear();
 		m_ppaaiImprovementYieldChange.resize(GC.getNumImprovementInfos());
+		m_paiImprovementHappinessFromPolicies.clear();
+		m_paiImprovementHappinessFromPolicies.resize(GC.getNumImprovementInfos());
+		m_aiGreatPersonPointsFromPolicies.clear();
+		m_aiGreatPersonPointsFromPolicies.resize(GC.getNumSpecialistInfos(), 0);
+		m_aiYieldPerGlobalPop.clear();
+		m_aiYieldPerGlobalPop.resize(NUM_YIELD_TYPES, 0);
+		m_paiBornGreatPersonCount.clear();
+		m_paiBornGreatPersonCount.resize(GC.getNumGreatPersonInfos(), 0);
 		for(unsigned int i = 0; i < m_ppaaiImprovementYieldChange.size(); ++i)
 		{
 			m_ppaaiImprovementYieldChange.setAt(i, yield);
@@ -2275,12 +2439,43 @@ CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bInitialFoundin
 	if(pCity != NULL)
 	{
 		CvAssertMsg(!(GC.getMap().plot(iX, iY)->isCity()), "No city is expected at this plot when initializing new city");
+
+		// PERF: suppress the per-building empire-wide happiness/religion cascade while
+		// CvCity::init() places its free buildings. Values still accumulate inside
+		// processBuilding(); only the publish (DoUpdateHappiness / UpdateReligion) is
+		// deferred, so batch it once below.
+		pCity->SetUpdatingCorruptionGuard(true);
+		pCity->SetUpdatingReligionGuard(true);
 #if defined(MOD_API_EXTENSIONS)
 		pCity->init(pCity->GetID(), GetID(), iX, iY, bBumpUnits, bInitialFounding, eInitialReligion, szName);
 #else
 		pCity->init(pCity->GetID(), GetID(), iX, iY, bBumpUnits, bInitialFounding);
 #endif
+		pCity->SetUpdatingCorruptionGuard(false);
+		pCity->SetUpdatingReligionGuard(false);
+
+#ifdef MOD_GLOBAL_CORRUPTION
+		// The corruption guard above skipped UpdateCorruption() inside CvCity::init(),
+		// and UpdateReligion() below only refreshes corruption when a corruption belief
+		// exists (b463f8d). A brand-new city would otherwise keep INVALID_CORRUPTION
+		// (no corruption shown) until it converts to a corruption-affecting religion.
+		// Initialize it explicitly now that the guard is off. (Deferred to the end of
+		// acquireCity() when this runs inside the suppression window.)
+		pCity->UpdateCorruption();
+#endif
+
+		// Batch update once after init: UpdateReligion() recomputes empire happiness and
+		// refreshes city religion yields (including this new city). Note: while acquiring
+		// a city this is deferred by the suppression flag and happens once in acquireCity().
+		UpdateReligion();
 		pCity->GetCityStrategyAI()->UpdateFlavorsForNewCity();
+
+		// PERF: a new city can cut a trade path; drop the per-turn path cache
+		CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
+		if (pGameTrade != NULL)
+		{
+			pGameTrade->InvalidateTradePathCache();
+		}
 	}
 
 	return pCity;
@@ -2291,6 +2486,21 @@ CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bInitialFoundin
 CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool bKeepResources, bool bIsMajorCivBuyout, bool bNoKillPunishment)
 {
 	if(pOldCity == NULL) return NULL;
+
+	// RAII window guard: defers empire-wide happiness/religion/corruption publishes
+	// for the whole acquisition. Guaranteed to be released on every exit path
+	// (early returns, nested acquisitions, exceptions), so the suppression counter
+	// can never be left set. Published once below via Exit() + UpdateReligion().
+	CvGame::SuppressHappinessUpdateGuard kSuppressGuard;
+
+	// x64: from here until CityCaptureComplete the plot's city is inconsistent (population 0, then deleted,
+	// then rebuilt). Lua hooks release the game core lock and let UI scripts read it (crash in
+	// CvCity::GetStaticYield), so they are queued and run just before CityCaptureComplete.
+	LuaSupport::DeferredHookScope kDeferHooks;
+
+	DWORD dwStartTotal = GetTickCount();
+	DWORD dwStage = dwStartTotal;
+	std::string strPerfCityName;
 
 	IDInfo* pUnitNode;
 	CvCity* pNewCity;
@@ -2317,6 +2527,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	CvCityReligions tempReligions;
 	bool bIsMinorCivBuyout = (pOldCity->GetPlayer()->isMinorCiv() && bGift && (IsAbleToAnnexCityStates() || GetPlayerTraits()->IsNoAnnexing())); // Austria and Venice UA
 	if(bIsMinorCivBuyout) bNoKillPunishment = true;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bool bRefreshCSUAAfterConquest = false; // Rome trait: set when we conquer a CS original capital
+#endif
+
+	strPerfCityName = pOldCity->getName();
 
 	pCityPlot = pOldCity->plot();
 
@@ -2538,11 +2753,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 
 	if (bConquest)
 	{
-		if (GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() > 0 && pOldCity->IsOriginalMajorCapital())
+		if ((GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() > 0 || GetInstantTourismBombWhenFirstConquerMajorCapital() > 0) && pOldCity->IsOriginalMajorCapital())
 		{
 			if (!pOldCity->isEverOwned(GetID()))
 			{
-				const int iValue = GetCulture()->GetTourismBlastStrength(GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital());
+				const int iValue = GetCulture()->GetTourismBlastStrength(GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() + GetInstantTourismBombWhenFirstConquerMajorCapital());
 				if (iValue > 0)
 				{
 					GetCulture()->AddTourismAllKnownCivs(iValue);
@@ -2851,6 +3066,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	pOldCity->PreKill();
 #endif
 
+		dwStage = GetTickCount();
+
 	{
 		auto_ptr<ICvCity1> pkDllOldCity(new CvDllCity(pOldCity));
 		gDLL->GameplayCityCaptured(pkDllOldCity.get(), GetID());
@@ -2979,6 +3196,24 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	{
 		GET_PLAYER(eOldOwner).SetHasLostCapital(true, m_eID);
 	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanently unlock the ally-tier UA of a city-state
+	// whose ORIGINAL capital we conquer. Only genuine conquest counts - bConquest excludes gifts
+	// and the Austria/Venice buyout. The coordinate check is used instead of bCapital so a
+	// city-state that owns a 2nd city (and has already moved its capital there) still registers
+	// the ORIGINAL capital correctly. The explicit range check keeps the m_abConqueredCityStateUA
+	// index (MAX_CIV_PLAYERS wide) in bounds even if eOldOwner is the barbarian slot.
+	if (bConquest && GetPlayerTraits()->IsGainConqueredCityStateUA()
+		&& eOldOwner >= MAX_MAJOR_CIVS && eOldOwner < MAX_CIV_PLAYERS
+		&& GET_PLAYER(eOldOwner).isMinorCiv()
+		&& pOldCity->getX() == GET_PLAYER(eOldOwner).GetOriginalCapitalX()
+		&& pOldCity->getY() == GET_PLAYER(eOldOwner).GetOriginalCapitalY())
+	{
+		m_abConqueredCityStateUA[eOldOwner] = true;
+		bRefreshCSUAAfterConquest = true;
+	}
+#endif
 
 #if !defined(NO_ACHIEVEMENTS)
 	if(bConquest && !GC.getGame().isGameMultiPlayer() && isHuman())
@@ -3408,6 +3643,10 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	// Do the same for the new owner
 	GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_ENEMY_CITY_CAPTURED);
 
+	// The captured city changes what the remaining plots are worth, for both sides
+	invalidatePlotFoundValues();
+	GET_PLAYER(eOldOwner).invalidatePlotFoundValues();
+
 	bool bDisbanded = false;
 
 	// In OCC games, all captured cities are toast
@@ -3561,6 +3800,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	if (MOD_GLOBAL_CITY_SCALES && pNewCity) pNewCity->UpdateScaleBuildings();
 #endif
 
+	if (pNewCity)
+		pNewCity->UpdatePolicyFreeBuildings();
+
 #ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
 	if (MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY && pNewCity && pNewCity->GetCityReligions()->IsHolyCityAnyReligion()) {
 		GET_PLAYER(eOldOwner).UpdateCachedCapturedHolyCity();
@@ -3578,6 +3820,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem && pNewCity != NULL)
 	{
+		// x64: run the Lua hooks queued since kDeferHooks took effect; the city is whole again here.
+		kDeferHooks.Flush();
 		CvLuaArgsHandle args;
 		args->Push(eOldOwner);
 		args->Push(bCapital);
@@ -3591,6 +3835,72 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		args->Push(pNewCity->GetID());
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
+	}
+
+	// End of the suppression window: single unified publish after all buildings
+	// transferred. UpdateReligion() internally calls DoUpdateHappiness() first,
+	// then refreshes every city's religion/corruption yields.
+	kSuppressGuard.Exit();
+
+#ifdef MOD_GLOBAL_CORRUPTION
+	// Ensure the newly acquired city's corruption level is initialized even when the
+	// capturing player has no corruption-affecting belief. 28816a7's initCity guard
+	// skipped the init-time refresh, and UpdateReligion() below only refreshes
+	// corruption when such a belief exists; otherwise the city stays INVALID_CORRUPTION
+	// until a corruption-affecting event (e.g. conversion to a corruption religion).
+	if (pNewCity != NULL)
+	{
+		pNewCity->UpdateCorruption();
+	}
+#endif
+
+	UpdateReligion();
+
+	// Q2/Q4 fix: UpdateReligion() computes happiness BEFORE the per-city corruption
+	// refresh, and the newly captured city's corruption level + corruption buildings
+	// are only computed during that refresh. Recompute happiness once more so the
+	// captured city's corruption unhappiness and corruption-building effects are
+	// included in the final value instead of lagging until the next recompute.
+	DoUpdateHappiness();
+
+	// The OLD owner's city was torn down while the suppression flag was set, so its
+	// derived happiness/religion/corruption were deferred (counters were updated).
+	// Refresh it once now - vanilla kept it incrementally fresh during the teardown.
+	if (eOldOwner != GetID() && GET_PLAYER(eOldOwner).isAlive())
+	{
+		GET_PLAYER(eOldOwner).UpdateReligion();
+		// Same corruption-ordering fix for the old owner: recompute happiness after
+		// its per-city corruption/religion refresh.
+		GET_PLAYER(eOldOwner).DoUpdateHappiness();
+	}
+
+#ifdef MOD_PERF_CITY_CONNECTIONS
+	// Refresh the capturing player's city connections after the new city is in place.
+	GetCityConnections()->Update();
+#endif
+
+	if (bConquest)
+	{
+		DWORD dwElapsed = GetTickCount() - dwStartTotal;
+		DWORD dwStage1 = dwStage - dwStartTotal;
+		DWORD dwStage2 = dwElapsed - dwStage1;
+		NET_MESSAGE_DEBUG_OSTR_ALWAYS("[PERF] acquireCity total=" << dwElapsed << "ms pre=" << dwStage1 << "ms post=" << dwStage2 << "ms city=" << strPerfCityName.c_str() << " old=" << (int)eOldOwner << "->new=" << (int)GetID());
+	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait: refresh the permanent conquer-UA state immediately so a freshly unlocked
+	// ally-tier effect applies this turn instead of waiting for the next doTurn. acquireCity runs
+	// deterministically on every client, so a plain local call is multiplayer-safe (no broadcast).
+	if (bRefreshCSUAAfterConquest)
+		RefreshCSAllUAEffects();
+#endif
+
+	// SP contest quests: count cities taken by conquest. Retaking a city whose original
+	// owner is us does not count; barbarian cities (if any) do not count either.
+	// City-states are intentionally included.
+	if (bConquest && eOldOwner != NO_PLAYER && eOriginalOwner != GetID() && !GET_PLAYER(eOldOwner).isBarbarian())
+	{
+		ChangeNumCitiesCaptured(1);
 	}
 
 #if defined(MOD_API_EXTENSIONS)
@@ -3877,6 +4187,30 @@ int CvPlayer::getWorkPlotDistance() const
 	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
 #endif
 	
+	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
+	return iDistance;
+}
+
+//	--------------------------------------------------------------------------------
+/// The same distance if the player's or its team's working change moved by iChange.
+/// The clamp has to come after the change, or a bonus already at MAX_CITY_RADIUS makes the
+/// caller believe the range shrinks when it does not.
+int CvPlayer::getWorkPlotDistanceWithChange(int iChange) const
+{
+	int iDistance = GC.getMAXIMUM_WORK_PLOT_DISTANCE();
+
+	if(isMinorCiv())
+		iDistance -= GC.getMAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE();
+
+#if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING)
+	iDistance += GetCityWorkingChange();
+#endif
+#if defined(MOD_TECHS_CITY_WORKING)
+	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
+#endif
+
+	iDistance += iChange;
+
 	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
 	return iDistance;
 }
@@ -4260,6 +4594,36 @@ CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI,
 	if(NULL != pUnit)
 	{
 		pUnit->init(pUnit->GetID(), eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped);
+
+	// Zurich CS UA: count great person births (all sources)
+	SpecialUnitTypes eSpecialUnitGP = (SpecialUnitTypes)GC.getInfoTypeForString("SPECIALUNIT_PEOPLE", true);
+	if (eSpecialUnitGP != -1 && pkUnitDef->GetSpecialUnitType() == eSpecialUnitGP)
+	{
+		// SP contest quests: every great person obtained counts, whatever the source
+		// (production, gold/faith purchase, free unit, city-state gift) and whatever the
+		// class, including unique replacements not listed in GreatPersons. This is the
+		// single entry point every in-game great person passes through; save loads use
+		// CvUnit::read and never reach initUnit.
+		ChangeNumGreatPeopleBorn(1);
+
+		UnitClassTypes eUC = (UnitClassTypes)pkUnitDef->GetUnitClassType();
+		GreatPersonTypes eGP = GetGreatPersonFromUnitClass(eUC);
+		if (eGP != NO_GREATPERSON)
+		{
+			ChangeBornGreatPersonCount(eGP, 1);
+			// Born-yield contribution is dynamic (per-specialist extra yield); re-sync every
+			// city so the newly born great person's yield is reflected immediately.
+			updateExtraSpecialistYield();
+
+	#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Valletta UA: grant yield based on influence when a unit of configured class is born
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			DoUnitBornYield(eUC);
+		}
+	#endif
+		}
+	}
 
 #if !defined(NO_TUTORIALS)
 		// slewis - added for the tutorial
@@ -4917,6 +5281,11 @@ const char* CvPlayer::getName() const
 	const CvString& szPlayerName = CvPreGame::leaderName(GetID());
 	if(szPlayerName.GetLength() == 0)
 	{
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; CvPlayer::init logs the turn start before that.
+		if(CvPreGame::leaderHead(GetID()) == NO_LEADER)
+			return "";
+#endif
 		return getLeaderInfo().GetDescription();
 	}
 
@@ -4999,6 +5368,13 @@ const char* CvPlayer::getCivilizationShortDescription() const
 	}
 	else if(CvPreGame::civilizationShortDescription(GetID()).GetLength() == 0)
 	{
+		// Unused player slots have NO_CIVILIZATION and CvGlobals::getCivilizationInfo()
+		// asserts then returns NULL for them, so never dereference the info here.
+		if(CvPreGame::civilization(GetID()) == NO_CIVILIZATION)
+		{
+			return "";
+		}
+
 		return getCivilizationInfo().getShortDescription();
 	}
 	else
@@ -5152,6 +5528,56 @@ void CvPlayer::doTurn()
 
 	doUpdateCacheOnTurn();
 
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	// World Bank resolution: the treasury pays interest every N turns (10 by default),
+	// plus an extra share for each international trade route the player runs.
+	// City-states and barbarians do not receive interest.
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP && !isMinorCiv() && !isBarbarian())
+	{
+		int iBasisPoints = GC.getGame().GetGameLeagues()->GetWorldBankInterestBasisPoints();
+		if (iBasisPoints != 0)
+		{
+			int iInterval = GC.getGame().GetGameLeagues()->GetWorldBankIntervalTurns();
+			if (iInterval <= 0)
+				iInterval = 10;
+
+			if ((GC.getGame().getGameTurn() % iInterval) == 0)
+			{
+				int iRouteBasisPoints = GC.getGame().GetGameLeagues()->GetWorldBankRouteInterestBasisPoints();
+				if (iRouteBasisPoints != 0)
+				{
+					iBasisPoints += iRouteBasisPoints * GC.getGame().GetGameTrade()->GetNumInternationalTradeRoutes(GetID());
+				}
+
+				if (iBasisPoints > 0)
+				{
+					long long iInterest = (long long)GetTreasury()->GetGold() * iBasisPoints / 10000;
+					if (iInterest > 0)
+					{
+						GetTreasury()->ChangeGold((int)iInterest);
+
+						if (isHuman())
+						{
+							CvString strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_WORLD_BANK_INTEREST", (int)iInterest);
+							CvString strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_WORLD_BANK_INTEREST_S");
+							AddNotification(NOTIFICATION_GENERIC, strMessage, strSummary, -1, -1);
+						}
+					}
+				}
+			}
+		}
+	}
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Jerusalem CS UA: refresh the cached holy-city count once per turn
+	RefreshHolyCityCount();
+	// Vatican CS UA: refresh the cached papal-recognition follower count once per turn
+	RefreshPapalRecognitionFollowerCount();
+	// Gangtok CS UA: faith influence purchases are once per turn (global) - reset the counter
+	m_iCSUAFaithInfluencePurchaseUsed = 0;
+#endif
+
 	AI_doTurnPre();
 
 	if(getCultureBombTimer() > 0)
@@ -5230,6 +5656,37 @@ void CvPlayer::doTurn()
 	{
 		doTurnPostDiplomacy();
 	}
+
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	// Mercantile CS basic effect: treasury interest
+	if (MOD_SP_CITYSTATE_BASIC)
+	{
+		int iInterestRate = GetCSTreasuryInterestRate();
+		if (iInterestRate > 0)
+		{
+			int iGoldBalance = GetTreasury()->GetGold();
+			if (iGoldBalance > 0)
+			{
+				int iInterest = (iGoldBalance * iInterestRate) / 100;
+				// Interest cap = (era + 1) x 100 x game speed modifier
+				int iMaxInterest = (GetCurrentEra() + 1) * GC.getCS_TREASURY_INTEREST_CAP_MULTIPLIER();
+				iMaxInterest = iMaxInterest * GC.getGame().getGameSpeedInfo().getTrainPercent() / 100;
+				if (iInterest > iMaxInterest)
+					iInterest = iMaxInterest;
+				if (iInterest > 0)
+					GetTreasury()->ChangeGold(iInterest);
+			}
+		}
+	}
+#endif
+
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	// International immigration: driven in C++ sync simulation (was Lua PlayerDoTurn handler)
+	if (MOD_INTERNATIONAL_IMMIGRATION_FOR_SP && isHuman())
+	{
+		DoInternationalImmigration();
+	}
+#endif
 
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
@@ -5342,6 +5799,26 @@ void CvPlayer::doTurnPostDiplomacy()
 	// Gold
 	GetTreasury()->DoGold();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11): per-turn gold transfer from aiding majors to city-states.
+	// Deliberately NOT routed through DoGoldGiftFromMajor so the gold is not counted as a donation
+	// and the influence gain is not affected by donation modifiers.
+	// The eligibility test lives in IsAidingCityState(), shared with GetEconomicAidExpensePerTurn(),
+	// so the gold withdrawn here and the amount reported to the UI can never drift apart.
+	int iAidGold = GC.getGame().GetEconomicAidWorldEra();
+	if (iAidGold > 0)
+	{
+		for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+		{
+			if (IsAidingCityState((PlayerTypes)iMinor))
+			{
+				GetTreasury()->ChangeGold(-iAidGold);
+				GET_PLAYER((PlayerTypes)iMinor).GetTreasury()->ChangeGold(iAidGold);
+			}
+		}
+	}
+#endif
+
 	// Culture
 
 	// Prevent exploits in turn timed MP games - no accumulation of culture if player hasn't picked yet
@@ -5425,6 +5902,9 @@ void CvPlayer::doTurnPostDiplomacy()
 	doResearch();
 
 	GetEspionage()->DoTurn();
+
+	// Spy points from buildings/policies/beliefs/traits (Great General style)
+	ChangeSpyPoints(GetSpyPointsPerTurn());
 
 	// Faith
 	CvGameReligions* pGameReligions = kGame.GetGameReligions();
@@ -5873,7 +6353,26 @@ void CvPlayer::UpdateNotifications()
 //	--------------------------------------------------------------------------------
 void CvPlayer::UpdateReligion()
 {
+	// Deferred while acquiring a city (acquireCity() publishes once at the end).
+	if (GC.getGame().IsSuppressingHappinessUpdate()) return;
+
 	DoUpdateHappiness();
+
+#ifdef MOD_GLOBAL_CORRUPTION
+	// Guard against recursion: CvCity::UpdateReligion() calls us back at its end
+	if (m_bUpdatingReligion)
+		return;
+	m_bUpdatingReligion = true;
+
+	// Update each city's religion yields after belief changes (e.g., corruption score)
+	int iLoop = 0;
+	for(CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		pCity->UpdateReligion(pCity->GetCityReligions()->GetReligiousMajority());
+	}
+
+	m_bUpdatingReligion = false;
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -6949,6 +7448,9 @@ void CvPlayer::disband(CvCity* pCity)
 			}
 		}
 	}
+
+	// The city is gone: what the surrounding plots are worth has changed
+	invalidatePlotFoundValues();
 }
 
 //	--------------------------------------------------------------------------------
@@ -7572,6 +8074,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 #else
 		pUnit->changeExperience(kGoodyInfo.getExperience());
 #endif
+		pUnit->testPromotionReady();
 	}
 
 	// Unit Heal
@@ -7624,7 +8127,14 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 								// Must be within 10 plots of our Capital
 								if(iResourceDistance <= 10)
 								{
-									iResourceCost = GC.getTechInfo(eRevealTech)->GetResearchCost();
+									// A resource with no reveal tech cannot be priced; the getter would return NULL
+									CvTechEntry* pkRevealTech = GC.getTechInfo(eRevealTech);
+									if(pkRevealTech == NULL)
+									{
+										continue;
+									}
+
+									iResourceCost = pkRevealTech->GetResearchCost();
 
 									// Find the one with the cheapest Tech (or pick one if we haven't identified one yet)
 									if(iBestResourceCost == -1 || iResourceCost < iBestResourceCost)
@@ -7852,7 +8362,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 									if(pLoopPlot->getNumFriendlyUnitsOfType(pUnit) < GC.getPLOT_UNIT_LIMIT())
 #endif
 									{
-										if(pNewUnit->canEnterTerritory(pLoopPlot->getTeam()) && !pNewUnit->isEnemy(pLoopPlot->getTeam(), pLoopPlot))
+										if(pNewUnit->canEnterTerritory(pLoopPlot->getTeam(), false /*bIgnoreRightOfPassage*/, false /*bIsCity*/, false /*bIsDeclareWarMove*/, pLoopPlot->getOwner()) && !pNewUnit->isEnemy(pLoopPlot->getTeam(), pLoopPlot))
 										{
 											if((pNewUnit->getDomainType() != DOMAIN_AIR) || pLoopPlot->isFriendlyCity(*pNewUnit, true))
 											{
@@ -8075,10 +8585,37 @@ void CvPlayer::doGoody(CvPlot* pPlot, CvUnit* pUnit)
 			// Any valid Goodies?
 			if(avValidGoodies.size() > 0)
 			{
-				if (pUnit && pUnit->isHasPromotion((PromotionTypes)GC.getPROMOTION_GOODY_HUT_PICKER()) && GC.getGame().getActivePlayer() == GetID())
+				bool bOwnerWillChoose = (GC.getGame().getActivePlayer() == GetID());
+				GoodyTypes eFallback = NO_GOODY;
+#if defined(MOD_BUGFIX_GOODY_HUT_CHOICE_MP)
+				// getActivePlayer() is each client's own local player in network MP, so it differs between
+				// clients; branching on it made the owner's client open the choice popup while the other
+				// clients rolled a random reward, diverging state. Use isHuman() (synchronised session
+				// state) for the branch and keep getActivePlayer() only as a local guard for the popup.
+				if (MOD_BUGFIX_GOODY_HUT_CHOICE_MP && GC.getGame().isNetworkMultiPlayer())
 				{
+					bOwnerWillChoose = isHuman();
+				}
+#endif
+				if (pUnit && pUnit->isHasPromotion((PromotionTypes)GC.getPROMOTION_GOODY_HUT_PICKER()) && bOwnerWillChoose)
+				{
+#if defined(MOD_BUGFIX_GOODY_HUT_CHOICE_MP)
+					// Network MP: every client burns the same roll here so they all compute the same
+					// fallback reward. It is only used if the owner never confirms (popup timeout or
+					// disconnect), in which case the owner's client broadcasts it through
+					// Network.SendGoodyChoice. The roll is synchronous and avValidGoodies is identical on
+					// every client, so the value is never sent on its own - it rides along as popup Data3.
+					if (MOD_BUGFIX_GOODY_HUT_CHOICE_MP && GC.getGame().isNetworkMultiPlayer())
 					{
-						CvPopupInfo kPopupInfo(BUTTONPOPUP_CHOOSE_GOODY_HUT_REWARD, GetID(), pUnit->GetID());
+						int iRand = GC.getGame().getJonRandNum(avValidGoodies.size(), "Picking a Goody result");
+						eFallback = (GoodyTypes) avValidGoodies[iRand];
+					}
+#endif
+					// Only the owner's client has the UI to show the popup; every other client waits for
+					// the choice to arrive via Network.SendGoodyChoice -> ResponseGoodyChoice.
+					if (GC.getGame().getActivePlayer() == GetID())
+					{
+						CvPopupInfo kPopupInfo(BUTTONPOPUP_CHOOSE_GOODY_HUT_REWARD, GetID(), pUnit->GetID(), (int)eFallback);
 						GC.GetEngineUserInterface()->AddPopup(kPopupInfo);
 						// We are adding a popup that the player must make a choice in, make sure they are not in the end-turn phase.
 						CancelActivePlayerEndTurn();
@@ -8230,6 +8767,14 @@ void CvPlayer::found(int iX, int iY)
 
 	SetTurnsSinceSettledLastCity(0);
 
+	// Trait: automatically set new city religion to founded religion
+	if (GetPlayerTraits()->IsNewCityAutomaticReligion())
+	{
+		ReligionTypes eOurReligion = GC.getGame().GetGameReligions()->GetFounderBenefitsReligion(GetID());
+		if (eOurReligion != NO_RELIGION)
+			eReligion = eOurReligion;
+	}
+
 	CvCity* pCity = initCity(iX, iY, true, true, eReligion);
 	CvAssertMsg(pCity != NULL, "City is not assigned a valid value");
 	if(pCity == NULL)
@@ -8338,6 +8883,9 @@ void CvPlayer::found(int iX, int iY)
 		GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_CITY_FOUNDED);
 	}
 
+	// A new city changes what the surrounding plots are worth
+	invalidatePlotFoundValues();
+
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
 	{
@@ -8398,6 +8946,9 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 				|| const_cast<CvPlayer*>(this)->GetCanTrainUnitsFromCapturedOriginalCapitals().count(eUnit) > 0
 				|| const_cast<CvPlayer*>(this)->GetUUFromDualEmpire().count(eUnit) > 0
 				|| const_cast<CvPlayer*>(this)->GetUUFromExtra().count(eUnit) > 0
+					#if defined(MOD_GLOBAL_SUZERAIN)
+						|| const_cast<CvPlayer*>(this)->GetUUFromVassals().count(eUnit) > 0
+					#endif
 				|| this->CanAllUc();
 			if (!bCivFilter) return false;
 
@@ -8737,6 +9288,9 @@ bool CvPlayer::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestV
 		if (const_cast<CvPlayer*>(this)->GetCanConstructBuildingsFromCapturedOriginalCapitals().count(eBuilding) == 0
 			&& const_cast<CvPlayer*>(this)->GetUBFromDualEmpire().count(eBuilding) == 0
 			&& const_cast<CvPlayer*>(this)->GetUBFromExtra().count(eBuilding) == 0
+					#if defined(MOD_GLOBAL_SUZERAIN)
+						&& const_cast<CvPlayer*>(this)->GetUBFromVassals().count(eBuilding) == 0
+					#endif
 			&& !this->CanAllUc())
 			return false;
 	}
@@ -8766,7 +9320,7 @@ bool CvPlayer::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestV
 		}
 	}
 
-	if(CanNoTechForWonder() && pBuildingInfo.GetBuildingClassInfo().getMaxGlobalInstances() == 1)
+	if(CanNoTechForWonder() && ::isWorldWonderClass(pBuildingInfo.GetBuildingClassInfo()))
 	{
 		// skip Tech
 	}
@@ -9670,6 +10224,24 @@ int CvPlayer::getProductionModifier(UnitTypes eUnit, CvString* toolTipSink) cons
 			iTempMod = getMilitaryProductionModifier();
 			iMultiplier += iTempMod;
 			GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_MILITARY_PLAYER", iTempMod);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			// Mbanza Kongo CS UA: each owned city adds UnitProductionModifierPerCity% to military unit
+			// production, applied nation-wide (this player-level function is reached by every city's
+			// production path). Plain percent per city: no basis-point scaling here, because the consumer
+			// is getProductionModifier, not GetCSUAYieldPercentModifier.
+			if (MOD_SP_UNIQUE_CITYSTATE)
+			{
+				CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+				int iPerCity = (pCSUA != NULL) ? pCSUA->GetUnitProductionModifierPerCity() : 0;
+				if (iPerCity != 0)
+				{
+					iTempMod = iPerCity * getNumCities();
+					iMultiplier += iTempMod;
+					GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_CITYSTATE_UA", iTempMod);
+				}
+			}
+#endif
 		}
 
 		// Settler bonus
@@ -10057,23 +10629,28 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		if (eDomain != NO_DOMAIN)
 		{
 			int iNewValue = 0;
-			iNewValue = pBuildingInfo->GetDomainFreeExperiencePerGreatWorkGlobal(iDomains);
-			if (iNewValue > 0)
+			iNewValue = pBuildingInfo->GetDomainFreeExperiencePerGreatWorkGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
 			{
 				ChangeDomainFreeExperiencePerGreatWorkGlobal(eDomain, iNewValue);
 			}
-			iNewValue = pBuildingInfo->GetDomainFreeExperiencesPerTurnGlobal(iDomains);
-			if (iNewValue > 0)
+			iNewValue = pBuildingInfo->GetDomainFreeExperiencesPerTurnGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
 			{
 				ChangeDomainFreeExperiencesPerTurnGlobal(eDomain, iNewValue);
 			}
-			iNewValue = pBuildingInfo->GetDomainEnemyCombatModifierGlobal(iDomains);
+			iNewValue = pBuildingInfo->GetDomainEnemyCombatModifierGlobal(iDomains) * iChange;
 			if (iNewValue != 0)
 			{
 				ChangeDomainEnemyCombatModifierGlobal(eDomain, iNewValue);
 			}
-			iNewValue = pBuildingInfo->GetDomainFreeExperienceGlobal(iDomains);
-			if (iNewValue > 0)
+			iNewValue = pBuildingInfo->GetDomainFriendsCombatModifierGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
+			{
+				ChangeDomainFriendsCombatModifierGlobal(eDomain, iNewValue);
+			}
+			iNewValue = pBuildingInfo->GetDomainFreeExperienceGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
 			{
 				ChangeDomainFreeExperience(eDomain, iNewValue);
 			}
@@ -10087,7 +10664,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		int iNewHeal = it.second;
 		if (eLoopUnit != NO_UNIT && iNewHeal > 0)
 		{
-			ChangeUnitTypePrmoteHealGlobal(eLoopUnit, iNewHeal);
+			ChangeUnitTypePrmoteHealGlobal(eLoopUnit, iNewHeal * iChange);
 		}
 	}
 #endif
@@ -10097,7 +10674,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		int iExtraMax = it.second;
 		if (eUnitClass != NO_UNITCLASS && iExtraMax != 0)
 		{
-			ChangeEraUnitClassMaxInstances(eUnitClass, iExtraMax);
+			ChangeEraUnitClassMaxInstances(eUnitClass, iExtraMax * iChange);
 		}
 	}
 
@@ -10107,6 +10684,18 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 	ChangeGlobalRangedStrikeModifier(pBuildingInfo->GetGlobalRangedStrikeModifier()* iChange);
 	ChangeResearchTotalCostModifier(pBuildingInfo->GetResearchTotalCostModifier()* iChange);
 	ChangeResearchTotalCostModifierGoldenAge(pBuildingInfo->GetResearchTotalCostModifierGoldenAge()* iChange);
+	ChangeImmigrationRegressandModifier(pBuildingInfo->GetImmigrationRegressandModifier() * iChange);
+#ifdef MOD_GLOBAL_CORRUPTION
+	ChangeCorruptionScoreGlobalChangeFromBuilding(pBuildingInfo->GetCorruptionScoreGlobalChange() * iChange);
+	if (pBuildingInfo->GetCorruptionScoreGlobalChange() * iChange != 0)
+	{
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			pLoopCity->UpdateCorruption();
+		}
+	}
+#endif
 	ChangeLiberatedInfluence(pBuildingInfo->GetLiberatedInfluence()* iChange);
 	ChangeExtraUnitPlayerInstances(pBuildingInfo->GetExtraUnitPlayerInstances()* iChange);
 	ChangeWaterTileDamageGlobal(pBuildingInfo->GetWaterTileDamageGlobal()* iChange);
@@ -10134,6 +10723,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 	{
 		ChangeNumArmeeTotalTimes100(pBuildingInfo->GetNumArmee() * GetTroopsRateTimes100() * iChange);
 	}
+
 #endif
 
 	BuildingClassTypes eFreeBuildingClass = (BuildingClassTypes)pBuildingInfo->GetFreeBuildingClass();
@@ -10191,6 +10781,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 	// City Count Unhappiness Mod
 	ChangeCityCountUnhappinessMod(pBuildingInfo->GetCityCountUnhappinessMod() * iChange);
+	ChangeCorruptionUnhappinessModifier(pBuildingInfo->GetCorruptionUnhappinessModifier() * iChange);
 
 	// Hurries
 	for(iI = 0; iI < GC.getNumHurryInfos(); iI++)
@@ -10334,10 +10925,39 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 	ChangeGlobalGrowthFoodNeededModifier(pBuildingInfo->GetGlobalGrowthFoodNeededModifier() * iChange);
 
+	// Fast path: this loop is O(cities x building classes x yields) and a pure
+	// no-op for buildings that grant no building-class yield effects. Most
+	// buildings have none, so pre-scan and skip the whole city loop (big win
+	// when tearing down / adding many buildings for a large empire).
+	bool bHasClassYieldEffects = false;
+	for (iI = 0; iI < GC.getNumBuildingClassInfos() && !bHasClassYieldEffects; iI++)
+	{
+		for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+		{
+			if (pBuildingInfo->GetBuildingClassYieldChange(iI, iJ) > 0 ||
+				pBuildingInfo->GetBuildingClassYieldModifier(iI, iJ) != 0)
+			{
+				bHasClassYieldEffects = true;
+				break;
+			}
+		}
+	}
+	if (!bHasClassYieldEffects)
+	{
+		for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+		{
+			if (pBuildingInfo->GetYieldChangeWorldWonderGlobal((YieldTypes)iJ) != 0)
+			{
+				bHasClassYieldEffects = true;
+				break;
+			}
+		}
+	}
+
 	// Loop through Cities
 	int iLoop = 0;
 	int iBuildingCount = 0;
-	for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	for (CvCity* pLoopCity = firstCity(&iLoop); bHasClassYieldEffects && pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 	{
 		// Building modifiers
 		BuildingClassTypes eBuildingClass;
@@ -10516,16 +11136,27 @@ int CvPlayer::GetWorldWonderYieldChange(int iYield)
 /// Can we eBuild on pPlot?
 bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, bool bTestVisible, bool bTestGold, bool bTestPlotOwner) const
 {
-	if(!(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
+	if(pPlot && !(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
 	{
 		return false;
 	}
 
-	if(GC.getBuildInfo(eBuild)->getTechPrereq() != NO_TECH)
+	CvBuildInfo* pkCanBuildInfo = GC.getBuildInfo(eBuild);
+	if (pkCanBuildInfo == NULL)
 	{
-		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechPrereq())))
+		// A mod can delete a Builds row, which leaves an id hole in the table: the AI still iterates
+		// every id up to GetNumBuildInfos(), so a missing entry must be rejected, never dereferenced.
+		return false;
+	}
+	if(pkCanBuildInfo->getTechPrereq() != NO_TECH)
+	{
+		const TechTypes ePrereqTech = (TechTypes) pkCanBuildInfo->getTechPrereq();
+
+		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech(ePrereqTech)))
 		{
-			if((!bTestEra && !bTestVisible) || ((GetCurrentEra() + 1) < GC.getTechInfo((TechTypes) GC.getBuildInfo(eBuild)->getTechPrereq())->GetEra()))
+			// The getter returns NULL for a tech id this build has no entry for
+			CvTechEntry* pkPrereqTech = GC.getTechInfo(ePrereqTech);
+			if((!bTestEra && !bTestVisible) || (pkPrereqTech != NULL && (GetCurrentEra() + 1) < pkPrereqTech->GetEra()))
 			{
 				return false;
 			}
@@ -10534,9 +11165,9 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 
 
 #if defined(MOD_ROG_CORE)
-	if (MOD_ROG_CORE && GC.getBuildInfo(eBuild)->getTechObsolete() != NO_TECH)
+	if (MOD_ROG_CORE && pkCanBuildInfo->getTechObsolete() != NO_TECH)
 	{
-		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechObsolete())))
+		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)pkCanBuildInfo->getTechObsolete())))
 		{
 			return false;
 		}
@@ -10544,7 +11175,7 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 #endif
 
 	// Is this an improvement that is only useable by a specific civ?
-	ImprovementTypes eImprovement = (ImprovementTypes)GC.getBuildInfo(eBuild)->getImprovement();
+	ImprovementTypes eImprovement = (ImprovementTypes)pkCanBuildInfo->getImprovement();
 	if(eImprovement != NO_IMPROVEMENT)
 	{
 		CvImprovementEntry* pkEntry = GC.getImprovementInfo(eImprovement);
@@ -10556,13 +11187,16 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 				if (const_cast<CvPlayer*>(this)->GetCanBuildImprovementsFromCapturedOriginalCapitals().count(eImprovement) == 0
 					&& const_cast<CvPlayer*>(this)->GetUIFromDualEmpire().count(eImprovement) == 0
 					&& const_cast<CvPlayer*>(this)->GetUIFromExtra().count(eImprovement) == 0
+						#if defined(MOD_GLOBAL_SUZERAIN)
+							&& const_cast<CvPlayer*>(this)->GetUIFromVassals().count(eImprovement) == 0
+						#endif
 					&& !CanAllUc())
 					return false;
 			}
 		}
 	}
 
-	if(!bTestVisible)
+	if(pPlot && !bTestVisible)
 	{
 		if(IsBuildBlockedByFeature(eBuild, pPlot->getFeatureType()))
 		{
@@ -10921,7 +11555,8 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech)
 {
 	int iModifier = 100;
 
-	if(NO_TECH == eTech)
+	// The getter returns NULL for an id this build has no entry for, and the loop below dereferences it
+	if(NO_TECH == eTech || GC.getTechInfo(eTech) == NULL)
 	{
 		return iModifier;
 	}
@@ -11023,6 +11658,88 @@ int CvPlayer::calculateGoldRateTimes100() const
 	iRate = GetTreasury()->CalculateBaseNetGoldTimes100();
 
 	return iRate;
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): true when this player currently pays aid to eMinor.
+// Single source of truth for the eligibility test, shared by the turn-start transfer in
+// doTurnPostDiplomacy() and by GetEconomicAidExpensePerTurn(), so the gold actually
+// withdrawn and the amount reported to the UI cannot drift apart.
+bool CvPlayer::IsAidingCityState(PlayerTypes eMinor) const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Guard the index before GET_PLAYER(): this is a public helper, and an out-of-range
+	// PlayerTypes would index m_apPlayers out of bounds in release builds.
+	if (eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+	{
+		return false;
+	}
+
+	if (isMinorCiv() || isBarbarian())
+	{
+		return false;
+	}
+
+	// Runtime check: covers pre-existing aid relations carried over from older save games
+	// when the SP_UNIQUE_CITYSTATE option is disabled.
+	if (!GC.getGame().IsEconomicAidActive())
+	{
+		return false;
+	}
+
+	CvPlayer& kMinor = GET_PLAYER(eMinor);
+	if (!kMinor.isAlive() || !kMinor.isMinorCiv())
+	{
+		return false;
+	}
+
+	return kMinor.GetMinorCivAI()->IsEconomicAidFromMajor(GetID());
+#else
+	return false;
+#endif
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): the per-turn gold this player pays to the city-states
+// it aids. Deliberately kept out of calculateGoldRateTimes100(): DoGold() settles the
+// treasury from that function, so folding the expense in would also shift deficit
+// science, vassal taxation and every AI heuristic built on the gold rate. Callers that
+// need the player's real disposable income subtract this explicitly.
+// Returns the expense as a positive number, or 0 when nothing is paid.
+int CvPlayer::GetEconomicAidExpensePerTurn() const
+{
+	int iAidGold = GC.getGame().GetEconomicAidWorldEra();
+	if (iAidGold <= 0)
+	{
+		return 0;
+	}
+
+	int iAidCount = 0;
+	for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+	{
+		if (IsAidingCityState((PlayerTypes)iMinor))
+		{
+			iAidCount++;
+		}
+	}
+
+	return iAidGold * iAidCount;
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): the gold per turn this player can actually commit to a deal.
+// Aid is withdrawn from the treasury at turn start and is deliberately not part of
+// calculateGoldRate(), so the deal code has to net it out itself. Kept in one place so the AI's
+// offers (CvDealAI) and the engine's validity check (CvDeal::IsPossibleToTradeItem) agree on how
+// much GPT is available.
+// Floored at 0: a player whose aid expense exceeds their gold rate has nothing to trade. The Lua
+// side floors the same way, and CvDeal::ChangeGoldPerTurnTrade rejects anything above this value,
+// so an unfloored negative would make the trade screen display 0 while the deal silently kept the
+// amount it already held.
+int CvPlayer::GetTradableGoldRate() const
+{
+	const int iTradable = calculateGoldRate() - GetEconomicAidExpensePerTurn();
+	return std::max(0, iTradable);
 }
 
 //	--------------------------------------------------------------------------------
@@ -11375,10 +12092,10 @@ void CvPlayer::changeTotalPopulation(int iChange)
 
 
 //	--------------------------------------------------------------------------------
-long CvPlayer::getRealPopulation() const
+long long CvPlayer::getRealPopulation() const
 {
 	const CvCity* pLoopCity;
-	__int64 iTotalPopulation = 0;
+	long long iTotalPopulation = 0;
 	int iLoop = 0;
 
 	for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
@@ -11386,12 +12103,7 @@ long CvPlayer::getRealPopulation() const
 		iTotalPopulation += pLoopCity->getRealPopulation();
 	}
 
-	if(iTotalPopulation > INT_MAX)
-	{
-		iTotalPopulation = INT_MAX;
-	}
-
-	return ((long)(iTotalPopulation));
+	return iTotalPopulation;
 }
 
 //	--------------------------------------------------------------------------------
@@ -11501,6 +12213,10 @@ int CvPlayer::GetTotalJONSCulturePerTurn() const
 		iCulturePerTurn += ((iCulturePerTurn * GC.getGOLDEN_AGE_CULTURE_MODIFIER()) / 100);
 	}
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iCulturePerTurn += GetCultureFromVassals();
+	iCulturePerTurn -= GetCultureToOverlord();
+#endif
 	return iCulturePerTurn;
 }
 
@@ -11991,6 +12707,8 @@ void CvPlayer::DoCombatStrengthChangeFromKill(CvUnit* pAttackingUnit, CvUnit* pD
 		if (pInfo.GetRangedCombatStrengthChangeAfterKilling() != 0) {
 			pAttackingUnit->ChangeRangedCombatStrengthChangeFromKilledUnits(pInfo.GetRangedCombatStrengthChangeAfterKilling());
 		}
+		// Increment total kills for per-kill stacking bonuses
+		pAttackingUnit->ChangeTotalKills(1);
 	}
 }
 
@@ -12477,6 +13195,10 @@ int CvPlayer::GetTotalFaithPerTurn() const
 	// Faith per turn from Religion (Founder beliefs)
 	iFaithPerTurn += GetFaithPerTurnFromReligion();
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iFaithPerTurn += GetFaithFromVassals();
+	iFaithPerTurn -= GetFaithToOverlord();
+#endif
 	const_cast<CvPlayer*>(this)->SetCachedTotalFaithPerTurn(iFaithPerTurn);
 	return iFaithPerTurn;
 }
@@ -12662,6 +13384,9 @@ void CvPlayer::DoUpdateHappiness()
 {
 	if (isObserver() || isBarbarian()) return;
 
+	// Deferred while acquiring a city (acquireCity() publishes once at the end).
+	if (GC.getGame().IsSuppressingHappinessUpdate()) return;
+
 	DoUpdateTotalHappiness();
 	DoUpdateTotalUnhappiness();
 
@@ -12718,6 +13443,9 @@ void CvPlayer::DoUpdateTotalHappiness()
 
 	// Increase from policies
 	m_iHappiness += GetHappinessFromPolicies();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iHappiness += GetGoldDonationHappiness();
+#endif
 
 	// Increase from num cities (player based, for buildings and such)
 	m_iHappiness += getNumCities() * m_iHappinessPerCity;
@@ -13100,7 +13828,7 @@ void CvPlayer::DoResetCityRevoltCounter()
 		CvNotifications* pNotifications = GetNotifications();
 		if(pNotifications && isHuman())
 		{
-			Localization::String strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription());
+			Localization::String strMessage(GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription()).c_str());
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT_SUMMARY");
 			pNotifications->Add(NOTIFICATION_CITY_REVOLT_POSSIBLE, strMessage.toUTF8(), strSummary.toUTF8(), pMostUnhappyCity->getX(), pMostUnhappyCity->getY(), -1);
 		}
@@ -13420,11 +14148,9 @@ void CvPlayer::ChangeExtraHappinessPerXPolicies(int iChange)
 
 //	--------------------------------------------------------------------------------
 /// Total amount of Happiness gained from Resources
-int CvPlayer::GetHappinessFromResources() const
+int CvPlayer::GetLuxuryHappinessBaseTotal() const
 {
 	int iTotalHappiness = 0;
-
-	int iBaseHappiness;
 
 	// Check all connected Resources
 	ResourceTypes eResource;
@@ -13432,7 +14158,7 @@ int CvPlayer::GetHappinessFromResources() const
 	{
 		eResource = (ResourceTypes) iResourceLoop;
 
-		iBaseHappiness = GetHappinessFromLuxury(eResource);
+		int iBaseHappiness = GetHappinessFromLuxury(eResource);
 		if(iBaseHappiness)
 		{
 			// Resource bonus from Minors, and this is a Luxury we're getting from one (Policies, etc.)
@@ -13447,10 +14173,46 @@ int CvPlayer::GetHappinessFromResources() const
 		}
 	}
 
+	return iTotalHappiness;
+}
+
+int CvPlayer::GetHappinessFromResources() const
+{
+	int iTotalHappiness = GetLuxuryHappinessBaseTotal();
+
+	// Luxury happiness percentage modifier (Mercantile CS allies + City-State UA effects)
+	int iLuxMod = GetTotalLuxuryHappinessModifier();
+	if (iLuxMod > 0)
+		iTotalHappiness = (iTotalHappiness * (100 + iLuxMod)) / 100;
+
 	// Happiness bonus for multiple Resource types
 	iTotalHappiness += GetHappinessFromResourceVariety();
 
 	return iTotalHappiness;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetTotalLuxuryHappinessModifier() const
+{
+	int iMod = 0;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iMod += GetCSLuxuryHappinessModifier();
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		iMod += pUA ? pUA->GetLuxuryHappinessModifier() : 0;
+	}
+#endif
+	return iMod;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetTotalLuxuryHappinessValue() const
+{
+	int iMod = GetTotalLuxuryHappinessModifier();
+	if (iMod <= 0) return 0;
+	return (GetLuxuryHappinessBaseTotal() * iMod) / 100;
 }
 
 //	--------------------------------------------------------------------------------
@@ -13529,6 +14291,11 @@ int CvPlayer::GetHappinessFromNaturalWonders() const
 		iHappiness *= (100 + m_pTraits->GetNaturalWonderHappinessModifier());
 		iHappiness /= 100;
 	}
+	if(m_pTraits->GetNaturalWonderYieldModifierPerEra() > 0)
+	{
+		iHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifierPerEra() * GetCurrentEra());
+		iHappiness /= 100;
+	}
 
 
 
@@ -13540,6 +14307,12 @@ int CvPlayer::GetHappinessFromNaturalWonders() const
 		if (m_pTraits->GetNaturalWonderYieldModifier() > 0)
 		{
 			iPlotHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifier());
+			iPlotHappiness /= 100;
+		}
+
+		if (m_pTraits->GetNaturalWonderYieldModifierPerEra() != 0)
+		{
+			iPlotHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifierPerEra() * GetCurrentEra());
 			iPlotHappiness /= 100;
 		}
 
@@ -13592,6 +14365,16 @@ int CvPlayer::GetHappinessFromLuxury(ResourceTypes eResource) const
 	if(pkResourceInfo)
 	{
 		int iBaseHappiness = pkResourceInfo->getHappiness();
+
+		// Luxury era decay: once the world era passes the resource's decay era, each excess era lowers happiness by 1 (floor 1)
+		if (MOD_LUXURY_ERA_DECAY)
+		{
+			EraTypes eDecayEra = pkResourceInfo->getHappinessDecayEra();
+			if (eDecayEra != NO_ERA && GC.getGame().getCurrentEraCached() > eDecayEra)
+			{
+				iBaseHappiness = std::max(1, iBaseHappiness - (GC.getGame().getCurrentEraCached() - eDecayEra));
+			}
+		}
 
 		if (GC.getGame().GetGameLeagues()->IsLuxuryHappinessBanned(GetID(), eResource))
 		{
@@ -13651,6 +14434,21 @@ int CvPlayer::GetAdequateLuxuryKindCount(int threshold) const
 	}
 
 	return iReturn;
+}
+
+int CvPlayer::GetHappyLuxuryTypeCount() const
+{
+	int iCount = 0;
+	for (int iResourceLoop = 0; iResourceLoop < GC.getNumResourceInfos(); iResourceLoop++)
+	{
+		ResourceTypes eResource = (ResourceTypes) iResourceLoop;
+		if (GetHappinessFromLuxury(eResource) > 0)
+		{
+			iCount++;
+		}
+	}
+
+	return iCount;
 }
 
 int CvPlayer::GetStrengthModifierFromAlly() const
@@ -13722,7 +14520,7 @@ int CvPlayer::DoUpdateTotalUnhappiness(CvCity* pAssumeCityAnnexed, CvCity* pAssu
 {
 	int iUnhappiness = 0;
 	// City Count Unhappiness
-	iUnhappiness += GetUnhappinessFromCityCount(pAssumeCityAnnexed, pAssumeCityPuppeted);
+	iUnhappiness += GetUnhappinessFromCorruption(pAssumeCityAnnexed, pAssumeCityPuppeted);
 
 	// Occupied City Count Unhappiness
 	iUnhappiness += GetUnhappinessFromCapturedCityCount(pAssumeCityAnnexed, pAssumeCityPuppeted);
@@ -13759,11 +14557,17 @@ int CvPlayer::GetUnhappinessFromCityForUI(CvCity* pCity) const
 
 	int iPopulation = pCity->getPopulation() * 100;
 
-	// No Unhappiness from Specialist Pop? (Policies, etc.)
-	if(isHalfSpecialistUnhappiness())
+	// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+	if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 	{
 		int iSpecialistCount = pCity->GetCityCitizens()->GetTotalSpecialistCount() * 100;
 		iPopulation -= (iSpecialistCount / 2);
+	}
+
+	// Specialists cause no unhappiness at all? (Traits)
+	if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+	{
+		iPopulation -= pCity->GetCityCitizens()->GetTotalSpecialistCount() * 100;
 	}
 
 	// Occupied?
@@ -13822,8 +14626,15 @@ int CvPlayer::GetUnhappinessFromCityForUI(CvCity* pCity) const
 }
 
 //	--------------------------------------------------------------------------------
-/// Unhappiness from number of Cities
+/// Unhappiness from number of Cities (compat wrapper)
 int CvPlayer::GetUnhappinessFromCityCount(CvCity* pAssumeCityAnnexed, CvCity* pAssumeCityPuppeted) const
+{
+	return GetUnhappinessFromCorruption(pAssumeCityAnnexed, pAssumeCityPuppeted);
+}
+
+//	--------------------------------------------------------------------------------
+/// Unhappiness from Corruption
+int CvPlayer::GetUnhappinessFromCorruption(CvCity* pAssumeCityAnnexed, CvCity* pAssumeCityPuppeted) const
 {
 	int iUnhappiness = 0;
 	int iUnhappinessPerCity = /*2*/ GC.getUNHAPPINESS_PER_CITY() * 100;
@@ -13849,7 +14660,39 @@ int CvPlayer::GetUnhappinessFromCityCount(CvCity* pAssumeCityAnnexed, CvCity* pA
 			bCityValid = true;
 
 		if(bCityValid)
-			iUnhappiness += iUnhappinessPerCity;
+		{
+			int iCityUnhappiness = 0;
+#ifdef MOD_GLOBAL_CORRUPTION
+			CorruptionLevelTypes eLevel = pLoopCity->GetCorruptionLevel();
+			CvCorruptionLevel* pLevel = GC.getCorruptionLevelInfo(eLevel);
+			if (pLevel)
+				iCityUnhappiness = pLevel->GetCorruptionUnhappiness();
+			else
+				iCityUnhappiness = iUnhappinessPerCity;
+#else
+			iCityUnhappiness = iUnhappinessPerCity;
+#endif
+			// Building flat change to corruption unhappiness, per-city, min 0 (change can be negative)
+			{
+				int iBuildingChange = pLoopCity->GetCorruptionUnhappinessChangeFromBuildings();
+				if (iBuildingChange != 0)
+				{
+					iCityUnhappiness += iBuildingChange * 100;
+					if (iCityUnhappiness < 0)
+						iCityUnhappiness = 0;
+				}
+			}
+			iUnhappiness += iCityUnhappiness;
+		}
+	}
+
+	// Corruption unhappiness modifier (e.g. -50 = -50% reduction), min 0
+	int iCorruptionMod = GetCorruptionUnhappinessModifier();
+	if (iCorruptionMod != 0)
+	{
+		iUnhappiness *= (100 + iCorruptionMod);
+		iUnhappiness /= 100;
+		if (iUnhappiness < 0) iUnhappiness = 0;
 	}
 
 	// Player count mod
@@ -13957,12 +14800,18 @@ int CvPlayer::GetUnhappinessFromCityPopulation(CvCity* pAssumeCityAnnexed, CvCit
 		{
 			iPopulation = pLoopCity->getPopulation();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iSpecialistCount = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 				iSpecialistCount++; // Round up
 				iPopulation -= (iSpecialistCount / 2);
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation -= pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 			}
 
 			iUnhappinessFromThisCity = iPopulation * iUnhappinessPerPop;
@@ -13987,7 +14836,176 @@ int CvPlayer::GetUnhappinessFromCityPopulation(CvCity* pAssumeCityAnnexed, CvCit
 	iUnhappiness *= getHandicapInfo().getPopulationUnhappinessMod();
 	iUnhappiness /= 100;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Diplomatic Overextension Penalty: increase unhappiness from population
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		int iOverUnhappy = GetDiplomaticOverextensionUnhappinessPercent();
+		if (iOverUnhappy > 0)
+		{
+			iUnhappiness *= (100 + iOverUnhappy);
+			iUnhappiness /= 100;
+		}
+	}
+
+	// Panama UA: population unhappiness reduction per cross-continental international trade route (cap 90%)
+	int iCrossContinentReduction = GetCrossContinentRouteUnhappinessReduction();
+	if (iCrossContinentReduction != 0)
+	{
+		iUnhappiness *= (100 + iCrossContinentReduction);
+		iUnhappiness /= 100;
+	}
+#endif
+
 	return iUnhappiness;
+}
+
+//	--------------------------------------------------------------------------------
+/// Actual population unhappiness reduction from cross-continental international trade routes (Panama UA). Negative when active.
+int CvPlayer::GetCrossContinentRouteUnhappinessReduction() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		int iPerRoute = pUA ? pUA->GetUnhappinessReductionPerCrossContinentRoute() : 0;
+		if (iPerRoute != 0)
+		{
+			CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
+			if (pGameTrade)
+			{
+				int iRouteCount = 0;
+				const TradeConnectionList& kRoutes = pGameTrade->m_aTradeConnections;
+				for (size_t i = 0; i < kRoutes.size(); i++)
+				{
+					const TradeConnection& kConnection = kRoutes[i];
+					if (kConnection.m_eOriginOwner != GetID())
+						continue;
+					if (!pGameTrade->IsConnectionInternational(kConnection))
+						continue;
+
+					CvPlot* pOriginPlot = GC.getMap().plot(kConnection.m_iOriginX, kConnection.m_iOriginY);
+					CvPlot* pDestPlot = GC.getMap().plot(kConnection.m_iDestX, kConnection.m_iDestY);
+					// Different landmasses means the route crosses a continent border (overseas)
+					if (pOriginPlot && pDestPlot && pOriginPlot->getLandmass() != pDestPlot->getLandmass())
+					{
+						iRouteCount++;
+					}
+				}
+
+				int iReductionPercent = iRouteCount * iPerRoute / 100;
+				if (iReductionPercent > 90)
+					iReductionPercent = 90;
+				if (iReductionPercent > 0)
+					return -iReductionPercent;
+			}
+		}
+	}
+#endif
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Brussels UA: specialist great person point accumulation rate percentage
+int CvPlayer::GetCityStateSpecialistPointRate(SpecialistTypes eSpecialist) const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		if (pUA)
+			return pUA->GetSpecialistPointRate(eSpecialist);
+	}
+#endif
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Valletta UA: when a unit of a configured UnitClass is born, grant a yield = YieldMod% of influence with the specified city-state
+void CvPlayer::DoUnitBornYield(UnitClassTypes eUnitClass)
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+	if (!pUA)
+		return;
+
+	const std::vector<UnitBornYieldEntry>& vEntries = pUA->GetUnitBornYieldEntries();
+	for (size_t i = 0; i < vEntries.size(); i++)
+	{
+		if (vEntries[i].m_iYieldMod > 0 && vEntries[i].m_iUnitClass == (int)eUnitClass)
+		{
+			for (int iMinor = 0; iMinor < MAX_PLAYERS; iMinor++)
+			{
+				CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+				if (kMinor.isMinorCiv() && kMinor.GetMinorCivAI()->GetMinorCivType() == (MinorCivTypes)vEntries[i].m_iMinorCivType)
+				{
+					int iInfluence = kMinor.GetMinorCivAI()->GetEffectiveFriendshipWithMajor(GetID());
+					doInstantYield((YieldTypes)vEntries[i].m_iYieldType, iInfluence * vEntries[i].m_iYieldMod / 100);
+					break;
+				}
+			}
+		}
+	}
+#endif
+}
+
+/// CityState UA (Prague): killing an enemy spy grants spy progress toward a new spy (100 = kill 1 gain 1)
+void CvPlayer::DoCityStateUASpyKill(int iProgressGained)
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	if (iProgressGained > 0)
+	{
+		m_iCityStateUASpyKillProgress += iProgressGained;
+		while (m_iCityStateUASpyKillProgress >= 100)
+		{
+			m_iCityStateUASpyKillProgress -= 100;
+			CvPlayerEspionage* pEspionage = GetEspionage();
+			if (pEspionage)
+				pEspionage->CreateSpy();
+		}
+	}
+#endif
+}
+
+/// CityState UA (Prague): spy points granted per enemy spy killed (plain points granted to the spy-point pool)
+int CvPlayer::GetSpyKillGainSpyPointsPerKill() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return 0;
+
+	int iPoints = 0;
+	if (m_pCityStateUA)
+		iPoints += m_pCityStateUA->GetSpyKillGainSpyPoints();
+	return iPoints;
+#else
+	return 0;
+#endif
+}
+
+/// CityState UA (Prague): aggregated spy progress gained per enemy spy killed from all sources (currently city-state UA; future policies / buildings accumulate here)
+int CvPlayer::GetSpyKillGainSpyProgressPerKill() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return 0;
+
+	int iProgress = 0;
+	if (m_pCityStateUA)
+		iProgress += m_pCityStateUA->GetSpyKillGainSpyProgress();
+	// future sources (policies, buildings) accumulate here
+	return iProgress;
+#else
+	return 0;
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -14085,11 +15103,17 @@ int CvPlayer::GetUnhappinessFromCitySpecialists(CvCity* pAssumeCityAnnexed, CvCi
 		{
 			iPopulation = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iPopulation++; // Round up
 				iPopulation /= 2;
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation = 0;
 			}
 
 			iUnhappinessFromThisCity = iPopulation * iUnhappinessPerPop;
@@ -14152,12 +15176,18 @@ int CvPlayer::GetUnhappinessFromOccupiedCities(CvCity* pAssumeCityAnnexed, CvCit
 		{
 			iPopulation = pLoopCity->getPopulation();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iSpecialistCount = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 				iSpecialistCount++; // Round up
 				iPopulation -= (iSpecialistCount / 2);
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation -= pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 			}
 
 			iUnhappinessFromThisCity = int(double(iPopulation) * fUnhappinessPerPop);
@@ -14235,6 +15265,23 @@ void CvPlayer::ChangeCityCountUnhappinessMod(int iChange)
 	if(iChange != 0)
 	{
 		m_iCityCountUnhappinessMod += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Corruption Unhappiness Modifier (-50 = 50% reduction of corruption unhappiness)
+int CvPlayer::GetCorruptionUnhappinessModifier() const
+{
+	return m_iCorruptionUnhappinessModifier;
+}
+
+//	--------------------------------------------------------------------------------
+/// Change Corruption Unhappiness Modifier
+void CvPlayer::ChangeCorruptionUnhappinessModifier(int iChange)
+{
+	if(iChange != 0)
+	{
+		m_iCorruptionUnhappinessModifier += iChange;
 	}
 }
 
@@ -14385,6 +15432,40 @@ int CvPlayer::GetHappinessFromMinorCivs() const
 		eMinor = (PlayerTypes) iMinorLoop;
 		iHappiness += GetHappinessFromMinor(eMinor);
 	}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Gangtok CS UA: per city worldwide following the player's religion, global happiness
+	// (100 = +1 happiness per city). Counted here so it shows up under "from City-States".
+	ReligionTypes eFoundedReligion = GC.getGame().GetGameReligions()->GetFounderBenefitsReligion(GetID());
+	if (eFoundedReligion != NO_RELIGION)
+	{
+		int iCSHappinessPerCity = GetCSUAHappinessPerFollowingCity();
+		if (iCSHappinessPerCity > 0)
+		{
+			iHappiness += (GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eFoundedReligion) * iCSHappinessPerCity) / 100;
+		}
+	}
+	// Vancouver CS UA: per coastal city owned by the player, global happiness
+	// (100 = +1 happiness per coastal city). Counted here so it shows up under "from City-States".
+	int iCoastalHappinessPerCity = GetCSUACoastalCityHappiness();
+	if (iCoastalHappinessPerCity > 0)
+	{
+		iHappiness += (GetNumCoastalCities() * iCoastalHappinessPerCity) / 100;
+	}
+	// Yerevan CS UA: per worked holy-site improvement, GLOBAL happiness (no local-population cap).
+	// (100 = +1 global happiness per worked holy site). Counted here so it shows up under
+	// "from City-States". Use the per-turn cached worked-holy-site count for the hot path.
+	if (m_pCityStateUA && m_pCityStateUA->GetHolySiteHappiness() > 0)
+	{
+		iHappiness += (m_pCityStateUA->GetCachedWorkedHolySites() * m_pCityStateUA->GetHolySiteHappiness()) / 100;
+	}
+	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder).
+	// Counted here so it shows up under "from City-States". Shares the per-turn cached world-wonder
+	// count with Bucharest's yield effect.
+	if (m_pCityStateUA && m_pCityStateUA->GetWorldWonderHappiness() > 0)
+	{
+		iHappiness += (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+	}
+#endif
 	return iHappiness;
 }
 
@@ -14471,6 +15552,130 @@ void CvPlayer::ChangeStartingSpyRank(int iChange)
 	m_iSpyStartingRank = (m_iSpyStartingRank + iChange);
 }
 
+//	--------------------------------------------------------------------------------
+/// Current accumulated spy points. If bTotal is true, returns the all-time total instead.
+int CvPlayer::GetSpyPoints(bool bTotal) const
+{
+	return bTotal ? m_iSpyPointsTotal : m_iSpyPoints;
+}
+
+//	--------------------------------------------------------------------------------
+/// Spy points needed to earn the next spy. Grows with each spy earned (Great General style).
+int CvPlayer::GetSpyPointsThreshold() const
+{
+	return GC.getSPY_POINTS_THRESHOLD_BASE() * max(0, getSpyPointsThresholdModifier() + 100) / 100;
+}
+
+//	--------------------------------------------------------------------------------
+/// Number of spies earned through the spy points system so far.
+int CvPlayer::GetSpyPointsCreated() const
+{
+	return m_iSpyPointsCreated;
+}
+
+//	--------------------------------------------------------------------------------
+/// Spy points earned per turn from all sources (buildings, policies, beliefs, traits).
+/// The trait/policy/building/belief part is maintained incrementally on change events and
+/// loaded from and written to the save file. The religion-city part is computed on demand
+/// (mirroring the belief great person point mechanism) so it never has to be cached or saved.
+int CvPlayer::GetSpyPointsPerTurn() const
+{
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	if (MOD_BELIEF_NEW_EFFECT_FOR_SP)
+		return m_iSpyPointsPerTurn + GetSpyPointsPerTurnFromBeliefCity();
+#endif
+	return m_iSpyPointsPerTurn;
+}
+
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+//	--------------------------------------------------------------------------------
+/// Spy points per turn granted by this player's cities that a belief (SpyPointsPerCity) applies to.
+/// Computed on demand from the current city/religion state, mirroring the belief great person
+/// point mechanism (CvCity::GetGreatPersonPointsFromReligion), so it is always correct after a
+/// load and never needs to be refreshed before use or written to the save file.
+int CvPlayer::GetSpyPointsPerTurnFromBeliefCity() const
+{
+	int iTotal = 0;
+	const CvCity* pLoopCity;
+	int iLoop;
+	for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		if (pLoopCity->IsResistance())
+			continue;
+
+		CvCityReligions* pCityReligions = pLoopCity->GetCityReligions();
+
+		// Beliefs of the city's majority religion, summed across all of them like the belief
+		// great person points. A full religion founded by another player still counts; a foreign
+		// pantheon is skipped, since GetReligion() matches a pantheon by founder.
+		ReligionTypes eMajority = pCityReligions->GetReligiousMajority();
+		if (eMajority != NO_RELIGION)
+		{
+			const CvReligion* pReligion = GC.getGame().GetGameReligions()->GetReligion(eMajority, GetID());
+			if (pReligion)
+			{
+				iTotal += pReligion->m_Beliefs.GetSpyPointsPerCity();
+			}
+		}
+
+		// Pantheon belief granted by the secondary religion. The getter is already gated by the
+		// policy and de-duplicated against the majority religion's pantheon.
+		BeliefTypes eSecondary = pCityReligions->GetSecondaryReligionPantheonBelief();
+		if (eSecondary != NO_BELIEF)
+		{
+			const CvBeliefEntry* pEntry = GC.GetGameBeliefs()->GetEntry(eSecondary);
+			if (pEntry)
+			{
+				iTotal += pEntry->GetSpyPointsPerCity();
+			}
+		}
+	}
+	return iTotal;
+}
+#endif
+
+//	--------------------------------------------------------------------------------
+/// Adjust the cached spy points earned per turn on change events.
+void CvPlayer::ChangeSpyPointsPerTurn(int iChange)
+{
+	m_iSpyPointsPerTurn += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+/// Add (or remove) spy points. When the threshold is reached, a spy is granted and the threshold grows.
+void CvPlayer::ChangeSpyPoints(int iChange)
+{
+	if (GC.getGame().isOption(GAMEOPTION_NO_ESPIONAGE))
+		return;
+
+	m_iSpyPoints += iChange;
+	if (iChange > 0)
+		m_iSpyPointsTotal += iChange;
+
+	while (m_iSpyPoints >= GetSpyPointsThreshold() && GetSpyPointsThreshold() > 0)
+	{
+		CvPlayerEspionage* pEspionage = GetEspionage();
+		if (!pEspionage)
+			break;
+		pEspionage->CreateSpy();
+		m_iSpyPoints -= GetSpyPointsThreshold();
+		m_iSpyPointsCreated++;
+		changeSpyPointsThresholdModifier(GC.getSPY_POINTS_THRESHOLD_INCREASE() * ((m_iSpyPointsCreated / 10) + 1));
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::getSpyPointsThresholdModifier() const
+{
+	return m_iSpyPointsThresholdModifier;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::changeSpyPointsThresholdModifier(int iChange)
+{
+	m_iSpyPointsThresholdModifier = (m_iSpyPointsThresholdModifier + iChange);
+}
+
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 //	--------------------------------------------------------------------------------
 /// Get the global modifier on the conversion progress rate
@@ -14504,6 +15709,112 @@ void CvPlayer::ChangeExtraLeagueVotes(int iChange)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+}
+
+bool CvPlayer::HasAidPointPermanentVote(PlayerTypes eMinor) const
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	return (m_uiAidPointPermanentVoteMask & (1ULL << eMinor)) != 0;
+}
+
+/// Aid-point permanent votes are never taken back (see CvGame::DoBuyPermanentVoteWithAidPoints):
+/// the city-state may be conquered or resurrected, the seat stays.
+void CvPlayer::SetAidPointPermanentVote(PlayerTypes eMinor)
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	m_uiAidPointPermanentVoteMask |= (1ULL << eMinor);
+}
+
+/// Sum every per-policy aid-point field once. Called lazily by the getters below, which sit in the
+/// city-state AI spending path and used to walk the whole policy table on every single query.
+void CvPlayer::BuildAidPointPolicyCache() const
+{
+	for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+	{
+		m_aiAidPointCostModifierCache[iAction] = 0;
+	}
+	m_iAidPointQuestRewardCache = 0;
+	m_iAidPointContestRewardCache = 0;
+
+	const int iNumPolicies = GC.getNumPolicyInfos();
+	for(int iPolicy = 0; iPolicy < iNumPolicies; iPolicy++)
+	{
+		const PolicyTypes ePolicy = (PolicyTypes)iPolicy;
+		if(!HasPolicy(ePolicy))
+			continue;
+
+		CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
+		if(pPolicy == NULL)
+			continue;
+
+		for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+		{
+			m_aiAidPointCostModifierCache[iAction] += pPolicy->GetAidPointCostModifier((AidPointActionTypes)iAction);
+		}
+		m_iAidPointQuestRewardCache += pPolicy->GetAidPointQuestReward();
+		m_iAidPointContestRewardCache += pPolicy->GetAidPointContestReward();
+	}
+
+	m_bAidPointPolicyCacheValid = true;
+}
+
+int CvPlayer::GetAidPointCostModifier(AidPointActionTypes eAction) const
+{
+	if (!GC.getGame().IsAidPointActionDiscountable(eAction))
+		return 0;
+
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	if (eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return 0;
+
+	return m_aiAidPointCostModifierCache[eAction];
+}
+
+/// Cost of one aid-point action with this player's policy discount applied
+int CvPlayer::GetAidPointCost(AidPointActionTypes eAction) const
+{
+	const int iBaseCost = GC.getGame().GetAidPointBaseCost(eAction);
+	if (iBaseCost <= 0)
+		return iBaseCost;
+
+	int iCost = iBaseCost * (100 + GetAidPointCostModifier(eAction)) / 100;
+	return (iCost < 1) ? 1 : iCost;
+}
+
+/// City-state denounce cost with this player's policy discount applied
+int CvPlayer::GetAidPointCostDenounce() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_DENOUNCE);
+}
+
+/// Permanent World Congress vote cost with this player's policy discount applied
+int CvPlayer::GetAidPointCostPermanentVote() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_PERMANENT_VOTE);
+}
+
+/// Aid points granted when this player completes any city-state quest
+int CvPlayer::GetAidPointQuestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointQuestRewardCache;
+}
+
+/// Aid points granted when this player wins a city-state contest
+int CvPlayer::GetAidPointContestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointContestRewardCache;
 }
 
 //	--------------------------------------------------------------------------------
@@ -14636,6 +15947,14 @@ CvPlayerTraits* CvPlayer::GetPlayerTraits() const
 {
 	return m_pTraits;
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+CvPlayerCityStateUA* CvPlayer::GetPlayerCityStateUA() const
+{
+	if (isBarbarian() || isMinorCiv())
+		return NULL;
+	return m_pCityStateUA;
+}
+#endif
 
 //	--------------------------------------------------------------------------------
 CvFlavorManager* CvPlayer::GetFlavorManager() const
@@ -14708,6 +16027,18 @@ void CvPlayer::setHasPolicy(PolicyTypes eIndex, bool bNewValue)
 		m_pPlayerPolicies->SetPolicy(eIndex, bNewValue);
 #endif
 		processPolicies(eIndex, bNewValue ? 1 : -1);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Diplomatic prestige must be applied through this unified setHasPolicy entry
+		// (not only doAdoptPolicy) so it also takes effect for finishers, free grants
+		// and Lua-granted policies. Symmetric add/remove via (bNewValue ? 1 : -1).
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPolicyEntry* pkPolicyInfo = GC.getPolicyInfo(eIndex);
+			if (pkPolicyInfo && pkPolicyInfo->GetDiplomaticPrestige() != 0)
+				ChangeExtraDiplomaticPrestige(pkPolicyInfo->GetDiplomaticPrestige() * (bNewValue ? 1 : -1));
+		}
+#endif
 	}
 }
 
@@ -14758,6 +16089,10 @@ void CvPlayer::doAdoptPolicy(PolicyTypes ePolicy)
 	}
 
 	setHasPolicy(ePolicy, true);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE && pkPolicyInfo->GetMinorCivAlliesThresholdModifier() != 0)
+		ChangeMinorCivAlliesThresholdModifier(pkPolicyInfo->GetMinorCivAlliesThresholdModifier());
+#endif
 
 	// Update cost if trying to buy another policy this turn
 	DoUpdateNextPolicyCost();
@@ -14946,8 +16281,7 @@ CvString CvPlayer::GetInternationalTourismTooltip()
 			}
 
 			// Open borders with this player
-			CvTeam &kTeam = GET_TEAM(kPlayer.getTeam());
-			if (kTeam.IsAllowsOpenBordersToTeam(eTeam))
+			if (kPlayer.IsAllowsOpenBordersToPlayer(GetID()))
 			{
 				if (openBordersCivs.length() > 0)
 				{
@@ -15267,6 +16601,18 @@ int CvPlayer::GetGoldenAgeProgressThreshold() const
 	// Increase cost based on the # of cities in the empire
 	int iCostExtra = int(iThreshold * (getNumCities() - 1) * /*0.02*/ GC.getGOLDEN_AGE_THRESHOLD_CITY_MULTIPLIER());
 	iThreshold += iCostExtra;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Vilnius: Mod-type GA threshold change per population (before percentage modifier; -100 = -1 threshold per population)
+	if (m_pCityStateUA)
+	{
+		int iThreshPerPop = m_pCityStateUA->GetGoldenAgeThresholdPerPopulation();
+		if (iThreshPerPop != 0)
+		{
+			iThreshold += iThreshPerPop * getTotalPopulation() / 100;
+		}
+	}
+#endif
 
 	if(GetGoldenAgeMeterMod() != 0)
 	{
@@ -15749,6 +17095,9 @@ void CvPlayer::recomputePolicyCostModifier()
 	iCost += GetPolicyCostBuildingModifier();
 	iCost += GetPolicyCostMinorCivModifier();
 	iCost += GetPlayerTraits()->GetPolicyCostModifier();
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iCost += GetCSPolicyCostModifier();
+#endif
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	if (MOD_GLOBAL_CORRUPTION && EnableCorruption())
@@ -16325,6 +17674,123 @@ void CvPlayer::ChangeGreatScientistBeakerPolicyMod(int iChange)
 	SetGreatScientistBeakerPolicyMod(GetGreatScientistBeakerPolicyMod() + iChange);
 }
 
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetInstantTourismBombWhenFirstConquerMajorCapital() const
+{
+	return m_iInstantTourismBombWhenFirstConquerMajorCapital;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeInstantTourismBombWhenFirstConquerMajorCapital(int iChange)
+{
+	m_iInstantTourismBombWhenFirstConquerMajorCapital += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetInstantTourismBombWhenFirstConquerMajorCapital(int iValue)
+{
+	m_iInstantTourismBombWhenFirstConquerMajorCapital = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderFirstFinderPolicies() const
+{
+	return m_iNaturalWonderFirstFinderPolicies;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderFirstFinderPolicies(int iChange)
+{
+	m_iNaturalWonderFirstFinderPolicies += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderFirstFinderPolicies(int iValue)
+{
+	m_iNaturalWonderFirstFinderPolicies = iValue;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderFirstFinderTech() const
+{
+	return m_iNaturalWonderFirstFinderTech;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderFirstFinderTech(int iChange)
+{
+	m_iNaturalWonderFirstFinderTech += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderFirstFinderTech(int iValue)
+{
+	m_iNaturalWonderFirstFinderTech = iValue;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderSubsequentFinderTech() const
+{
+	return m_iNaturalWonderSubsequentFinderTech;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderSubsequentFinderTech(int iChange)
+{
+	m_iNaturalWonderSubsequentFinderTech += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderSubsequentFinderTech(int iValue)
+{
+	m_iNaturalWonderSubsequentFinderTech = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+// Venice buy-food (Super Power V11): authoritatively handle the per-player cooldown plus the
+// gold/food exchange. Broadcast from the UI, so the cooldown is applied in lock-step on every
+// client (no more client-local save/load cooldown that could desync in multiplayer).
+int CvPlayer::TryBuyFoodFromVenice(int iFood, int iGold)
+{
+	if(m_iLastVeniceBuyFoodTurn >= GC.getGame().getGameTurn())
+	{
+		return 0; // already bought this turn
+	}
+	if(GetTreasury()->GetGold() < iGold)
+	{
+		return 2; // not enough gold
+	}
+	GetTreasury()->ChangeGold(-iGold);
+	CvCity* pCapital = getCapitalCity();
+	if(pCapital)
+	{
+		pCapital->changeFood(iFood);
+	}
+	m_iLastVeniceBuyFoodTurn = GC.getGame().getGameTurn();
+	return 1; // success
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetLastVeniceBuyFoodTurn() const
+{
+	return m_iLastVeniceBuyFoodTurn;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetLastVeniceBuyFoodTurn(int iTurn)
+{
+	m_iLastVeniceBuyFoodTurn = iTurn;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderSubsequentFinderPolicies() const
+{
+	return m_iNaturalWonderSubsequentFinderPolicies;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderSubsequentFinderPolicies(int iChange)
+{
+	m_iNaturalWonderSubsequentFinderPolicies += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderSubsequentFinderPolicies(int iValue)
+{
+	m_iNaturalWonderSubsequentFinderPolicies = iValue;
+}
 
 //	--------------------------------------------------------------------------------
 // Do we get extra beakers from using Great Scientists?
@@ -16393,6 +17859,23 @@ void CvPlayer::ChangeNoResistance(int iChange)
 {
 	m_iNoResistance += iChange;
 }
+//	--------------------------------------------------------------------------------
+bool CvPlayer::CanTechBoostFromCityWonderBuildings() const
+{
+	return GetTechBoostFromCityWonderBuildings() > 0;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetTechBoostFromCityWonderBuildings() const
+{
+	return m_iTechBoostFromCityWonderBuildings;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeTechBoostFromCityWonderBuildings(int iChange)
+{
+	m_iTechBoostFromCityWonderBuildings += iChange;
+}
+
 
 //	--------------------------------------------------------------------------------
 bool CvPlayer::CanUpgradeAllTerritory() const
@@ -16593,6 +18076,19 @@ void CvPlayer::ChangeGreatPeopleSpawnCounter(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+// Economic Aid point spending (Super Power V11): preselected next gifted Great Person type.
+UnitTypes CvPlayer::GetNextGreatPersonChoice() const
+{
+	return m_eNextGreatPersonChoice;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNextGreatPersonChoice(UnitTypes eUnit)
+{
+	m_eNextGreatPersonChoice = eUnit;
+}
+
+//	--------------------------------------------------------------------------------
 /// Create a GreatPeople
 void CvPlayer::DoSpawnGreatPerson(PlayerTypes eMinor, bool bIsFree)
 {
@@ -16650,6 +18146,19 @@ void CvPlayer::DoSpawnGreatPerson(PlayerTypes eMinor, bool bIsFree)
 				}
 			}
 		}
+	}
+
+	// Super Power V11: a preselected Great Person type (bought with aid points) overrides the
+	// random pick. One-shot: consumed here.
+	UnitTypes eChosen = GetNextGreatPersonChoice();
+	if(eChosen != NO_UNIT)
+	{
+		CvUnitEntry* pkChosenInfo = GC.getUnitInfo(eChosen);
+		if(pkChosenInfo && pkChosenInfo->GetSpecialUnitType() == eSpecialUnitGreatPerson && !pkChosenInfo->IsFoundReligion())
+		{
+			eBestUnit = eChosen;
+		}
+		SetNextGreatPersonChoice(NO_UNIT);
 	}
 
 	// Spawn GreatPeople
@@ -17239,6 +18748,471 @@ void CvPlayer::changeWonderProductionModifier(int iChange)
 {
 	m_iWonderProductionModifier = (m_iWonderProductionModifier + iChange);
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvPlayer::GetGoldDonationHappiness() const
+{
+	if (!m_pCityStateUA) return 0;
+	int iInterval = m_pCityStateUA->GetGoldDonationInterval();
+	if (iInterval <= 0) return 0;
+	return (m_iTotalGoldDonated / iInterval) * m_pCityStateUA->GetHappinessPerGoldDonated();
+}
+// Genoa: each sea trade route adds a % bonus to gold-gift influence
+int CvPlayer::GetCSUAGoldDonationInfluenceModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerSeaRoute = m_pCityStateUA->GetGoldDonationInfluenceModifierPerSeaRoute();
+	if (iPerSeaRoute == 0) return 0;
+	return iPerSeaRoute * GetTrade()->GetNumberOfSeaTradeRoutes();
+}
+// Genoa / Vilnius: per-yield % modifier from friend/ally city-states and unlocked policies (Rate=100 => +1%)
+int CvPlayer::GetCSUAYieldPercentModifier(YieldTypes eYield) const
+{
+	// CSUA perf profiling: per-city per-yield hot path (called from CvCity::getBaseYieldRateModifier).
+	AI_PERF("CSUA-perf.csv", "CSUA GetCSUAYieldPercentModifier");
+	if (!m_pCityStateUA) return 0;
+	int iMod = m_pCityStateUA->GetFriendCityStateYieldModifier(eYield) * GetNumCSFriends();
+	iMod += m_pCityStateUA->GetAllyCityStateYieldModifier(eYield) * GetNumCSAllies();
+#if defined(MOD_BUGFIX_DUMMY_POLICIES)
+	iMod += m_pCityStateUA->GetPolicyYieldModifier(eYield) * GetPlayerPolicies()->GetNumPoliciesOwned(MOD_BUGFIX_DUMMY_POLICIES);
+#else
+	iMod += m_pCityStateUA->GetPolicyYieldModifier(eYield) * GetPlayerPolicies()->GetNumPoliciesOwned();
+#endif
+	// Vancouver CS UA: per point of the player's net happiness, a yield % modifier per YieldType
+	// (YieldMod in basis points per happiness, capped per yield at Cap percent). Accumulate into
+	// iMod in basis points, then normalized at the end. GetHappiness() already includes the per
+	// coastal-city happiness from this same UA, so the two effects compound, capped by Cap.
+	if (m_pCityStateUA->HasHappinessYieldModifiers())
+	{
+		// Vancouver UA: use NET happiness (income minus unhappiness), clamped at floor 0
+		int iHappinessBase = GetHappiness() - GetUnhappiness();
+		if (iHappinessBase < 0) iHappinessBase = 0;
+		int iPerPoint = m_pCityStateUA->GetHappinessYieldModifier(eYield);
+		if (iPerPoint > 0)
+		{
+			int iTotalBasis = iHappinessBase * iPerPoint;          // happiness x basis-points-per-happiness
+			int iCapBasis = m_pCityStateUA->GetHappinessYieldModifierCap(eYield) * 100;  // Cap percent -> basis points
+			if (iCapBasis > 0 && iTotalBasis > iCapBasis) iTotalBasis = iCapBasis;
+			iMod += iTotalBasis;
+		}
+	}
+	// Ife: each great work / artifact of the specified GreatWorkClass grants a yield % modifier, nation-wide.
+	// The per-class great-work count is cached once per doTurn (CvPlayerCityStateUA::CacheGreatWorkCounts),
+	// so this hot path only multiplies the cached count by the basis-point modifier.
+	if (m_pCityStateUA->HasGreatWorkYieldModifiers())
+	{
+		const std::vector<GreatWorkYieldModifierEntry>& vGWEnts = m_pCityStateUA->GetGreatWorkYieldModifierEntries();
+		int iGWTotal = 0;
+		for (size_t i = 0; i < vGWEnts.size(); i++)
+		{
+			const GreatWorkYieldModifierEntry& e = vGWEnts[i];
+			if (e.m_iYieldType != (int)eYield) continue;
+			const int iCount = m_pCityStateUA->GetCachedGreatWorkCount((GreatWorkClass)e.m_iGreatWorkClassType);
+			iGWTotal += iCount * e.m_iYieldMod;
+		}
+		iMod += iGWTotal;
+	}
+	// Ife: while in a golden age, grant a yield % modifier per YieldType, nation-wide.
+	// GoldenAgeYieldModifier is stored as a plain percent (25 = +25%); convert to basis points here
+	// because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	{
+		int iGAMod = m_pCityStateUA->GetGoldenAgeYieldModifier(eYield);
+		if (iGAMod != 0 && getGoldenAgeTurns() > 0)
+			iMod += iGAMod * 100;
+	}
+	// Yerevan CS UA: literacy rate (owned techs / total techs x 100) grants a yield % per literacy point,
+	// nation-wide. (YieldMod is basis points per point; ally 100 = +1% production per point, friend 50 = +1% per 2 points.)
+	if (m_pCityStateUA->HasLiteracyYieldModifiers())
+	{
+		const std::vector<LiteracyYieldModifierEntry>& vLit = m_pCityStateUA->GetLiteracyYieldModifiers();
+		const int iLitPercent = m_pCityStateUA->GetCachedLiteracyPercent();
+		for (size_t i = 0; i < vLit.size(); i++)
+		{
+			if (vLit[i].m_iYieldType == (int)eYield)
+				iMod += iLitPercent * vLit[i].m_iYieldMod;
+		}
+	}
+	// Yerevan CS UA: each born great person of a unit class grants a yield % per born, nation-wide.
+	// (YieldMod is basis points per born; ally prophet: UNITCLASS_PROPHET / YIELD_FAITH / 500 = +5% faith per born prophet.)
+	if (m_pCityStateUA->HasBornGreatPersonYieldModifiers())
+	{
+		const std::vector<BornGreatPersonNationwideYieldEntry>& vGP = m_pCityStateUA->GetBornGreatPersonYieldModifiers();
+		for (size_t i = 0; i < vGP.size(); i++)
+		{
+			if (vGP[i].m_iYieldType != (int)eYield) continue;
+			GreatPersonTypes eGP = GetGreatPersonFromUnitClass((UnitClassTypes)vGP[i].m_iUnitClassType);
+			if (eGP == NO_GREATPERSON) continue;
+			iMod += GetBornGreatPersonCount(eGP) * vGP[i].m_iYieldMod;
+		}
+	}
+	// Bogota CS UA: per owned city matching a special city type, ALL cities gain a yield % modifier, nation-wide.
+	// (YieldMod is a plain percent; the matching-city count is cached once per doTurn, so multiply by 100
+	// here because GetCSUAYieldPercentModifier normalizes by /100 at the end.)
+	if (m_pCityStateUA->HasSpecialCityCountYieldModifiers())
+	{
+		const std::vector<SpecialCityCountYieldModifierEntry>& vSpecCount = m_pCityStateUA->GetSpecialCityCountYieldModifiers();
+		for (size_t i = 0; i < vSpecCount.size(); i++)
+		{
+			if (vSpecCount[i].m_iYieldType != (int)eYield) continue;
+			iMod += m_pCityStateUA->GetCachedSpecialCityCount(vSpecCount[i].m_iSpecialCityType) * vSpecCount[i].m_iYieldMod * 100;
+		}
+	}
+	// Singapore CS UA: each owned building class grants a nation-wide yield % modifier. The count is read
+	// live from the player's building-class counter (CvPlayer::getBuildingClassCount), so no per-turn cache
+	// is needed. YieldMod is a plain percent; multiply by 100 because this function accumulates basis points
+	// and divides by 100 at the end.
+	if (m_pCityStateUA->HasBuildingClassGlobalYieldModifiers())
+	{
+		const std::vector<BuildingClassGlobalYieldModifierEntry>& vBC = m_pCityStateUA->GetBuildingClassGlobalYieldModifiers();
+		for (size_t i = 0; i < vBC.size(); i++)
+		{
+			if (vBC[i].m_iYieldType != (int)eYield) continue;
+			iMod += getBuildingClassCount((BuildingClassTypes)vBC[i].m_iBuildingClass) * vBC[i].m_iYieldMod * 100;
+		}
+	}
+	// Manila CS UA: per happy luxury type owned, a nation-wide food % modifier (plain percent,
+	// capped by FoodModifierPerHappyLuxuryCap; 0 = uncapped). The luxury count is cached once per
+	// doTurn (CvPlayerCityStateUA::CacheHappyLuxuryCount), and the plain percent is converted to
+	// basis points here because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	if (eYield == YIELD_FOOD)
+	{
+		int iPerLuxury = m_pCityStateUA->GetFoodModifierPerHappyLuxuryType();
+		if (iPerLuxury != 0)
+		{
+			int iTotal = m_pCityStateUA->GetCachedHappyLuxuryCount() * iPerLuxury;
+			int iCap = m_pCityStateUA->GetFoodModifierPerHappyLuxuryCap();
+			if (iCap > 0 && iTotal > iCap) iTotal = iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Bucharest CS UA: each world wonder owned grants a yield % modifier per YieldType, nation-wide.
+	// (YieldMod is a plain percent; the wonder count is cached once per doTurn, so multiply by 100
+	// here because GetCSUAYieldPercentModifier normalizes by /100 at the end.)
+	if (m_pCityStateUA->HasWorldWonderYieldModifiers())
+	{
+		const std::vector<WorldWonderYieldModifierEntry>& vWW = m_pCityStateUA->GetWorldWonderYieldModifiers();
+		for (size_t i = 0; i < vWW.size(); i++)
+		{
+			if (vWW[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedWorldWonderCount() * vWW[i].m_iYieldMod;
+			if (vWW[i].m_iCap > 0 && iTotal > vWW[i].m_iCap) iTotal = vWW[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Bucharest CS UA: each diplomat stationed in a foreign major civilization's city grants a yield %
+	// modifier per YieldType, nation-wide. (Plain percent; count cached once per doTurn.)
+	if (m_pCityStateUA->HasDiplomatAbroadYieldModifiers())
+	{
+		const std::vector<DiplomatAbroadYieldModifierEntry>& vDA = m_pCityStateUA->GetDiplomatAbroadYieldModifiers();
+		for (size_t i = 0; i < vDA.size(); i++)
+		{
+			if (vDA[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedDiplomatAbroadCount() * vDA[i].m_iYieldMod;
+			if (vDA[i].m_iCap > 0 && iTotal > vDA[i].m_iCap) iTotal = vDA[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Quebec CS UA: for each met major civilization whose influence level toward this player is Unknown
+	// (the lowest level), grant a yield % modifier per YieldType, nation-wide. (YieldMod is a plain percent;
+	// the count is cached once per doTurn, so multiply by 100 here because GetCSUAYieldPercentModifier
+	// normalizes by /100 at the end. Cap is a plain percent cap; 0 = uncapped.)
+	if (m_pCityStateUA->HasUnknownInfluenceYieldModifiers())
+	{
+		const std::vector<UnknownInfluenceYieldModifierEntry>& vUI = m_pCityStateUA->GetUnknownInfluenceYieldModifiers();
+		for (size_t i = 0; i < vUI.size(); i++)
+		{
+			if (vUI[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedUnknownInfluenceCount() * vUI[i].m_iYieldMod;
+			if (vUI[i].m_iCap > 0 && iTotal > vUI[i].m_iCap) iTotal = vUI[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Kiev CS UA: each League delegate vote the player holds grants a yield % modifier per YieldType,
+	// nation-wide. (YieldMod is in basis points per vote, so no x100 conversion here; the vote count is
+	// cached once per doTurn because recomputing it walks the League.)
+	if (m_pCityStateUA->HasLeagueVoteYieldModifiers())
+	{
+		const std::vector<LeagueVoteYieldModifierEntry>& vLV = m_pCityStateUA->GetLeagueVoteYieldModifiers();
+		const int iVotes = m_pCityStateUA->GetCachedLeagueVotes();
+		for (size_t i = 0; i < vLV.size(); i++)
+		{
+			if (vLV[i].m_iYieldType != (int)eYield) continue;
+			iMod += iVotes * vLV[i].m_iYieldMod;
+		}
+	}
+	// Kuala Lumpur CS UA: per N population living in cities matching a special city type, a yield % per
+	// YieldType, nation-wide. (YieldMod is a plain percent, so it is multiplied by 100 here because
+	// GetCSUAYieldPercentModifier accumulates basis points; the per-type population is cached once per
+	// doTurn by CacheSpecialCityMatches.)
+	if (m_pCityStateUA->HasSpecialCityPopulationYieldModifiers())
+	{
+		const std::vector<SpecialCityPopulationYieldModifierEntry>& vPop = m_pCityStateUA->GetSpecialCityPopulationYieldModifiers();
+		for (size_t i = 0; i < vPop.size(); i++)
+		{
+			if (vPop[i].m_iYieldType != (int)eYield) continue;
+			if (vPop[i].m_iPerPopulation <= 0) continue;
+			const int iPop = m_pCityStateUA->GetCachedSpecialCityPopulation(vPop[i].m_iSpecialCityType);
+			iMod += (iPop / vPop[i].m_iPerPopulation) * vPop[i].m_iYieldMod * 100;
+		}
+	}
+	// Mogadishu CS UA: per international trade route the player runs TO a city-state, a nation-wide
+	// yield % modifier per YieldType (plain percent, 5 = +5% per route). Mirrors the existing building
+	// effect (CvPlayer::GetCityStateTradeRouteYieldModifierGlobal): the stored value is multiplied by
+	// the live city-state trade route count; the plain percent is converted to basis points here
+	// because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	if (m_pCityStateUA->HasCityStateTradeRouteYieldModifiersGlobal() && GetTrade() != NULL)
+	{
+		const std::vector<CityStateTradeRouteYieldModifierGlobalEntry>& vTR = m_pCityStateUA->GetCityStateTradeRouteYieldModifiersGlobal();
+		for (size_t i = 0; i < vTR.size(); i++)
+		{
+			if (vTR[i].m_iYieldType != (int)eYield) continue;
+			iMod += GetTrade()->GetNumberOfCityStateTradeRoutes() * vTR[i].m_iYieldMod * 100;
+		}
+	}
+	// Hanoi CS UA: each completed war peace treaty grants a nation-wide Culture % modifier (plain percent,
+	// so multiply by 100 because this function accumulates basis points and divides by 100 at the end).
+	// The counter is a serialized CvPlayer member, incremented live on each peace treaty, so no per-turn
+	// cache is required. Only the ally effect sets CulturePerWarPeace (friend = 0).
+	if (eYield == YIELD_CULTURE)
+	{
+		int iPerPeace = m_pCityStateUA->GetCulturePerWarPeace();
+		if (iPerPeace != 0)
+			iMod += GetNumWarPeacesCompleted() * iPerPeace * 100;
+	}
+	// Kabul CS UA: each international land trade route the player runs to any other player (city-states
+	// included) grants a nation-wide yield % modifier per YieldType, scaled by era (value * (era+1)).
+	// Mirrors Colombo's per-era handling. The route count is read live (the connection list is small),
+	// and the plain percent is converted to basis points because this function normalizes by /100.
+	if (m_pCityStateUA->HasInternationalLandTradeRouteYieldPerEra() && GetTrade() != NULL)
+	{
+		const std::vector<InternationalLandTradeRouteYieldEntry>& vML = m_pCityStateUA->GetInternationalLandTradeRouteYieldPerEra();
+		const int iRoutes = GetTrade()->GetNumberOfInternationalLandTradeRoutes();
+		if (iRoutes > 0)
+		{
+			for (size_t i = 0; i < vML.size(); i++)
+			{
+				if (vML[i].m_iYieldType != (int)eYield) continue;
+				iMod += iRoutes * vML[i].m_iYieldMod * (GetCurrentEra() + 1) * 100;
+			}
+		}
+	}
+	// Milan CS UA: per point of luxury happiness the player has, a nation-wide yield % modifier per
+	// YieldType. YieldMod is already in basis points per point (50 = +0.5% per point), so it is added
+	// directly; Cap is a plain percent and is converted to basis points.
+	if (m_pCityStateUA->HasLuxuryHappinessYieldModifiers())
+	{
+		const int iHappy = m_pCityStateUA->GetCachedLuxuryHappiness();
+		if (iHappy > 0)
+		{
+			const std::vector<LuxuryHappinessYieldModifierEntry>& vLH = m_pCityStateUA->GetLuxuryHappinessYieldModifiers();
+			for (size_t i = 0; i < vLH.size(); i++)
+			{
+				if (vLH[i].m_iYieldType != (int)eYield) continue;
+				int iTotal = iHappy * vLH[i].m_iYieldMod;
+				const int iCap = vLH[i].m_iCap * 100;
+				if (iCap > 0 && iTotal > iCap) iTotal = iCap;
+				iMod += iTotal;
+			}
+		}
+	}
+	return iMod / 100;
+}
+// Yerevan CS UA: if this plot is an improvement and an adjacent plot's improvement is eAdjacentImprovement,
+// this plot gains +Yield of eYield (flat yield, e.g. +1 culture next to a worked holy site).
+// Callers apply the "adjacent is a worked holy site" gate separately (see CvPlot::computePeakYield).
+int CvPlayer::GetCSUAAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eAdjacentImprovement, YieldTypes eYield) const
+{
+	if (!m_pCityStateUA || !m_pCityStateUA->HasAdjacentImprovementYieldChanges()) return 0;
+	const std::vector<AdjacentImprovementYieldChangeEntry>& vEntries = m_pCityStateUA->GetAdjacentImprovementYieldChanges();
+	int iResult = 0;
+	for (size_t i = 0; i < vEntries.size(); i++)
+	{
+		const AdjacentImprovementYieldChangeEntry& entry = vEntries[i];
+		// Strict match: the LOCAL plot's improvement must equal the configured ImprovementType.
+		// (Entries are fully enumerated for every improvement by SP SQL, so there is no wildcard here.)
+		if (entry.m_iAdjacentImprovementType == (int)eAdjacentImprovement &&
+			entry.m_iYieldType == (int)eYield &&
+			entry.m_iImprovementType == (int)eImprovement)
+		{
+			iResult += entry.m_iYield;
+		}
+	}
+	return iResult;
+}
+// Malacca / Panama / Hormuz: total CSUA trade-route gold % modifier for this connection
+// (used by settlement, preview-total and AI evaluation paths via GetTradeConnectionValueTimes100)
+int CvPlayer::GetCSUATradeRouteGoldModifier(const TradeConnection& kTradeConnection) const
+{
+	if (!m_pCityStateUA) return 0;
+	// these bonuses only apply to international connections
+	if (!GC.getGame().GetGameTrade()->IsConnectionInternational(kTradeConnection)) return 0;
+
+	int iModifier = 0;
+
+	// Malacca UA: trade route gold percentage per happy luxury type
+	iModifier += GetHappyLuxuryTypeCount() * m_pCityStateUA->GetTradeRouteGoldModifierPerLuxuryType() / 100;
+
+	// Manila UA: flat gold percentage on every international trade route the player runs
+	iModifier += m_pCityStateUA->GetTradeRouteGoldPercentInternational();
+
+	// Manila UA: additional gold percentage per international trade route the player runs
+	// (routes to city-states count as international; the count is applied to every route)
+	int iManilaPerRoute = m_pCityStateUA->GetTradeRouteGoldModifierPerInternationalRoute();
+	if (iManilaPerRoute != 0)
+	{
+		int iNumInternationalRoutes = 0;
+		const TradeConnectionList& aTradeConnections = GC.getGame().GetGameTrade()->m_aTradeConnections;
+		for (uint i = 0; i < aTradeConnections.size(); i++)
+		{
+			const TradeConnection& kConnection = aTradeConnections[i];
+			if (kConnection.m_eOriginOwner == GetID() && GC.getGame().GetGameTrade()->IsConnectionInternational(kConnection))
+			{
+				iNumInternationalRoutes++;
+			}
+		}
+		iModifier += iNumInternationalRoutes * iManilaPerRoute;
+	}
+
+	// Panama UA: trade route gold percentage per distance tile
+	int iDistanceModifier = m_pCityStateUA->GetTradeRouteGoldModifierPerDistance();
+	if (iDistanceModifier != 0)
+	{
+		CvPlot* pOriginPlot = GC.getMap().plot(kTradeConnection.m_iOriginX, kTradeConnection.m_iOriginY);
+		CvPlot* pDestPlot = GC.getMap().plot(kTradeConnection.m_iDestX, kTradeConnection.m_iDestY);
+		if (pOriginPlot && pDestPlot)
+		{
+			int iDistance = plotDistance(pOriginPlot->getX(), pOriginPlot->getY(), pDestPlot->getX(), pDestPlot->getY());
+			iModifier += iDistance * iDistanceModifier / 100;
+		}
+	}
+
+	// Hormuz UA: trade route gold percentage per surplus strategic resource
+	// (surplus = getNumResourceAvailable, clamped to >= 0; a deficit must never reduce route gold)
+	int iNumResources = GC.getNumResourceInfos();
+	for (int iRes = 0; iRes < iNumResources; iRes++)
+	{
+		int iSurplusModifier = m_pCityStateUA->GetTradeRouteGoldPerSurplusResource((ResourceTypes)iRes);
+		if (iSurplusModifier != 0)
+		{
+			int iSurplus = getNumResourceAvailable((ResourceTypes)iRes);
+			if (iSurplus > 0)
+			{
+				iModifier += iSurplus * iSurplusModifier / 100;
+			}
+		}
+	}
+
+	// Kabul UA: each international land trade route grants gold %, plus an extra bonus when the origin
+	// city sits on hills. Only land routes qualify; this function already returns early for
+	// non-international connections, so no international check is needed here.
+	if (m_pCityStateUA->HasLandTradeRouteGoldModifiers() && kTradeConnection.m_eDomain == DOMAIN_LAND)
+	{
+		CvPlot* pOriginPlot = GC.getMap().plot(kTradeConnection.m_iOriginX, kTradeConnection.m_iOriginY);
+		const bool bHillsOrigin = (pOriginPlot != NULL && pOriginPlot->isHills());
+		const std::vector<LandTradeRouteGoldModifierEntry>& vLT = m_pCityStateUA->GetLandTradeRouteGoldModifiers();
+		for (size_t i = 0; i < vLT.size(); i++)
+		{
+			iModifier += vLT[i].m_iYieldMod;
+			if (bHillsOrigin) iModifier += vLT[i].m_iHillsBonus;
+		}
+	}
+
+	// Kyzyl UA: +% route gold when the destination is NOT one of our neighbors. Uses the cached
+	// distance-based proximity (city-states included); anything other than PLAYER_PROXIMITY_NEIGHBORS
+	// counts as a non-neighbor.
+	int iNonNeighborMod = m_pCityStateUA->GetTradeRouteGoldPercentNonNeighbor();
+	if (iNonNeighborMod != 0 && kTradeConnection.m_eDestOwner != NO_PLAYER
+		&& GetProximityToPlayer(kTradeConnection.m_eDestOwner) != PLAYER_PROXIMITY_NEIGHBORS)
+	{
+		iModifier += iNonNeighborMod;
+	}
+
+	return iModifier;
+}
+// Kyzyl CS UA: land trade-route range % gained per trade-route slot the player has (plain percent,
+// 10 = +10% per slot). Consumed by CvPlayerTrade::GetTradeRouteRange for DOMAIN_LAND.
+int CvPlayer::GetCSUALandTradeRouteRangePerSlot() const
+{
+	return m_pCityStateUA ? m_pCityStateUA->GetLandTradeRouteDistancePerTradeSlot() : 0;
+}
+int CvPlayer::GetCSUAImmigrantYieldModifierFromImmigrants(YieldTypes eYield) const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetImmigrantYieldModifier(eYield);
+	if (iPerImmigrant != 0)
+	{
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+		return iPerImmigrant * m_iTotalImmigrantsReceived / 100;
+#else
+		return 0;
+#endif
+	}
+	return 0;
+}
+// Bucharest CS UA: the receiving side's immigration rate bonus, derived from how many immigrants it has
+// already received (per-immigrant percent, capped by ImmigrationRateMax). Returns a percent to be ADDED
+// to the immigration rate multiplier.
+int CvPlayer::GetCSUAImmigrationRateModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetImmigrationRatePerImmigrant();
+	if (iPerImmigrant == 0) return 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	int iTotal = iPerImmigrant * m_iTotalImmigrantsReceived;
+	const int iMax = m_pCityStateUA->GetImmigrationRateMax();
+	if (iMax > 0 && iTotal > iMax) iTotal = iMax;
+	return iTotal;
+#else
+	return 0;
+#endif
+}
+// Bucharest CS UA: the leaving side's emigration rate reduction, derived from how many emigrants it has
+// already lost (per-immigrant percent, capped by EmigrationRateMax). Returns a positive percent to be
+// SUBTRACTED from the emigration rate multiplier.
+int CvPlayer::GetCSUAEmigrationRateModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetEmigrationRatePerImmigrant();
+	if (iPerImmigrant == 0) return 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	int iTotal = iPerImmigrant * m_iTotalImmigrantsEmigrated;
+	const int iMax = m_pCityStateUA->GetEmigrationRateMax();
+	if (iMax > 0 && iTotal > iMax) iTotal = iMax;
+	return iTotal;
+#else
+	return 0;
+#endif
+}
+int CvPlayer::GetTotalGoldDonated() const
+{
+	return m_iTotalGoldDonated;
+}
+void CvPlayer::ChangeTotalGoldDonated(int iChange)
+{
+	m_iTotalGoldDonated = (m_iTotalGoldDonated + iChange);
+}
+int CvPlayer::GetGoldDonatedToMinor(int iMinor) const
+{
+	return (iMinor>=0&&iMinor<(int)m_paiGoldDonatedToMinor.size())?m_paiGoldDonatedToMinor[iMinor]:0;
+}
+void CvPlayer::ChangeGoldDonatedToMinor(int iMinor, int iChange)
+{
+	if(iMinor>=(int)m_paiGoldDonatedToMinor.size())m_paiGoldDonatedToMinor.resize(iMinor+1,0);
+	m_paiGoldDonatedToMinor[iMinor]=(m_paiGoldDonatedToMinor[iMinor]+iChange);
+}
+int CvPlayer::GetBornGreatPersonCount(int iGP) const
+{
+	if (iGP < 0 || iGP >= (int)m_paiBornGreatPersonCount.size())
+		return 0;
+	return m_paiBornGreatPersonCount[iGP];
+}
+void CvPlayer::ChangeBornGreatPersonCount(int iGP, int iChange)
+{
+	if (m_paiBornGreatPersonCount.empty())
+		m_paiBornGreatPersonCount.resize(GC.getNumGreatPersonInfos(), 0);
+	if (iGP >= 0 && iGP < (int)m_paiBornGreatPersonCount.size())
+		m_paiBornGreatPersonCount[iGP] = (m_paiBornGreatPersonCount[iGP] + iChange);
+}
+#endif
 
 
 //	--------------------------------------------------------------------------------
@@ -17779,7 +19753,24 @@ int CvPlayer::GetDomainFreeExperiencesPerTurnGlobal(DomainTypes eIndex) const
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	return m_aiDomainFreeExperiencesPerTurnGlobal[eIndex];
+	int iRtnValue = m_aiDomainFreeExperiencesPerTurnGlobal[eIndex];
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	if (eIndex == DOMAIN_LAND)
+	{
+		iRtnValue += GetCSLandXPPerTurn();
+	}
+	else
+	{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Sidon UA: allied militaristic city-state per-turn XP also applies to sea and air domains
+		if (MOD_SP_UNIQUE_CITYSTATE && IsCSAMilitaryXPSeaAir())
+		{
+			iRtnValue += GetCSLandXPPerTurn();
+		}
+#endif
+	}
+#endif
+	return iRtnValue;
 }
 
 
@@ -17809,6 +19800,25 @@ void CvPlayer::ChangeDomainEnemyCombatModifierGlobal(DomainTypes eIndex, int iCh
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
 	m_aiDomainEnemyCombatModifierGlobal[eIndex] += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDomainFriendsCombatModifierGlobal(DomainTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	return m_aiDomainFriendsCombatModifierGlobal[eIndex];
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeDomainFriendsCombatModifierGlobal(DomainTypes eIndex, int iChange)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	m_aiDomainFriendsCombatModifierGlobal[eIndex] += iChange;
 }
 
 //	--------------------------------------------------------------------------------
@@ -17914,6 +19924,13 @@ void CvPlayer::RemoveAuraUnit(int iUnitID)
 	}
 }
 #endif
+//	--------------------------------------------------------------------------------
+
+//	--------------------------------------------------------------------------------
+const std::multimap<int, int>& CvPlayer::GetCityStateGiftUnitFreePromotions() const
+{
+	return m_mCityStateGiftUnitFreePromotions;
+}
 //	--------------------------------------------------------------------------------
 
 
@@ -18115,7 +20132,7 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	CvTeam& kMoveInTeam = GET_TEAM(eMoveInTeam);
 	CvTeam& kMoveOutTeam = GET_TEAM(eMoveOutTeam);
 	if(kMoveInTeam.isAtWar(eMoveOutTeam)) return 0;
-	if(kMoveInTeam.IsAllowsOpenBordersToTeam(eMoveOutTeam))
+	if(kMoveInPlayer->IsAllowsOpenBordersToPlayer(kMoveOutPlayer->GetID()))
 	{
 		iMoveOutCounterMod += 100;
 	}
@@ -18158,6 +20175,20 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	iMoveOutCounterMod += kMoveInPlayer->getPolicyModifiers(POLICYMOD_IMMIGRATION_IN_MODIFIER);
 	iMoveOutCounterMod += kMoveOutPlayer->getPolicyModifiers(POLICYMOD_IMMIGRATION_OUT_MODIFIER);
 
+	//CityState UA (Bucharest) Modifier: the receiving side gains immigration speed per immigrant already
+	//received, the leaving side loses emigration speed per emigrant already lost. kMoveInPlayer/kMoveOutPlayer
+	//are derived from iMoveOutCounterBase's sign, so A->B and B->A yield the same multiplier (symmetric).
+	iMoveOutCounterMod += kMoveInPlayer->GetCSUAImmigrationRateModifier();
+	iMoveOutCounterMod -= kMoveOutPlayer->GetCSUAEmigrationRateModifier();
+
+	//Master Spy diplomat: a Master Spy stationed in the capital of the country the settlers come from
+	//doubles the flow into us. The receiving side is always the one employing the diplomat, so the
+	//check is on kMoveInPlayer against the source player.
+	if (kMoveInPlayer->GetEspionage()->HasMasterSpyDiplomatVisitingThem(eMoveOutPlayer))
+	{
+		iMoveOutCounterMod += 100;
+	}
+
 	//Trait Modifier
 	if(iInExcessHappiness > iOutExcessHappiness)
 	{
@@ -18169,6 +20200,199 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	iRtnValue /= 100;
 
 	return iRtnValue;
+}
+int CvPlayer::GetTotalImmigrantsReceived() const
+{
+	VALIDATE_OBJECT
+	return m_iTotalImmigrantsReceived;
+}
+void CvPlayer::ChangeTotalImmigrantsReceived(int iChange)
+{
+	VALIDATE_OBJECT
+	m_iTotalImmigrantsReceived += iChange;
+}
+
+// Sydney CS UA: an arriving immigrant grants cash (a % of the treasury, capped by era and game speed).
+// Deliberately kept out of ChangeTotalImmigrantsReceived - that setter is a plain counter exposed to
+// Lua, and the cash must only follow an actual population transfer.
+void CvPlayer::DoImmigrantCashReward()
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (m_pCityStateUA == NULL) return;
+
+	const int iCashPercent = m_pCityStateUA->GetImmigrantCashPercent();
+	if (iCashPercent <= 0) return;
+
+	int iReward = GetTreasury()->GetGold() * iCashPercent / 100;
+	// A bankrupt treasury yields a negative reward - the UA grants cash, it must not drain it.
+	if (iReward <= 0) return;
+
+	const int iCapBase = m_pCityStateUA->GetImmigrantCashCapBase();
+	if (iCapBase > 0)
+	{
+		const int iCap = iCapBase * (GetCurrentEra() + 1) * GC.getGame().getGameSpeedInfo().getCulturePercent() / 100;
+		if (iReward > iCap) iReward = iCap;
+	}
+	GetTreasury()->ChangeGold(iReward);
+#endif
+}
+int CvPlayer::GetTotalImmigrantsEmigrated() const
+{
+	VALIDATE_OBJECT
+	return m_iTotalImmigrantsEmigrated;
+}
+void CvPlayer::ChangeTotalImmigrantsEmigrated(int iChange)
+{
+	VALIDATE_OBJECT
+	m_iTotalImmigrantsEmigrated += iChange;
+}
+
+// International immigration main loop, per human player turn.
+// Mirrors the former Lua InternationalImmigration(TargetPlayerID) handler.
+void CvPlayer::DoInternationalImmigration()
+{
+	if (GC.getGame().isOption(GAMEOPTION_SP_IMMIGRATION_OFF)) return;
+
+	// The former Lua handler only registered GameEvents.PlayerDoTurn when the regressand
+	// was positive. Without this guard a zero regressand collapses the counter threshold
+	// (iRegressand * 2) to 0 and fires an immigration every single turn.
+	// Pass the acting player explicitly: the Lua handler implicitly used getActivePlayer(),
+	// which differs per client in MP and would let the counters diverge.
+	const int iRegressand = GC.getGame().GetImmigrationRegressand(GetID());
+	if (iRegressand <= 0) return;
+
+	for (int iOther = 0; iOther < MAX_MAJOR_CIVS; ++iOther)
+	{
+		PlayerTypes eOther = (PlayerTypes)iOther;
+		if (eOther == GetID()) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+
+		int iCounter = kOther.GetImmigrationCounter(GetID());
+		if (iCounter <= 0 || iCounter >= iRegressand * 2)
+		{
+			kOther.SetImmigrationCounter(GetID(), iRegressand);
+		}
+
+		// GetImmigrationRate(X) on player P means "X's population moves into P". The acting
+		// player is the receiver here, so the rate must be queried from this player's side
+		// (GetImmigrationRate(eOther)), matching the former Lua thisPlayer:GetImmigrationRate(playerID).
+		iCounter = kOther.GetImmigrationCounter(GetID()) + GetImmigrationRate(eOther);
+		if (iCounter < 0) iCounter = 0;
+		else if (iCounter > iRegressand * 2) iCounter = iRegressand * 2;
+		kOther.SetImmigrationCounter(GetID(), iCounter);
+
+		PlayerTypes eOut = NO_PLAYER, eIn = NO_PLAYER;
+		if (iCounter == 0)
+		{
+			eOut = GetID();
+			eIn = eOther;
+		}
+		else if (iCounter == iRegressand * 2)
+		{
+			eOut = eOther;
+			eIn = GetID();
+		}
+
+		if (eOut != NO_PLAYER && eIn != NO_PLAYER)
+		{
+			if (DoImmigration(eOut, eIn))
+			{
+				kOther.SetImmigrationCounter(GetID(), iRegressand);
+			}
+			else
+			{
+				kOther.ChangeImmigrationCounter(GetID(), (iCounter == 0) ? 1 : -1);
+			}
+		}
+	}
+}
+
+// Execute one immigration transfer.
+// Mirrors the former Lua DoInternationalImmigration(OutPlayer, InPlayer).
+bool CvPlayer::DoImmigration(PlayerTypes eOutPlayer, PlayerTypes eInPlayer)
+{
+	CvPlayer& kOutPlayer = GET_PLAYER(eOutPlayer);
+	CvPlayer& kInPlayer = GET_PLAYER(eInPlayer);
+
+	if (kOutPlayer.getNumCities() < 1 || kInPlayer.getNumCities() < 1) return false;
+
+	std::vector<int> vOutCityIDs;
+	std::vector<int> vInCityIDs;
+	CvCity* pLoopCity = NULL;
+	int iLoop = 0;
+
+	for (pLoopCity = kOutPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kOutPlayer.nextCity(&iLoop))
+	{
+		if (pLoopCity->CanImmigrantOut()) vOutCityIDs.push_back(pLoopCity->GetID());
+	}
+	iLoop = 0;
+	for (pLoopCity = kInPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kInPlayer.nextCity(&iLoop))
+	{
+		if (pLoopCity->CanImmigrantIn()) vInCityIDs.push_back(pLoopCity->GetID());
+	}
+
+	if (vOutCityIDs.empty() || vInCityIDs.empty()) return false;
+
+	// Pick both cities before moving any population: if either lookup fails the whole
+	// transfer must abort, otherwise the source city loses a citizen for nothing.
+	int iRand = GC.getGame().getJonRandNum((int)vOutCityIDs.size(), "Immigration choose out city");
+	CvCity* pOutCity = kOutPlayer.getCity(vOutCityIDs[iRand]);
+	if (pOutCity == NULL) return false;
+
+	iRand = GC.getGame().getJonRandNum((int)vInCityIDs.size(), "Immigration choose in city");
+	CvCity* pInCity = kInPlayer.getCity(vInCityIDs[iRand]);
+	if (pInCity == NULL) return false;
+
+	// Immigrant leaves
+	pOutCity->changePopulation(-1, true);
+	pOutCity->SetCanDoImmigration(false);
+
+	if (kOutPlayer.isHuman())
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_LEFT_CITY");
+		strText << pOutCity->getName().c_str();
+		Localization::String strHeading = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_LEFT_CITY_SHORT");
+		kOutPlayer.AddNotification(NOTIFICATION_STARVING, strText.toUTF8(), strHeading.toUTF8(), pOutCity->plot(), -1, -1);
+	}
+
+	// AI boosts culture output to counter the population loss
+	if (pOutCity->getPopulation() > 15 && !kOutPlayer.isHuman())
+	{
+		pOutCity->GetCityCitizens()->SetFocusType(CITY_AI_FOCUS_TYPE_CULTURE);
+	}
+
+	// Immigrant arrives
+	pInCity->changePopulation(1, true);
+	pInCity->SetCanDoImmigration(false);
+
+	if (kInPlayer.isHuman())
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_REACHED_CITY");
+		strText << pInCity->getName().c_str();
+		Localization::String strHeading = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_REACHED_CITY_SHORT");
+		kInPlayer.AddNotification(NOTIFICATION_CITY_GROWTH, strText.toUTF8(), strHeading.toUTF8(), pInCity->plot(), -1, -1);
+	}
+
+	// Player-level counters, then the Sydney CS UA cash reward for the receiving civ
+	kInPlayer.ChangeTotalImmigrantsReceived(1);
+	kInPlayer.DoImmigrantCashReward();
+	kOutPlayer.ChangeTotalImmigrantsEmigrated(1);
+
+	// City-level counters
+	pInCity->ChangeTotalImmigrantsReceived(1);
+	pOutCity->ChangeTotalImmigrantsEmigrated(1);
+
+	// Notify Lua mods of the immigration event
+#if defined(MOD_EVENTS_INTERNATIONAL_IMMIGRATION)
+	if (MOD_EVENTS_INTERNATIONAL_IMMIGRATION)
+	{
+		GAMEEVENTINVOKE_HOOK(GAMEEVENT_InternationalImmigration, eInPlayer, eOutPlayer, pInCity->GetID(), pOutCity->GetID());
+	}
+#endif
+
+	return true;
 }
 #endif
 
@@ -18443,6 +20667,10 @@ void CvPlayer::RefreshCSAlliesFriends()
 {
 	int iFriends = 0;
 	int iAllies = 0;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	// Reset per-trait ally counts each turn
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
 	// Loop through all minors and get the total number we've met.
 	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
@@ -18453,6 +20681,11 @@ void CvPlayer::RefreshCSAlliesFriends()
 			if (GET_PLAYER(eMinor).GetMinorCivAI()->IsAllies(GetID()))
 			{
 				iAllies++;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+				MinorCivTraitTypes eTrait = GET_PLAYER(eMinor).GetMinorCivAI()->GetTrait();
+				if (eTrait >= 0 && eTrait < 5)
+					m_aiCSAllyCountByTrait[eTrait]++;
+#endif
 			}
 			else if (GET_PLAYER(eMinor).GetMinorCivAI()->IsFriends(GetID()))
 			{
@@ -18462,7 +20695,274 @@ void CvPlayer::RefreshCSAlliesFriends()
 	}
 	SetNumCSAllies(iAllies);
 	SetNumCSFriends(iFriends);
+	// Recompute policy cost so ally-based modifiers (e.g. cultured CS policy cost) apply immediately
+	recomputePolicyCostModifier();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	RefreshCSAllUAEffects();
+#endif
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//	--------------------------------------------------------------------------------
+//	Reapply all active CS UA effects from scratch. Called each turn and on ally/friend change.
+//	This avoids serialization — on game load the first doTurn() call restores everything.
+//	--------------------------------------------------------------------------------
+void CvPlayer::RefreshCSAllUAEffects()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	if (!m_pCityStateUA)
+		return;
+
+	// Unused player slots (NO_CIVILIZATION) still get CS friendship refreshes from
+	// CvMinorCivAI::DoChangeAliveStatus, which walks every slot below MAX_MAJOR_CIVS.
+	// Such a slot has no civ and no CS UA state to refresh, and the AI perf logging
+	// below would dereference a NULL CvCivilizationInfo (crash at 0x120 in c_str).
+	if (getCivilizationType() == NO_CIVILIZATION)
+		return;
+
+	// CSUA perf profiling: one CSV row per player per call, written to CSUA-perf.csv when AI perf
+	// logging is enabled (config.ini "AIPerfLog = 1", GLOBAL_AI_PERF_LOGGING, or Lua SetAIPerfLogging).
+	// Only format the row when logging is on; the macro builds the CvString unconditionally.
+	if (GC.getAIPerfLogging())
+	{
+		AI_PERF_FORMAT("CSUA-perf.csv", ("CSUA RefreshCSAllUAEffects, Turn %03d, %s", GC.getGame().getElapsedGameTurns(), getCivilizationShortDescription()));
+	}
+
+	// Belgrade UA: capture the previous garrison-defense modifier before the rebuild below, so the
+	// city-strength refresh at the end of this function can also run when the bonus is being lost
+	// (old != 0 while new == 0). Players never affected by this modifier skip that full-city recompute,
+	// which would otherwise be redundant with the per-turn CvCity::doTurn refresh.
+	int iOldGarrisonCityDefenseModifier = m_pCityStateUA->GetGarrisonCityDefenseModifier();
+
+	m_pCityStateUA->Reset();
+
+	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+		if (!GET_PLAYER(eMinor).isAlive() || !GET_PLAYER(eMinor).isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo)
+			continue;
+
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry)
+			continue;
+
+		if (pMinorAI->IsAllies(GetID()))
+		{
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		}
+		else if (pMinorAI->IsFriends(GetID()))
+		{
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetFriendEffectID(), 1);
+		}
+	}
+
+	// Trait (GainConqueredCityStateUA, Rome): a player with this trait permanently keeps the
+	// ally-tier UA effect of every city-state whose ORIGINAL capital they have EVER conquered.
+	// The permanent record lives in m_abConqueredCityStateUA (written in acquireCity), so the
+	// effect no longer depends on currently owning the city, on the city-state being alive, or on
+	// any current diplomatic relationship.
+	if (GetPlayerTraits()->IsGainConqueredCityStateUA())
+	{
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+			if (!m_abConqueredCityStateUA[eMinor])
+				continue;
+			if (!GET_PLAYER(eMinor).isMinorCiv())
+				continue;
+
+			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+			if (!pMinorAI)
+				continue;
+
+			// Only skip when the loop above already applied this city-state's ALLY effect, i.e. it
+			// is currently our ally. Friendship there only contributes the friend-tier effect,
+			// which stacks with our permanent ally effect from conquest - both should apply.
+			if (GET_PLAYER(eMinor).isAlive() && pMinorAI->IsAllies(GetID()))
+				continue;
+
+			CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+			if (!pkMinorCivInfo)
+				continue;
+
+			// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+			CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+			if (!pUAEntry)
+				continue;
+
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		}
+	}
+
+	// Buyout (unit fields GainAlly/FriendCityStateUAOnBuy on the buying unit, or the Austria UA trait
+	// GainAnnexedCityStateUA): keep the bought city-state's ally/friend-tier UA effect forever.
+	// A bought-out city-state ceases
+	// to exist, so no diplomacy can supply these again; the isAlive checks below only guard the
+	// theoretical case where it somehow still exists and still holds the same tier for us, in
+	// which case the loop above already applied it and applying it again would double the bonus.
+	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+		const bool bBuyAlly = m_abBoughtCityStateAllyUA[eMinor];
+		const bool bBuyFriend = m_abBoughtCityStateFriendUA[eMinor];
+		if (!bBuyAlly && !bBuyFriend)
+			continue;
+
+		if (!GET_PLAYER(eMinor).isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+		if (!pMinorAI)
+			continue;
+
+		const bool bStillOursAlly = GET_PLAYER(eMinor).isAlive() && pMinorAI->IsAllies(GetID());
+		const bool bStillOursFriend = GET_PLAYER(eMinor).isAlive() && pMinorAI->IsFriends(GetID());
+		if ((!bBuyAlly || bStillOursAlly) && (!bBuyFriend || bStillOursFriend))
+			continue;
+
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo)
+			continue;
+
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry)
+			continue;
+
+		if (bBuyAlly && !bStillOursAlly)
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		if (bBuyFriend && !bStillOursFriend)
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetFriendEffectID(), 1);
+	}
+
+	// Born-yield contribution is dynamic (per-specialist extra yield). Re-sync all cities so
+	// the rebuilt effect list takes effect idempotently (delta-based, never stacks per turn).
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA updateExtraSpecialistYield");
+		updateExtraSpecialistYield();
+	}
+
+	// Ife UA: cache the player's per-GreatWorkClass great-work count once per turn so the
+	// per-yield hot path (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning cities.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheGreatWorkCounts");
+		m_pCityStateUA->CacheGreatWorkCounts();
+	}
+
+	// Yerevan UA: cache literacy rate and worked holy-site count once per turn so the per-yield
+	// (GetCSUAYieldPercentModifier) and global-happiness (GetHappinessFromMinorCivs) hot paths read flat ints.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA ComputeLiteracyPercent");
+		m_pCityStateUA->ComputeLiteracyPercent();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheWorkedHolySites");
+		m_pCityStateUA->CacheWorkedHolySites();
+	}
+
+	// Bogota UA: cache the owned cities matching each special city type once per turn so the per-yield
+	// hot paths (GetCSUAYieldPercentModifier, CvCity::GetBaseYieldRateModifier) read a flat table
+	// instead of re-running the predicate against every plot of every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheSpecialCityMatches");
+		m_pCityStateUA->CacheSpecialCityMatches();
+	}
+
+	// Kuala Lumpur UA: cache the puppet count once per turn so the tech-threshold hot path
+	// (CvPlayerTechs::GetResearchCost) reads a flat int instead of re-scanning every city. The puppet
+	// population is cached by CacheSpecialCityMatches above, for the per-yield path.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CachePuppetStats");
+		m_pCityStateUA->CachePuppetStats();
+	}
+
+	// Manila UA: cache the happy-luxury type count once per turn so the per-yield hot path
+	// (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning every resource per city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheHappyLuxuryCount");
+		m_pCityStateUA->CacheHappyLuxuryCount();
+	}
+
+	// Milan UA: cache the luxury happiness total once per turn so the per-yield hot path
+	// (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning every resource per city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheLuxuryHappiness");
+		m_pCityStateUA->CacheLuxuryHappiness();
+	}
+
+	// Bucharest UA: cache the world-wonder count and the number of diplomats stationed abroad once per
+	// turn so the per-yield hot path (GetCSUAYieldPercentModifier) reads flat ints.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheWorldWonderCount");
+		m_pCityStateUA->CacheWorldWonderCount();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheDiplomatAbroadCount");
+		m_pCityStateUA->CacheDiplomatAbroadCount();
+	}
+
+	// Quebec UA: cache the count of met major civilizations at Unknown influence toward this player once
+	// per turn so the per-yield hot path (GetCSUAYieldPercentModifier) reads a flat int instead of
+	// re-running the influence query against every other civilization.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheUnknownInfluenceCount");
+		m_pCityStateUA->CacheUnknownInfluenceCount();
+	}
+
+	// Kiev UA: cache the national-wonder count and the player's current League delegate votes once per
+	// turn so the per-city (CvCity::getGreatPeopleRateModifier) and per-yield (GetCSUAYieldPercentModifier)
+	// hot paths read flat ints instead of re-scanning cities / recomputing League votes.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheNationalWonderCount");
+		m_pCityStateUA->CacheNationalWonderCount();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheLeagueVotes");
+		m_pCityStateUA->CacheLeagueVotes();
+	}
+
+	// Almaty UA: cache the surplus of each configured resource once per turn so the very hot
+	// CvUnit::GetMaxHitPoints path reads a flat int instead of walking every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheKillMaxHpSurplus");
+		m_pCityStateUA->CacheKillMaxHpSurplus();
+	}
+
+	// Vancouver UA: cache the coastal-city count once per turn so the global-happiness hot path
+	// (GetHappinessFromMinorCivs) reads a flat int instead of re-scanning every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA RefreshCoastalCityCount");
+		RefreshCoastalCityCount();
+	}
+
+	// Refresh the cached per-turn spy rates (m_aiRate in CvCityEspionage). It is only
+	// recomputed by UpdateSpies/UpdateCity, so without this Sofia's steal-tech speed bonus
+	// (and changes in alive spy count) would not affect the actual gathering progress or the
+	// turns-left display until a policy/building/espionage-speed change happens.
+	if (GetEspionage())
+	{
+		GetEspionage()->UpdateSpies();
+	}
+
+	// Belgrade UA: the garrison city-defense bonus depends on the ally/friend relationship, which does
+	// not otherwise invalidate the cached city strength. Recompute all cities only when this player holds
+	// the modifier now or held it last turn, so both gaining and losing the relationship take effect on
+	// the same turn while unaffected players avoid the (CvCity::doTurn already covers) redundant pass.
+	if (iOldGarrisonCityDefenseModifier != 0 || m_pCityStateUA->GetGarrisonCityDefenseModifier() != 0)
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA UpdateCityStrength");
+		UpdateCityStrength();
+	}
+}
+#endif
 
 
 //	--------------------------------------------------------------------------------
@@ -18629,7 +21129,14 @@ void CvPlayer::ChangeMinorFriendshipAnchorMod(int iChange)
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetMinorFriendshipDecayMod() const
 {
-	return m_iMinorFriendshipDecayMod;
+	int iDecay = m_iMinorFriendshipDecayMod;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		iDecay += GetDiplomaticOverextensionDecayPenalty();
+	}
+#endif
+	return iDecay;
 }
 
 
@@ -18811,6 +21318,14 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 		else
 		{
 			m_iCapitalCityID = FFreeList::INVALID_INDEX;
+		}
+
+		// Capital-only policy buildings follow the capital: rebuild every city so the old capital
+		// loses them and the new one gains them.
+		int iLoop = 0;
+		for(CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			pLoopCity->UpdatePolicyFreeBuildings();
 		}
 	}
 }
@@ -19597,14 +22112,20 @@ int CvPlayer::calculateMilitaryMight() const
 	}
 	//Simplistic increase based on player's gold
 	//500 gold will increase might by 22%, 2000 by 45%, 8000 gold by 90%
+	//A negative treasury (deficit) would make sqrt return NaN, which then turns the whole product
+	//into an undefined integer - treat debt as zero gold for this bonus instead.
+	int iGoldForMight = GetTreasury()->GetGold();
+	if(iGoldForMight < 0)
+		iGoldForMight = 0;
+
 	float fGoldMultiplier = 1.0f;
 	if(MOD_SP_SMART_AI)
 	{
-		fGoldMultiplier += sqrt((float)GetTreasury()->GetGold() / 5) / 100.0f;
+		fGoldMultiplier += sqrt((float)iGoldForMight / 5) / 100.0f;
 	}
 	else
 	{
-		fGoldMultiplier += sqrt((float)GetTreasury()->GetGold()) / 100.0f;
+		fGoldMultiplier += sqrt((float)iGoldForMight) / 100.0f;
 	}
 	if(fGoldMultiplier > 2.0f) fGoldMultiplier = 2.0f;
 
@@ -20340,6 +22861,21 @@ void CvPlayer::setAlive(bool bNewValue, bool bNotify)
 			clearResearchQueue();
 			killUnits();
 			killCities();
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+			// Release vassal relationships on death: break free from our overlord and free our vassals
+			if (GetOverlord() != NO_PLAYER)
+			{
+				GET_PLAYER(GetOverlord()).RemoveVassal(GetID());
+				SetOverlord(NO_PLAYER);
+			}
+			for (size_t iVassal = 0; iVassal < m_vecVassals.size(); iVassal++)
+			{
+				PlayerTypes eVassal = (PlayerTypes)m_vecVassals[iVassal];
+				GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+			}
+			m_vecVassals.clear();
+#endif
 			if(CvPreGame::isNetworkMultiplayerGame() && m_eID == GC.getGame().getActivePlayer())
 				gDLL->netDisconnect();
 
@@ -20461,6 +22997,10 @@ void CvPlayer::verifyAlive()
 
 		if(bKill)
 		{
+			// Clear permanent allies when owner dies (resolution-based allies persist)
+			m_vecPermanentAllies.clear();
+			m_iPrestigeExemptAllyCount = 0;
+
 			setAlive(false, false);
 		}
 	}
@@ -20505,6 +23045,23 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 		DLLUI->PublishEndTurnDirty();
 
 		CvGame& kGame = GC.getGame();
+
+		// Loading an autosave in simultaneous-turns multiplayer can leave the engine believing the local
+		// player already signalled "turn complete" for this turn. updateMoves() then re-ends the turn on the
+		// very next frame through its (!isEndTurn() && HasReceivedTurnComplete()) check, so the loaded turn
+		// looks skipped to the player while the AI gets to act twice. Cancel that stale ready state on the
+		// first activation of players after a load, so everyone really plays the turn. (Same fix as the
+		// community patch for the "multiplayer skipping turns on load" report.)
+		if(bNewValue
+			&& kGame.isFirstActivationOfPlayersAfterLoad()
+			&& isHuman()
+			&& isAlive()
+			&& isSimultaneousTurns()
+			&& isLocalPlayer()
+			&& gDLL->HasReceivedTurnComplete(GetID()))
+		{
+			gDLL->sendTurnUnready();
+		}
 
 		/////////////////////////////////////////////
 		// TURN IS BEGINNING
@@ -20981,6 +23538,54 @@ void CvPlayer::ChangeNumCitiesFounded(int iValue)
 }
 
 //	--------------------------------------------------------------------------------
+int CvPlayer::GetNumWorldWondersBuilt() const
+{
+	return m_iNumWorldWondersBuilt;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumWorldWondersBuilt(int iValue)
+{
+	m_iNumWorldWondersBuilt += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumFollowersConverted() const
+{
+	return m_iNumFollowersConverted;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumFollowersConverted(int iValue)
+{
+	m_iNumFollowersConverted += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumCitiesCaptured() const
+{
+	return m_iNumCitiesCaptured;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumCitiesCaptured(int iValue)
+{
+	m_iNumCitiesCaptured += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumGreatPeopleBorn() const
+{
+	return m_iNumGreatPeopleBorn;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumGreatPeopleBorn(int iValue)
+{
+	m_iNumGreatPeopleBorn += iValue;
+}
+
+//	--------------------------------------------------------------------------------
 // check to see if we defeated this other player
 void CvPlayer::CheckForMurder(PlayerTypes ePossibleVictimPlayer)
 {
@@ -21160,6 +23765,16 @@ CvLeaderHeadInfo& CvPlayer::getLeaderInfo() const
 		const char* szError = "ERROR: Player does not contain valid leader type!!";
 		GC.LogMessage(szError);
 		CvAssertMsg(false, szError);
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; an unassigned leader during init must not
+		// dereference NULL (CvPlayer::init and CvPlayerTraits call through here).
+		pkLeaderInfo = GC.getLeaderHeadInfo((LeaderHeadTypes)0);
+		if(pkLeaderInfo == NULL)
+		{
+			static CvLeaderHeadInfo s_kFallbackLeader;
+			return s_kFallbackLeader;
+		}
+#endif
 	}
 
 #pragma warning ( push )
@@ -21189,8 +23804,10 @@ void CvPlayer::setLeaderType(LeaderHeadTypes eNewLeader)
 		setPersonalityType(eNewLeader);
 	
 		// Update the player's traits (Leader_Traits)
+		int iOldSpyPoints = GetPlayerTraits()->GetSpyPoints();
 		GetPlayerTraits()->Reset();
 		GetPlayerTraits()->InitPlayerTraits();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints() - iOldSpyPoints);
 		recomputePolicyCostModifier();
 		
 		if (!isHuman()) {
@@ -21225,6 +23842,49 @@ void CvPlayer::setPersonalityType(LeaderHeadTypes eNewValue)
 EraTypes CvPlayer::GetCurrentEra() const
 {
 	return GET_TEAM(getTeam()).GetCurrentEra();
+}
+
+//	--------------------------------------------------------------------------------
+//	Player-level open borders: "this player allows open borders to ePlayer".
+bool CvPlayer::IsAllowsOpenBordersToPlayer(PlayerTypes ePlayer) const
+{
+	if(ePlayer < 0 || ePlayer >= MAX_PLAYERS)
+	{
+		return false;
+	}
+
+	if(m_bPlayerOBsValid)
+	{
+		return m_abPlayerOpenBorders[ePlayer];
+	}
+
+	// Old save (written before player-level open borders existed): fall back to the legacy
+	// team-level rule so pre-existing games keep exactly their intended behavior.
+	return GET_TEAM(getTeam()).IsAllowsOpenBordersToTeam(GET_PLAYER(ePlayer).getTeam());
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetAllowsOpenBordersToPlayer(PlayerTypes ePlayer, bool bNewValue)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_PLAYERS)
+	{
+		return;
+	}
+
+	// Any write means we are now authoritative on player-level open borders.
+	m_bPlayerOBsValid = true;
+
+	if(IsAllowsOpenBordersToPlayer(ePlayer) != bNewValue)
+	{
+		m_abPlayerOpenBorders[ePlayer] = bNewValue;
+
+		GC.getMap().verifyUnitValidPlot();
+
+		if((GetID() == GC.getGame().getActivePlayer()) || (ePlayer == GC.getGame().getActivePlayer()))
+		{
+			DLLUI->setDirty(Score_DIRTY_BIT, true);
+		}
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -21273,6 +23933,40 @@ int CvPlayer::GetImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes
 	CvAssertMsg(eYield >= 0, "eIndex2 is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex2 is expected to be within maximum bounds (invalid Index)");
 	return m_ppiImprovementYieldChange[eImprovement][eYield];
+}
+
+//	--------------------------------------------------------------------------------
+/// Get adjacent improvement yield change from buildings with Global scope (any city in the empire)
+int CvPlayer::GetAdjacentImprovementYieldChangeFromBuildingsGlobal(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const
+{
+	int rtnValue = 0;
+	int iLoop = 0;
+	const std::vector<BuildingTypes>& vCached = GC.GetGameBuildings()->GetBuildingsWithAdjacentYieldGlobal();
+	for (const CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		for (size_t i = 0; i < vCached.size(); i++)
+		{
+			BuildingTypes eBuilding = vCached[i];
+			if (pLoopCity->GetCityBuildings()->GetNumActiveBuilding(eBuilding) > 0)
+			{
+				CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+				if (pBuilding)
+				{
+					const auto& vChanges = pBuilding->GetAdjacentImprovementYieldChangesGlobal();
+					for (const auto& change : vChanges)
+					{
+						if ((int)change.m_iImprovementType == (int)eImprovement &&
+							(int)change.m_iOtherImprovementType == (int)eOtherImprovement &&
+							(int)change.m_iYieldType == (int)eYield)
+						{
+							rtnValue += change.m_iYield;
+						}
+					}
+				}
+			}
+		}
+	}
+	return rtnValue;
 }
 
 //	--------------------------------------------------------------------------------
@@ -21647,6 +24341,9 @@ int CvPlayer::GetScienceTimes100(bool bIgnoreFriendships) const
 	// Happiness converted to Science? (Policies, etc.)
 	iValue += GetScienceFromHappinessTimes100(iScienceFromCitiesTimes100);
 
+	// Yield per global population from Policies (total population x modifier / 100, player-level, in x100 space)
+	iValue += GetPolicyYieldPerGlobalPop(YIELD_SCIENCE) * getTotalPopulation();
+
 	// Research Agreement bonuses
 	iValue += GetScienceFromResearchAgreementsTimes100(iScienceFromCitiesTimes100);
 
@@ -21655,6 +24352,10 @@ int CvPlayer::GetScienceTimes100(bool bIgnoreFriendships) const
 
 	if(!bIgnoreFriendships) iValue += GetScienceTimes100FromFriendships();
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iValue += (int)GetScienceTimes100FromVassals();
+	iValue -= (int)GetScienceTimes100ToOverlord();
+#endif
 	return max(iValue, 0);
 }
 
@@ -22216,6 +24917,22 @@ void CvPlayer::DoUpdateProximityToPlayer(PlayerTypes ePlayer)
 /// Update the beakers accumulated during the term of RAs
 void CvPlayer::UpdateResearchAgreements(int iValue)
 {
+	int iTotalValue = iValue;
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (GetPlayerTraits()->IsResearchAgreementCountVassalScience() && HasAnyVassal())
+	{
+		unsigned long long iVassalScience = 0;
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			if (kVassal.isAlive())
+				iVassalScience += (unsigned long long)kVassal.GetScienceTimes100();
+		}
+		iTotalValue += (int)(iVassalScience / 100);
+	}
+#endif
+
 	PlayerTypes ePlayerLoop;
 	TeamTypes eTeamLoop;
 	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
@@ -22234,7 +24951,7 @@ void CvPlayer::UpdateResearchAgreements(int iValue)
 			// RAs, though made with players, are restricted and tracked by 1 per team.
 			// This must change if future implementations allow for multiple RAs to be
 			// made with a particular team.
-			ChangeResearchAgreementCounter(ePlayerLoop, iValue);
+			ChangeResearchAgreementCounter(ePlayerLoop, iTotalValue);
 		}
 		else if(GetResearchAgreementCounter(ePlayerLoop) != 0)
 		{
@@ -22731,6 +25448,17 @@ inline static bool MeetCityResourceRequirement(const PolicyResourceInfo& info,  
 	return okPolicy && okCoastal && okCityScale;
 }
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Same condition set as MeetCityResourceRequirement, minus the policy check: a CityState UA effect is
+// already gated by the ally/friend relationship, so only the city-level conditions remain.
+inline static bool MeetCSUAResourceRequirement(const ResourcePerCityEntry& info, const CvCity* city)
+{
+	bool okCoastal = (!info.m_bMustCoastal || city->isCoastal());
+	bool okCityScale = (info.m_iCityScale == NO_CITY_SCALE || (info.m_bLargerScaleValid ? city->GetScale() >= (CityScaleTypes)info.m_iCityScale : city->GetScale() == (CityScaleTypes)info.m_iCityScale));
+	return okCoastal && okCityScale;
+}
+#endif
+
 //	--------------------------------------------------------------------------------
 int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) const
 {
@@ -22753,6 +25481,7 @@ int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) con
 		int iLoop = 0;
 		int iCityPOPResource = 0;
 		int iCityResourceFromPolicy = 0;
+		int iCityResourceFromCSUA = 0;
 		for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 		{
 			if (pLoopCity != NULL)
@@ -22768,11 +25497,29 @@ int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) con
 						iCityResourceFromPolicy += info.iQuantity;
 					}
 				}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				// Mbanza Kongo CS UA: each owned city provides the resources listed in CityStateUAEffect_ResourcePerCity
+				if (MOD_SP_UNIQUE_CITYSTATE)
+				{
+					CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+					if (pCSUA != NULL)
+					{
+						for (const auto& info : pCSUA->GetResourcePerCityEntries())
+						{
+							if ((ResourceTypes)info.m_iResource == eIndex && MeetCSUAResourceRequirement(info, pLoopCity))
+							{
+								iCityResourceFromCSUA += info.m_iQuantity;
+							}
+						}
+					}
+				}
+#endif
 			}
 		}
 
 		iTotalNumResource += iCityPOPResource / 100;
 		iTotalNumResource += iCityResourceFromPolicy;
+		iTotalNumResource += iCityResourceFromCSUA;
 
 		if(GetStrategicResourceMod() != 0)
 		{
@@ -23406,11 +26153,15 @@ void CvPlayer::changeFreeBuildingCount(BuildingTypes eIndex, int iChange)
 
 			for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 			{
-				pLoopCity->GetCityBuildings()->SetNumFreeBuilding(eIndex, 0);
 #ifdef MOD_BUGFIX_BUILDING_FREEBUILDING
+				// Give the building back as a real one before the free copy goes away. The other
+				// order drops GetNumBuilding() to zero for an instant when the City did not own a
+				// copy of its own, which takes the Specialist slots with it and evicts the Citizens
+				// sitting in them (see CvCity::ChangeMaxSpecialistCountFromBuilding).
 				if (MOD_BUGFIX_BUILDING_FREEBUILDING && !GC.getBuildingInfo(eIndex)->IsDummyBuilding())
 					pLoopCity->GetCityBuildings()->SetNumRealBuilding(eIndex, 1);
 #endif
+				pLoopCity->GetCityBuildings()->SetNumFreeBuilding(eIndex, 0);
 			}
 		}
 	}
@@ -24103,6 +26854,10 @@ int CvPlayer::getPlotYieldChange(PlotTypes eIndex1, YieldTypes eIndex2) const
 		CvAssertMsg(eIndex1 < GC.getNumPlotInfos(), "eIndex1 is expected to be within maximum bounds (invalid Index)");
 		CvAssertMsg(eIndex2 >= 0, "eIndex2 is expected to be non-negative (invalid Index)");
 		CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "eIndex2 is expected to be within maximum bounds (invalid Index)");
+#if defined(SP_OUT_OF_PROCESS)
+		if(m_ppiPlotYieldChange.size() <= (size_t)eIndex1)
+			return 0;
+#endif
 		return m_ppiPlotYieldChange[eIndex1][eIndex2];
 	} else {
 		return 0;
@@ -24560,6 +27315,54 @@ void CvPlayer::changeImprovementYieldChange(ImprovementTypes eIndex1, YieldTypes
 		CvAssert(getImprovementYieldChange(eIndex1, eIndex2) >= 0);
 
 		updateYield();
+	}
+}
+int CvPlayer::getImprovementHappinessFromPolicies(ImprovementTypes eIndex) const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumImprovementInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_paiImprovementHappinessFromPolicies[eIndex];
+}
+
+void CvPlayer::changeImprovementHappinessFromPolicies(ImprovementTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumImprovementInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if(iChange != 0)
+	{
+		m_paiImprovementHappinessFromPolicies[eIndex] += iChange;
+		CvAssert(getImprovementHappinessFromPolicies(eIndex) >= 0);
+	}
+}
+int CvPlayer::getGreatPersonPointsFromPolicies(SpecialistTypes eIndex) const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumSpecialistInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_aiGreatPersonPointsFromPolicies[eIndex];
+}
+void CvPlayer::changeGreatPersonPointsFromPolicies(SpecialistTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumSpecialistInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if(iChange != 0)
+	{
+		m_aiGreatPersonPointsFromPolicies[eIndex] = (m_aiGreatPersonPointsFromPolicies[eIndex] + iChange);
+	}
+}
+int CvPlayer::GetPolicyYieldPerGlobalPop(YieldTypes eYield) const
+{
+	if (eYield < 0 || eYield >= (int)m_aiYieldPerGlobalPop.size())
+		return 0;
+
+	return m_aiYieldPerGlobalPop[eYield];
+}
+void CvPlayer::ChangePolicyYieldPerGlobalPop(YieldTypes eYield, int iChange)
+{
+	if (iChange != 0 && eYield >= 0 && eYield < (int)m_aiYieldPerGlobalPop.size())
+	{
+		m_aiYieldPerGlobalPop[eYield] += iChange;
 	}
 }
 
@@ -25377,7 +28180,7 @@ void CvPlayer::setReplayDataValue(unsigned int uiDataSet, unsigned int uiTurn, i
 	if(uiDataSet < m_ReplayDataSetValues.size())
 	{
 		TurnData& dataSet = m_ReplayDataSetValues[uiDataSet];
-		dataSet[uiTurn] = iValue;
+		dataSet.set(uiTurn, iValue);
 	}
 }
 
@@ -25390,6 +28193,100 @@ CvPlayer::TurnData CvPlayer::getReplayDataHistory(unsigned int uiDataSet) const
 	}
 
 	return CvPlayer::TurnData();
+}
+
+//	--------------------------------------------------------------------------------
+// CvReplayTurnData: the sorted sparse vector that replaced std::map<unsigned int, int> (x64; see CvPlayer.h).
+CvReplayTurnData::size_type CvReplayTurnData::lowerBound(unsigned int uiTurn) const
+{
+	size_type uiFirst = 0;
+	size_type uiLast = m_entries.size();
+	while (uiFirst < uiLast)
+	{
+		size_type uiMid = uiFirst + (uiLast - uiFirst) / 2;
+		if (m_entries[uiMid].first < uiTurn)
+			uiFirst = uiMid + 1;
+		else
+			uiLast = uiMid;
+	}
+	return uiFirst;
+}
+
+CvReplayTurnData::const_iterator CvReplayTurnData::find(unsigned int uiTurn) const
+{
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		return m_entries.begin() + uiIndex;
+	return m_entries.end();
+}
+
+void CvReplayTurnData::set(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		m_entries[uiIndex].second = iValue;
+	else
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+void CvReplayTurnData::insert(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex == m_entries.size() || m_entries[uiIndex].first != uiTurn)
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+// Same bytes as the std::map<unsigned int, int> this type replaced (FStlContainerSerialization.h):
+// the entry count as a 32-bit unsigned int, then turn and value of each entry in ascending turn order.
+FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom)
+{
+	// The count is 32 bits in the save format, whatever the width of size_t
+	unsigned int count = static_cast<unsigned int>(readFrom.m_entries.size());
+	saveTo << count;
+	for (CvReplayTurnData::const_iterator it = readFrom.m_entries.begin(); it != readFrom.m_entries.end(); ++it)
+	{
+		saveTo << it->first;
+		saveTo << it->second;
+	}
+	return saveTo;
+}
+
+// Loads like std::map<unsigned int, int>: the first entry for a turn wins, entries end up sorted.
+FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo)
+{
+	writeTo.m_entries.clear();
+	unsigned int count = 0;
+	loadFrom >> count;
+
+	//failsafe - may be pointless but let's try
+	if (count == 0xFFFFFFFF)
+		return loadFrom;
+
+	// one block for the usual case; a corrupt count must not turn into a huge allocation
+	if (count <= 0x10000)
+		writeTo.m_entries.reserve(count);
+
+	for (unsigned int i = 0; i < count; ++i)
+	{
+		unsigned int uiTurn = 0;
+		int iValue = 0;
+		loadFrom >> uiTurn;
+		loadFrom >> iValue;
+		writeTo.insert(uiTurn, iValue);
+	}
+	return loadFrom;
 }
 
 //	--------------------------------------------------------------------------------
@@ -26596,7 +29493,8 @@ int CvPlayer::getAdvancedStartImprovementCost(ImprovementTypes eImprovement, boo
 
 int CvPlayer::getAdvancedStartTechCost(TechTypes eTech, bool bAdd)
 {
-	if(eTech == NO_TECH)
+	// The getter returns NULL for an id this build has no entry for
+	if(eTech == NO_TECH || GC.getTechInfo(eTech) == NULL)
 	{
 		return -1;
 	}
@@ -26829,6 +29727,11 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 {
 	int iI, iJ;
 
+	// Policies just changed: the derived sums read by GetLocalHappinessFromFaithPercent() and by the
+	// aid-point getters are stale from here on, whatever this call ends up doing.
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_bAidPointPolicyCacheValid = false;
+
 	CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
 	if(pPolicy == NULL)
 		return;
@@ -26836,8 +29739,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 #if defined(MOD_TRAITS_OTHER_PREREQS)
 	if (MOD_TRAITS_OTHER_PREREQS) {
 		// Update our traits (some may have become obsolete)
+		int iOldSpyPoints = GetPlayerTraits()->GetSpyPoints();
 		GetPlayerTraits()->Reset();
 		GetPlayerTraits()->InitPlayerTraits();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints() - iOldSpyPoints);
 		recomputePolicyCostModifier();
 	}
 #endif
@@ -26875,6 +29780,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changePolicyModifiers(POLICYMOD_CULTURAL_PLUNDER_MULTIPLIER, pPolicy->GetCulturalPlunderMultiplier() * iChange);
 	changePolicyModifiers(POLICYMOD_STEAL_TECH_SLOWER_MODIFIER, pPolicy->GetStealTechSlowerModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_CATCH_SPIES_MODIFIER, pPolicy->GetCatchSpiesModifier() * iChange);
+	ChangeSpyPointsPerTurn(pPolicy->GetSpyPoints() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_ADMIRAL_RATE, pPolicy->GetGreatAdmiralRateModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_WRITER_RATE, pPolicy->GetGreatWriterRateModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_ARTIST_RATE, pPolicy->GetGreatArtistRateModifier() * iChange);
@@ -26901,6 +29807,43 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changePolicyModifiers(POLICYMOD_MINOR_LOCAL_BULLY_SCORE_MODIFIER, pPolicy->GetMinorLocalBullyScoreModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_MINOR_ALLY_BULLY_SCORE_MODIFIER, pPolicy->GetMinorAllyBullyScoreModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_MINOR_BULLY_INFLUENCE_LOSS_MODIFIER, pPolicy->GetMinorBullyInfluenceLossModifier() * iChange);
+	changePolicyModifiers(POLICYMOD_SAME_RELIGION_MINOR_ANCHOR, pPolicy->GetSameReligionMinorFriendshipMinimum() * iChange);
+	changePolicyModifiers(POLICYMOD_FOUNDED_RELIGION_MINOR_PER_TURN_INFLUENCE, pPolicy->GetFoundedReligionMinorPerTurnInfluence() * iChange);
+	changePolicyModifiers(POLICYMOD_CITY_STATE_GIFT_UNIT_EXPERIENCE, pPolicy->GetCityStateGiftUnitExperience() * iChange);
+	for (int iTraitLoop = 0; iTraitLoop < NUM_MINOR_CIV_TRAIT_TYPES; iTraitLoop++)
+	{
+		changePolicyModifiers((PolicyModifierType)(POLICYMOD_MINOR_ANCHOR_TRAIT_CULTURED + iTraitLoop), pPolicy->GetMinorCivTraitFriendshipMinimum(iTraitLoop) * iChange);
+	}
+
+	// City-state gift unit free promotions, aggregated across the player's adopted policies
+	// (promotionID -> unitCombatID) so that gifting a unit only needs a single lookup
+	{
+		const std::multimap<int, int>& kGiftPromotions = pPolicy->GetCityStateGiftUnitFreePromotions();
+
+		if (iChange > 0)
+		{
+			for (auto it = kGiftPromotions.begin(); it != kGiftPromotions.end(); ++it)
+			{
+				m_mCityStateGiftUnitFreePromotions.insert(std::make_pair(it->first, it->second));
+			}
+		}
+		else if (iChange < 0)
+		{
+			for (auto it = kGiftPromotions.begin(); it != kGiftPromotions.end(); ++it)
+			{
+				auto kRange = m_mCityStateGiftUnitFreePromotions.equal_range(it->first);
+				for (auto itFind = kRange.first; itFind != kRange.second; ++itFind)
+				{
+					if (itFind->second == it->second)
+					{
+						m_mCityStateGiftUnitFreePromotions.erase(itFind);
+						// only remove once
+						break;
+					}
+				}
+			}
+		}
+	}
 	changePolicyModifiers(POLICYMOD_STEAL_TECH_FASTER_MODIFIER, pPolicy->GetStealTechFasterModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_THEMING_BONUS, pPolicy->GetThemingBonusMultiplier() * iChange);
 	changePolicyModifiers(POLICYMOD_CITY_STATE_TRADE_CHANGE, pPolicy->GetCityStateTradeChange() * iChange);
@@ -26948,6 +29891,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeUnhappinessFromUnitsMod(pPolicy->GetUnhappinessFromUnitsMod() * iChange);
 	ChangeUnhappinessMod(pPolicy->GetUnhappinessMod() * iChange);
 	ChangeCityCountUnhappinessMod(pPolicy->GetCityCountUnhappinessMod() * iChange);
+	ChangeCorruptionUnhappinessModifier(pPolicy->GetCorruptionUnhappinessModifier() * iChange);
 	ChangeOccupiedPopulationUnhappinessMod(pPolicy->GetOccupiedPopulationUnhappinessMod() * iChange);
 	ChangeCapitalUnhappinessMod(pPolicy->GetCapitalUnhappinessMod() * iChange);
 	ChangeWoundedUnitDamageMod(pPolicy->GetWoundedUnitDamageMod() * iChange);
@@ -27004,6 +29948,11 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeStrategicResourceMod(pPolicy->GetStrategicResourceMod() * iChange);
 	ChangeAbleToAnnexCityStatesCount((pPolicy->IsAbleToAnnexCityStates()) ? iChange : 0);
 	ChangeGreatScientistBeakerPolicyMod(pPolicy->GetGreatScientistBeakerPolicyModifier() * iChange);
+	ChangeInstantTourismBombWhenFirstConquerMajorCapital(pPolicy->GetInstantTourismBombWhenFirstConquerMajorCapital() * iChange);
+	ChangeNaturalWonderFirstFinderPolicies(pPolicy->GetNaturalWonderFirstFinderPolicies() * iChange);
+	ChangeNaturalWonderFirstFinderTech(pPolicy->GetNaturalWonderFirstFinderTech() * iChange);
+	ChangeNaturalWonderSubsequentFinderPolicies(pPolicy->GetNaturalWonderSubsequentFinderPolicies() * iChange);
+	ChangeNaturalWonderSubsequentFinderTech(pPolicy->GetNaturalWonderSubsequentFinderTech() * iChange);
 	ChangeProductionBeakerMod(pPolicy->GetProductionBeakerMod() * iChange);
 	changeCityCaptureHealGlobal(pPolicy->GetCityCaptureHealGlobal() * iChange);
 	changeOriginalCapitalCaptureTech(pPolicy->GetOriginalCapitalCaptureTech() * iChange);
@@ -27011,6 +29960,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changeOriginalCapitalCaptureGreatPerson(pPolicy->GetOriginalCapitalCaptureGreatPerson() * iChange);
 
 	ChangeNoResistance(pPolicy->IsNoResistance() ? iChange : 0);
+	ChangeTechBoostFromCityWonderBuildings(pPolicy->IsTechBoostFromCityWonderBuildings() ? iChange : 0);
 	ChangeUpgradeAllTerritory(pPolicy->IsUpgradeAllTerritory() ? iChange : 0);
 	ChangeNoTechForWonder(pPolicy->IsNoTechForWonder() ? iChange : 0);
 	ChangeNoTechForProject(pPolicy->IsNoTechForProject() ? iChange : 0);
@@ -27260,6 +30210,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 			changeImprovementYieldChange(((ImprovementTypes)iI), ((YieldTypes)iJ), (pPolicy->GetImprovementYieldChanges(iI, iJ) * iChange));
 		}
 	}
+	for(iI = 0; iI < GC.getNumImprovementInfos(); iI++)
+	{
+		changeImprovementHappinessFromPolicies(((ImprovementTypes)iI), pPolicy->GetImprovementHappinessWhenWorked(iI) * iChange);
+	}
 
 #if defined(MOD_POLICY_NEW_EFFECT_FOR_SP)
 	for(iI = 0; iI < GC.getNumBuildInfos(); iI++)
@@ -27369,6 +30323,8 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		ChangeCorruptionLevelReduceByOneRC(iChange);
 	}
 	ChangeCorruptionScoreModifierFromPolicy(iChange * pPolicy->GetCorruptionScoreModifier());
+	ChangeGoldenAgeCorruptionScoreReduction(iChange * pPolicy->GetGoldenAgeCorruptionScoreReduction());
+	ChangeLocalHappinessCorruptionScoreMod(iChange * pPolicy->GetLocalHappinessCorruptionScoreMod());
 #endif
 
 	bool bGarrisonFreeMaintenance = pPolicy->IsGarrisonFreeMaintenance();
@@ -27475,18 +30431,31 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 
 			eBuilding = (BuildingTypes) getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
 
-			if(eBuilding == NO_BUILDING) continue;
-			// No Yield Bonus for Obsoleted Building
-			if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding)) continue;
+			int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			{
+				// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+				iNumBuildingClass = pLoopCity->GetNumBuildingClassActive(eBuildingClass);
+			}
+			else
+#endif
+			{
+				if(eBuilding == NO_BUILDING) continue;
+				// No Yield Bonus for Obsoleted Building
+				if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding)) continue;
 
-			CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
-			if(!pkBuilding) continue;
-				
-			iBuildingCount = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
-			if(iBuildingCount <= 0) continue;
+				CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
+				if(!pkBuilding) continue;
+
+				iNumBuildingClass = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
+			}
+			if(iNumBuildingClass <= 0) continue;
+
+			iBuildingCount = iNumBuildingClass;
 
 #if defined(MOD_API_UNIFIED_YIELDS)
-			if (isWorldWonderClass(pkBuilding->GetBuildingClassInfo())) {
+			if (isWorldWonderClass(*pkBuildingClassInfo)) {
 				iTotalWonders += iBuildingCount;
 			}
 #endif
@@ -27527,6 +30496,8 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		}
 #endif
 
+		pLoopCity->UpdatePolicyFreeBuildings();
+
 #ifdef MOD_GLOBAL_CORRUPTION
 		if (MOD_GLOBAL_CORRUPTION && pPolicy->IsInvolveCorruption())
 		{
@@ -27542,6 +30513,16 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		{
 			pLoopCity->setFoodKept(iInstantFoodKeptPercent * pLoopCity->growthThreshold() / 100);
 		}
+	}
+
+	for(int iSpec = 0; iSpec < GC.getNumSpecialistInfos(); iSpec++)
+	{
+		changeGreatPersonPointsFromPolicies((SpecialistTypes)iSpec, pPolicy->GetGreatPersonPoints(iSpec) * iChange);
+	}
+
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		ChangePolicyYieldPerGlobalPop((YieldTypes)iYield, pPolicy->GetYieldPerGlobalPop(iYield) * iChange);
 	}
 
 	if (iChange < 0)
@@ -27590,6 +30571,17 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 				it++;
 			}
 		}
+		for (auto it = m_vYieldPercentPerCityFollowingReligion.begin(); it != m_vYieldPercentPerCityFollowingReligion.end();)
+		{
+			if (it->ePolicy == (PolicyTypes)pPolicy->GetID())
+			{
+				it = m_vYieldPercentPerCityFollowingReligion.erase(it);
+			}
+			else
+			{
+				it++;
+			}
+		}
 		for (auto it = m_vCityResourcesFromPolicy.begin(); it != m_vCityResourcesFromPolicy.end();)
 		{
 			if (it->ePolicy == (PolicyTypes)pPolicy->GetID())
@@ -27619,6 +30611,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		for (const auto& info : pPolicy->GetHappinessYieldModifier())
 		{
 			m_vHappinessYieldModifier.push_back(info);
+		}
+		for (const auto& info : pPolicy->GetYieldPercentPerCityFollowingReligion())
+		{
+			m_vYieldPercentPerCityFollowingReligion.push_back(info);
 		}
 		for (const auto& info : pPolicy->GetCityResources())
 		{
@@ -28153,6 +31149,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+	MOD_SERIALIZE_READ(168, kStream, m_uiAidPointPermanentVoteMask, 0);
 	kStream >> m_iSpecialPolicyBuildingHappiness;
 	kStream >> m_iWoundedUnitDamageMod;
 	kStream >> m_iUnitUpgradeCostMod;
@@ -28211,9 +31208,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iGreatAdmiralsThresholdModifier;
 	kStream >> m_iAlwaysWeLoveKindDayInGoldenAge;
 	kStream >> m_iNoResistance;
+	MOD_SERIALIZE_READ(161, kStream, m_iTechBoostFromCityWonderBuildings, 0);
 	kStream >> m_iUpgradeAllTerritory;
-	kStream >> m_iNoTechForProject;
 	kStream >> m_iNoTechForWonder;
+	kStream >> m_iNoTechForProject;
 	kStream >> m_iCityCaptureHealGlobal;
 	kStream >> m_iOriginalCapitalCaptureTech;
 	kStream >> m_iOriginalCapitalCapturePolicy;
@@ -28243,6 +31241,16 @@ void CvPlayer::Read(FDataStream& kStream)
 	}
 
 	kStream >> m_iGreatScientistBeakerPolicyModifier;
+	MOD_SERIALIZE_READ(160, kStream, m_iInstantTourismBombWhenFirstConquerMajorCapital, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderTech, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderTech, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iLastVeniceBuyFoodTurn, -1);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumWorldWondersBuilt, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumFollowersConverted, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumCitiesCaptured, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumGreatPeopleBorn, 0);
 	kStream >> m_iProductionBeakerMod;
 	if (uiVersion >= 13)
 	{
@@ -28405,7 +31413,86 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iGlobalRangedStrikeModifier;
 	kStream >> m_iResearchTotalCostModifier;
 	kStream >> m_iResearchTotalCostModifierGoldenAge;
+	MOD_SERIALIZE_READ(159, kStream, m_iImmigrationRegressandModifier, 0);
 	kStream >> m_iLiberatedInfluence;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_READ(162, kStream, m_iExtraDiplomaticPrestige, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iCityStateAllyCount, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iMinorCivAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(163, kStream, m_iCityStateUASpyKillProgress, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iNumWarPeacesCompleted, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iNumTimesDeclaredWarOn, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_eNextGreatPersonChoice, NO_UNIT);
+#endif
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPoints, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsTotal, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsThresholdModifier, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsCreated, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsPerTurn, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iPrestigeExemptAllyCount, 0);
+	{
+		int iCount = 0;
+		MOD_SERIALIZE_READ(162, kStream, iCount, 0);
+		m_vecPermanentAllies.clear();
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_eOverlord = NO_PLAYER;
+	m_vecVassals.clear();
+	m_sUUFromVassals.clear();
+	m_sUBFromVassals.clear();
+	m_sUIFromVassals.clear();
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		m_aScienceTimes100FromVassals[i] = 0;
+		m_aCultureFromVassals[i] = 0;
+		m_aFaithFromVassals[i] = 0;
+		m_aGoldFromVassals[i] = 0;
+	}
+#endif
+		for (int j = 0; j < iCount; j++)
+		{
+			int iVal = 0;
+			MOD_SERIALIZE_READ(162, kStream, iVal, -1);
+			m_vecPermanentAllies.push_back(iVal);
+		}
+#if defined(MOD_GLOBAL_SUZERAIN)
+		MOD_SERIALIZE_READ(163, kStream, m_eOverlord, NO_PLAYER);
+		{
+			int iVassalCount = 0;
+			MOD_SERIALIZE_READ(163, kStream, iVassalCount, 0);
+			m_vecVassals.clear();
+			for (int j = 0; j < iVassalCount; j++)
+			{
+				int iVal = 0;
+				MOD_SERIALIZE_READ(163, kStream, iVal, -1);
+				m_vecVassals.push_back(iVal);
+			}
+		}
+		{
+			if (uiDllSaveVersion >= 163)
+			{
+				kStream >> m_aScienceTimes100FromVassals;
+				kStream >> m_aCultureFromVassals;
+				kStream >> m_aFaithFromVassals;
+				kStream >> m_aGoldFromVassals;
+			}
+			else
+			{
+				for (int k = 0; k < MAX_MAJOR_CIVS; k++)
+				{
+					m_aScienceTimes100FromVassals[k] = 0;
+					m_aCultureFromVassals[k] = 0;
+					m_aFaithFromVassals[k] = 0;
+					m_aGoldFromVassals[k] = 0;
+				}
+			}
+		}
+		MOD_SERIALIZE_READ(163, kStream, m_iScienceTimes100ToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iCultureToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iFaithToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iGoldToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iGoldPerTurnFromVassalDeals, 0);
+#endif
+	}
 	kStream >> m_iExtraUnitPlayerInstances;
 	MOD_SERIALIZE_READ(159, kStream, m_iConquestCasualtiesModifier, 0);
 	kStream >> m_iWaterTileDamageGlobal;
@@ -28505,6 +31592,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_aiDomainFreeExperiencePerGreatWorkGlobal;
 	kStream >> m_aiDomainFreeExperiencesPerTurnGlobal;
 	kStream >> m_aiDomainEnemyCombatModifierGlobal;
+	MOD_SERIALIZE_READ_VECTOR(160, kStream, m_aiDomainFriendsCombatModifierGlobal, NUM_DOMAIN_TYPES, 0);
 	kStream >> m_piDomainFreeExperience;
 	kStream >> m_piUnitTypePrmoteHealGlobal;
 #endif
@@ -28605,6 +31693,14 @@ void CvPlayer::Read(FDataStream& kStream)
 
 	kStream >> m_paiUnitCombatProductionModifiers;
 	kStream >> m_paiUnitCombatFreeExperiences;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_READ(162, kStream, m_paiGoldDonatedToMinor, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_paiBornGreatPersonCount, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_iTotalGoldDonated, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_paiImprovementHappinessFromPolicies, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_aiGreatPersonPointsFromPolicies, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_aiYieldPerGlobalPop, std::vector<int>());
+#endif
 	kStream >> m_paiUnitClassCount;
 	kStream >> m_paiUnitClassMaking;
 	kStream >> m_paiBuildingClassCount;
@@ -28775,9 +31871,11 @@ void CvPlayer::Read(FDataStream& kStream)
 		// trying to cut down how big saves are
 		int iSize;
 		kStream >> iSize;
-		for(int i = 0; i < iSize; i++)
+		if(iSize > 0)
 		{
-			kStream >> m_aiPlots[i];
+			// vp64: m_aiPlots was just filled with numPlots entries, so iSize of them is one block read
+			CvAssertMsg(iSize <= (int)m_aiPlots.size(), "Plot values read past the end of m_aiPlots");
+			FDataStreamReadBlock(kStream, &m_aiPlots[0], (uint)iSize);
 		}
 	}
 
@@ -28830,6 +31928,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_vTradeRouteCityYieldModifier;
 	kStream >> m_vCityNumberCityYieldModifier;
 	kStream >> m_vHappinessYieldModifier;
+	MOD_SERIALIZE_READ(162, kStream, m_vYieldPercentPerCityFollowingReligion, std::vector<PolicyYieldInfo>());
 
 	kStream >> m_vCityResourcesFromPolicy;
 
@@ -28847,6 +31946,10 @@ void CvPlayer::Read(FDataStream& kStream)
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	kStream >> m_iCorruptionScoreModifierFromPolicy;
+	MOD_SERIALIZE_READ(160, kStream, m_iCorruptionScoreGlobalChangeFromBuilding, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iGoldenAgeCorruptionScoreReduction, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iLocalHappinessCorruptionScoreMod, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iCorruptionUnhappinessModifier, 0);
 	kStream >> m_iCorruptionLevelReduceByOneRC;
 	kStream >> m_iCorruptionPolicyCostModifier;
 	
@@ -28883,6 +31986,8 @@ void CvPlayer::Read(FDataStream& kStream)
 #endif
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	kStream >> m_aiImmigrationCounter;
+	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsReceived, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsEmigrated, 0);
 #endif
 	kStream >> m_aiNegateWarmongerTurn;
 
@@ -28910,6 +32015,53 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iBossLevel;
 	kStream >> m_iNumGreatPersonSincePolicy;
 	kStream >> m_iNumSpaceshipPartPurchased;
+
+	// Player-level open borders (version-gated tail). Saves written before this feature skip the
+	// reads, leaving the bits at their defaults (false) so legacy team-level behavior is preserved.
+	MOD_SERIALIZE_READ(164, kStream, m_bPlayerOBsValid, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, &m_abPlayerOpenBorders[0], bool, REALLY_MAX_PLAYERS, false);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanent per-city-state record of whose ORIGINAL
+	// capital we have conquered. Uses the same 164 gate as the other in-development members.
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abConqueredCityStateUA, bool, MAX_CIV_PLAYERS, false);
+	// Buyout (Venice unit / Austria UA): permanent per-city-state record of which city-states we
+	// have bought out. Positionally paired with the writes at the end of Write(); keep both in the
+	// same order.
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS, false);
+#endif
+
+	// City-state gift unit free promotions are a derived cache rebuilt from the adopted policies
+	// (kept in sync by CvPlayer::processPolicies), so they are not serialized. Rebuilding on load
+	// also makes the effect work for saves written before the feature existed, instead of leaving
+	// the map empty until the player next changes a policy.
+	m_mCityStateGiftUnitFreePromotions.clear();
+	{
+		CvPlayerPolicies* pRebuildPolicies = GetPlayerPolicies();
+		CvPolicyXMLEntries* pRebuildEntries = pRebuildPolicies ? pRebuildPolicies->GetPolicies() : NULL;
+
+		if (pRebuildEntries != NULL)
+		{
+			const int iNumRebuildPolicies = pRebuildEntries->GetNumPolicies();
+
+			for (int iRebuildLoop = 0; iRebuildLoop < iNumRebuildPolicies; iRebuildLoop++)
+			{
+				if (!pRebuildPolicies->HasPolicy((PolicyTypes)iRebuildLoop))
+					continue;
+
+				CvPolicyEntry* pRebuildPolicy = pRebuildEntries->GetPolicyEntry(iRebuildLoop);
+				if (!pRebuildPolicy)
+					continue;
+
+				const std::multimap<int, int>& kRebuildPromotions = pRebuildPolicy->GetCityStateGiftUnitFreePromotions();
+				for (auto it = kRebuildPromotions.begin(); it != kRebuildPromotions.end(); ++it)
+				{
+					m_mCityStateGiftUnitFreePromotions.insert(std::make_pair(it->first, it->second));
+				}
+			}
+		}
+	}
 
 	if(GetID() < MAX_MAJOR_CIVS)
 	{
@@ -28978,6 +32130,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE(kStream, m_iConversionModifier);
 #endif
 	kStream << m_iExtraLeagueVotes;
+	MOD_SERIALIZE_WRITE(kStream, m_uiAidPointPermanentVoteMask);
 	kStream << m_iSpecialPolicyBuildingHappiness;
 	kStream << m_iWoundedUnitDamageMod;
 	kStream << m_iUnitUpgradeCostMod;
@@ -29028,6 +32181,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iGreatAdmiralsThresholdModifier;
 	kStream << m_iAlwaysWeLoveKindDayInGoldenAge;
 	kStream << m_iNoResistance;
+	MOD_SERIALIZE_WRITE(kStream, m_iTechBoostFromCityWonderBuildings);
 	kStream << m_iUpgradeAllTerritory;
 	kStream << m_iNoTechForWonder;
 	kStream << m_iNoTechForProject;
@@ -29052,6 +32206,16 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iGreatScientistRateModifier;
 	kStream << m_iGreatScientistBeakerModifier;
 	kStream << m_iGreatScientistBeakerPolicyModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_iInstantTourismBombWhenFirstConquerMajorCapital);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderTech);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderTech);
+	MOD_SERIALIZE_WRITE(kStream, m_iLastVeniceBuyFoodTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumWorldWondersBuilt);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumFollowersConverted);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumCitiesCaptured);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumGreatPeopleBorn);
 	kStream << m_iProductionBeakerMod;
 	kStream << m_iGreatEngineerRateModifier;
 	kStream << m_iGreatPersonExpendGold;
@@ -29179,7 +32343,48 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iGlobalRangedStrikeModifier;
 	kStream << m_iResearchTotalCostModifier;
 	kStream << m_iResearchTotalCostModifierGoldenAge;
+	MOD_SERIALIZE_WRITE(kStream, m_iImmigrationRegressandModifier);
 	kStream << m_iLiberatedInfluence;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_WRITE(kStream, m_iExtraDiplomaticPrestige);
+	MOD_SERIALIZE_WRITE(kStream, m_iCityStateAllyCount);
+	MOD_SERIALIZE_WRITE(kStream, m_iMinorCivAlliesThresholdModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iCityStateUASpyKillProgress);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumWarPeacesCompleted);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumTimesDeclaredWarOn);
+	MOD_SERIALIZE_WRITE(kStream, m_eNextGreatPersonChoice);
+#endif
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPoints);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsTotal);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsThresholdModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsCreated);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsPerTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrestigeExemptAllyCount);
+	{
+		int iCount = (int)m_vecPermanentAllies.size();
+		MOD_SERIALIZE_WRITE(kStream, iCount);
+		for (int i = 0; i < iCount; i++)
+			kStream << m_vecPermanentAllies[i];
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	kStream << m_eOverlord;
+	{
+		int iVassalCount = (int)m_vecVassals.size();
+		kStream << iVassalCount;
+		for (int i = 0; i < iVassalCount; i++)
+				kStream << m_vecVassals[i];
+	}
+	kStream << m_aScienceTimes100FromVassals;
+	kStream << m_aCultureFromVassals;
+	kStream << m_aFaithFromVassals;
+	kStream << m_aGoldFromVassals;
+	kStream << m_iScienceTimes100ToOverlord;
+	kStream << m_iCultureToOverlord;
+	kStream << m_iFaithToOverlord;
+	kStream << m_iGoldToOverlord;
+	kStream << m_iGoldPerTurnFromVassalDeals;
+#endif
+	}
 	kStream << m_iExtraUnitPlayerInstances;
 	MOD_SERIALIZE_WRITE(kStream, m_iConquestCasualtiesModifier);
 	kStream << m_iWaterTileDamageGlobal;
@@ -29261,6 +32466,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_aiDomainFreeExperiencePerGreatWorkGlobal;
 	kStream << m_aiDomainFreeExperiencesPerTurnGlobal;
 	kStream << m_aiDomainEnemyCombatModifierGlobal;
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiDomainFriendsCombatModifierGlobal);
 	kStream << m_piDomainFreeExperience;
 	kStream << m_piUnitTypePrmoteHealGlobal;
 #endif
@@ -29325,6 +32531,14 @@ void CvPlayer::Write(FDataStream& kStream) const
 
 	kStream << m_paiUnitCombatProductionModifiers;
 	kStream << m_paiUnitCombatFreeExperiences;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_WRITE(kStream, m_paiGoldDonatedToMinor);
+	MOD_SERIALIZE_WRITE(kStream, m_paiBornGreatPersonCount);
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalGoldDonated);
+	MOD_SERIALIZE_WRITE(kStream, m_paiImprovementHappinessFromPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_aiGreatPersonPointsFromPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_aiYieldPerGlobalPop);
+#endif
 	kStream << m_paiUnitClassCount;
 	kStream << m_paiUnitClassMaking;
 	kStream << m_paiBuildingClassCount;
@@ -29471,7 +32685,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	{
 		// trying to cut down how big saves are
 		int iSize = -1;
-		for(int i = m_aiPlots.size() - 1; i >= 0; i--)
+		for(int i = static_cast<int>(m_aiPlots.size()) - 1; i >= 0; i--)
 		{
 			if(m_aiPlots[i] != -1)
 			{
@@ -29533,6 +32747,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_vTradeRouteCityYieldModifier;
 	kStream << m_vCityNumberCityYieldModifier;
 	kStream << m_vHappinessYieldModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_vYieldPercentPerCityFollowingReligion);
 
 	kStream << m_vCityResourcesFromPolicy;
 
@@ -29550,6 +32765,10 @@ void CvPlayer::Write(FDataStream& kStream) const
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	kStream << m_iCorruptionScoreModifierFromPolicy;
+	MOD_SERIALIZE_WRITE(kStream, m_iCorruptionScoreGlobalChangeFromBuilding);
+	MOD_SERIALIZE_WRITE(kStream, m_iGoldenAgeCorruptionScoreReduction);
+	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCorruptionScoreMod);
+	MOD_SERIALIZE_WRITE(kStream, m_iCorruptionUnhappinessModifier);
 	kStream << m_iCorruptionLevelReduceByOneRC;
 	kStream << m_iCorruptionPolicyCostModifier;
 
@@ -29564,7 +32783,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iProductionNeededProjectMax;
 
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
-	kStream << m_mAuraPromotionUnits.size();
+	kStream << static_cast<unsigned int>(m_mAuraPromotionUnits.size());
 	for (auto iter = m_mAuraPromotionUnits.begin(); iter != m_mAuraPromotionUnits.end(); iter++)
 	{
 		kStream << (int) iter->first;
@@ -29581,6 +32800,8 @@ void CvPlayer::Write(FDataStream& kStream) const
 #endif
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	kStream << m_aiImmigrationCounter;
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsReceived);
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsEmigrated);
 #endif
 	kStream << m_aiNegateWarmongerTurn;
 
@@ -29608,6 +32829,21 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iBossLevel;
 	kStream << m_iNumGreatPersonSincePolicy;
 	kStream << m_iNumSpaceshipPartPurchased;
+
+	{
+		// Player-level open borders (appended to the tail). Write the valid-flag then the array; the
+		// versions-gated read on load keeps pre-feature saves recognizing this as legacy data.
+		MOD_SERIALIZE_WRITE(kStream, m_bPlayerOBsValid);
+		MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, &m_abPlayerOpenBorders[0], bool, REALLY_MAX_PLAYERS);
+	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): must stay positionally paired with the read above.
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abConqueredCityStateUA, bool, MAX_CIV_PLAYERS);
+	// Buyout (Venice unit / Austria UA): must stay positionally paired with the reads above.
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -30250,6 +33486,23 @@ void CvPlayer::ChangeResearchTotalCostModifierGoldenAge(int iChange)
 	}
 }
 
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetImmigrationRegressandModifier() const
+{
+	int iRtn = m_iImmigrationRegressandModifier;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iRtn += GetCSImmigrationRegressandModifier();
+#endif
+	return iRtn;
+}
+
+void CvPlayer::ChangeImmigrationRegressandModifier(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iImmigrationRegressandModifier += iChange;
+	}
+}
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetLiberatedInfluence() const
@@ -30273,13 +33526,1217 @@ void CvPlayer::ChangeLiberatedInfluence(int iChange)
 	}
 }
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetExtraDiplomaticPrestige() const
+{
+	return m_iExtraDiplomaticPrestige;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetExtraDiplomaticPrestige(int iValue)
+{
+	m_iExtraDiplomaticPrestige = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeExtraDiplomaticPrestige(int iChange)
+{
+	if (iChange != 0)
+	{
+		SetExtraDiplomaticPrestige(GetExtraDiplomaticPrestige() + iChange);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDiplomaticPrestige() const
+{
+	int iResult = GetCurrentEra() + GetExtraDiplomaticPrestige();
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+	if (pUA)
+	{
+		int iPerCity = pUA->GetDiplomaticPrestigePerCity();
+		if (iPerCity > 0)
+			iResult += (getNumCities() * iPerCity) / 100;
+
+		// Geneva CS UA: "World Recognition" - +1 diplomatic prestige per 2 major civilizations
+		// whose majority religion is the religion the ally leads (counting the ally itself).
+		int iPerMajorityCiv = pUA->GetDiplomaticPrestigePerMajorityCiv();
+		if (iPerMajorityCiv > 0)
+		{
+			ReligionTypes eMyReligion = GetReligions()->GetReligionCreatedByPlayer();
+			if (eMyReligion != NO_RELIGION)
+			{
+				int iCount = 0;
+				for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+				{
+					CvPlayer& kCiv = GET_PLAYER((PlayerTypes)j);
+					if (kCiv.isAlive() && !kCiv.isMinorCiv() && kCiv.GetReligions()->HasReligionInMostCities(eMyReligion))
+						iCount++;
+				}
+				iResult += (iCount * iPerMajorityCiv) / 100;
+			}
+		}
+	}
+#endif
+
+	//Master Spy diplomat: every Master Spy we keep stationed abroad as a diplomat is worth +1 prestige.
+	//Computed on the fly so it tracks the diplomat's presence immediately, with no stored state.
+	//City-states have no spies and must not walk the per-major espionage arrays.
+	CvPlayerEspionage* pMasterSpyEspionage = GetEspionage();
+	if (!isMinorCiv() && pMasterSpyEspionage != NULL)
+	{
+		for (int iLoop = 0; iLoop < MAX_MAJOR_CIVS; iLoop++)
+		{
+			PlayerTypes eLoopMajor = (PlayerTypes) iLoop;
+			if (eLoopMajor == GetID())
+				continue;
+
+			if (GET_PLAYER(eLoopMajor).isAlive() && pMasterSpyEspionage->HasMasterSpyDiplomatVisitingThem(eLoopMajor))
+			{
+				iResult += 1;
+			}
+		}
+	}
+
+	return iResult;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumCityStateAllies() const
+{
+	return m_iCityStateAllyCount;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNumCityStateAllies(int iValue)
+{
+	m_iCityStateAllyCount = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumCityStateAllies(int iChange)
+{
+	if (iChange != 0)
+	{
+		SetNumCityStateAllies(GetNumCityStateAllies() + iChange);
+	}
+}
+
+	int CvPlayer::GetDiplomaticOverextensionCount() const
+	{
+		int iOver = (GetNumCityStateAllies() - GetPrestigeExemptAllyCount()) - GetDiplomaticPrestige();
+		return iOver > 0 ? iOver : 0;
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionDecayPenalty() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		// No cap: each ally over the prestige limit raises decay speed by the configured percentage.
+		return iOver * GC.getDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER();
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionRisePenalty() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		return (iOver * GC.getDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER());
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionUnhappinessPercent() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		return iOver * GC.getDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER();
+	}
+
+	int CvPlayer::GetMinorCivAlliesThresholdModifier() const
+	{
+		int iMod = m_iMinorCivAlliesThresholdModifier;
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		if (pUA)
+			iMod += pUA->GetAllyInfluenceModFromBornGreatPerson();
+		// Cap reduction at 50% so the allies threshold never falls below the friends threshold (FRIENDSHIP_THRESHOLD_FRIENDS)
+		return max(iMod, -50);
+	}
+
+	void CvPlayer::SetMinorCivAlliesThresholdModifier(int iValue)
+	{
+		m_iMinorCivAlliesThresholdModifier = iValue;
+	}
+
+	void CvPlayer::ChangeMinorCivAlliesThresholdModifier(int iChange)
+	{
+		if (iChange != 0)
+		{
+			SetMinorCivAlliesThresholdModifier(m_iMinorCivAlliesThresholdModifier + iChange);
+		}
+	}
+
+	int CvPlayer::GetMinorCivAlliesThreshold() const
+	{
+		int iBase = GC.getFRIENDSHIP_THRESHOLD_ALLIES();
+		EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+		CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
+		int iExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
+		int iMod = GetMinorCivAlliesThresholdModifier();
+		int iRaw = iBase + iExtra;
+		return (iRaw * (100 + iMod)) / 100;
+	}
+
+//	--------------------------------------------------------------------------------
+//	Buyout (unit fields GainAlly/FriendCityStateUAOnBuy, or the Austria UA trait GainAnnexedCityStateUA):
+//	permanently remember the purchased city-state so RefreshCSAllUAEffects keeps reapplying its
+//	ally/friend-tier UA effect. A bought-out city-state ceases to exist, so diplomacy can never
+//	supply these effects again.
+//	--------------------------------------------------------------------------------
+void CvPlayer::GainCityStateUAOnBuyout(PlayerTypes eMinor, bool bAlly, bool bFriend)
+{
+	// Same guard as the conquest record in acquireCity: keeps the MAX_CIV_PLAYERS index in bounds
+	// even if a caller passes a non-city-state slot.
+	if (eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	if (bAlly)
+		m_abBoughtCityStateAllyUA[eMinor] = true;
+	if (bFriend)
+		m_abBoughtCityStateFriendUA[eMinor] = true;
+}
+
+#endif // MOD_SP_UNIQUE_CITYSTATE
+
+#if defined(MOD_SP_CITYSTATE_BASIC)
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSAllyCountByTrait(MinorCivTraitTypes eTrait) const
+{
+	if (eTrait >= 0 && eTrait < 5)
+		return m_aiCSAllyCountByTrait[eTrait];
+	return 0;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSPolicyCostModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_CULTURED) * GC.getCS_CULTURED_POLICY_COST_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSImmigrationRegressandModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_CULTURED) * GC.getCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLandXPPerTurn() const
+{
+	int iXP = GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MILITARISTIC) * GC.getCS_MILITARISTIC_LAND_XP_PER_TURN();
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Sidon UA: allied military city-states grant +X% per-turn XP
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		int iMod = GetCSAMilitaryXPPerTurnModifier();
+		if (iMod != 0)
+			iXP = iXP * (100 + iMod) / 100;
+	}
+#endif
+
+	return iXP;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: portion (in %) of a defended city's building defense that this player's attacking units bypass
+int CvPlayer::GetCSACityAttackIgnoreBuildingDefensePercent() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) ? pCSUA->GetCityAttackIgnoreBuildingDefensePercent() : 0;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: percentage modifier on the per-turn XP granted by allied militaristic city-states
+int CvPlayer::GetCSAMilitaryXPPerTurnModifier() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) ? pCSUA->GetMilitaryXPPerTurnModifier() : 0;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: whether the militaristic per-turn XP is extended to sea and air domains
+bool CvPlayer::IsCSAMilitaryXPSeaAir() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) && (pCSUA->GetMilitaryXPSeaAir() > 0);
+}
+
+//	------------------------------------------------------------------------
+// Budapest UA: extra flat damage this player's units deal against an already-wounded target
+int CvPlayer::GetCSAWoundedFixedDamage() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) ? pCSUA->GetWoundedFixedDamage() : 0;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSSeaTradeGoldBonus() const
+{
+	int iAllies = GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MARITIME);
+	if (iAllies <= 0) return 0;
+	return iAllies * GC.getCS_MARITIME_SEA_TRADE_GOLD_PER_ERA() * (GetCurrentEra() + 1);
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSFaithCostModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_RELIGIOUS) * GC.getCS_RELIGIOUS_FAITH_COST_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSReligiousPressureModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_RELIGIOUS) * GC.getCS_RELIGIOUS_PRESSURE_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvPlayer::GetCapturedHolyCityCount()
+{
+	if (m_iCachedHolyCityCount < 0)
+		RefreshHolyCityCount();
+	return m_iCachedHolyCityCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: recompute the cached count of holy cities owned by the player (called once per turn in doTurn())
+void CvPlayer::RefreshHolyCityCount()
+{
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		if (pLoopCity->GetCityReligions()->IsHolyCityAnyReligion())
+			iCount++;
+	}
+	m_iCachedHolyCityCount = iCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: religious pressure bonus for the founder's religion per holy city owned
+int CvPlayer::GetCSUAReligiousPressureModifier()
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerHolyCity = m_pCityStateUA->GetReligiousPressureModifierPerHolyCity();
+	if (iPerHolyCity == 0) return 0;
+	int iHolyCityCount = GetCapturedHolyCityCount();
+	if (iHolyCityCount == 0) return 0;
+	return iPerHolyCity * iHolyCityCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: player who is the ally of a DenounceImmunity city-state cannot be denounced
+bool CvPlayer::IsDenounceImmunity() const
+{
+	return m_pCityStateUA && m_pCityStateUA->IsDenounceImmunity();
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem / Wittenberg CS UA: per city worldwide following the player's religion, capital gains +Modifier% of the yield (100 = +1%)
+int CvPlayer::GetCSUACapitalYieldModifierPerFollowingCity(YieldTypes eYield) const
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerCity = m_pCityStateUA->GetCapitalYieldModifierPerFollowingCity(eYield);
+	if (iPerCity == 0) return 0;
+	CvPlayerReligions* pReligions = GetReligions();
+	if (!pReligions->HasCreatedReligion()) return 0;
+	ReligionTypes eReligion = pReligions->GetReligionCreatedByPlayer();
+	if (eReligion == NO_RELIGION) return 0;
+	int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eReligion);
+	return (iCities * iPerCity) / 100;
+}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: religion spread speed modifier (ally +50% / friend +20%)
+	int CvPlayer::GetCSUAReligionSpreadSpeedModifier() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetReligionSpreadSpeedModifier() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Ife CS UA: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int CvPlayer::GetCSUAHolySiteMinSpreadsLeft() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetHolySiteMinSpreadsLeft() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: Papal Recognition league delegate votes granted to each following civilization (mainstream votes)
+	int CvPlayer::GetCSUAPapalRecognitionVotes() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetPapalRecognitionVotes() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: Papal Recognition league delegate votes granted to the ally per following civilization (including itself)
+	int CvPlayer::GetCSUAPapalRecognitionAllyVotes() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetPapalRecognitionAllyVotes() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: per city worldwide following the player's religion, the holy city gains +Modifier% of the yield (100 = +1% per city)
+	int CvPlayer::GetCSUAHolyCityYieldModifierPerFollowingCity(YieldTypes eYield) const
+	{
+		if (!m_pCityStateUA) return 0;
+		int iPerCity = m_pCityStateUA->GetHolyCityYieldModifierPerFollowingCity(eYield);
+		if (iPerCity == 0) return 0;
+		CvPlayerReligions* pReligions = GetReligions();
+		if (!pReligions->HasCreatedReligion()) return 0;
+		ReligionTypes eReligion = pReligions->GetReligionCreatedByPlayer();
+		if (eReligion == NO_RELIGION) return 0;
+		int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eReligion);
+		return (iCities * iPerCity) / 100;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: number of major civilizations (including this player) whose majority of cities
+	// follow the religion founded by this player. Cached once per turn in doTurn() like Jerusalem's
+	// holy-city count (lazy fallback: -1 triggers a recompute on first access).
+	int CvPlayer::GetCSUAPapalRecognitionFollowerCount()
+	{
+		if (m_iCachedPapalRecognitionFollowerCount < 0)
+			RefreshPapalRecognitionFollowerCount();
+		return m_iCachedPapalRecognitionFollowerCount;
+	}
+
+	//	------------------------------------------------------------------------
+	void CvPlayer::RefreshPapalRecognitionFollowerCount()
+	{
+		m_iCachedPapalRecognitionFollowerCount = 0;
+		if (GetCSUAPapalRecognitionVotes() <= 0 && GetCSUAPapalRecognitionAllyVotes() <= 0)
+			return; // not a papal ally: no followers to count
+		ReligionTypes eReligion = GetReligions()->GetReligionCreatedByPlayer();
+		if (eReligion == NO_RELIGION)
+			return;
+		int iCount = 0;
+		for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+		{
+			PlayerTypes eCiv = (PlayerTypes)j;
+			if (!GET_PLAYER(eCiv).isAlive() || GET_PLAYER(eCiv).isMinorCiv())
+				continue;
+			if (GET_PLAYER(eCiv).GetReligions()->HasReligionInMostCities(eReligion))
+				iCount++;
+		}
+		m_iCachedPapalRecognitionFollowerCount = iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: per city worldwide following the player's religion, global happiness (100 = +1 happiness per city)
+	int CvPlayer::GetCSUAHappinessPerFollowingCity() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetHappinessPerFollowingCity() : 0;
+	}
+
+	// Vancouver CS UA: global happiness per coastal city (100 = +1 happiness per coastal city)
+	int CvPlayer::GetCSUACoastalCityHappiness() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetCoastalCityHappiness() : 0;
+	}
+	// Vancouver CS UA: number of the player's coastal cities, cached once per turn (lazy on first access).
+	// -1 means "not computed yet"; the cache is rebuilt by RefreshCoastalCityCount().
+	int CvPlayer::GetNumCoastalCities() const
+	{
+		if (m_iCachedCoastalCityCount < 0)
+			const_cast<CvPlayer*>(this)->RefreshCoastalCityCount();
+		return m_iCachedCoastalCityCount;
+	}
+
+	// Vancouver CS UA: recompute the cached coastal-city count (called once per turn in RefreshCSAllUAEffects)
+	void CvPlayer::RefreshCoastalCityCount()
+	{
+		int iCount = 0;
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			if (pLoopCity->isCoastal())
+				iCount++;
+		}
+		m_iCachedCoastalCityCount = iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: buy influence at ANY city-state with faith (gold price / divisor faith; divisor > 0 enables the feature)
+	int CvPlayer::GetCSUAFaithInfluencePurchaseCostDivisor() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithInfluencePurchaseCostDivisor() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: how many faith influence purchases the ally may make per turn (globally)
+	int CvPlayer::GetCSUAFaithInfluencePurchasePerTurnLimit() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithInfluencePurchasePerTurnLimit() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	int CvPlayer::GetCSUAFaithInfluencePurchaseUsed() const
+	{
+		return m_iCSUAFaithInfluencePurchaseUsed;
+	}
+
+	int CvPlayer::GetCSUAFaithInfluencePurchaseRemaining() const
+	{
+		int iLimit = GetCSUAFaithInfluencePurchasePerTurnLimit();
+		if (iLimit <= 0) return 0;
+		return max(0, iLimit - m_iCSUAFaithInfluencePurchaseUsed);
+	}
+
+	void CvPlayer::ChangeCSUAFaithInfluencePurchaseUsed(int iChange)
+	{
+		m_iCSUAFaithInfluencePurchaseUsed = max(0, m_iCSUAFaithInfluencePurchaseUsed + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Hanoi CS UA: cumulative completed war peace treaties (serialized, never decays)
+	int CvPlayer::GetNumWarPeacesCompleted() const
+	{
+		return m_iNumWarPeacesCompleted;
+	}
+
+	void CvPlayer::ChangeNumWarPeacesCompleted(int iChange)
+	{
+		m_iNumWarPeacesCompleted = max(0, m_iNumWarPeacesCompleted + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Hanoi CS UA: cumulative times this player has been declared war on (serialized, never decays)
+	int CvPlayer::GetNumTimesDeclaredWarOn() const
+	{
+		return m_iNumTimesDeclaredWarOn;
+	}
+
+	void CvPlayer::ChangeNumTimesDeclaredWarOn(int iChange)
+	{
+		m_iNumTimesDeclaredWarOn = max(0, m_iNumTimesDeclaredWarOn + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: ally may spend faith to add one belief to the city-state's religion
+	bool CvPlayer::GetCSUAAnyFaithBeliefPurchase() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->AnyFaithBeliefPurchase() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: keep this % of the followers when an inquisitor clears the city-state's religion
+	int CvPlayer::GetCSUAInquisitorRetentionPercent() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetInquisitorRetentionPercent() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+	bool CvPlayer::IsCSUAInquisitorCanUseOnCityState() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->IsInquisitorCanUseOnCityState() : false;
+	}
+
+	// Wittenberg CS UA: does this city-state's own UA grant the faith-belief-purchase ability?
+	bool CvPlayer::HasCSUABeliefPurchaseUA() const
+	{
+		if (!isMinorCiv()) return false;
+		CvMinorCivAI* pMinorAI = GetMinorCivAI();
+		if (!pMinorAI) return false;
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo) return false;
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes); an empty
+		// or unmatched UAType is stored as -1 and GetEntry returns NULL for it.
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry) return false;
+		CvCityStateUAEffectEntry* pEffect = GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+		return pEffect && pEffect->GetFaithBeliefPurchase();
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: +X% great-person rate per masterpiece/artifact the player owns
+	int CvPlayer::GetCSUAGreatPersonRateModifierPerGreatWork() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetGreatPersonRateModifierPerGreatWork() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: total great-person rate modifier from every masterpiece/artifact the player owns
+	int CvPlayer::GetCSUAGreatPersonRateModifierFromGreatWorks() const
+	{
+		const int iPerGreatWork = GetCSUAGreatPersonRateModifierPerGreatWork();
+		if (iPerGreatWork != 0)
+		{
+			return iPerGreatWork * GetCulture()->GetNumGreatWorks(false);
+		}
+		return 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: total great-person rate modifier from every national wonder the player has completed.
+	// The wonder count is cached once per doTurn (CvPlayerCityStateUA::CacheNationalWonderCount) because
+	// CvCity::getGreatPeopleRateModifier, the caller, runs per city; a national wonder completed this turn
+	// therefore starts counting on the next turn, same as the other cached CSUA counts.
+	int CvPlayer::GetCSUAGreatPersonRateModifierFromNationalWonders() const
+	{
+		if (!m_pCityStateUA) return 0;
+		const int iPerWonder = m_pCityStateUA->GetGreatPersonRateModifierPerNationalWonder();
+		if (iPerWonder == 0) return 0;
+		return iPerWonder * m_pCityStateUA->GetCachedNationalWonderCount();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: League delegate votes granted per civilization the player has a Declaration of
+	// Friendship with. Called from CvLeague::CalculateStartingVotesForMember; the DoF count is read live
+	// because it is cheap compared to the rest of that function.
+	int CvPlayer::GetCSUALeagueVotesFromDoF() const
+	{
+		if (!m_pCityStateUA) return 0;
+		const int iPerDoF = m_pCityStateUA->GetLeagueVotesPerDoF();
+		if (iPerDoF == 0) return 0;
+		if (!GetDiplomacyAI()) return 0;
+		return iPerDoF * GetDiplomacyAI()->GetNumDoF();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: number of national wonders this player has completed, summed over all cities.
+	// Note: the palace counts as a national wonder (MaxPlayerInstances == 1), so any player with a
+	// capital always scores at least 1.
+	int CvPlayer::GetNumNationalWonders()
+	{
+		int iCount = 0;
+
+		int iLoop;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			iCount += pLoopCity->getNumNationalWonders();
+		}
+
+		return iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: ally may spend faith to add an idle pantheon belief to the religion the ally leads
+	bool CvPlayer::GetCSUAAnyFaithPantheonPurchase() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->AnyFaithPantheonPurchase() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: does this city-state's own UA grant the faith-pantheon-purchase ability?
+	bool CvPlayer::HasCSUAFaithPantheonPurchaseUA() const
+	{
+		if (!isMinorCiv()) return false;
+		CvMinorCivAI* pMinorAI = GetMinorCivAI();
+		if (!pMinorAI) return false;
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo) return false;
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes); an empty
+		// or unmatched UAType is stored as -1 and GetEntry returns NULL for it.
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry) return false;
+		CvCityStateUAEffectEntry* pEffect = GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+		return pEffect && pEffect->GetFaithPantheonPurchase();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kathmandu CS UA: the first gold donation to the city-state each turn refunds this % of the amount as faith
+	int CvPlayer::GetCSUAFaithRefundPerDonationPercent() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithRefundPerDonationPercent() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: does the player's activated CSUA grant the first-donation wager?
+	bool CvPlayer::HasCSUAGoldDonationGamble() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->HasGoldDonationGamble() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: roll the first-donation wager, returning the refund multiplier (0 = no payout).
+	// Each row is one outcome with probability Weight / max(sum(Weight), 10000); any mass below 10000
+	// not covered by the rows is a "no payout" outcome.
+	int CvPlayer::GetCSUAGoldDonationGambleMultiplier() const
+	{
+		if (!m_pCityStateUA)
+			return 0;
+
+		const std::vector<GoldDonationGambleEntry>& vGamble = m_pCityStateUA->GetGoldDonationGambleEntries();
+		int iWeightTotal = 0;
+		for (size_t i = 0; i < vGamble.size(); i++)
+			iWeightTotal += vGamble[i].m_iWeight;
+
+		if (iWeightTotal <= 0)
+			return 0;
+
+		const int iDenom = (iWeightTotal > 10000) ? iWeightTotal : 10000;
+		const int iRoll = GC.getGame().getJonRandNum(iDenom, "Monaco gold donation gamble");
+
+		int iCumulative = 0;
+		for (size_t i = 0; i < vGamble.size(); i++)
+		{
+			iCumulative += vGamble[i].m_iWeight;
+			if (iRoll < iCumulative)
+				return vGamble[i].m_iMultiplier;
+		}
+
+		return 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: building gold maintenance modifier applied while this player is in a golden age
+	int CvPlayer::GetCSUABuildingMaintenanceMod() const
+	{
+		const int iMod = m_pCityStateUA ? m_pCityStateUA->GetGoldenAgeBuildingMaintenanceMod() : 0;
+		if (iMod == 0 || !isGoldenAge())
+			return 0;
+
+		return iMod;
+	}
+
+	//	------------------------------------------------------------------------
+	// Quebec CS UA: percent by which this player's lifetime culture is inflated when another
+	// civilization computes its culture-victory progress against this player
+	int CvPlayer::GetCSUACultureVictoryProgressModifier() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetCultureVictoryProgressModifier() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// CSUA: does any city-state whose UA this player has activated (ally/friend effect) grant the given effect id?
+	bool CvPlayer::HasCSUAEffect(int eEffect) const
+	{
+		if (eEffect < 0)
+			return false;
+
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+			if (!GET_PLAYER(eMinor).isAlive() || !GET_PLAYER(eMinor).isMinorCiv())
+				continue;
+
+			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+			CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+			if (!pkMinorCivInfo)
+				continue;
+
+			// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+			CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+			if (!pUAEntry)
+				continue;
+
+			if (pMinorAI->IsAllies(GetID()) && pUAEntry->GetAllyEffectID() == eEffect)
+				return true;
+			if (pMinorAI->IsFriends(GetID()) && pUAEntry->GetFriendEffectID() == eEffect)
+				return true;
+		}
+		return false;
+	}
+#endif
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLuxuryHappinessModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MERCANTILE) * GC.getCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLuxuryHappinessValue() const
+{
+	int iMod = GetCSLuxuryHappinessModifier();
+	if (iMod <= 0) return 0;
+	return (GetLuxuryHappinessBaseTotal() * iMod) / 100;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSTreasuryInterestRate() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MERCANTILE) * GC.getCS_MERCANTILE_TREASURY_INTEREST_RATE();
+}
+
+#endif
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetPrestigeExemptAllyCount() const
+{
+	return m_iPrestigeExemptAllyCount;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetPrestigeExemptAllyCount(int iValue)
+{
+	m_iPrestigeExemptAllyCount = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangePrestigeExemptAllyCount(int iChange)
+{
+	if (iChange != 0)
+		SetPrestigeExemptAllyCount(GetPrestigeExemptAllyCount() + iChange);
+}
+
+//	--------------------------------------------------------------------------------
+bool CvPlayer::IsPermanentAlly(PlayerTypes eMinor) const
+{
+	for (size_t i = 0; i < m_vecPermanentAllies.size(); i++)
+		if (m_vecPermanentAllies[i] == (int)eMinor) return true;
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetPermanentAlly(PlayerTypes eMinor, bool bValue)
+{
+	if (bValue)
+	{
+		if (!IsPermanentAlly(eMinor))
+			m_vecPermanentAllies.push_back((int)eMinor);
+	}
+	else
+	{
+		for (size_t i = 0; i < m_vecPermanentAllies.size(); i++)
+		{
+			if (m_vecPermanentAllies[i] == (int)eMinor)
+			{
+				m_vecPermanentAllies.erase(m_vecPermanentAllies.begin() + i);
+				break;
+			}
+		}
+	}
+}
+
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetExtraUnitPlayerInstances() const
 {
 	return m_iExtraUnitPlayerInstances;
 }
 
-//	--------------------------------------------------------------------------------
+// Vassal Suzerain Relationship
+#if defined(MOD_GLOBAL_SUZERAIN)
+
+//--------------------------------------------------------------------------------
+PlayerTypes CvPlayer::GetOverlord() const
+{
+	return m_eOverlord;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetOverlord(PlayerTypes e)
+{
+	m_eOverlord = e;
+	// When released from overlordship, clear any residual tax owed to the former
+	// overlord so the vassal's output is not permanently reduced with nobody collecting it
+	if (e == NO_PLAYER)
+	{
+		m_iScienceTimes100ToOverlord = 0;
+		m_iCultureToOverlord = 0;
+		m_iFaithToOverlord = 0;
+		m_iGoldToOverlord = 0;
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalOf(PlayerTypes e) const
+{
+	return m_eOverlord == e;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsOverlordOf(PlayerTypes e) const
+{
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+		if (m_vecVassals[i] == (int)e) return true;
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasAnyVassal() const
+{
+	return !m_vecVassals.empty();
+}
+
+//--------------------------------------------------------------------------------
+const std::vector<int>& CvPlayer::GetVassals() const
+{
+	return m_vecVassals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::AddVassal(PlayerTypes e)
+{
+	if (!IsOverlordOf(e))
+	{
+		m_vecVassals.push_back((int)e);
+		// Initialize this vassal's tax cache slot so it reads as zero before the first taxation pass
+		m_aScienceTimes100FromVassals[e] = 0;
+		m_aCultureFromVassals[e] = 0;
+		m_aFaithFromVassals[e] = 0;
+		m_aGoldFromVassals[e] = 0;
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RemoveVassal(PlayerTypes e)
+{
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		if (m_vecVassals[i] == (int)e)
+		{
+			m_vecVassals.erase(m_vecVassals.begin() + i);
+			break;
+		}
+	}
+	// Clear tax caches for this vassal
+	m_aScienceTimes100FromVassals[e] = 0;
+	m_aCultureFromVassals[e] = 0;
+	m_aFaithFromVassals[e] = 0;
+	m_aGoldFromVassals[e] = 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RefreshUCFromVassals()
+{
+	ClearUCFromVassals();
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+		if (!kVassal.isAlive()) continue;
+		std::tr1::unordered_set<UnitTypes> uuSet;
+		std::tr1::unordered_set<BuildingTypes> ubSet;
+		std::tr1::unordered_set<ImprovementTypes> uiSet;
+		GetUCTypesFromPlayer(kVassal, &uuSet, &ubSet, &uiSet);
+		m_sUUFromVassals.insert(uuSet.begin(), uuSet.end());
+		m_sUBFromVassals.insert(ubSet.begin(), ubSet.end());
+		m_sUIFromVassals.insert(uiSet.begin(), uiSet.end());
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ClearUCFromVassals()
+{
+	m_sUUFromVassals.clear();
+	m_sUBFromVassals.clear();
+	m_sUIFromVassals.clear();
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<UnitTypes>& CvPlayer::GetUUFromVassals()
+{
+	return m_sUUFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<BuildingTypes>& CvPlayer::GetUBFromVassals()
+{
+	return m_sUBFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<ImprovementTypes>& CvPlayer::GetUIFromVassals()
+{
+	return m_sUIFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::UpdateVassalTaxation()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+	// Find active vassal suzerain resolution affecting this player
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return;
+	ActiveResolutionList vActiveResolutions = pLeague->GetActiveResolutions();
+	// Each active suzerain resolution targets exactly one vassal (its decision) and
+	// carries its own tax rate, so levy taxes per-resolution rather than applying a
+	// single rate to all vassals.
+	for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+	{
+		CvActiveResolution* pRes = &vActiveResolutions[iRes];
+		if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+		if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+		PlayerTypes e = (PlayerTypes)pRes->GetProposerDecision()->GetDecision();
+		if (e == NO_PLAYER) continue;
+		CvPlayer& v = GET_PLAYER(e);
+		if (!v.isAlive()) continue;
+		int iTaxPercent = pRes->GetEffects()->iVassalTaxPercent;
+		if (iTaxPercent <= 0) iTaxPercent = 25;
+		// Taxes are levied on gross output. The vassal's per-turn getters already net out its own
+		// downstream vassal taxes, so re-adding the amount it pays to us makes the base "tax-on-tax":
+		// a vassal tithes a share of everything it produces, including what it receives from its own
+		// vassals. This is intentional.
+		// Science tax: gross output = net output + tax already paid to overlord
+		if (pRes->GetEffects()->bVassalTaxScience)
+		{
+			unsigned long long iScienceGross = v.GetScienceTimes100(true) + v.GetScienceTimes100ToOverlord();
+			// Science is tracked in x100 space; multiply before dividing so the fractional beakers are not truncated
+			unsigned long long iScienceTax = iScienceGross * iTaxPercent / 100;
+			m_aScienceTimes100FromVassals[e] = iScienceTax;
+			v.m_iScienceTimes100ToOverlord = iScienceTax;
+		}
+		else
+		{
+			m_aScienceTimes100FromVassals[e] = 0;
+			v.m_iScienceTimes100ToOverlord = 0;
+		}
+		// Culture tax
+		if (pRes->GetEffects()->bVassalTaxCulture)
+		{
+			int iCultureGross = v.GetTotalJONSCulturePerTurn() + v.GetCultureToOverlord();
+			int iCultureTax = iCultureGross * iTaxPercent / 100;
+			m_aCultureFromVassals[e] = iCultureTax;
+			v.m_iCultureToOverlord = iCultureTax;
+		}
+		else
+		{
+			m_aCultureFromVassals[e] = 0;
+			v.m_iCultureToOverlord = 0;
+		}
+		// Faith tax
+		if (pRes->GetEffects()->bVassalTaxFaith)
+		{
+			int iFaithGross = v.GetTotalFaithPerTurn() + v.GetFaithToOverlord();
+			int iFaithTax = iFaithGross * iTaxPercent / 100;
+			m_aFaithFromVassals[e] = iFaithTax;
+			v.m_iFaithToOverlord = iFaithTax;
+		}
+		else
+		{
+			m_aFaithFromVassals[e] = 0;
+			v.m_iFaithToOverlord = 0;
+		}
+		// Gold tax is applied directly and tracked per vassal
+		if (pRes->GetEffects()->bVassalTaxGold)
+		{
+			// Tax base mirrors the culture/science formula: the vassal's net gold
+			// (income minus expenses) plus tribute it already collected from its own
+			// vassals (regular gold tax and deal gold/GPT tax alike), so overlords
+			// tax a vassal's whole net surplus ("tax-on-tax").
+			int iGoldBase = v.calculateGoldRate() + v.GetGoldFromVassals() + v.GetGoldFromVassalDeals();
+			int iGoldTax = iGoldBase * iTaxPercent / 100;
+			if (iGoldTax > 0)
+			{
+				v.GetTreasury()->ChangeGold(-iGoldTax);
+				GetTreasury()->ChangeGold(iGoldTax);
+				m_aGoldFromVassals[e] = iGoldTax;
+				v.m_iGoldToOverlord = iGoldTax;
+			}
+			else
+			{
+				m_aGoldFromVassals[e] = 0;
+				v.m_iGoldToOverlord = 0;
+			}
+		}
+		else
+		{
+			m_aGoldFromVassals[e] = 0;
+			v.m_iGoldToOverlord = 0;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100FromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	unsigned long long iScience = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iScience += m_aScienceTimes100FromVassals[e];
+	}
+	return iScience;
+}
+
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iCulture = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iCulture += m_aCultureFromVassals[e];
+	}
+	return iCulture;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iFaith = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iFaith += m_aFaithFromVassals[e];
+	}
+	return iFaith;
+}
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iGold = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iGold += m_aGoldFromVassals[e];
+	}
+	return iGold;
+}
+
+//--------------------------------------------------------------------------------
+// Returns the gold-tax percent this overlord levies on a given vassal, or 0 if
+// no active suzerain resolution taxes that vassal (or its gold-tax switch is off).
+int CvPlayer::GetVassalTaxPercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	ActiveResolutionList vActiveResolutions = pLeague->GetActiveResolutions();
+	for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+	{
+		CvActiveResolution* pRes = &vActiveResolutions[iRes];
+		if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+		if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+		if ((PlayerTypes)pRes->GetProposerDecision()->GetDecision() != eVassal) continue;
+		if (!pRes->GetEffects()->bVassalTaxGold) continue;
+		int iTaxPercent = pRes->GetEffects()->iVassalTaxPercent;
+		return (iTaxPercent > 0) ? iTaxPercent : 25;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ResetGoldFromVassalDeals()
+{
+	m_iGoldFromVassalDeals = 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassalDeals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldFromVassalDeals + m_iGoldPerTurnFromVassalDeals;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassalDealsLumpSum() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldFromVassalDeals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGold(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax)
+{
+	m_iGoldFromVassalDeals += iTax;
+	NotifyVassalDealTax(eVassal, eCounterparty, iTax, false);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGPT(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax)
+{
+	m_iGoldPerTurnFromVassalDeals += iTax;
+	NotifyVassalDealTax(eVassal, eCounterparty, iTax, true);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGPTEnd(PlayerTypes eVassal, int iTax)
+{
+	m_iGoldPerTurnFromVassalDeals -= iTax;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::NotifyVassalDealTax(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax, bool bPerTurn)
+{
+	if (!isHuman()) return;
+	if (eCounterparty == NO_PLAYER) return;
+	CvNotifications* pNotifications = GetNotifications();
+	if (!pNotifications) return;
+	CvString strMessage;
+	CvString strSummary;
+	if (bPerTurn)
+	{
+		strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_VASSAL_DEAL_GPT_TAX", GET_PLAYER(eVassal).getNameKey(), GET_PLAYER(eCounterparty).getNameKey(), iTax);
+		strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GPT_TAX", GET_PLAYER(eVassal).getNameKey(), iTax);
+	}
+	else
+	{
+		strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_VASSAL_DEAL_GOLD_TAX", GET_PLAYER(eVassal).getNameKey(), GET_PLAYER(eCounterparty).getNameKey(), iTax);
+		strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GOLD_TAX", GET_PLAYER(eVassal).getNameKey(), iTax);
+	}
+	pNotifications->Add(NOTIFICATION_GENERIC, strMessage, strSummary, -1, -1, eVassal);
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100FromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aScienceTimes100FromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aCultureFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aFaithFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aGoldFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100ToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iScienceTimes100ToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iCultureToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iFaithToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldToOverlord;
+}
+
+#endif
+
+
 void CvPlayer::SetExtraUnitPlayerInstances(int iValue)
 {
 	CvAssert(iValue >= 0);
@@ -30592,24 +35049,74 @@ void CvPlayer::ChangeCityWorkingChange(int iChange)
 {
 	if(iChange != 0)
 	{
-		CvCity* pLoopCity;
-		int iLoop;
-		
-		for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+		std::vector<std::pair<CvCity*, int> > vReleasedCitizens;
+
+		// A change the clamp swallows does not move the range at all. Acting on the raw delta would
+		// release citizens from plots the city still works and mis-count them for good.
+		const bool bRangeChanges = (getWorkPlotDistance() != getWorkPlotDistanceWithChange(iChange));
+
+		// Each city is handled against its old range first, before the player modifier moves
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+			if(!bRangeChanges)
+			{
+				continue;
+			}
+
 			int iOldPlots = pLoopCity->GetNumWorkablePlots();
 			int iNewPlots = pLoopCity->GetNumWorkablePlots(iChange);
-			
+			int iReleased = 0;
+
+			CvCityCitizens* pCitizens = pLoopCity->GetCityCitizens();
+
+			// Release citizens and forced assignments from the plots leaving the range
+			for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
+
+				if (pLoopPlot) {
+					if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+					}
+
+					if (pCitizens->IsWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetWorkingPlot(pLoopPlot, false);
+						iReleased++;
+					}
+				}
+			}
+
+			if (iReleased > 0)
+			{
+				vReleasedCitizens.push_back(std::make_pair(pLoopCity, iReleased));
+			}
+
+			// Exactly one city gains or loses each plot, whatever the size of the change; passing
+			// iChange counted a two-ring change twice on each of those plots.
+			const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 			for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
 
 				if (pLoopPlot) {
-					pLoopPlot->changeCityRadiusCount(iChange);
-					pLoopPlot->changePlayerCityRadiusCount(GetID(), iChange);
+					pLoopPlot->changeCityRadiusCount(iRadiusChange);
+					pLoopPlot->changePlayerCityRadiusCount(GetID(), iRadiusChange);
 				}
 			}
 		}
 
 		m_iCityWorkingChange += iChange;
+
+		// Reassign what the smaller ranges released, now that the new range is in force
+		for (size_t iI = 0; iI < vReleasedCitizens.size(); ++iI)
+		{
+			CvCityCitizens* pCitizens = vReleasedCitizens[iI].first->GetCityCitizens();
+			for (int iJ = 0; iJ < vReleasedCitizens[iI].second; ++iJ)
+			{
+				pCitizens->DoAddBestCitizenFromUnassigned();
+			}
+		}
 	}
 }
 #endif
@@ -30831,10 +35338,95 @@ int CvPlayer::GetMaxEffectiveCities(bool bIncludePuppets)
 
 	if (bIncludePuppets)
 	{
-		return m_iMaxEffectiveCities + iNumPuppetCities - iNumNoResearchCostWLKDCity;
+		// A city turned into a puppet in place drops the non-puppet count without ever leaving the empire,
+		// so the stale peak would count it once as a regular city and once again as a puppet. Capping the
+		// peak against the live total keeps the protection for cities that were genuinely lost while never
+		// counting a converted city twice.
+		const int iTotalCities = iNumCities + iNumPuppetCities;
+		const int iEffectiveCities = (m_iMaxEffectiveCities > iTotalCities) ? m_iMaxEffectiveCities : iTotalCities;
+		return iEffectiveCities - iNumNoResearchCostWLKDCity;
 	}
 
 	return m_iMaxEffectiveCities;
+}
+//	--------------------------------------------------------------------------------
+// Research threshold (the city-count tech cost modifier) broken into its component parts, for UI display.
+// Mirrors the threshold math in CvPlayerTechs::GetResearchCost, which calls this function.
+int CvPlayer::GetResearchThresholdMod(int* piModPerCity, int* piEffectiveCities,
+	int* piPuppetDiscount, int* piBuildingClassCut, int* piGoldenAgePercent)
+{
+	const int iModPerCity = GC.getMap().getWorldInfo().GetNumCitiesTechCostMod();	// Default is 40, gets smaller on larger maps
+	const int iEffectiveCities = GetMaxEffectiveCities(/*bIncludePuppets*/ true);
+	int iMod = iModPerCity * iEffectiveCities;
+
+	int iPuppetDiscount = 0;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Kuala Lumpur CS UA: puppet cities stop (ally) or only half (friend) raising the tech threshold.
+	// The discount is taken off the total modifier rather than off the puppet count, so "half" still
+	// works with a single puppet (iNumPuppets * 50 / 100 would round down to 0 there).
+	{
+		CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+		if (pCSUA != NULL)
+		{
+			int iPuppetPartial = pCSUA->IsPuppetNoTechCostPenalty() ? 0
+			                         : 100 - pCSUA->GetPuppetTechCostPartial();
+			// Guard a stored value above 100, which would drive iPuppetPartial negative and let the
+			// discount exceed the puppet share.
+			if (iPuppetPartial < 0) iPuppetPartial = 0;
+			if (iPuppetPartial < 100)
+			{
+				const int iNumPuppets = pCSUA->GetCachedPuppetCount();
+				if (iNumPuppets > 0)
+				{
+					iPuppetDiscount = iModPerCity * iNumPuppets * (100 - iPuppetPartial) / 100;
+					iMod -= iPuppetDiscount;
+				}
+			}
+		}
+	}
+#endif
+
+	int iBuildingClassCut = 0;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Singapore CS UA: each owned building class lowers the city-count research threshold by TechCostMod
+	// points, added straight onto the threshold. TechCostMod is a plain number of threshold points (2 = -2),
+	// NOT a percent of the threshold: scaling iMod instead would make the same cut bite a fixed share of the
+	// whole modifier, so a handful of tier-1 cities would erase a far larger slice than designed.
+	{
+		CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+		if (pCSUA != NULL && pCSUA->HasBuildingClassTechCostModifiers())
+		{
+			const std::vector<BuildingClassTechCostModifierEntry>& vTC = pCSUA->GetBuildingClassTechCostModifiers();
+			int iCut = 0;
+			for (size_t i = 0; i < vTC.size(); i++)
+				iCut += getBuildingClassCount((BuildingClassTypes)vTC[i].m_iBuildingClass) * vTC[i].m_iTechCostMod;
+			if (iCut > 0)
+			{
+				// Report what is actually taken off, so the tooltip's subtraction always lands on the total.
+				if (iCut > iMod) iCut = iMod;
+				iBuildingClassCut = iCut;
+				iMod -= iCut;
+			}
+		}
+	}
+#endif
+
+	int iGoldenAgePercent = 0;
+	if (isGoldenAge())
+	{
+		iGoldenAgePercent = GetPlayerTraits()->GetGoldenAgeResearchCityCountCostModifier();
+		iMod = iMod * (iGoldenAgePercent + 100) / 100;
+	}
+
+	if (piModPerCity != NULL) *piModPerCity = iModPerCity;
+	if (piEffectiveCities != NULL) *piEffectiveCities = iEffectiveCities;
+	if (piPuppetDiscount != NULL) *piPuppetDiscount = iPuppetDiscount;
+	if (piBuildingClassCut != NULL) *piBuildingClassCut = iBuildingClassCut;
+	if (piGoldenAgePercent != NULL) *piGoldenAgePercent = iGoldenAgePercent;
+
+	return iMod;
 }
 //	--------------------------------------------------------------------------------
 /// How many Natural Wonders has this player found in its area?
@@ -30904,6 +35496,96 @@ void CvPlayer::ChangeTurnsSinceSettledLastCity(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+/// Drop the per-turn found-value cache; the next query recomputes it
+void CvPlayer::invalidatePlotFoundValues()
+{
+	m_iPlotFoundValuesUpdateTurn = -1;
+}
+
+//	--------------------------------------------------------------------------------
+/// Recompute the found value of every revealed plot for this player, at most once per turn
+void CvPlayer::updatePlotFoundValues()
+{
+	if(m_iPlotFoundValuesUpdateTurn == GC.getGame().getGameTurn())
+	{
+		return;
+	}
+
+	m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+
+	// Nothing below would ever be looked at for a player that cannot settle.
+	// Mark the turn anyway: the refill above already produced the -1 cache, so
+	// repeated queries must not refill it again.
+	if(isBarbarian())
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	// Count units being trained as well, so a minor that is building a settler
+	// does not lose its found values (and the expansion strategy that reads them).
+	if(isMinorCiv() && GetNumUnitsWithUnitAI(UNITAI_SETTLE, true) == 0)
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	GC.getGame().GetSettlerSiteEvaluator()->ComputeFlavorMultipliers(this);
+
+	const int iNumPlots = GC.getMap().numPlots();
+	const TeamTypes eTeam = getTeam();
+	for(int iI = 0; iI < iNumPlots; iI++)
+	{
+		CvPlot* pPlot = GC.getMap().plotByIndexUnchecked(iI);
+
+		if(!pPlot->isRevealed(eTeam))
+		{
+			continue;
+		}
+
+		m_viPlotFoundValues[iI] = GC.getGame().GetSettlerSiteEvaluator()->PlotFoundValue(pPlot, this, NO_YIELD, false);
+	}
+
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::getPlotFoundValue(int iX, int iY)
+{
+	// lazy update
+	updatePlotFoundValues();
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		return m_viPlotFoundValues[iIndex];
+	}
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlotFoundValue(int iX, int iY, int iValue)
+{
+	// A manual write must not be clobbered by the lazy update, so keep the size right
+	if(m_viPlotFoundValues.size() != (size_t)GC.getMap().numPlots())
+	{
+		m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+	}
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		m_viPlotFoundValues[iIndex] = iValue;
+	}
+
+	// Prevent the lazy update from overwriting this
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
 /// Find best continents to settle next two cities; returns number found over minimum
 int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea)
 {
@@ -30918,12 +35600,37 @@ int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondAre
 
 	CvMap& theMap = GC.getMap();
 
+	// The per-area totals used to be accumulated once per turn by AI_updateFoundValues(); now
+	// they are rebuilt from the per-plot cache here, with exactly the same summation rule.
+	updatePlotFoundValues();
+
+	// Area IDs are FFreeListTrashArray IDs (generation bits are significant), so they cannot
+	// index a plain vector; a map keeps the same "sum of qualifying plots per area" semantics.
+	std::map<int, int> mapAreaTotals;
+	const int iNumPlots = (int)m_viPlotFoundValues.size();
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlots; iPlotLoop++)
+	{
+		const int iPlotValue = m_viPlotFoundValues[iPlotLoop];
+
+		if(iPlotValue < GC.getAI_STRATEGY_MINIMUM_SETTLE_FERTILITY())
+		{
+			continue;
+		}
+
+		CvArea* pPlotArea = theMap.getArea(theMap.plotByIndexUnchecked(iPlotLoop)->getArea());
+
+		if(pPlotArea != NULL && !pPlotArea->isWater())
+		{
+			mapAreaTotals[pPlotArea->GetID()] += iPlotValue;
+		}
+	}
+
 	// Find best two scores above minimum
 	for(pLoopArea = theMap.firstArea(&iLoop); pLoopArea != NULL; pLoopArea = theMap.nextArea(&iLoop))
 	{
 		if(!pLoopArea->isWater())
 		{
-			iScore = pLoopArea->getTotalFoundValue();
+			iScore = mapAreaTotals[pLoopArea->GetID()];
 
 			if(iScore >= iMinScore)
 			{
@@ -31365,6 +36072,12 @@ void CvPlayer::processBelief(BeliefTypes eBelief, int iChange, bool bFirst)
 	if(iGoldenAgeModifier != 0)
 	{
 		changeGoldenAgeModifier(iGoldenAgeModifier * iChange);
+	}
+
+	int iSpyPoints = belief->GetSpyPoints();
+	if(iSpyPoints != 0)
+	{
+		ChangeSpyPointsPerTurn(iSpyPoints * iChange);
 	}
 
 	PromotionTypes eFounderPromotion = (PromotionTypes)belief->GetFounderFreePromotion();
@@ -31825,6 +36538,24 @@ void CvPlayer::SetLastSliceMoved(int iValue)
 }
 
 //	--------------------------------------------------------------------------------
+int CvPlayer::GetNoProgressCount() const
+{
+	return m_iNoProgressCount;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNoProgressCount(int iValue)
+{
+	m_iNoProgressCount = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNoProgressCount(int iChange)
+{
+	m_iNoProgressCount += iChange;
+}
+
+//	--------------------------------------------------------------------------------
 void CvPlayer::SetEverConqueredBy(PlayerTypes ePlayer, bool bValue)
 {
 	if(bValue)
@@ -32087,6 +36818,7 @@ void CvPlayer::GatherPerTurnReplayStats(int iGameTurn)
 #if !defined(FINAL_RELEASE)
 	cvStopWatch watch("Replay Stat Recording");
 #endif
+
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
 	{
@@ -33028,6 +37760,11 @@ std::vector<PolicyYieldInfo>& CvPlayer::GetHappinessYieldModifier()
 	return m_vHappinessYieldModifier;
 }
 
+std::vector<PolicyYieldInfo>& CvPlayer::GetYieldPercentPerCityFollowingReligion()
+{
+	return m_vYieldPercentPerCityFollowingReligion;
+}
+
 std::vector<PolicyResourceInfo>& CvPlayer::GetCityResourcesFromPolicy()
 {
 	return m_vCityResourcesFromPolicy;
@@ -33053,7 +37790,45 @@ int CvPlayer::GetHappinessFromFaith() const
 		return 0;
 	}
 
-	return m_iGlobalHappinessFromFaithPercent * GetCachedTotalFaithPerTurn() / 100;
+	// Faith income can go negative (e.g. faith tribute to an overlord), which would invert this conversion into a happiness penalty.
+	if (GetCachedTotalFaithPerTurn() <= 0)
+	{
+		return 0;
+	}
+
+	// This conversion is a bonus only - clamp to non-negative so a negative percent can never invert it either.
+	return std::max(0, m_iGlobalHappinessFromFaithPercent * GetCachedTotalFaithPerTurn() / 100);
+}
+
+// Sum of the LocalHappinessFromFaithPercent policy field over the adopted policies. Cached, and
+// invalidated whenever a policy is (de)activated, because this sits in the local-happiness path.
+int CvPlayer::GetLocalHappinessFromFaithPercent() const
+{
+	if(m_bLocalHappinessFromFaithPercentValid)
+	{
+		return m_iLocalHappinessFromFaithPercentCache;
+	}
+
+	int iPercent = 0;
+	CvPlayerPolicies* pPolicies = GetPlayerPolicies();
+	for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
+	{
+		PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
+		if(!pPolicies->HasPolicy(ePolicy) || pPolicies->IsPolicyBlocked(ePolicy))
+		{
+			continue;
+		}
+		CvPolicyEntry* pPolicyInfo = GC.getPolicyInfo(ePolicy);
+		if(pPolicyInfo != NULL)
+		{
+			iPercent += pPolicyInfo->GetLocalHappinessFromFaithPercent();
+		}
+	}
+
+	m_iLocalHappinessFromFaithPercentCache = iPercent;
+	m_bLocalHappinessFromFaithPercentValid = true;
+
+	return iPercent;
 }
 
 LuaFormulaTypes CvPlayer::GetCaptureCityResistanceTurnsChangeFormula() const
@@ -33381,6 +38156,36 @@ int CvPlayer::GetCorruptionScoreModifierFromPolicy() const
 void CvPlayer::ChangeCorruptionScoreModifierFromPolicy(int change)
 {
 	m_iCorruptionScoreModifierFromPolicy += change;
+}
+
+int CvPlayer::GetGoldenAgeCorruptionScoreReduction() const
+{
+	return m_iGoldenAgeCorruptionScoreReduction;
+}
+
+void CvPlayer::ChangeGoldenAgeCorruptionScoreReduction(int change)
+{
+	m_iGoldenAgeCorruptionScoreReduction += change;
+}
+
+int CvPlayer::GetLocalHappinessCorruptionScoreMod() const
+{
+	return m_iLocalHappinessCorruptionScoreMod;
+}
+
+void CvPlayer::ChangeLocalHappinessCorruptionScoreMod(int change)
+{
+	m_iLocalHappinessCorruptionScoreMod += change;
+}
+
+int CvPlayer::GetCorruptionScoreGlobalChangeFromBuilding() const
+{
+	return m_iCorruptionScoreGlobalChangeFromBuilding;
+}
+
+void CvPlayer::ChangeCorruptionScoreGlobalChangeFromBuilding(int change)
+{
+	m_iCorruptionScoreGlobalChangeFromBuilding += change;
 }
 
 int CvPlayer::GetCorruptionLevelReduceByOneRC() const

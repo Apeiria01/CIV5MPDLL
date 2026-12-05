@@ -17,10 +17,14 @@
 #include "FTimer.h"
 #include "CvPreGame.h"
 #include <CvLocalization.h>
+#include <map>
+#include <memory>
 
 #include "CvDealClasses.h"
 
 class CvPlot;
+class CvUnit;
+class ICvUnit1;
 class CvCity;
 class CvReplayMessage;
 class CvReplayInfo;
@@ -112,6 +116,31 @@ public:
 	bool selectionListIgnoreBuildingDefense();
 
 	bool canHandleAction(int iAction, CvPlot* pPlot = NULL, bool bTestVisible = false);
+	// The engine's interface state that canHandleAction reads: the shift key, whether a city is selected, the head
+	// selected unit and CanDoInterfaceMode per mode. While one ActionTestCache lives each is asked of the engine at most
+	// once, so a batch of action tests made inside one call (Game.CanHandleActions) asks the engine once, not once an
+	// action. Only for tests made while that state cannot change: nothing in the batch selects, presses or opens anything.
+	class ActionTestCache
+	{
+	public:
+		ActionTestCache();
+		~ActionTestCache();
+		bool shiftKey();
+		bool isCitySelection();
+		CvUnit* headSelectedUnit();
+		bool canDoInterfaceMode(InterfaceModeTypes eMode, bool bTestVisible);
+	private:
+		ActionTestCache(const ActionTestCache&);
+		ActionTestCache& operator=(const ActionTestCache&);
+		int m_iRead;
+		bool m_bShift;
+		bool m_bCitySelection;
+		std::auto_ptr<ICvUnit1> m_pHeadSelectedUnit;
+		CvUnit* m_pkHeadSelectedUnit;
+		signed char m_aiInterfaceMode[2][NUM_INTERFACEMODE_TYPES + 1]; // [bTestVisible][eMode + 1]: -1 not asked yet
+	};
+	// The same test with the engine's interface state read through pCache (NULL: asked of the engine, as above).
+	bool canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible, ActionTestCache* pCache);
 	void handleAction(int iAction);
 
 	bool canDoControl(ControlTypes eControl);
@@ -144,6 +173,23 @@ public:
 
 	bool canTrainNukes() const;
 	EraTypes getCurrentEra() const;
+	EraTypes getCurrentEraCached() const;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11) - all city-states share a single global round
+	void DoEconomicAidRoundTurn();
+	void StartNewEconomicAidRound();
+	bool IsEconomicAidActive() const;
+	int GetEconomicAidRound() const;
+	int GetEconomicAidRoundStartTurn() const;
+	int GetEconomicAidWorldEra() const;
+	int GetEconomicAidRoundTurnsLeft() const;
+
+	// SP extended quests: the master spy reward for the capture-original-capital quest
+	// is unique for the whole game, so the first player to finish it claims it
+	bool IsMasterSpyQuestAwarded() const;
+	void SetMasterSpyQuestAwarded(bool bValue);
+#endif
 
 	TeamTypes getActiveTeam();
 	CivilizationTypes getActiveCivilizationType();
@@ -158,6 +204,9 @@ public:
 #endif
 	bool isNetworkMultiPlayer() const;
 	bool isGameMultiPlayer() const;
+	// True on the single updateMoves() frame that activates the human players right after a load (or a new game).
+	// CvPlayer::setTurnActive() uses it to clear a stale "turn complete" the engine restored from the save.
+	bool isFirstActivationOfPlayersAfterLoad() const;
 	bool isTeamGame() const;
 
 	void ReviveActivePlayer();
@@ -208,6 +257,7 @@ public:
 	int getMinutesPlayed() const;
 	void setTurnSlice(int iNewValue);
 	void changeTurnSlice(int iChange);
+	int GetCacheStamp() const;
 
 	void resetTurnTimer(bool resetGameTurnStart = true);
 	int getMaxTurnLen();
@@ -455,6 +505,8 @@ public:
 	int getJonRandNumVA(int iNum, const char* pszLog, ...);
 	int getAsyncRandNum(int iNum, const char* pszLog);
 
+	int GetImmigrationRegressand(PlayerTypes ePlayer = NO_PLAYER) const;
+
 
 	uint randCore(const CvSeeder& extraSeed) const;
 	uint urandLimitExclusive(uint limit, const CvSeeder& extraSeed) const;
@@ -504,6 +556,19 @@ public:
 	void changePlotExtraCost(int iX, int iY, int iCost);
 	void removePlotExtraCost(int iX, int iY);
 
+	// Plot naming
+	void SetPlotName(int iX, int iY, const char* szName);
+	const char* GetPlotName(int iX, int iY) const;
+	void RemovePlotName(int iX, int iY);
+	const std::map<int, std::string>& GetAllPlotNames() const;
+
+	// Project first completion tracking (like wonder builder display)
+	void SetProjectFirstCompletion(ProjectTypes eProject, PlayerTypes ePlayer, const char* szCityName);
+	int GetProjectFirstPlayer(ProjectTypes eProject) const;
+	const char* GetProjectFirstCityName(ProjectTypes eProject) const;
+	const std::map<int, int>& GetAllProjectFirstPlayers() const;
+	const std::map<int, std::string>& GetAllProjectFirstCityNames() const;
+
 	bool isCivEverActive(CivilizationTypes eCivilization) const;
 	bool isLeaderEverActive(LeaderHeadTypes eLeader) const;
 	bool isUnitEverActive(UnitTypes eUnit) const;
@@ -551,10 +616,83 @@ public:
 
 	void DoMinorPledgeProtection(PlayerTypes eMajor, PlayerTypes eMinor, bool bProtect, bool bPledgeNowBroken = false);
 	void DoMinorGiftGold(PlayerTypes eMinor, int iNumGold);
+	void DoMinorFaithGift(PlayerTypes eMinor, int iEquivalentGold);
+	// Gangtok CS UA: network-synced variant taking an explicit eMajor (multiplayer-safe)
+	void DoMinorFaithGiftFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, int iEquivalentGold);
+	// Wittenberg CS UA: faith-purchase a belief for the active player into this city-state's religion
+	bool DoCityStateFaithBeliefPurchase(PlayerTypes eMinor, BeliefTypes eBelief);
+	// Wittenberg CS UA: network-synced variant taking an explicit eMajor (multiplayer-safe)
+	bool DoCityStateFaithBeliefPurchaseFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, BeliefTypes eBelief);
+	// Wittenberg CS UA: faith cost for the active player to purchase a belief at this city-state (0 = not available)
+	int GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMinor);
+	// Wittenberg CS UA: has the active player already faith-purchased a belief at this city-state?
+	bool IsCityStateFaithBeliefPurchased(PlayerTypes eMinor);
+	// La Venta CS UA: faith-purchase an idle pantheon belief for the active player into this city-state's religion
+	bool DoCityStateFaithPantheonPurchase(PlayerTypes eMinor, BeliefTypes eBelief);
+	// La Venta CS UA: network-synced variant taking an explicit eMajor (multiplayer-safe)
+	bool DoCityStateFaithPantheonPurchaseFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, BeliefTypes eBelief);
+	// La Venta CS UA: faith cost for the active player to purchase an idle pantheon belief at this city-state (0 = not available)
+	int GetCityStateFaithPantheonPurchaseCost(PlayerTypes eMinor);
 	void DoMinorGiftTileImprovement(PlayerTypes eMajor, PlayerTypes eMinor, int iPlotX, int iPlotY);
 	void DoMinorBullyGold(PlayerTypes eBully, PlayerTypes eMinor);
 	void DoMinorBullyUnit(PlayerTypes eBully, PlayerTypes eMinor);
 	void DoMinorBuyout(PlayerTypes eMajor, PlayerTypes eMinor);
+
+	// Economic Aid point spending (Super Power V11)
+	// Network-synced variants taking an explicit eMajor (multiplayer-safe). Costs are configured via
+	// gCustomMods options and charged against the (major, city-state) aid point pool.
+	bool DoMinorRerollQuestsFromMajor(PlayerTypes eMajor, PlayerTypes eMinor);
+	void DoMinorBullyGoldWithAidPointsFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, int iGold);
+	bool DoSetNextGreatPersonChoiceFromMajor(PlayerTypes eMajor, UnitTypes eUnit, PlayerTypes eCostMinor);
+	bool DoSetPendingGiftUnitFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, UnitTypes eUnit);
+	// Pull the next World Congress / United Nations session forward by a fixed number of turns.
+	// The League countdown is global (shared by every player), so this is a network-synced action.
+	bool DoHastenCongressWithAidPointsFromMajor(PlayerTypes eMajor, PlayerTypes eCostMinor);
+	// Super Power V11: four additional aid-point actions.
+	//! Buy a denouncement of eTarget at city-state eMinor. bRequirePayerDenounce keeps the human rule
+	//! that the payer must already have denounced the target; the AI may buy one to block a rival
+	//! that is close to a diplomatic victory, before it denounces that rival itself.
+	bool DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Rules-only check for the purchase above (ignores the aid-point balance and the price).
+	bool CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Rules-only check for DoBuyPermanentVoteWithAidPoints (ignores the aid-point balance).
+	bool CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);
+	bool DoBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool DoRequestEmergencyProposalWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
+	bool CanRequestEmergencyProposal(PlayerTypes eMajor);
+	bool HasAidPointPermanentVote(PlayerTypes eMajor, PlayerTypes eMinor);
+	// Base aid-point costs (0 = disabled). These do NOT include player policy modifiers;
+	// use CvPlayer::GetAidPointCost(action) for the price a specific player pays.
+	int GetAidPointCostRerollQuests();
+	int GetAidPointCostNextGreatPerson();
+	int GetAidPointCostPendingGiftUnit();
+	int GetAidPointCostHastenCongress();
+	// Extra aid points (on top of the gold) the Austria UA pays to buy a city-state out (0 = disabled).
+	// Charged from the (major, city-state) aid point pool by CvMinorCivAI::DoBuyout.
+	int GetAidPointCostAnnexCityState();
+	// Turns the League countdown is pulled forward per hasten purchase (0 = disabled)
+	int GetAidPointHastenCongressTurns();
+	int GetAidPointCostDenounce();
+	int GetAidPointCostPeace();
+	int GetAidPointCostPermanentVote();
+	int GetAidPointCostEmergencyProposal();
+	// Base cost of a fixed-cost aid-point action before any player policy modifier
+	int GetAidPointBaseCost(AidPointActionTypes eAction);
+	//! Drop the cached AidPointActions data so the table is read again.
+	void ResetAidPointActions();
+	// Whether policies may apply a per-action cost modifier (AidPointActions.Discountable)
+	bool IsAidPointActionDiscountable(AidPointActionTypes eAction);
+	// Share of a city-state treasury seized when a major bullies gold (percent, 0 = disabled)
+	int GetBullyTreasurySharePercent();
+	// Extra gold (percent) international trade routes earn between Trade Agreement partners
+	int GetTradeAgreementRouteGoldPercent() const;
+	// Every unit type a city-state may gift to ePlayer (same filter as GetCompetitiveSpawnUnitType,
+	// but returns all valid candidates for the aid-point unit picker UI)
+	void GetMinorGiftUnitChoices(PlayerTypes ePlayer, PlayerTypes eMinor, std::vector<UnitTypes>& veChoices);
+	// How many city-states currently reserve a pending gift unit of eUnitClass for eMajor. A limited
+	// (national) unit class can only be delivered once, so these reservations share its slots.
+	int GetPendingGiftUnitCountForClass(PlayerTypes eMajor, UnitClassTypes eUnitClass) const;
 
 	void DoResearchAgreementNotification(TeamTypes eTeam1, TeamTypes eTeam2);
 
@@ -653,7 +791,19 @@ public:
 	void GenerateMPSignalNotification(PlayerTypes iFromPlayer, int iPlotX, int iPlotY);
 #endif // MOD_API_MP_PLOT_SIGNAL
 
-	
+	// Transient suppression window for the whole of CvPlayer::acquireCity() so the
+	// empire-wide happiness/religion/corruption publishes (DoUpdateHappiness /
+	// UpdateReligion / UpdateCorruption) are deferred to the end of the acquisition.
+	// Lives on the singleton game object so it is shared across every player touched
+	// during the acquisition (teardown of the old owner's city included).
+	// Single-threaded game logic, so no locking is needed. Not serialized.
+	// Reference-counted so nested windows (e.g. a Lua hook capturing another city
+	// mid-acquisition) compose safely instead of collapsing the outer window.
+	// The window is opened/closed exclusively via the RAII SuppressHappinessUpdateGuard
+	// nested class declared at the end of this class.
+	bool IsSuppressingHappinessUpdate() const { return m_iSuppressHappinessUpdate > 0; }
+
+
 	//------------------------------------------------------------
 	//------------------------------------------------------------
 	//------------------------------------------------------------
@@ -666,14 +816,25 @@ private:
 
 protected:
 
+	static int m_iSuppressHappinessUpdate; // transient acquireCity suppression counter (see IsSuppressingHappinessUpdate). CvGame is a singleton, so a static counter matches its lifetime; defined & reset in CvGame.cpp
 	int m_iEndTurnMessagesSent;
 	int m_iElapsedGameTurns;
 	int m_iStartTurn;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iEconomicAidRound;
+	int m_iEconomicAidRoundStartTurn;
+	int m_iEconomicAidWorldEra;
+	bool m_bEconomicAidActive;
+	bool m_bMasterSpyQuestAwarded;
+#endif
+	mutable EraTypes m_eCurrentEraCache;
+	mutable int m_iCurrentEraCacheTurn;
 	int m_iWinningTurn;
 	int m_iStartYear;
 	int m_iEstimateEndTurn;
 	int m_iDefaultEstimateEndTurn;
 	int m_iTurnSlice;
+	int m_iCacheStamp; // not serialized (bug 0116)
 	int m_iCutoffSlice;
 	int m_iNumCities;
 	int m_iTotalPopulation;
@@ -712,6 +873,7 @@ protected:
 	bool m_bDebugMode;
 	bool m_bDebugModeCache;
 	bool m_bFinalInitialized;
+	bool m_bPolicyFreeBuildingsRebuilt;
 	bool m_bPbemTurnSent;
 	bool m_bHotPbemBetweenTurns;
 	bool m_bPlayerOptionsSent;
@@ -728,7 +890,7 @@ protected:
 	bool m_bTutorialEverAttacked;
 	bool m_bEverRightClickMoved;
 	bool m_bCombatWarned;
-	std::tr1::unordered_set<std::string> m_AdvisorMessagesViewed;
+	std::set<std::string> m_AdvisorMessagesViewed;
 	// slewis - tutorial values
 
 	HandicapTypes m_eHandicap;
@@ -798,6 +960,11 @@ protected:
 
 	std::vector<PlotExtraYield> m_aPlotExtraYields;
 	std::vector<PlotExtraCost> m_aPlotExtraCosts;
+	std::map<int, std::string> m_mapPlotNames;
+
+	// Project first completion: ProjectType -> PlayerType, ProjectType -> CityName
+	std::map<int, int> m_mapProjectFirstPlayer;
+	std::map<int, std::string> m_mapProjectFirstCityName;
 
 	int m_iEarliestBarbarianReleaseTurn;
 
@@ -823,6 +990,7 @@ protected:
 	FTimer  m_endTurnTimer;
 	int     m_endTurnTimerSemaphore;
 	int     m_lastTurnAICivsProcessed;
+	bool    m_firstActivationOfPlayersAfterLoad;
 	FTimer  m_curTurnTimer;
 	FTimer  m_timeSinceGameTurnStart;		//time since game turn started for human players
 	float	m_fCurrentTurnTimerPauseDelta;	//
@@ -850,6 +1018,11 @@ protected:
 
 	void doTurn();
 
+	// Rebuilds the Policy_FreeBuildingClass* grants for every City once per load or new
+	// game. Policies are restored from the save without going through processPolicies,
+	// so the free slots have to be reconciled explicitly.
+	void RebuildPolicyFreeBuildings();
+
 	void updateWar();
 	void updateMoves();
 	void updateTimers();
@@ -867,6 +1040,33 @@ protected:
 	void PopulateDigSite(CvPlot& kPlot, EraTypes eEra, GreatWorkArtifactClass eArtifact);
 	void SpawnArchaeologySitesHistorically();
 
+
+	// RAII scope guard for the suppression window - the ONLY way to open/close a
+	// window. Constructing it opens a window; the destructor always closes it, so the
+	// counter can never be left > 0 on any exit path. Call Exit() explicitly right
+	// before the deferred publish at the end of the outermost window; the destructor
+	// is then a no-op. Declared at the end of the class so m_iSuppressHappinessUpdate
+	// is already visible (nested classes can touch outer-class members, but only ones
+	// declared before them).
+public:
+	class SuppressHappinessUpdateGuard
+	{
+	public:
+		SuppressHappinessUpdateGuard() : m_bExited(false) { ++m_iSuppressHappinessUpdate; }
+		~SuppressHappinessUpdateGuard() { Exit(); }
+		void Exit()
+		{
+			if (!m_bExited)
+			{
+				m_bExited = true;
+				if (m_iSuppressHappinessUpdate > 0) --m_iSuppressHappinessUpdate;
+			}
+		}
+		SuppressHappinessUpdateGuard(const SuppressHappinessUpdateGuard&) = delete;
+		SuppressHappinessUpdateGuard& operator=(const SuppressHappinessUpdateGuard&) = delete;
+	private:
+		bool m_bExited;
+	};
 
 };
 

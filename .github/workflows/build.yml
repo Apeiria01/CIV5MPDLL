@@ -55,6 +55,7 @@ jobs:
               - 'CvWorldBuilderMap/**'
               - 'FirePlace/**'
               - 'ThirdPartyLibs/**'
+              - '(1) CIV5MPDLL/**'
               - '*.cpp'
               - '*.h'
             workflow:
@@ -80,30 +81,21 @@ jobs:
         id: cache
         with:
           path: |
-            ./wget
             ./SDK7
             ./SDK7.1
             ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-wget-1.21.3-sdk7.0sp1-sdk7.1-v1
+          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
           restore-keys: |
-            ${{ runner.os }}-sdks-wget-1.21.3-sdk7.0sp1-sdk7.1-
+            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
             ${{ runner.os }}-sdks-
-
-      - name: Install wget
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          echo "Installing wget..."
-          mkdir wget
-          Invoke-WebRequest -Uri https://eternallybored.org/misc/wget/1.21.3/64/wget.exe -OutFile "wget\wget.exe"
-          Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\wget"
-          echo "wget installation complete."
 
       - name: Download Windows SDK 7.0 SP1 and 7.1
         if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
         run: |
           echo "Downloading SDKs..."
-          wget -O ./sdk7.iso https://web.archive.org/web/20161230154527/http://download.microsoft.com/download/2/E/9/2E911956-F90F-4BFB-8231-E292A7B6F287/GRMSDK_EN_DVD.iso
-          wget -O ./sdk71.iso http://download.microsoft.com/download/F/1/0/F10113F5-B750-4969-A255-274341AC6BCE/GRMSDK_EN_DVD.iso
+          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk7.iso "https://web.archive.org/web/20161230154527/http://download.microsoft.com/download/2/E/9/2E911956-F90F-4BFB-8231-E292A7B6F287/GRMSDK_EN_DVD.iso"
+          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk71.iso "http://download.microsoft.com/download/F/1/0/F10113F5-B750-4969-A255-274341AC6BCE/GRMSDK_EN_DVD.iso"
           7z x ./sdk7.iso -y -o"./SDK7"
           7z x ./sdk71.iso -y -o"./SDK7.1"
           echo "SDKs downloaded and extracted."
@@ -131,13 +123,12 @@ jobs:
         id: cache
         with:
           path: |
-            ./wget
             ./SDK7
             ./SDK7.1
             ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-wget-1.21.3-sdk7.0sp1-sdk7.1-v1
+          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
           restore-keys: |
-            ${{ runner.os }}-sdks-wget-1.21.3-sdk7.0sp1-sdk7.1-
+            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
             ${{ runner.os }}-sdks-
 
       - name: Debug print workspace tree
@@ -462,6 +453,60 @@ jobs:
             Write-Error "Build failed with $totalErrors error(s). Check annotations above for details."
             exit 1
           }
+
+      - name: Copy built Release DLL into mod source directory
+        shell: pwsh
+        run: |
+          # DLL dir is not tracked by git, so create it and drop the freshly built DLL in.
+          New-Item -ItemType Directory -Force -Path "(1) CIV5MPDLL/DLL" | Out-Null
+          Copy-Item "BuildOutput/VS2022_ReleaseWin32/CvGameCore_Expansion2.dll" "(1) CIV5MPDLL/DLL/CvGameCore_Expansion2.dll" -Force
+          Write-Output "DLL copied into mod source."
+
+      - name: Set up civ5-mod-builder
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/qiuhuiming/vscode-civ5-mod-builder.git ./civ5-mod-builder
+          cd ./civ5-mod-builder
+          npm install --no-audit --no-fund
+          npx tsc -p ./
+          Write-Output "civ5-mod-builder ready."
+
+      - name: Build release mod folder
+        shell: pwsh
+        run: |
+          # Workaround: upstream civ5-mod-builder's mkdir call is missing await, so the modinfo
+          # write races the directory creation and fails with ENOENT. Pre-create the mod output
+          # dir first (name/version read dynamically from the project file) to bypass the race.
+          $proj = Get-Content "(1) CIV5MPDLL/(1) CIV5MPDLL.civ5proj" -Raw
+          $modName = [regex]::Match($proj, '<Name>(.*?)</Name>').Groups[1].Value
+          $modVer  = [regex]::Match($proj, '<ModVersion>(.*?)</ModVersion>').Groups[1].Value
+          New-Item -ItemType Directory -Force -Path (Join-Path "./mod_output" "$modName (v $modVer)") | Out-Null
+          node ./civ5-mod-builder/out/cli/index.js --from "(1) CIV5MPDLL/(1) CIV5MPDLL.civ5proj" --to "./mod_output"
+          Get-ChildItem "./mod_output" -Directory | ForEach-Object { Write-Output "Built mod: $($_.FullName)" }
+
+      - name: Rename mod folder with short SHA and package zip
+        id: package_mod
+        shell: pwsh
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $modFolder = Get-ChildItem "./mod_output" -Directory | Select-Object -First 1
+          if (-not $modFolder) { Write-Error "No mod folder found in mod_output"; exit 1 }
+          $newName = "$($modFolder.Name)-$shortSha"
+          Rename-Item $modFolder.FullName (Join-Path $modFolder.Parent.FullName $newName)
+          Write-Output "Renamed mod folder to $newName"
+          $zipPath = Join-Path (Get-Location) "$newName.zip"
+          Compress-Archive -Path (Join-Path $modFolder.Parent.FullName $newName) -DestinationPath $zipPath -CompressionLevel Optimal
+          Write-Output "Packed $zipPath"
+          # Spaces are risky in GitHub artifact names, so expose a space-free variant.
+          "MOD_NAME=$newName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "ARTIFACT_NAME=$($newName -replace ' ', '-')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload release mod zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package_mod.outputs.ARTIFACT_NAME }}
+          path: '*.zip'
+          if-no-files-found: error
 
       - name: Create msvc debug artifact
         if: ${{ inputs.build_debug == 'true' }}

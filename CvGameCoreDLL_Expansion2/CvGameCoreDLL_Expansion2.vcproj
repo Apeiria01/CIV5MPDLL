@@ -1430,6 +1430,10 @@
 				>
 			</File>
 			<File
+				RelativePath=".\Lua\CvLuaMajorCivIndex.h"
+				>
+			</File>
+			<File
 				RelativePath=".\Lua\CvLuaPlot.cpp"
 				>
 			</File>

@@ -28,6 +28,7 @@
 #include "CvGrandStrategyAI.h"
 #include "CvMinorCivAI.h"
 #include "CvDiplomacyAI.h"
+#include "CvAidPointActions.h"
 #include "CvNotifications.h"
 #include "CvAdvisorCounsel.h"
 #include "CvAdvisorRecommender.h"
@@ -88,6 +89,10 @@ CvGameInitialItemsOverrides::CvGameInitialItemsOverrides()
 }
 
 //------------------------------------------------------------------------------
+// static member definition for the transient acquireCity suppression counter
+// (declared in CvGame.h; CvGame is a singleton so a static counter matches its lifetime)
+int CvGame::m_iSuppressHappinessUpdate = 0;
+
 CvGame::CvGame() :
 	m_jonRand(false)
 	, m_endTurnTimer()
@@ -101,11 +106,22 @@ CvGame::CvGame() :
 	, m_bFOW(true)
 	, m_bArchaeologyTriggered(false)
 	, m_lastTurnAICivsProcessed(-1)
+	, m_firstActivationOfPlayersAfterLoad(false)
 #ifdef MOD_API_MP_PLOT_SIGNAL
 	, m_uiLastMPSignalInvokeTime(0)
 #endif // MOD_API_MP_PLOT_SIGNAL
-	
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	, m_iEconomicAidRound(0)
+	, m_iEconomicAidRoundStartTurn(-1)
+	, m_iEconomicAidWorldEra(1)
+	, m_bEconomicAidActive(false)
+	, m_bMasterSpyQuestAwarded(false)
+#endif
+	, m_eCurrentEraCache(NO_ERA)
+	, m_iCurrentEraCacheTurn(-1)
 {
+	m_iSuppressHappinessUpdate = 0; // reset transient suppression counter (guards against residue across game restarts)
+	m_iCacheStamp = 1; // bug 0116: the key of the caches that live for one turn slice
 	m_aiEndTurnMessagesReceived = FNEW(int[MAX_PLAYERS], c_eCiv5GameplayDLL, 0);
 	m_aiRankPlayer = FNEW(int[MAX_PLAYERS], c_eCiv5GameplayDLL, 0);        // Ordered by rank...
 	m_aiPlayerRank = FNEW(int[MAX_PLAYERS], c_eCiv5GameplayDLL, 0);        // Ordered by player ID...
@@ -143,7 +159,9 @@ CvGame::CvGame() :
 	m_pAdvisorCounsel = NULL;
 	m_pAdvisorRecommender = NULL;
 
-	m_endTurnTimer.Start();
+	// x64: call through a function pointer, not inline: clang -O2 turns the direct call
+	// after m_endTurnTimer.Start() into int3 (treats Start as noreturn).
+	{ void (FTimer::*pfnStart)() = &FTimer::Start; (m_endTurnTimer.*pfnStart)(); }
 	m_endTurnTimer.Stop();
 
 	reset(NO_HANDICAP, true);
@@ -172,6 +190,9 @@ void CvGame::init(HandicapTypes eHandicap)
 	int iEstimateEndTurn;
 	int iI;
 	InvokeRecorder::clear();
+
+	// The aid-point action table is a process-wide cache; a new game must not reuse the old one
+	ResetAidPointActions();
 	//--------------------------------
 	// Init saved data
 	reset(eHandicap);
@@ -392,8 +413,101 @@ void CvGame::init(HandicapTypes eHandicap)
 }
 
 //	--------------------------------------------------------------------------------
+// Apply player-selected city states: fill the fixed selections first, then random-fill the rest.
+static void ApplySelectedMinorCivs()
+{
+	int iNumMinors = CvPreGame::numMinorCivs();
+	if(iNumMinors < 0)
+		iNumMinors = CvPreGame::worldInfo().getDefaultMinorCivs();
+	const int iFirstMinor = MAX_MAJOR_CIVS;
+	int iLastMinor = iFirstMinor + iNumMinors;
+	if(iLastMinor > MAX_CIV_PLAYERS)
+		iLastMinor = MAX_CIV_PLAYERS;
+
+	// Feature gate: only apply when the front-end enabled custom city-state selection.
+	int iEnabled = 0;
+	CvPreGame::GetGameOption("GAMEOPTION_SP_CS_ENABLED", iEnabled);
+	if(iEnabled != 1)
+		return; // Not enabled -> keep the vanilla random assignment.
+
+	// Collect the chosen valid city-state types from the front-end GameOptions.
+	std::vector<MinorCivTypes> aChosen;
+	for(int slot = iFirstMinor; slot < iLastMinor; ++slot)
+	{
+		char szBuf[64];
+		sprintf_s(szBuf, 64, "GAMEOPTION_SP_CS_%d", slot);
+		int iValue = -1;
+		CvPreGame::GetGameOption(szBuf, iValue);
+		// Unset options fall back to their database default (0), and the info
+		// array leaves NULL holes for unused database ids, so both must be
+		// rejected here or a NULL id reaches CvGame::InitPlayers.
+		if(iValue >= 0 && iValue < GC.getNumMinorCivInfos() && GC.getMinorCivInfo((MinorCivTypes)iValue) != NULL)
+			aChosen.push_back((MinorCivTypes)iValue);
+	}
+	if(aChosen.empty())
+		return; // No selections -> keep the vanilla random assignment.
+
+	// Deduplicate in slot order.
+	std::vector<MinorCivTypes> aUnique;
+	for(size_t i = 0; i < aChosen.size(); ++i)
+	{
+		bool bDup = false;
+		for(size_t j = 0; j < aUnique.size(); ++j)
+		{
+			if(aUnique[j] == aChosen[i]) { bDup = true; break; }
+		}
+		if(!bDup)
+			aUnique.push_back(aChosen[i]);
+	}
+
+	const int iSlots = iLastMinor - iFirstMinor;
+
+	// The info array is indexed by database id, so unused ids show up as NULL
+	// holes. Build the random pool from valid entries only: shuffling raw
+	// indices would let a NULL id reach CvGame::InitPlayers and crash it.
+	std::vector<int> aPool;
+	for(int i = 0; i < GC.getNumMinorCivInfos(); ++i)
+	{
+		if(GC.getMinorCivInfo((MinorCivTypes)i) != NULL)
+			aPool.push_back(i);
+	}
+	const int iPool = (int)aPool.size();
+	if(iPool == 0)
+		return;
+
+	std::vector<bool> bUsed(GC.getNumMinorCivInfos(), false);
+	for(size_t i = 0; i < aUnique.size(); ++i)
+		bUsed[aUnique[i]] = true;
+
+	// Fisher-Yates shuffle of the valid pool using the persistent (MP-synced) RNG.
+	shuffleArray(&aPool[0], iPool, GC.getGame().getJonRand());
+
+	int iFill = 0;
+	for(int s = 0; s < iSlots; ++s)
+	{
+		MinorCivTypes mc;
+		if(s < (int)aUnique.size())
+		{
+			mc = aUnique[s]; // Use a user-selected type first.
+		}
+		else
+		{
+			while(iFill < iPool && bUsed[aPool[iFill]])
+				++iFill;
+			if(iFill >= iPool)
+				break; // Pool exhausted; leave the remaining slots at their default.
+			mc = (MinorCivTypes)aPool[iFill];
+			bUsed[mc] = true;
+			++iFill;
+		}
+		CvPreGame::setMinorCivType((PlayerTypes)(iFirstMinor + s), mc);
+	}
+}
+
+//	--------------------------------------------------------------------------------
 bool CvGame::init2()
 {
+	ApplySelectedMinorCivs();
 	InitPlayers();
 
 	CvGameInitialItemsOverrides kItemOverrides;
@@ -588,8 +702,33 @@ void CvGame::InitPlayers()
 			SlotStatus eStatus = CvPreGame::slotStatus(eLoopPlayer);
 			if(eStatus == SS_TAKEN || eStatus == SS_COMPUTER || eStatus == SS_OBSERVER)
 			{
+#if defined(SP_OUT_OF_PROCESS)
+				// The host leaves civilizations unassigned; give every taken/computer slot an unused one.
+				if(CvPreGame::civilization(eLoopPlayer) == NO_CIVILIZATION)
+				{
+					for(int iCiv = 0; iCiv < GC.getNumCivilizationInfos(); ++iCiv)
+					{
+						CivilizationTypes eTestCiv = static_cast<CivilizationTypes>(iCiv);
+						if(eTestCiv == (CivilizationTypes)GC.getBARBARIAN_CIVILIZATION() || eTestCiv == (CivilizationTypes)GC.getMINOR_CIVILIZATION())
+							continue;
+						bool bUsed = false;
+						for(int iJ = 0; iJ < MAX_MAJOR_CIVS; ++iJ)
+							if(iJ != iI && CvPreGame::civilization(static_cast<PlayerTypes>(iJ)) == eTestCiv)
+							{
+								bUsed = true;
+								break;
+							}
+						if(!bUsed)
+						{
+							CvPreGame::setCivilization(eLoopPlayer, eTestCiv);
+							break;
+						}
+					}
+				}
+#endif
 				CvCivilizationInfo* pCivilizationInfo = GC.getCivilizationInfo(CvPreGame::civilization(eLoopPlayer));
-				aePlayerColors[iI] = ((PlayerColorTypes)(pCivilizationInfo->getDefaultPlayerColor()));
+				if(pCivilizationInfo)
+					aePlayerColors[iI] = ((PlayerColorTypes)(pCivilizationInfo->getDefaultPlayerColor()));
 			}
 		}
 	}
@@ -689,6 +828,15 @@ void CvGame::InitPlayers()
 #else
 				CvMinorCivInfo* pMinorCivInfo = GC.getMinorCivInfo(CvPreGame::minorCivType(eMinorPlayer));
 #endif
+
+				// A pregame slot can hold an id that has no CvMinorCivInfo (the info
+				// array keeps NULL holes for unused database ids). Close the slot
+				// rather than dereferencing a NULL pointer below.
+				if(pMinorCivInfo == NULL)
+				{
+					CvPreGame::setSlotStatus(eMinorPlayer, SS_CLOSED);
+					continue;
+				}
 
 				CvPreGame::setSlotStatus(eMinorPlayer, SS_COMPUTER);
 				CvPreGame::setNetID(eMinorPlayer, -1);
@@ -975,6 +1123,9 @@ void CvGame::uninit()
 
 	m_aPlotExtraYields.clear();
 	m_aPlotExtraCosts.clear();
+	m_mapPlotNames.clear();
+	m_mapProjectFirstPlayer.clear();
+	m_mapProjectFirstCityName.clear();
 
 	SAFE_DELETE(m_pDiploResponseQuery);
 
@@ -1001,6 +1152,7 @@ void CvGame::uninit()
 	m_iEstimateEndTurn = 0;
 	m_iDefaultEstimateEndTurn = 0;
 	m_iTurnSlice = 0;
+	m_iCacheStamp = 1;
 	m_iCutoffSlice = 0;
 	m_iNumCities = 0;
 	m_iTotalPopulation = 0;
@@ -1040,6 +1192,7 @@ void CvGame::uninit()
 	m_bDebugModeCache = false;
 	m_bFOW = true;
 	m_bFinalInitialized = false;
+	m_bPolicyFreeBuildingsRebuilt = false;
 	m_eWaitDiploPlayer = NO_PLAYER;
 	m_bPbemTurnSent = false;
 	m_bHotPbemBetweenTurns = false;
@@ -1462,6 +1615,7 @@ void CvGame::assignStartingPlots()
 //	---------------------------------------------------------------------------
 void CvGame::update()
 {
+	m_iCacheStamp++; // bug 0116: see GetCacheStamp
 	if(IsWaitingForBlockingInput())
 	{
 		if(!GC.GetEngineUserInterface()->isDiploActive())
@@ -1518,6 +1672,17 @@ void CvGame::update()
 				if(gDLL->CanAdvanceTurn())
 					doTurn();
 			}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			else if(!m_bEconomicAidActive && getGameState() == GAMESTATE_ON)
+			{
+				// Economic Aid (Super Power V11): activate as soon as a player is taking their turn.
+				// CvGame::doTurn() only runs once every player has ended their turn, so without this
+				// the city-state diplomacy UI hides the aid button for the whole first turn of a new
+				// game (and for the first turn after loading a save).
+				m_bEconomicAidActive = true;
+				StartNewEconomicAidRound();
+			}
+#endif
 
 			if(!isPaused())	// Check for paused again, the doTurn call might have called something that paused the game and we don't want an update to sneak through
 			{
@@ -2181,7 +2346,9 @@ void CvGame::updateTestEndTurn()
 #if !defined(NO_ACHIEVEMENTS)
 						CvAchievementUnlocker::EndTurn();
 #endif
-						m_endTurnTimer.Start();
+						// x64: call through a function pointer, not inline: clang -O2 turns the direct call
+	// after m_endTurnTimer.Start() into int3 (treats Start as noreturn).
+	{ void (FTimer::*pfnStart)() = &FTimer::Start; (m_endTurnTimer.*pfnStart)(); }
 					}
 				}
 			}
@@ -2273,7 +2440,9 @@ void CvGame::updateTestEndTurn()
 								if(isGameMultiPlayer())
 								{
 									GC.GetEngineUserInterface()->setCanEndTurn(true);
-									m_endTurnTimer.Start();
+									// x64: call through a function pointer, not inline: clang -O2 turns the direct call
+	// after m_endTurnTimer.Start() into int3 (treats Start as noreturn).
+	{ void (FTimer::*pfnStart)() = &FTimer::Start; (m_endTurnTimer.*pfnStart)(); }
 								}
 							}
 						}
@@ -3067,10 +3236,71 @@ bool CvGame::selectionListIgnoreBuildingDefense()
 
 
 //	--------------------------------------------------------------------------------
+CvGame::ActionTestCache::ActionTestCache()
+	: m_iRead(0)
+	, m_bShift(false)
+	, m_bCitySelection(false)
+	, m_pkHeadSelectedUnit(NULL)
+{
+	memset(m_aiInterfaceMode, -1, sizeof(m_aiInterfaceMode));
+}
+
+CvGame::ActionTestCache::~ActionTestCache()
+{
+}
+
+bool CvGame::ActionTestCache::shiftKey()
+{
+	if(!(m_iRead & 1))
+	{
+		m_bShift = gDLL->shiftKey();
+		m_iRead |= 1;
+	}
+	return m_bShift;
+}
+
+bool CvGame::ActionTestCache::isCitySelection()
+{
+	if(!(m_iRead & 2))
+	{
+		m_bCitySelection = GC.GetEngineUserInterface()->isCitySelection();
+		m_iRead |= 2;
+	}
+	return m_bCitySelection;
+}
+
+CvUnit* CvGame::ActionTestCache::headSelectedUnit()
+{
+	if(!(m_iRead & 4))
+	{
+		// The engine's reference is kept until the cache ends, as canHandleAction keeps it until it returns.
+		m_pHeadSelectedUnit.reset(GC.GetEngineUserInterface()->GetHeadSelectedUnit());
+		m_pkHeadSelectedUnit = GC.UnwrapUnitPointer(m_pHeadSelectedUnit.get());
+		m_iRead |= 4;
+	}
+	return m_pkHeadSelectedUnit;
+}
+
+bool CvGame::ActionTestCache::canDoInterfaceMode(InterfaceModeTypes eMode, bool bTestVisible)
+{
+	if(eMode < NO_INTERFACEMODE || eMode >= NUM_INTERFACEMODE_TYPES)
+		return GC.GetEngineUserInterface()->CanDoInterfaceMode(eMode, bTestVisible);
+
+	signed char& cResult = m_aiInterfaceMode[bTestVisible ? 1 : 0][eMode + 1];
+	if(cResult < 0)
+		cResult = GC.GetEngineUserInterface()->CanDoInterfaceMode(eMode, bTestVisible) ? 1 : 0;
+	return cResult != 0;
+}
+
 bool CvGame::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible)
 {
+	return canHandleAction(iAction, pPlot, bTestVisible, NULL);
+}
+
+bool CvGame::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible, ActionTestCache* pCache)
+{
 	CvPlot* pMissionPlot;
-	bool bShift = gDLL->shiftKey();
+	bool bShift = pCache ? pCache->shiftKey() : gDLL->shiftKey();
 
 	CvActionInfo* pActionInfo = GC.getActionInfo(iAction);
 	CvAssert(pActionInfo != NULL);
@@ -3084,13 +3314,13 @@ bool CvGame::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible)
 		}
 	}
 
-	if(GC.GetEngineUserInterface()->isCitySelection())
+	if(pCache ? pCache->isCitySelection() : GC.GetEngineUserInterface()->isCitySelection())
 	{
 		return false; // XXX hack!
 	}
 
-	auto_ptr<ICvUnit1> pHeadSelectedUnit(GC.GetEngineUserInterface()->GetHeadSelectedUnit());
-	CvUnit* pkHeadSelectedUnit = GC.UnwrapUnitPointer(pHeadSelectedUnit.get());
+	auto_ptr<ICvUnit1> pHeadSelectedUnit(pCache ? NULL : GC.GetEngineUserInterface()->GetHeadSelectedUnit());
+	CvUnit* pkHeadSelectedUnit = pCache ? pCache->headSelectedUnit() : GC.UnwrapUnitPointer(pHeadSelectedUnit.get());
 
 	if(pkHeadSelectedUnit != NULL)
 	{
@@ -3132,7 +3362,8 @@ bool CvGame::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible)
 					}
 				}
 
-				if(GC.GetEngineUserInterface()->CanDoInterfaceMode((InterfaceModeTypes)pActionInfo->getInterfaceModeType(), bTestVisible))
+				const InterfaceModeTypes eInterfaceMode = (InterfaceModeTypes)pActionInfo->getInterfaceModeType();
+				if(pCache ? pCache->canDoInterfaceMode(eInterfaceMode, bTestVisible) : GC.GetEngineUserInterface()->CanDoInterfaceMode(eInterfaceMode, bTestVisible))
 				{
 					return true;
 				}
@@ -4387,6 +4618,152 @@ EraTypes CvGame::getCurrentEra() const
 	return NO_ERA;
 }
 
+//------------------------------------------------------------------------------
+// Cached world era (average of all alive teams). Recomputed once per game turn.
+EraTypes CvGame::getCurrentEraCached() const
+{
+	if (m_iCurrentEraCacheTurn != getGameTurn())
+	{
+		m_eCurrentEraCache = getCurrentEra();
+		m_iCurrentEraCacheTurn = getGameTurn();
+	}
+	return m_eCurrentEraCache;
+}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): all city-states share a single global round
+void CvGame::DoEconomicAidRoundTurn()
+{
+	if(!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	if(!m_bEconomicAidActive)
+	{
+		// Activate on the opening turn regardless of starting era (ancient / classical / later).
+		// Also activates on the first turn after loading an old save (where getGameTurn() > getStartTurn()).
+		m_bEconomicAidActive = true;
+		StartNewEconomicAidRound();
+		return;
+	}
+
+	int iRoundLength = GC.getECONOMIC_AID_ROUND_LENGTH();
+	int iSpeedMod = GC.getGameSpeedInfo(getGameSpeedType())->getTrainPercent();
+	if(iSpeedMod != 0)
+	{
+		iRoundLength = (iRoundLength * iSpeedMod) / 100;
+	}
+	if(iRoundLength < 1)
+	{
+		iRoundLength = 1;
+	}
+
+	if(getGameTurn() - m_iEconomicAidRoundStartTurn >= iRoundLength)
+	{
+		StartNewEconomicAidRound();
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvGame::StartNewEconomicAidRound()
+{
+	m_iEconomicAidRound++;
+	m_iEconomicAidRoundStartTurn = getGameTurn();
+	m_iEconomicAidWorldEra = (int)getCurrentEra() + 1; // era index + 1 => era coefficient (fixed for the whole round)
+
+	// Re-open economic aid for all living city-states (re-founded city-states rejoin from this round)
+	for(int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+	{
+		CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+		if(kMinor.isAlive() && kMinor.isMinorCiv())
+		{
+			kMinor.GetMinorCivAI()->SetEconomicAidOpenThisRound(true);
+		}
+	}
+
+	// Auto-renew: majors that opted in rejoin the aid program automatically each round.
+	// DoChangeEconomicAidFromMajor internally skips city-states that are locked this round,
+	// at war, not open, or already receiving this major's aid, so no extra checks needed here.
+	for(int iMajor = 0; iMajor < MAX_MAJOR_CIVS; iMajor++)
+	{
+		if(!GET_PLAYER((PlayerTypes)iMajor).isAlive())
+			continue;
+		for(int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+		{
+			CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+			if(!(kMinor.isAlive() && kMinor.isMinorCiv()))
+				continue;
+			CvMinorCivAI* pMinor = kMinor.GetMinorCivAI();
+			if(pMinor->IsEconomicAidAutoRenew((PlayerTypes)iMajor))
+			{
+				pMinor->DoChangeEconomicAidFromMajor((PlayerTypes)iMajor, true, ECON_AID_TERM_NONE);
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+bool CvGame::IsEconomicAidActive() const
+{
+	// Also respect the runtime CustomModOptions switch (SP_UNIQUE_CITYSTATE) so that
+	// disabling the option disables economic aid entirely, even for save games that
+	// had it activated before (m_bEconomicAidActive is read back from the save).
+	return m_bEconomicAidActive && MOD_SP_UNIQUE_CITYSTATE;
+}
+
+//	--------------------------------------------------------------------------------
+bool CvGame::IsMasterSpyQuestAwarded() const
+{
+	return m_bMasterSpyQuestAwarded;
+}
+
+//	--------------------------------------------------------------------------------
+void CvGame::SetMasterSpyQuestAwarded(bool bValue)
+{
+	m_bMasterSpyQuestAwarded = bValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvGame::GetEconomicAidRound() const
+{
+	return m_iEconomicAidRound;
+}
+
+//	--------------------------------------------------------------------------------
+int CvGame::GetEconomicAidRoundStartTurn() const
+{
+	return m_iEconomicAidRoundStartTurn;
+}
+
+//	--------------------------------------------------------------------------------
+int CvGame::GetEconomicAidWorldEra() const
+{
+	return m_iEconomicAidWorldEra;
+}
+
+//	--------------------------------------------------------------------------------
+int CvGame::GetEconomicAidRoundTurnsLeft() const
+{
+	if(!m_bEconomicAidActive)
+		return 0;
+
+	int iRoundLength = GC.getECONOMIC_AID_ROUND_LENGTH();
+	int iSpeedMod = GC.getGameSpeedInfo(getGameSpeedType())->getTrainPercent();
+	if(iSpeedMod != 0)
+	{
+		iRoundLength = (iRoundLength * iSpeedMod) / 100;
+	}
+	if(iRoundLength < 1)
+	{
+		iRoundLength = 1;
+	}
+
+	int iElapsed = getGameTurn() - m_iEconomicAidRoundStartTurn;
+	int iTurnsLeft = iRoundLength - iElapsed;
+	return iTurnsLeft > 0 ? iTurnsLeft : 0;
+}
+#endif
+
 
 //	--------------------------------------------------------------------------------
 TeamTypes CvGame::getActiveTeam()
@@ -4437,6 +4814,13 @@ bool CvGame::isNetworkMultiPlayer() const
 bool CvGame::isGameMultiPlayer() const
 {
 	return (isNetworkMultiPlayer() || isPbem() || isHotSeat());
+}
+
+
+//	--------------------------------------------------------------------------------
+bool CvGame::isFirstActivationOfPlayersAfterLoad() const
+{
+	return m_firstActivationOfPlayersAfterLoad;
 }
 
 
@@ -4789,6 +5173,17 @@ void CvGame::setTurnSlice(int iNewValue)
 void CvGame::changeTurnSlice(int iChange)
 {
 	setTurnSlice(getTurnSlice() + iChange);
+	m_iCacheStamp++;
+}
+
+//	--------------------------------------------------------------------------------
+/// Key for caches that live for one turn slice. It changes where the turn slice changes and also at the start of every
+/// CvGame::update(), so that a value cached by a call between two updates (UI Lua, a headless host's per-turn checkpoint,
+/// network message handling) is not used by the next update: such calls would otherwise decide which state the game's
+/// own reads in that update see (bug 0116, one-off 9044).
+int CvGame::GetCacheStamp() const
+{
+	return m_iCacheStamp;
 }
 
 //	--------------------------------------------------------------------------------
@@ -4864,7 +5259,7 @@ void CvGame::SetStaticTutorialActive(bool bStaticTutorialActive)
 bool CvGame::HasAdvisorMessageBeenSeen(const char* szAdvisorMessageName)
 {
 	std::string strAdvisorMessageName = szAdvisorMessageName;
-	std::tr1::unordered_set<std::string>::iterator it = m_AdvisorMessagesViewed.find(strAdvisorMessageName);
+	std::set<std::string>::iterator it = m_AdvisorMessagesViewed.find(strAdvisorMessageName);
 	return it != m_AdvisorMessagesViewed.end();
 }
 
@@ -5172,6 +5567,11 @@ void CvGame::setAIAutoPlay(int iNewValue, PlayerTypes eReturnAsPlayer)
 
 		if((iOldValue == 0) && (getAIAutoPlay() > 0))
 		{
+#if defined(SP_OUT_OF_PROCESS)
+			// The headless host has no observer seat: hand the active player to the AI and keep its
+			// units (the observer path kills them, and a player without units or cities is dead).
+			CvPreGame::setSlotStatus(getActivePlayer(), SS_COMPUTER);
+#else
 			if(CanMoveActivePlayerToObserver())
 			{
 				ActivateObserverSlot();
@@ -5184,6 +5584,7 @@ void CvGame::setAIAutoPlay(int iNewValue, PlayerTypes eReturnAsPlayer)
 				CvPreGame::setSlotStatus(getActivePlayer(), SS_OBSERVER);
 				SetAllPlotsVisible(GET_PLAYER(getActivePlayer()).getTeam());
 			}
+#endif
 		}
 	}
 }
@@ -5751,6 +6152,36 @@ void CvGame::setFinalInitialized(bool bNewValue)
 	{
 		m_bFinalInitialized = bNewValue;
 	}
+
+	// A loaded save already carries m_bFinalInitialized == true, so the value check
+	// above cannot be used as the "load finished" signal. Rebuild unconditionally;
+	// the flag inside makes the call idempotent.
+	if (bNewValue)
+	{
+		RebuildPolicyFreeBuildings();
+	}
+}
+
+void CvGame::RebuildPolicyFreeBuildings()
+{
+	if (m_bPolicyFreeBuildingsRebuilt)
+		return;
+
+	m_bPolicyFreeBuildingsRebuilt = true;
+
+	for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if (!kPlayer.isAlive())
+			continue;
+
+		CvCity* pLoopCity;
+		int iLoop;
+		for (pLoopCity = kPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kPlayer.nextCity(&iLoop))
+		{
+			pLoopCity->UpdatePolicyFreeBuildings();
+		}
+	}
 }
 
 
@@ -5874,6 +6305,10 @@ void CvGame::setActivePlayer(PlayerTypes eNewValue, bool bForceHotSeat, bool bAu
 			// Messages will be sent out by the updating of the fog and they do not indicate
 			// the player the update is for, so listeners will want to get the player change message first
 			gDLL->PublishActivePlayer(eNewValue, eOldActivePlayer);
+
+			// the EXE's trade route overlay holds only the active player's routes
+			if (m_pGameTrade != NULL)
+				m_pGameTrade->RefreshTradeRouteVisuals();
 
 			CvMap& theMap = GC.getMap();
 			theMap.updateFog();
@@ -7749,6 +8184,10 @@ void CvGame::removeGreatPersonBornName(const CvString& szName)
 //	--------------------------------------------------------------------------------
 void CvGame::doTurn()
 {
+	AI_PERF_FORMAT("AI-perf.csv", ("CvGame::doTurn, Turn %03d", GC.getGame().getElapsedGameTurns()) );
+
+	// Safety net for load paths that never call setFinalInitialized(true).
+	RebuildPolicyFreeBuildings();
 #ifndef FINAL_RELEASE
 	char temp[256];
 	sprintf_s(temp, "Turn %i\n", getGameTurn());
@@ -7777,6 +8216,11 @@ void CvGame::doTurn()
 
 	CvBarbarians::BeginTurn();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Advance the shared economic-aid round before per-player / per-city-state turn logic
+	DoEconomicAidRoundTurn();
+#endif
+
 	doUpdateCacheOnTurn();
 
 	DoUpdateCachedWorldReligionTechProgress();
@@ -7804,6 +8248,80 @@ void CvGame::doTurn()
 	GetGameReligions()->DoTurn();
 	GetGameTrade()->DoTurn();
 	GetGameLeagues()->DoTurn();
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Resolve all vassal taxes once, before any player's doTurn, so a vassal's
+	// deduction and its overlord's receipt this turn always match (no timing skew).
+	// Run after the league DoTurn above so this turn's newly-enacted or expired
+	// suzerain resolutions are already reflected in the active resolution list.
+	// Process in topological order (deepest vassals first) so that "tax-on-tax"
+	// uses each vassal's already-computed tribute from its own vassals.
+	{
+		std::vector<int> abProcessed(MAX_MAJOR_CIVS, 0);
+		bool bAnyProcessed = true;
+		// Cap passes so a vassal cycle (or a vassal list containing the player
+		// itself) cannot spin this loop forever. In a healthy game every pass
+		// processes at least one player, so the bound is never reached.
+		int iPass = 0;
+		while (bAnyProcessed && iPass < MAX_MAJOR_CIVS)
+		{
+			iPass++;
+			bAnyProcessed = false;
+			for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+			{
+				PlayerTypes ePlayer = (PlayerTypes)iPlayer;
+				CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+				if (!kPlayer.isAlive()) continue;
+				if (abProcessed[iPlayer]) continue;
+
+				bool bAllVassalsDone = true;
+				const std::vector<int>& vVassals = kPlayer.GetVassals();
+				for (size_t iVassal = 0; iVassal < vVassals.size(); iVassal++)
+				{
+					PlayerTypes eVassal = (PlayerTypes)vVassals[iVassal];
+					if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) continue;
+					if (!GET_PLAYER(eVassal).isAlive()) continue;
+					if (!abProcessed[eVassal])
+					{
+						bAllVassalsDone = false;
+						break;
+					}
+				}
+
+				if (bAllVassalsDone)
+				{
+					kPlayer.UpdateVassalTaxation();
+					abProcessed[iPlayer] = 1;
+					bAnyProcessed = true;
+				}
+			}
+		}
+
+		// If a vassal cycle left some players unprocessed, tax them directly so
+		// no overlord is silently skipped.
+		for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+		{
+			PlayerTypes ePlayer = (PlayerTypes)iPlayer;
+			CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+			if (!kPlayer.isAlive()) continue;
+			if (abProcessed[iPlayer]) continue;
+			kPlayer.UpdateVassalTaxation();
+		}
+
+		// Clear each player's this-turn lump-sum deal tax only after every
+		// overlord has read its vassals' base. Resetting inside
+		// UpdateVassalTaxation would zero a vassal's lump-sum before its own
+		// overlord (later in topological order) could include it in the base.
+		for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+		{
+			PlayerTypes ePlayer = (PlayerTypes)iPlayer;
+			CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+			if (!kPlayer.isAlive()) continue;
+			kPlayer.ResetGoldFromVassalDeals();
+		}
+	}
+#endif
+
 	GetGameCulture()->DoTurn();
 
 	GC.GetEngineUserInterface()->setCanEndTurn(false);
@@ -8185,6 +8703,182 @@ UnitTypes CvGame::GetCompetitiveSpawnUnitType(PlayerTypes ePlayer, bool bInclude
 	return eChosenUnit;
 }
 
+//	--------------------------------------------------------------------------------
+// Super Power V11: how many city-states currently reserve a pending gift unit of eUnitClass for
+// eMajor. A limited (national) unit class can only be delivered once, so every pending pick of
+// that class shares its slots - see GetMinorGiftUnitChoices and DoSetPendingGiftUnitFromMajor.
+int CvGame::GetPendingGiftUnitCountForClass(PlayerTypes eMajor, UnitClassTypes eUnitClass) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return 0;
+
+	int iCount = 0;
+	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		const PlayerTypes eMinor = (PlayerTypes) iMinorLoop;
+		CvPlayer* pMinor = &GET_PLAYER(eMinor);
+		if(pMinor == NULL || !pMinor->isAlive() || !pMinor->isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pMinorAI = pMinor->GetMinorCivAI();
+		if(pMinorAI == NULL)
+			continue;
+
+		const UnitTypes ePending = pMinorAI->GetPendingGiftUnit(eMajor);
+		if(ePending == NO_UNIT)
+			continue;
+
+		CvUnitEntry* pkPendingInfo = GC.getUnitInfo(ePending);
+		if(pkPendingInfo == NULL)
+			continue;
+
+		if((UnitClassTypes) pkPendingInfo->GetUnitClassType() == eUnitClass)
+			iCount++;
+	}
+
+	return iCount;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: every unit type the city-state may gift to ePlayer (same filter as
+// GetCompetitiveSpawnUnitType, but returns all valid candidates for the aid-point picker UI).
+void CvGame::GetMinorGiftUnitChoices(PlayerTypes ePlayer, PlayerTypes eMinor, std::vector<UnitTypes>& veChoices)
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_CIV_PLAYERS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+
+	veChoices.clear();
+	if(ePlayer < 0 || ePlayer >= MAX_CIV_PLAYERS)
+		return;
+
+	const bool bIncludeRanged = true;
+	const bool bIncludeShips = (MOD_GLOBAL_CS_GIFT_SHIPS != 0);
+
+	for(int iUnitLoop = 0; iUnitLoop < GC.getNumUnitInfos(); iUnitLoop++)
+	{
+		const UnitTypes eLoopUnit = (UnitTypes) iUnitLoop;
+		CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eLoopUnit);
+		if(pkUnitInfo == NULL)
+			continue;
+
+		bool bValid = (pkUnitInfo->GetCombat() > 0);
+
+		// Unit has combat strength, make sure it isn't only defensive (and with no ranged combat ability)
+		if(bValid && pkUnitInfo->GetRange() == 0)
+		{
+			for(int iPromotionLoop = 0; iPromotionLoop < GC.getNumPromotionInfos(); iPromotionLoop++)
+			{
+				const PromotionTypes ePromotion = (PromotionTypes) iPromotionLoop;
+				CvPromotionEntry* pkPromotionInfo = GC.getPromotionInfo(ePromotion);
+				if(pkPromotionInfo)
+				{
+					if(pkUnitInfo->GetFreePromotions(iPromotionLoop))
+					{
+						if(pkPromotionInfo->IsOnlyDefensive())
+						{
+							bValid = false;
+							break;
+						}
+					}
+				}
+			}
+		}
+		if(!bValid)
+			continue;
+
+		UnitClassTypes eLoopUnitClass = (UnitClassTypes) pkUnitInfo->GetUnitClassType();
+		CvUnitClassInfo* pkUnitClassInfo = GC.getUnitClassInfo(eLoopUnitClass);
+		if(pkUnitClassInfo == NULL)
+			continue;
+
+		// Only default units (no unique units are gifted by city-states)
+		if(eLoopUnit != pkUnitClassInfo->getDefaultUnitIndex())
+			continue;
+
+		// Exclude if this unit is invalid for Minor Gifts
+		if(pkUnitInfo->IsNoMinorGifts())
+			continue;
+
+		// Avoid Recon units
+		if(pkUnitInfo->GetDefaultUnitAIType() == UNITAI_EXPLORE)
+			continue;
+
+		// No Ranged units?
+		if(!bIncludeRanged && pkUnitInfo->GetRangedCombat() > 0)
+			continue;
+
+		// Must be land Unit (ships only when allowed and the map hints at naval play)
+		if(!(pkUnitInfo->GetDomainType() == DOMAIN_LAND || (pkUnitInfo->GetDomainType() == DOMAIN_SEA && bIncludeShips && (GC.getMap().GetAIMapHint() & 5) != 0)))
+			continue;
+
+		// Must be able to train this thing
+		if(!GET_PLAYER(ePlayer).canTrain(eLoopUnit, false, false, false, /*bIgnoreUniqueUnitStatus*/ true))
+			continue;
+
+		// Super Power V11: a pending gift unit already reserves a slot in its (limited) unit
+		// class at some city-state, so do not offer it again - a second pick of the same class
+		// would silently fail on delivery and waste the aid points it costs.
+		if(GET_PLAYER(ePlayer).isUnitClassMaxedOut(eLoopUnitClass, GetPendingGiftUnitCountForClass(ePlayer, eLoopUnitClass)))
+			continue;
+
+		veChoices.push_back(eLoopUnit);
+	}
+
+	// The natural gift path uses the city-state's unique unit when the recipient is its ally.
+	// Include that same unit in the aid-point picker, but only for an actual ally and after the
+	// same technology / obsolescence / unit-class checks used by DoSpawnUnit.
+	if(eMinor >= MAX_MAJOR_CIVS && eMinor < MAX_CIV_PLAYERS)
+	{
+		CvPlayer& kMinor = GET_PLAYER(eMinor);
+		if(kMinor.isAlive())
+		{
+			CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
+			if(pMinorAI != NULL && pMinorAI->IsAllies(ePlayer))
+			{
+				UnitTypes eUnique = pMinorAI->GetUniqueUnit();
+				CvUnitEntry* pkUniqueInfo = (eUnique != NO_UNIT) ? GC.getUnitInfo(eUnique) : NULL;
+				if(pkUniqueInfo != NULL)
+				{
+					// Match DoSpawnUnit's natural unique-unit path: only technology, obsolescence and
+					// unit-class capacity are checked there. In particular it does not require canTrain
+					// (resources) or a land domain for the city-state's own unique unit.
+					bool bValid = true;
+
+					TechTypes ePrereqTech = (TechTypes) pkUniqueInfo->GetPrereqAndTech();
+					if(bValid && ePrereqTech != NO_TECH && !GET_TEAM(GET_PLAYER(ePlayer).getTeam()).GetTeamTechs()->HasTech(ePrereqTech))
+						bValid = false;
+
+					TechTypes eObsoleteTech = (TechTypes) pkUniqueInfo->GetObsoleteTech();
+					if(bValid && eObsoleteTech != NO_TECH && GET_TEAM(GET_PLAYER(ePlayer).getTeam()).GetTeamTechs()->HasTech(eObsoleteTech))
+						bValid = false;
+
+					UnitClassTypes eUniqueClass = (UnitClassTypes) pkUniqueInfo->GetUnitClassType();
+					if(bValid && GET_PLAYER(ePlayer).isUnitClassMaxedOut(eUniqueClass, GetPendingGiftUnitCountForClass(ePlayer, eUniqueClass)))
+						bValid = false;
+
+					if(bValid)
+					{
+						bool bAlreadyListed = false;
+						for(size_t i = 0; i < veChoices.size(); i++)
+						{
+							if(veChoices[i] == eUnique)
+							{
+								bAlreadyListed = true;
+								break;
+							}
+						}
+						if(!bAlreadyListed)
+							veChoices.push_back(eUnique);
+					}
+				}
+			}
+		}
+	}
+}
+
 #if defined(MOD_GLOBAL_CS_GIFTS)
 //	--------------------------------------------------------------------------------
 /// Pick a random a Unit type that is ranked by unit power and restricted to recon units available to ePlayer's technology
@@ -8466,6 +9160,36 @@ void CvGame::updateMoves()
 
 	int currentTurn = getGameTurn();
 	bool activatePlayers = playersToProcess.empty() && m_lastTurnAICivsProcessed != currentTurn;
+	// m_lastTurnAICivsProcessed is -1 only right after a load (CvGame::Read resets it) or at the start of a new
+	// game, so this flags the single frame in which the human players are activated for the loaded/new turn.
+	// CvPlayer::setTurnActive() checks it to drop the "turn complete" state the engine wrongly restored from
+	// the save; without that, updateMoves() ends the turn again immediately and the AI plays twice.
+	m_firstActivationOfPlayersAfterLoad = activatePlayers && m_lastTurnAICivsProcessed == -1;
+	// Plot visibility counters store a number per team without recording which source contributed it, and
+	// territory sight is only ever added when a plot changes owner, so a one-sided loss (an external tool
+	// clearing the counters, a whole-map reveal, a unit leaving a stack) never repairs itself and leaves
+	// owned plots permanently fogged. Rebuild all sight once on the first activation after a load: subtract
+	// every source and add it back, which restores what was lost and leaves consistent plots unchanged.
+	if(m_firstActivationOfPlayersAfterLoad)
+	{
+		GC.getMap().updateSight(false);
+		GC.getMap().updateSight(true);
+		GC.getMap().updateDeferredFog();
+
+		// CS ally/friend counts and the CS UA effects they drive are deliberately not serialized, so the
+		// turn a save was made in keeps running on whatever the previous doTurn() left behind. CvPlayer::doTurn()
+		// rebuilds them, but only for the next turn; rebuild them here for the loaded turn as well. This used
+		// to be done by a mod Lua script on LoadScreenClose, which silently never ran in distributions that
+		// fold the mod into DLC (no .modinfo means no mod Lua is loaded), so it belongs in the DLL.
+		for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+		{
+			CvPlayer& kLoopPlayer = GET_PLAYER((PlayerTypes)iPlayerLoop);
+			if(kLoopPlayer.isAlive())
+			{
+				kLoopPlayer.RefreshCSAlliesFriends();
+			}
+		}
+	}
 	// If no AI with an active turn, check humans.
 	if(playersToProcess.empty())
 	{
@@ -8535,9 +9259,33 @@ void CvGame::updateMoves()
 				{
 					if(needsAIUpdate || !player.isHuman())
 					{
+						int iLastSliceMovedBefore = player.GetLastSliceMoved();
 						player.AI_unitUpdate();
 
-						NET_MESSAGE_DEBUG_OSTR_ALWAYS("UpdateMoves() : player.AI_unitUpdate() called for player " << player.GetID() << " " << player.getName()); 
+						NET_MESSAGE_DEBUG_OSTR_ALWAYS("UpdateMoves() : player.AI_unitUpdate() called for player " << player.GetID() << " " << player.getName());
+
+						// Detect units stuck in AI loop: if no unit moved this slice but units
+						// remain ready, count consecutive no-progress slices.  After N slices
+						// without any unit moving, force-skip the remaining ready units.
+						// This catches stuck air units (no valid target in range) and any
+						// other unit type that the tactical AI cannot assign a move to.
+						if(!player.isHuman() && !player.hasBusyUnitOrCity())
+						{
+							int iReadyUnitsNow = player.GetCountReadyUnits();
+							if(iReadyUnitsNow > 0 && player.GetLastSliceMoved() == iLastSliceMovedBefore)
+							{
+								player.ChangeNoProgressCount(1);
+								if(player.GetNoProgressCount() > 5)
+								{
+									player.EndTurnsForReadyUnits();
+									player.SetNoProgressCount(0);
+								}
+							}
+							else
+							{
+								player.SetNoProgressCount(0);
+							}
+						}
 					}
 
 					int iReadyUnitsNow = player.GetCountReadyUnits();
@@ -9453,6 +10201,36 @@ int CvGame::getAsyncRandNum(int iNum, const char* pszLog)
 #endif
 }
 
+//	--------------------------------------------------------------------------------
+// International immigration: regression base (IMMIGRATION_BASE_RATE) scaled by game speed
+// and the given player's regressand modifier. Extracted from the former Lua export
+// (CvLuaGame::lGetImmigrationRegressand) so C++ core logic and Lua share one source.
+// ePlayer == NO_PLAYER falls back to the active player, which keeps the Lua-facing behaviour;
+// the turn simulation must pass an explicit player so every client derives the same value.
+int CvGame::GetImmigrationRegressand(PlayerTypes ePlayer) const
+{
+	int iRtnValue = 0;
+	if(!isOption(GAMEOPTION_SP_IMMIGRATION_OFF))
+	{
+		iRtnValue = GC.getIMMIGRATION_BASE_RATE() * getGameSpeedInfo().getCulturePercent();
+		if(ePlayer == NO_PLAYER)
+		{
+			ePlayer = getActivePlayer();
+		}
+		if(ePlayer != NO_PLAYER)
+		{
+			CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+			int iModifier = kPlayer.GetImmigrationRegressandModifier();
+			iRtnValue = iRtnValue * (100 + iModifier) / 100;
+		}
+
+		iRtnValue /= 100;
+
+		if(iRtnValue < 0) iRtnValue = 0;
+	}
+	return iRtnValue;
+}
+
 
 
 //	--------------------------------------------------------------------------------
@@ -9486,6 +10264,12 @@ uint CvGame::urandLimitInclusive(uint limit, const CvSeeder& extraSeed) const
 uint CvGame::urandRangeExclusive(uint min, uint max, const CvSeeder& extraSeed) const
 {
 	ASSERT(min < max);
+	if(max <= min)
+	{
+		// An empty range used to be harmless (the old global generator returned 0 for a limit of 0);
+		// do not divide by zero here, wherever a define was set to 0.
+		return min;
+	}
 	return urandLimitExclusive(max - min, extraSeed) + min;
 }
 
@@ -9498,6 +10282,11 @@ uint CvGame::urandRangeInclusive(uint min, uint max, const CvSeeder& extraSeed) 
 int CvGame::randRangeExclusive(int min, int max, const CvSeeder& extraSeed) const
 {
 	ASSERT(min < max);
+	if(max <= min)
+	{
+		// See urandRangeExclusive: an empty range must not reach the modulo.
+		return min;
+	}
 	return static_cast<int>(urandLimitExclusive(static_cast<uint>(max) - static_cast<uint>(min), extraSeed) + static_cast<uint>(min));
 }
 
@@ -9758,6 +10547,14 @@ void CvGame::Read(FDataStream& kStream)
 	kStream >> m_iEndTurnMessagesSent;
 	kStream >> m_iElapsedGameTurns;
 	kStream >> m_iStartTurn;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11) - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ(164, kStream, m_iEconomicAidRound, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iEconomicAidRoundStartTurn, -1);
+	MOD_SERIALIZE_READ(164, kStream, m_iEconomicAidWorldEra, 1);
+	MOD_SERIALIZE_READ(164, kStream, m_bEconomicAidActive, false);
+	MOD_SERIALIZE_READ(164, kStream, m_bMasterSpyQuestAwarded, false);
+#endif
 	kStream >> m_iWinningTurn;
 	kStream >> m_iStartYear;
 	kStream >> m_iEstimateEndTurn;
@@ -9806,6 +10603,7 @@ void CvGame::Read(FDataStream& kStream)
 	kStream >> m_bCircumnavigated;
 	// m_bDebugMode not saved
 	kStream >> m_bFinalInitialized;
+	m_bPolicyFreeBuildingsRebuilt = false;
 	// m_bPbemTurnSent not saved
 	kStream >> m_bHotPbemBetweenTurns;
 	// m_bPlayerOptionsSent not saved
@@ -9918,6 +10716,13 @@ void CvGame::Read(FDataStream& kStream)
 	kStream >> m_aPlotExtraYields;
 	kStream >> m_aPlotExtraCosts;
 
+	// Read plot names
+	MOD_SERIALIZE_READ_UNORDERED_MAP(161, kStream, m_mapPlotNames);
+
+	// Read project first completion
+	MOD_SERIALIZE_READ_UNORDERED_MAP(161, kStream, m_mapProjectFirstPlayer);
+	MOD_SERIALIZE_READ_UNORDERED_MAP(161, kStream, m_mapProjectFirstCityName);
+
 
 	// Get the active player information from the initialization structure
 	if(!isGameMultiPlayer())
@@ -10010,6 +10815,14 @@ void CvGame::Write(FDataStream& kStream) const
 	kStream << m_iEndTurnMessagesSent;
 	kStream << m_iElapsedGameTurns;
 	kStream << m_iStartTurn;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11)
+	kStream << m_iEconomicAidRound;
+	kStream << m_iEconomicAidRoundStartTurn;
+	kStream << m_iEconomicAidWorldEra;
+	kStream << m_bEconomicAidActive;
+	kStream << m_bMasterSpyQuestAwarded;
+#endif
 	kStream << m_iWinningTurn;
 	kStream << m_iStartYear;
 	kStream << m_iEstimateEndTurn;
@@ -10127,6 +10940,13 @@ void CvGame::Write(FDataStream& kStream) const
 
 	kStream << m_aPlotExtraYields;
 	kStream << m_aPlotExtraCosts;
+
+	// Write plot names
+	MOD_SERIALIZE_WRITE_UNORDERED_MAP(kStream, m_mapPlotNames);
+
+	// Write project first completion
+	MOD_SERIALIZE_WRITE_UNORDERED_MAP(kStream, m_mapProjectFirstPlayer);
+	MOD_SERIALIZE_WRITE_UNORDERED_MAP(kStream, m_mapProjectFirstCityName);
 
 	kStream << m_bArchaeologyTriggered;
 
@@ -10415,6 +11235,62 @@ void CvGame::removePlotExtraCost(int iX, int iY)
 	}
 }
 
+//	--------------------------------------------------------------------------------
+void CvGame::SetPlotName(int iX, int iY, const char* szName)
+{
+	int iKey = iX * 10000 + iY;
+	if (szName && szName[0] != '\0')
+		m_mapPlotNames[iKey] = szName;
+	else
+		m_mapPlotNames.erase(iKey);
+}
+//	--------------------------------------------------------------------------------
+const char* CvGame::GetPlotName(int iX, int iY) const
+{
+	int iKey = iX * 10000 + iY;
+	std::map<int, std::string>::const_iterator it = m_mapPlotNames.find(iKey);
+	if (it != m_mapPlotNames.end())
+		return it->second.c_str();
+	return NULL;
+}
+//	--------------------------------------------------------------------------------
+void CvGame::RemovePlotName(int iX, int iY)
+{
+	m_mapPlotNames.erase(iX * 10000 + iY);
+}
+//	--------------------------------------------------------------------------------
+const std::map<int, std::string>& CvGame::GetAllPlotNames() const
+{
+	return m_mapPlotNames;
+}
+
+//	--------------------------------------------------------------------------------
+// Project first completion tracking (like wonder builder display in tech tree)
+//	--------------------------------------------------------------------------------
+void CvGame::SetProjectFirstCompletion(ProjectTypes eProject, PlayerTypes ePlayer, const char* szCityName)
+{
+	m_mapProjectFirstPlayer[(int)eProject] = (int)ePlayer;
+	m_mapProjectFirstCityName[(int)eProject] = szCityName ? szCityName : "";
+}
+int CvGame::GetProjectFirstPlayer(ProjectTypes eProject) const
+{
+	std::map<int, int>::const_iterator it = m_mapProjectFirstPlayer.find((int)eProject);
+	return (it != m_mapProjectFirstPlayer.end()) ? it->second : -1;
+}
+const char* CvGame::GetProjectFirstCityName(ProjectTypes eProject) const
+{
+	std::map<int, std::string>::const_iterator it = m_mapProjectFirstCityName.find((int)eProject);
+	return (it != m_mapProjectFirstCityName.end()) ? it->second.c_str() : NULL;
+}
+const std::map<int, int>& CvGame::GetAllProjectFirstPlayers() const
+{
+	return m_mapProjectFirstPlayer;
+}
+const std::map<int, std::string>& CvGame::GetAllProjectFirstCityNames() const
+{
+	return m_mapProjectFirstCityName;
+}
+
 
 // CACHE: cache frequently used values
 ///////////////////////////////////////
@@ -10422,7 +11298,13 @@ void CvGame::removePlotExtraCost(int iX, int iY)
 //	--------------------------------------------------------------------------------
 void CvGame::doUpdateCacheOnTurn()
 {
-
+	// Safety net for the cached plot water flags. The DLL writers invalidate their own
+	// neighbourhood, but this guarantees nothing can stay stale for more than a turn.
+	// The recompute itself stays lazy: the getters rebuild a plot's flags on first use.
+	for(int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	{
+		GC.getMap().plotByIndexUnchecked(iI)->dirtyWaterFlags();
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -10747,7 +11629,9 @@ void CvGame::endTurnTimerSemaphoreDecrement()
 	if(m_endTurnTimerSemaphore <= 0)
 	{
 		m_endTurnTimerSemaphore = 0;
-		m_endTurnTimer.Start();
+		// x64: call through a function pointer, not inline: clang -O2 turns the direct call
+	// after m_endTurnTimer.Start() into int3 (treats Start as noreturn).
+	{ void (FTimer::*pfnStart)() = &FTimer::Start; (m_endTurnTimer.*pfnStart)(); }
 	}
 }
 
@@ -10755,7 +11639,9 @@ void CvGame::endTurnTimerSemaphoreDecrement()
 void CvGame::endTurnTimerReset()
 {
 	m_endTurnTimerSemaphore = 0;
-	m_endTurnTimer.Start();
+	// x64: call through a function pointer, not inline: clang -O2 turns the direct call
+	// after m_endTurnTimer.Start() into int3 (treats Start as noreturn).
+	{ void (FTimer::*pfnStart)() = &FTimer::Start; (m_endTurnTimer.*pfnStart)(); }
 }
 
 //	--------------------------------------------------------------------------------
@@ -10783,6 +11669,955 @@ void CvGame::DoMinorGiftGold(PlayerTypes eMinor, int iNumGold)
 	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
 
 	gDLL->sendMinorGiftGold(eMinor, iNumGold);
+}
+
+//	--------------------------------------------------------------------------------
+// Gangtok CS UA: buy influence at ANY city-state with faith at (gold price / divisor) faith.
+// Executed locally for the active player (single-player focused; intentionally no network message).
+void CvGame::DoMinorFaithGift(PlayerTypes eMinor, int iEquivalentGold)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		GET_PLAYER(eMinor).GetMinorCivAI()->DoFaithGiftFromMajor(eMajor, iEquivalentGold);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+// Gangtok CS UA: network-synced variant of DoMinorFaithGift taking an explicit eMajor.
+// Broadcast via SendAndExecuteLuaFunction so every client acts on the same major.
+void CvGame::DoMinorFaithGiftFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, int iEquivalentGold)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		GET_PLAYER(eMinor).GetMinorCivAI()->DoFaithGiftFromMajor(eMajor, iEquivalentGold);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid point spending (Super Power V11)
+// Network-synced variants taking an explicit eMajor (multiplayer-safe). Costs are configured via
+// gCustomMods options and charged against the (major, city-state) aid point pool.
+
+// Reroll this major's personal quests at eMinor, charging aid points on success.
+bool CvGame::DoMinorRerollQuestsFromMajor(PlayerTypes eMajor, PlayerTypes eMinor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS || eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_REROLL_QUESTS);
+	if(pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	if(!pMinorAI->DoRerollPersonalQuestsForPlayer(eMajor))
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Bully gold paying the influence loss with aid points instead; no penalty of any kind is applied.
+void CvGame::DoMinorBullyGoldWithAidPointsFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, int iGold)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS || eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return;
+
+	int iCost = pMinorAI->GetBullyGoldAidPointCost(eMajor);
+	if(pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return;
+
+	// Charge the points only if the bully actually goes through, so a failed attempt costs nothing
+	if(pMinorAI->DoMajorBullyGoldWithAidPoints(eMajor, iGold))
+		pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+}
+
+//	--------------------------------------------------------------------------------
+// Preselect the next Great Person gifted by the patronage finisher; eCostMinor pays the aid points.
+bool CvGame::DoSetNextGreatPersonChoiceFromMajor(PlayerTypes eMajor, UnitTypes eUnit, PlayerTypes eCostMinor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eCostMinor >= MAX_MAJOR_CIVS, "eCostMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eCostMinor < MAX_CIV_PLAYERS, "eCostMinor is not in expected range (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eCostMinor < MAX_MAJOR_CIVS || eCostMinor >= MAX_CIV_PLAYERS)
+		return false;
+	if(eUnit < 0 || eUnit >= GC.getNumUnitInfos())
+		return false;
+
+	// Only Great People may be preselected
+	SpecialUnitTypes eGP = (SpecialUnitTypes) GC.getInfoTypeForString("SPECIALUNIT_PEOPLE");
+	if(eGP == NO_SPECIALUNIT || GC.getUnitInfo(eUnit)->GetSpecialUnitType() != eGP)
+		return false;
+
+	// Super Power V11: m_eNextGreatPersonChoice is a single slot on the player, so only one pick
+	// may be pending at a time. A second pick would silently overwrite the pending one while still
+	// charging its aid points. Refuse here so the cost cannot go to waste.
+	if(GET_PLAYER(eMajor).GetNextGreatPersonChoice() != NO_UNIT)
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eCostMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eCostMinor).getTeam()))
+		return false;
+
+	int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_NEXT_GREAT_PERSON);
+	if(pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	GET_PLAYER(eMajor).SetNextGreatPersonChoice(eUnit);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Preselect the military unit a city-state gifts to this major (NO_UNIT clears the selection).
+bool CvGame::DoSetPendingGiftUnitFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, UnitTypes eUnit)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS || eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	if(eUnit != NO_UNIT && (eUnit < 0 || eUnit >= GC.getNumUnitInfos()))
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	// Super Power V11: a limited (national) unit class can only be delivered once, and pending
+	// picks at other city-states already reserve its slots. Refuse - charging nothing - rather
+	// than let this pick silently fail on delivery later and waste the aid points. NO_UNIT is a
+	// plain clear and always allowed.
+	if(eUnit != NO_UNIT)
+	{
+		CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eUnit);
+		if(pkUnitInfo == NULL)
+			return false;
+
+		const UnitClassTypes eUnitClass = (UnitClassTypes) pkUnitInfo->GetUnitClassType();
+		if(GET_PLAYER(eMajor).isUnitClassMaxedOut(eUnitClass, GetPendingGiftUnitCountForClass(eMajor, eUnitClass)))
+			return false;
+
+		// Only a default unit of its class, or this city-state's unique unit for its ally, may be
+		// preselected. Without this an old or crafted client could ask any unique unit from any civ.
+		CvUnitClassInfo* pkClassInfo = GC.getUnitClassInfo(eUnitClass);
+		bool bAllowed = (pkClassInfo != NULL && eUnit == pkClassInfo->getDefaultUnitIndex());
+		if(!bAllowed && pMinorAI->IsAllies(eMajor) && pMinorAI->GetUniqueUnit() == eUnit)
+			bAllowed = true;
+		if(!bAllowed)
+			return false;
+	}
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_PENDING_GIFT_UNIT);
+	if(pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	pMinorAI->SetPendingGiftUnit(eMajor, eUnit);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Pull the next League session forward. The countdown is global (shared by every player),
+// so this runs from a network-synced Lua entry point and must behave identically on each client.
+// Refused when there is no active League, while a session is running (the countdown is frozen then),
+// and when the remaining turns cannot absorb the full pull - SetTurnsUntilSession() rejects negative
+// values, so a partial pull would charge the points without moving the session.
+bool CvGame::DoHastenCongressWithAidPointsFromMajor(PlayerTypes eMajor, PlayerTypes eCostMinor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eCostMinor >= MAX_MAJOR_CIVS, "eCostMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eCostMinor < MAX_CIV_PLAYERS, "eCostMinor is not in expected range (invalid Index)");
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eCostMinor < MAX_MAJOR_CIVS || eCostMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	// Neither a dead payer nor a dead city-state can pull a session forward; this is a Lua entry too
+	if(!GET_PLAYER(eMajor).isAlive() || !GET_PLAYER(eCostMinor).isAlive())
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eCostMinor).getTeam()))
+		return false;
+
+	const int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_HASTEN_CONGRESS);
+	const int iTurns = GetAidPointHastenCongressTurns();
+	if(iCost <= 0 || iTurns <= 0)
+		return false;
+
+	CvLeague* pLeague = GetGameLeagues()->GetActiveLeague();
+	if(pLeague == NULL || pLeague->IsInSession())
+		return false;
+
+	if(pLeague->GetTurnsUntilSession() <= iTurns)
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eCostMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	if(pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	pLeague->ChangeTurnsUntilSession(-iTurns);
+
+	// Pulling the session forward can skip the "session soon" turn the League's own DoTurn warns on:
+	// that check fires only when the countdown lands exactly on the warning value, and DoTurn
+	// decrements before comparing. Re-announce here whenever the accelerated countdown already sits
+	// inside (or has dropped below) the warning window, so nobody is caught by surprise.
+	if(pLeague->GetTurnsUntilSession() <= GC.getLEAGUE_SESSION_SOON_WARNING_TURNS())
+	{
+		pLeague->NotifySessionSoon(pLeague->GetTurnsUntilSession());
+	}
+
+	// The countdown readout only refreshes on GameData_DIRTY_BIT and nothing else in this path
+	// dirties it, so without this the player who paid (and every other client) keeps seeing the
+	// stale number on the top bar.
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: city-state denounces a civilization on the payer's behalf.
+/// Can this denouncement be bought at all? Same rules as the purchase below, minus the aid-point
+/// balance and the price: the UI uses this to hide the action when it is not applicable (cooldown,
+/// already at war, target not met, ...) and keeps the "can you afford it" check for greying out.
+bool CvGame::CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == eMajor)
+		return false;
+
+	if(!GET_PLAYER(eTarget).isAlive())
+		return false;
+
+	// A dead city-state cannot denounce anyone: this entry point is also reachable from Lua
+	if(!GET_PLAYER(eMajor).isAlive() || !GET_PLAYER(eMinor).isAlive())
+		return false;
+
+	// The player normally buys support for its own denouncement. The AI also buys one to block a
+	// rival that is about to win a diplomatic victory, before denouncing that rival itself.
+	if(bRequirePayerDenounce && !GET_PLAYER(eMajor).GetDiplomacyAI()->IsDenouncedPlayer(eTarget))
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	// The city-state must know the target and not be at war with it.
+	if(!GET_TEAM(GET_PLAYER(eMinor).getTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
+		return false;
+	if(GET_TEAM(GET_PLAYER(eMinor).getTeam()).isAtWar(GET_PLAYER(eTarget).getTeam()))
+		return false;
+
+	// A city-state never denounces its own ally, whoever pays for it.
+	if(pMinorAI->IsAllies(eTarget))
+		return false;
+
+	// Jerusalem CS UA: the ally of a denounce-immune city-state cannot be denounced by any route,
+	// including a purchased city-state denouncement.
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if(MOD_SP_UNIQUE_CITYSTATE && GET_PLAYER(eTarget).IsDenounceImmunity())
+		return false;
+#endif
+
+	// One denouncement per (target, city-state) pair per cooldown window, whoever pays for it
+	if(pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
+		return false;
+
+	return true;
+}
+
+bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce)
+{
+	if(!CanMinorCivDenounceWithAidPoints(eMajor, eMinor, eTarget, bRequirePayerDenounce))
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	const int iCost = GET_PLAYER(eMajor).GetAidPointCostDenounce();
+	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	pMinorAI->SetTurnLastAidPointDenounce(eTarget, GC.getGame().getGameTurn());
+
+	// Lose 5% of the target's current influence with every city-state it has met.
+	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		PlayerTypes eLoopMinor = (PlayerTypes)iMinorLoop;
+		if(!GET_PLAYER(eLoopMinor).isAlive())
+			continue;
+		if(!GET_TEAM(GET_PLAYER(eLoopMinor).getTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
+			continue;
+
+		CvMinorCivAI* pLoopAI = GET_PLAYER(eLoopMinor).GetMinorCivAI();
+		if(pLoopAI == NULL)
+			continue;
+
+		const int iInfluence = pLoopAI->GetEffectiveFriendshipWithMajor(eTarget);
+		if(iInfluence > 0)
+		{
+			int iLoss = iInfluence * 5 / 100;
+			if(iLoss < 1)
+				iLoss = 1;
+			pLoopAI->ChangeFriendshipWithMajor(eTarget, -iLoss);
+		}
+	}
+
+	// Global notification, mirroring a normal denouncement: the actor, the target, and
+	// every major that has met either the city-state or the target are informed.
+	const TeamTypes eMinorTeam = GET_PLAYER(eMinor).getTeam();
+	const TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+
+	for(int iCurPlayer = 0; iCurPlayer < MAX_MAJOR_CIVS; iCurPlayer++)
+	{
+		PlayerTypes eCurPlayer = (PlayerTypes)iCurPlayer;
+		if(!GET_PLAYER(eCurPlayer).isAlive())
+			continue;
+
+		CvNotifications* pNotifications = GET_PLAYER(eCurPlayer).GetNotifications();
+		if(pNotifications == NULL)
+			continue;
+
+		const bool bFromMe = (eCurPlayer == eMajor);
+		const bool bAtMe = (eCurPlayer == eTarget);
+
+		if(!bFromMe && !bAtMe)
+		{
+			const bool bKnowsMinor = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam);
+			const bool bKnowsTarget = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam);
+
+			if(!bKnowsMinor && !bKnowsTarget)
+				continue;
+		}
+
+		Localization::String strText;
+		Localization::String strSummary;
+
+		if(bFromMe)
+		{
+			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR");
+			strText << GET_PLAYER(eMinor).getName();
+			strText << GET_PLAYER(eTarget).getName();
+			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR");
+		}
+		else if(bAtMe)
+		{
+			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED");
+			strText << GET_PLAYER(eMinor).getName();
+
+			CvCity* pMinorCity = GET_PLAYER(eMinor).getCity(0);
+			if(pMinorCity != NULL && GET_PLAYER(eTarget).GetEspionage()->GetSpyIndexInCity(pMinorCity) != -1)
+			{
+				Localization::String strSpy = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY");
+				strSpy << GET_PLAYER(eMajor).getName();
+				strText << strSpy;
+			}
+
+			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED");
+		}
+		else
+		{
+			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD");
+
+			// Do not name a city-state or a civilization this player has not met yet
+			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam))
+				strText << GET_PLAYER(eMinor).getName();
+			else
+				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
+
+			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam))
+				strText << GET_PLAYER(eTarget).getName();
+			else
+				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
+
+			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD");
+		}
+
+		pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: is this city-state allied with any living major of eTeam? The allied city-states
+// of a team follow a ceasefire, not only those allied with the two players who made peace.
+static bool IsMinorAllyOfTeam(CvMinorCivAI* pMinorAI, TeamTypes eTeam)
+{
+	if(pMinorAI == NULL || eTeam == NO_TEAM)
+		return false;
+
+	for(int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if(!kPlayer.isAlive() || kPlayer.getTeam() != eTeam)
+			continue;
+
+		if(pMinorAI->IsAllies((PlayerTypes)iPlayer))
+			return true;
+	}
+
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: a neutral city-state brokers peace between two warring majors.
+bool CvGame::DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == eMajor)
+		return false;
+	if(!GET_PLAYER(eTarget).isAlive())
+		return false;
+
+	// A dead city-state cannot broker peace: this entry point is also reachable from Lua
+	if(!GET_PLAYER(eMajor).isAlive() || !GET_PLAYER(eMinor).isAlive())
+		return false;
+
+	TeamTypes eMajorTeam = GET_PLAYER(eMajor).getTeam();
+	TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+	TeamTypes eMinorTeam = GET_PLAYER(eMinor).getTeam();
+
+	if(!GET_TEAM(eMajorTeam).isAtWar(eTargetTeam))
+		return false;
+
+	// The intermediary must be neutral towards both sides.
+	if(GET_TEAM(eMinorTeam).isAtWar(eMajorTeam) || GET_TEAM(eMinorTeam).isAtWar(eTargetTeam))
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	const int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_PEACE);
+	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	GET_TEAM(eMajorTeam).makePeace(eTargetTeam, true, false, eMajor);
+
+	// If the peace was refused, refund the points.
+	if(GET_TEAM(eMajorTeam).isAtWar(eTargetTeam))
+	{
+		pMinorAI->ChangeEconomicAidPoints(eMajor, iCost);
+		return false;
+	}
+
+	// Allied city-states on both sides follow the ceasefire: stop their wars with the
+	// opposing major and with each other's allied city-states.
+	std::vector<TeamTypes> aeMajorAllies;
+	std::vector<TeamTypes> aeTargetAllies;
+
+	for(int iPlayer = MAX_MAJOR_CIVS; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if(!kPlayer.isAlive() || !kPlayer.isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pAllyAI = kPlayer.GetMinorCivAI();
+		if(pAllyAI == NULL)
+			continue;
+
+		const TeamTypes eAllyTeam = kPlayer.getTeam();
+		if(IsMinorAllyOfTeam(pAllyAI, eMajorTeam))
+		{
+			aeMajorAllies.push_back(eAllyTeam);
+			if(GET_TEAM(eAllyTeam).isAtWar(eTargetTeam))
+				GET_TEAM(eAllyTeam).makePeace(eTargetTeam, true, false, eMajor);
+		}
+		if(IsMinorAllyOfTeam(pAllyAI, eTargetTeam))
+		{
+			aeTargetAllies.push_back(eAllyTeam);
+			if(GET_TEAM(eAllyTeam).isAtWar(eMajorTeam))
+				GET_TEAM(eAllyTeam).makePeace(eMajorTeam, true, false, eTarget);
+		}
+	}
+
+	for(size_t i = 0; i < aeMajorAllies.size(); i++)
+	{
+		for(size_t j = 0; j < aeTargetAllies.size(); j++)
+		{
+			if(aeMajorAllies[i] == aeTargetAllies[j])
+				continue;
+			if(GET_TEAM(aeMajorAllies[i]).isAtWar(aeTargetAllies[j]))
+				GET_TEAM(aeMajorAllies[i]).makePeace(aeTargetAllies[j], true, false, eMajor);
+		}
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: one permanent World Congress vote per city-state, never reset by resurrection.
+/// Can a permanent vote be bought at all? Same rules as the purchase below, minus the aid-point
+/// balance and the price, so the UI can hide the row while the League is in session.
+bool CvGame::CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	// A dead city-state has no seat to sell: this entry point is also reachable from Lua
+	if(!GET_PLAYER(eMajor).isAlive() || !GET_PLAYER(eMinor).isAlive())
+		return false;
+
+	if(GET_PLAYER(eMinor).GetMinorCivAI() == NULL)
+		return false;
+
+	CvLeague* pLeague = GetGameLeagues()->GetActiveLeague();
+	if(pLeague == NULL || !pLeague->IsMember(eMajor) || !pLeague->CanEverVote(eMajor))
+		return false;
+
+	// The vote count of the running session is already fixed, so a purchase now would only take
+	// effect next session while the notification promises it immediately. Refuse it instead.
+	if(pLeague->IsInSession())
+		return false;
+
+	if(GET_PLAYER(eMajor).HasAidPointPermanentVote(eMinor))
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	return true;
+}
+
+bool CvGame::DoBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor)
+{
+	if(!CanBuyPermanentVoteWithAidPoints(eMajor, eMinor))
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	const int iCost = GET_PLAYER(eMajor).GetAidPointCostPermanentVote();
+	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	GET_PLAYER(eMajor).SetAidPointPermanentVote(eMinor);
+	GET_PLAYER(eMajor).ChangeExtraLeagueVotes(1);
+
+	CvNotifications* pNotifications = GET_PLAYER(eMajor).GetNotifications();
+	if(pNotifications != NULL)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_PERMANENT_VOTE");
+		strText << GET_PLAYER(eMinor).getName();
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_PERMANENT_VOTE");
+		pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: claim the single emergency proposal slot before a session.
+bool CvGame::DoRequestEmergencyProposalWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	// A dead city-state cannot hand out a proposal slot: this entry point is also reachable from Lua
+	if(!GET_PLAYER(eMajor).isAlive() || !GET_PLAYER(eMinor).isAlive())
+		return false;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return false;
+
+	CvLeague* pLeague = GetGameLeagues()->GetActiveLeague();
+	if(pLeague == NULL || !pLeague->CanClaimEmergencyProposal(eMajor))
+		return false;
+
+	// Aid points are suspended while the major is at war with this city-state.
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GET_PLAYER(eMinor).getTeam()))
+		return false;
+
+	const int iCost = GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_EMERGENCY_PROPOSAL);
+	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
+		return false;
+
+	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
+	if(!pLeague->DoClaimEmergencyProposal(eMajor))
+	{
+		pMinorAI->ChangeEconomicAidPoints(eMajor, iCost);
+		return false;
+	}
+
+	CvNotifications* pNotifications = GET_PLAYER(eMajor).GetNotifications();
+	if(pNotifications != NULL)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_EMERGENCY_PROPOSAL");
+		strText << GET_PLAYER(eMinor).getName();
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_EMERGENCY_PROPOSAL");
+		pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+bool CvGame::CanRequestEmergencyProposal(PlayerTypes eMajor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	CvLeague* pLeague = GetGameLeagues()->GetActiveLeague();
+	return (pLeague != NULL && pLeague->CanClaimEmergencyProposal(eMajor));
+}
+
+//	--------------------------------------------------------------------------------
+bool CvGame::HasAidPointPermanentVote(PlayerTypes eMajor, PlayerTypes eMinor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	return GET_PLAYER(eMajor).HasAidPointPermanentVote(eMinor);
+}
+
+//	--------------------------------------------------------------------------------
+// Aid point costs for the spending actions above (0 = disabled)
+int CvGame::GetAidPointCostRerollQuests()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_REROLL_QUESTS);
+}
+
+int CvGame::GetAidPointCostNextGreatPerson()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_NEXT_GREAT_PERSON);
+}
+
+int CvGame::GetAidPointCostPendingGiftUnit()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_PENDING_GIFT_UNIT);
+}
+
+int CvGame::GetAidPointCostHastenCongress()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_HASTEN_CONGRESS);
+}
+
+int CvGame::GetAidPointHastenCongressTurns()
+{
+	return gCustomMods.getOption("SP_AID_POINT_HASTEN_CONGRESS_TURNS", 3);
+}
+
+int CvGame::GetAidPointCostDenounce()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_DENOUNCE);
+}
+
+int CvGame::GetAidPointCostPeace()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_PEACE);
+}
+
+int CvGame::GetAidPointCostPermanentVote()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_PERMANENT_VOTE);
+}
+
+int CvGame::GetAidPointCostEmergencyProposal()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_EMERGENCY_PROPOSAL);
+}
+
+namespace
+{
+	// The AidPointActions table is the single source of truth: an action without a row there is not
+	// available (cost 0, never discounted). CvAidPointActions.h only maps the Type strings.
+	bool s_bAidPointActionsLoaded = false;
+	bool s_abAidPointInTable[NUM_AID_POINT_ACTION_TYPES] = {false};
+	int s_aiAidPointCost[NUM_AID_POINT_ACTION_TYPES] = {0};
+	bool s_abAidPointDiscountable[NUM_AID_POINT_ACTION_TYPES] = {false};
+
+	void ClearAidPointActions()
+	{
+		for(int i = 0; i < NUM_AID_POINT_ACTION_TYPES; i++)
+		{
+			s_abAidPointInTable[i] = false;
+			s_aiAidPointCost[i] = 0;
+			s_abAidPointDiscountable[i] = false;
+		}
+	}
+
+	void LoadAidPointActions()
+	{
+		if(s_bAidPointActionsLoaded)
+			return;
+
+		Database::Connection* pDB = GC.GetGameDatabase();
+		if(pDB == NULL)
+			return;
+
+		Database::Results kResults;
+		if(!pDB->Execute(kResults, "select Type, DefaultCost, Discountable from AidPointActions"))
+			return;
+
+		ClearAidPointActions();
+
+		while(kResults.Step())
+		{
+			const AidPointActionTypes eType = GetAidPointActionTypeFromString(kResults.GetText(0));
+			if(eType == NO_AID_POINT_ACTION)
+				continue;
+
+			s_abAidPointInTable[eType] = true;
+			s_aiAidPointCost[eType] = kResults.GetInt(1);
+			s_abAidPointDiscountable[eType] = (kResults.GetInt(2) != 0);
+		}
+
+		s_bAidPointActionsLoaded = true;
+	}
+}
+
+/// Drop the cached AidPointActions data so the table is read again (new game, database reload).
+void CvGame::ResetAidPointActions()
+{
+	s_bAidPointActionsLoaded = false;
+	ClearAidPointActions();
+}
+
+int CvGame::GetAidPointBaseCost(AidPointActionTypes eAction)
+{
+	if(eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return 0;
+
+	LoadAidPointActions();
+
+	// No row in the table means the content module does not offer this action at all
+	if(!s_abAidPointInTable[eAction])
+		return 0;
+
+	return s_aiAidPointCost[eAction];
+}
+
+bool CvGame::IsAidPointActionDiscountable(AidPointActionTypes eAction)
+{
+	if(eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return false;
+
+	LoadAidPointActions();
+
+	if(!s_abAidPointInTable[eAction])
+		return false;
+
+	return s_abAidPointDiscountable[eAction];
+}
+
+int CvGame::GetAidPointCostAnnexCityState()
+{
+	return GetAidPointBaseCost(AID_POINT_ACTION_ANNEX_CITY_STATE);
+}
+
+int CvGame::GetBullyTreasurySharePercent()
+{
+	return gCustomMods.getOption("SP_BULLY_TREASURY_SHARE_PERCENT", 25);
+}
+
+/// Extra gold (percent) both sides' international trade routes earn between Trade Agreement
+/// partners. Lives in a Define so the DLL and the trade-route tooltip read the same number.
+int CvGame::GetTradeAgreementRouteGoldPercent() const
+{
+	const int iPercent = GC.getTRADE_AGREEMENT_ROUTE_GOLD_PERCENT();
+
+	// Missing define (DLL loaded without its SQL): keep the shipped value
+	return (iPercent > 0) ? iPercent : 20;
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: faith-purchase a belief for the active player into this city-state's religion.
+// Executed locally for the active player (single-player focused; intentionally no network message).
+bool CvGame::DoCityStateFaithBeliefPurchase(PlayerTypes eMinor, BeliefTypes eBelief)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		return GET_PLAYER(eMinor).GetMinorCivAI()->DoCityStateFaithBeliefPurchase(eMajor, eBelief);
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: network-synced variant of DoCityStateFaithBeliefPurchase taking an explicit eMajor.
+// Broadcast via SendAndExecuteLuaFunction so every client acts on the same major.
+bool CvGame::DoCityStateFaithBeliefPurchaseFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, BeliefTypes eBelief)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		return GET_PLAYER(eMinor).GetMinorCivAI()->DoCityStateFaithBeliefPurchase(eMajor, eBelief);
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: faith cost for the active player to purchase a belief at this city-state (0 = not available).
+int CvGame::GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMinor)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return 0;
+
+	CvPlayer& kMinor = GET_PLAYER(eMinor);
+	CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
+	if(!pMinorAI || !kMinor.isAlive())
+		return 0;
+	if(!pMinorAI->IsAllies(eMajor))
+		return 0;
+	// The ability comes from the city-state's own UA (Wittenberg), aggregated onto the ally.
+	if(!kMinor.HasCSUABeliefPurchaseUA())
+		return 0;
+	if(pMinorAI->IsFaithBeliefPurchasedByMajor(eMajor))
+		return 0;
+	// The religion to augment is the one the major leads.
+	if(GET_PLAYER(eMajor).GetReligions()->GetReligionCreatedByPlayer() <= RELIGION_PANTHEON)
+		return 0;
+
+	int iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
+	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
+	return iCost;
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: has the active player already faith-purchased a belief at this city-state?
+bool CvGame::IsCityStateFaithBeliefPurchased(PlayerTypes eMinor)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return false;
+	return GET_PLAYER(eMinor).GetMinorCivAI()->IsFaithBeliefPurchasedByMajor(eMajor);
+}
+
+//	--------------------------------------------------------------------------------
+// La Venta CS UA: faith cost for the active player to purchase an idle pantheon belief at this city-state (0 = not available).
+int CvGame::GetCityStateFaithPantheonPurchaseCost(PlayerTypes eMinor)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return 0;
+
+	return GET_PLAYER(eMinor).GetMinorCivAI()->GetCityStateFaithPantheonPurchaseCost(eMajor);
+}
+
+//	--------------------------------------------------------------------------------
+// La Venta CS UA: faith-purchase an idle pantheon belief for the active player into this city-state's religion
+bool CvGame::DoCityStateFaithPantheonPurchase(PlayerTypes eMinor, BeliefTypes eBelief)
+{
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	PlayerTypes eMajor = getActivePlayer();
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		return GET_PLAYER(eMinor).GetMinorCivAI()->DoCityStateFaithPantheonPurchase(eMajor, eBelief);
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+// La Venta CS UA: network-synced variant of DoCityStateFaithPantheonPurchase taking an explicit eMajor.
+// Broadcast via SendAndExecuteLuaFunction so every client acts on the same major.
+bool CvGame::DoCityStateFaithPantheonPurchaseFromMajor(PlayerTypes eMajor, PlayerTypes eMinor, BeliefTypes eBelief)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eMinor >= MAX_MAJOR_CIVS, "eMinor is not in expected range (invalid Index)");
+	CvAssertMsg(eMinor < MAX_CIV_PLAYERS, "eMinor is not in expected range (invalid Index)");
+
+	if (eMajor >= 0 && eMajor < MAX_MAJOR_CIVS)
+	{
+		return GET_PLAYER(eMinor).GetMinorCivAI()->DoCityStateFaithPantheonPurchase(eMajor, eBelief);
+	}
+	return false;
 }
 
 //	--------------------------------------------------------------------------------
@@ -10954,6 +12789,31 @@ void CvGame::DoTestConquestVictory()
 							iNumCapitalsControlled += 1;
 						}
 					}
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+					// Overlord counts its vassals' original capitals as its own for domination victory
+					if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eLoopPlayer).HasAnyVassal())
+					{
+						const std::vector<int>& vecVassals = GET_PLAYER(eLoopPlayer).GetVassals();
+						for (size_t iVassal = 0; iVassal < vecVassals.size(); iVassal++)
+						{
+							PlayerTypes eVassal = (PlayerTypes)vecVassals[iVassal];
+							// Skip vassals on our own team - their capitals are already counted above
+							if (GET_PLAYER(eVassal).isAlive() && GET_PLAYER(eVassal).getTeam() != (TeamTypes)iTeamLoop)
+							{
+								int iVassalCityLoop;
+								CvCity* pVassalCity = NULL;
+								for(pVassalCity = GET_PLAYER(eVassal).firstCity(&iVassalCityLoop); pVassalCity != NULL; pVassalCity = GET_PLAYER(eVassal).nextCity(&iVassalCityLoop))
+								{
+									if (pVassalCity->getOriginalOwner() < MAX_MAJOR_CIVS && pVassalCity->IsOriginalCapital())
+									{
+										iNumCapitalsControlled += 1;
+									}
+								}
+							}
+						}
+					}
+#endif
 				}
 			}
 

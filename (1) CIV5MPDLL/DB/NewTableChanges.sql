@@ -18,6 +18,10 @@ INSERT INTO Defines(Name, Value) VALUES('CITY_CRIME_OPINION_DISSIDENTS_YIELD', 1
 INSERT INTO Defines(Name, Value) VALUES('CITY_CRIME_GOLDEN_AGE_YIELD',-10);
 INSERT INTO Defines(Name, Value) VALUES('CITY_LOYALTY_GOLDEN_AGE_YIELD', -10);
 
+-- Spy points system: threshold progression (base 100, +50 per spy)
+INSERT INTO Defines(Name, Value) VALUES('SPY_POINTS_THRESHOLD_BASE', 100);
+INSERT INTO Defines(Name, Value) VALUES('SPY_POINTS_THRESHOLD_INCREASE', 50);
+
 alter table Features add PseudoNaturalWonder integer default 0;
 alter table Features add Volcano boolean default 0;
 
@@ -51,3 +55,48 @@ create table Build_ResourceRemove (
     BuildType text references Builds(Type),
     ResourceType text references Resources(Type)
 );
+
+-- Build action modifies plot terrain (e.g., land reclamation/canal building)
+-- Empty/NULL TerrainType means this build does not involve terrain modification
+create table Build_TerrainChange (
+    BuildType text references Builds(Type),
+    TerrainType text references Terrains(Type)
+);
+
+-- Terrains where the build action is allowed (whitelist)
+-- When records exist, the build is only available on listed terrains; unrestricted when no records
+create table Build_ValidTerrains (
+    BuildType text references Builds(Type),
+    TerrainType text references Terrains(Type)
+);
+
+-- Build action requires adjacent terrain (at least one match among 6 adjacent plots)
+-- When records exist, the requirement must be met; unrestricted when no records
+create table Build_AdjacentTerrainRequired (
+    BuildType text references Builds(Type),
+    TerrainType text references Terrains(Type)
+);
+
+-- Tech-triggered automatic building upgrade rules.
+-- One UpgradeGroup upgrades at most once per city; SPriority decides which old
+-- building is reported when several are present (lower = higher priority).
+-- Human players always upgrade; AI players follow HandicapInfos.AIAutoBuildingUpgrade.
+create table Building_AutoUpgrade (
+    TechType text NOT NULL references Technologies(Type),
+    UpgradeGroup text NOT NULL,
+    OldBuildingClass text NOT NULL references BuildingClasses(Type),
+    NewBuildingClass text NOT NULL references BuildingClasses(Type),
+    SPriority integer NOT NULL default 0
+);
+
+-- 1 = AI players on this handicap also run the automatic building upgrade.
+-- Human players are unaffected by this column.
+alter table HandicapInfos add AIAutoBuildingUpgrade boolean default 0;
+
+-- Turns before the same (target major, city-state) pair can be denounced again with aid points.
+INSERT INTO Defines(Name, Value) VALUES('SP_AID_POINT_DENOUNCE_COOLDOWN', 20);
+-- How many city-states the AI may pay to denounce the same target in one turn (0 = no limit).
+INSERT INTO Defines(Name, Value) VALUES('SP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN', 0);
+-- Extra gold (percent) both sides' international trade routes earn while a Trade Agreement runs.
+INSERT INTO Defines(Name, Value) VALUES('TRADE_AGREEMENT_ROUTE_GOLD_PERCENT', 20);
+

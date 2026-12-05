@@ -42,6 +42,15 @@ create table Trait_GoldenAgeYieldModifiers (
     YieldType text references Yields(Type),
     Yield integer default 0
 );
+create table Trait_GoldenAgeYieldChanges (
+    TraitType text references Traits(Type),
+    YieldType text references Yields(Type),
+    Yield integer default 0
+);
+alter table Traits add NaturalWonderSubsequentFinderPolicies int default 0;
+alter table Traits add NaturalWonderSubsequentFinderTech int default 0;
+alter table Traits add NaturalWonderFirstFinderPolicies int default 0;
+alter table Traits add NaturalWonderFirstFinderTech int default 0;
 --******************** New Unit/Combat Bonus ********************--
 alter table Traits add TrainedAll boolean default 0;
 alter table Traits add NoDoDeficit boolean default 0;
@@ -79,6 +88,8 @@ alter table Traits add InstantTourismBombWhenFirstConquerMajorCapital int defaul
 alter table Traits add ConquestCasualtiesModifier int default 0;
 
 --******************** Other Bonus ********************--
+--Spy points per turn granted to the player while this trait is active
+alter table Traits add SpyPoints integer default 0;
 alter table Traits add AbleToDualEmpire boolean default 0;
 alter table Traits add CanDiplomaticMarriage boolean default 0;
 alter table Traits add BuyOwnedTiles boolean default 0;
@@ -108,3 +119,29 @@ create table Trait_BuildingClassFaithCost (
 
 alter table Civilizations add SpecialGAText text default 'TXT_KEY_GOLDEN_AGE_ANNOUNCE';
 alter table Civilizations add SpecialGAHelpText text default 'TXT_KEY_TP_GOLDEN_AGE_EFFECT';
+alter table Traits add NaturalWonderYieldModifierPerEra int default 0;
+alter table Traits add GoldenAgeTechChainBoost boolean default 0;
+--******************** Adjacent Improvement Yield ********************--
+create table Trait_AdjacentImprovementYieldChanges (
+    TraitType text references Traits(Type),
+    ImprovementType text references Improvements(Type),
+    OtherImprovementType text references Improvements(Type),
+    YieldType text references Yields(Type),
+    Yield integer default 0
+);
+alter table Traits add NewCityAutomaticReligion boolean default 0;
+create table Trait_BuildCostChange (
+    TraitType text references Traits(Type),
+    BuildType text references Builds(Type),
+    Change int default 0
+);
+
+
+alter table Traits add GreatPersonGiftPermanentAlly boolean default 0;
+alter table Traits add CityStateBaseEffectModifier int default 0;
+alter table Traits add WorldCongressTurnModifier int default 0;
+alter table Traits add WorldCongressTechPrereq text default null;
+alter table Resolutions add CivilizationType text default null references Civilizations(Type);
+alter table Traits add ResearchAgreementCountVassalScience boolean default 0;
+alter table Traits add NoSpecialistFood boolean default 0;
+alter table Traits add NoSpecialistUnhappiness boolean default 0;

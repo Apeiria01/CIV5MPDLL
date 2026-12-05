@@ -32,6 +32,9 @@
 
 #include "CvDllUnit.h"
 
+#include <algorithm>
+#include <utility>
+
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaTeam.h"
@@ -1081,6 +1084,12 @@ bool CvTeam::canDeclareWar(TeamTypes eTeam) const
 		return false;
 	}
 
+	// A Non-Aggression Pact in force between the two teams forbids declaring war
+	if(GC.getGame().GetGameDeals()->IsNonAggressionPactActive(GetID(), eTeam))
+	{
+		return false;
+	}
+
 	if(!canChangeWarPeace(eTeam))
 	{
 		return false;
@@ -1125,6 +1134,24 @@ bool CvTeam::canDeclareWar(TeamTypes eTeam) const
 		}
 	}
 
+
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Block war declaration between overlord and vassal
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eMyPlayer = (PlayerTypes)i;
+		if (!GET_PLAYER(eMyPlayer).isAlive() || GET_PLAYER(eMyPlayer).getTeam() != GetID()) continue;
+		CvPlayer& kMyPlayer = GET_PLAYER(eMyPlayer);
+		for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+		{
+			PlayerTypes eTheirPlayer = (PlayerTypes)j;
+			if (!GET_PLAYER(eTheirPlayer).isAlive() || GET_PLAYER(eTheirPlayer).getTeam() != eTeam) continue;
+			if (kMyPlayer.IsVassalOf(eTheirPlayer) || kMyPlayer.IsOverlordOf(eTheirPlayer))
+				return false;
+		}
+	}
+#endif
 	return true;
 }
 
@@ -1477,6 +1504,11 @@ void CvTeam::DoDeclareWar(TeamTypes eTeam, bool bDefensivePact, bool bMinorAllyP
 									ChangeNumMinorCivsAttacked(1);
 
 									GET_PLAYER((PlayerTypes) iMinorCivLoop).GetMinorCivAI()->DoTeamDeclaredWarOnMe(GetID());
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+									// Economic Aid: declaring war on a city-state settles the aid as a mid-round quit
+									GET_PLAYER((PlayerTypes) iMinorCivLoop).GetMinorCivAI()->DoChangeEconomicAidFromMajor(getLeaderID(), false, ECON_AID_TERM_WAR);
+#endif
 								}
 							}
 						}
@@ -1553,6 +1585,19 @@ void CvTeam::DoNowAtWarOrPeace(TeamTypes eTeam, bool bWar)
 						GET_TEAM(GET_PLAYER(eMinor).getTeam()).DoDeclareWar(eMinor, false, eTeam, /*bDefensivePact*/ false, /*bMinorAllyPact*/ true);
 #else
 						GET_TEAM(GET_PLAYER(eMinor).getTeam()).DoDeclareWar(eTeam, /*bDefensivePact*/ false, /*bMinorAllyPact*/ true);
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+						// Economic Aid: when a city-state joins via ally pact, terminate the aid of players on the enemy team
+						// without a quit settlement, so they may rejoin this round after peace
+						for (int iMajorOnTarget = 0; iMajorOnTarget < MAX_MAJOR_CIVS; ++iMajorOnTarget)
+						{
+							CvPlayer& kTargetMajor = GET_PLAYER((PlayerTypes)iMajorOnTarget);
+							if (kTargetMajor.isAlive() && kTargetMajor.getTeam() == eTeam)
+							{
+								GET_PLAYER(eMinor).GetMinorCivAI()->DoChangeEconomicAidFromMajor((PlayerTypes)iMajorOnTarget, false, ECON_AID_TERM_ALLY_PACT);
+							}
+						}
 #endif
 
 						// Add to vector for notification sent out
@@ -1647,6 +1692,10 @@ void CvTeam::DoMakePeace(TeamTypes eTeam, bool bBumpUnits, bool bSuppressNotific
 		GET_TEAM(eTeam).setAtWar(GetID(), false);
 #endif
 
+		// Peace can make trade routes valid again within the same turn, so drop the cached
+		// reachability instead of waiting for the next turn
+		GC.getGame().GetGameTrade()->InvalidateTradePathCache();
+
 #if defined(MOD_EVENTS_WAR_AND_PEACE)
 		if (MOD_EVENTS_WAR_AND_PEACE) {
 			GAMEEVENTINVOKE_HOOK(GAMEEVENT_MakePeace, eOriginatingPlayer, eTeam, bPacifier);
@@ -1680,6 +1729,24 @@ void CvTeam::DoMakePeace(TeamTypes eTeam, bool bBumpUnits, bool bSuppressNotific
 		int iCurrentTurn = GC.getGame().getElapsedGameTurns();
 		SetTurnMadePeaceTreatyWithTeam(eTeam, iCurrentTurn);
 		GET_TEAM(eTeam).SetTurnMadePeaceTreatyWithTeam(GetID(), iCurrentTurn);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Hanoi CS UA: count a completed war peace treaty for every major-civilization player on either
+		// side (design: "for each war peace treaty the ally has completed"). City-state peaces are excluded
+		// by requiring both teams to be major. This sits inside the isAtWar(eTeam) block, and the recursive
+		// calls below always involve a city-state team, so a single war never double-counts.
+		if (MOD_SP_UNIQUE_CITYSTATE && !isMinorCiv() && !GET_TEAM(eTeam).isMinorCiv())
+		{
+			for (int iPeacePlayer = 0; iPeacePlayer < MAX_MAJOR_CIVS; iPeacePlayer++)
+			{
+				PlayerTypes ePeacePlayer = (PlayerTypes) iPeacePlayer;
+				if (!GET_PLAYER(ePeacePlayer).isAlive()) continue;
+				TeamTypes ePeacePlayerTeam = GET_PLAYER(ePeacePlayer).getTeam();
+				if (ePeacePlayerTeam == GetID() || ePeacePlayerTeam == eTeam)
+					GET_PLAYER(ePeacePlayer).ChangeNumWarPeacesCompleted(1);
+			}
+		}
+#endif
 
 		TeamTypes eTeamWeMadePeaceWith = eTeam;
 
@@ -3276,23 +3343,61 @@ void CvTeam::changeCityWorkingChange(int iChange)
 {
 	if(iChange != 0)
 	{
+		std::vector<std::pair<CvCity*, int> > vReleasedCitizens;
+
 		for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
 			CvPlayer& kLoopPlayer = GET_PLAYER((PlayerTypes)iPlayer);
 			if (kLoopPlayer.isAlive()) {
 				if (kLoopPlayer.getTeam() == GetID()) {
+					// A change the clamp swallows does not move the range; acting on the raw delta
+					// would release citizens from plots the city still works.
+					if(kLoopPlayer.getWorkPlotDistance() == kLoopPlayer.getWorkPlotDistanceWithChange(iChange))
+					{
+						continue;
+					}
+
 					CvCity* pLoopCity;
 					int iLoop;
 		
 					for (pLoopCity = kLoopPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kLoopPlayer.nextCity(&iLoop)) {
 						int iOldPlots = pLoopCity->GetNumWorkablePlots();
 						int iNewPlots = pLoopCity->GetNumWorkablePlots(iChange);
-			
+						int iReleased = 0;
+
+						CvCityCitizens* pCitizens = pLoopCity->GetCityCitizens();
+
+						// Release citizens and forced assignments from the plots leaving the range
+						for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+							CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
+
+							if (pLoopPlot) {
+								if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+								{
+									pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+								}
+
+								if (pCitizens->IsWorkingPlot(pLoopPlot))
+								{
+									pCitizens->SetWorkingPlot(pLoopPlot, false);
+									iReleased++;
+								}
+							}
+						}
+
+						if (iReleased > 0)
+						{
+							vReleasedCitizens.push_back(std::make_pair(pLoopCity, iReleased));
+						}
+
+						// Exactly one city gains or loses each plot, whatever the size of the change
+						const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 						for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 							CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
 
 							if (pLoopPlot) {
-								pLoopPlot->changeCityRadiusCount(iChange);
-								pLoopPlot->changePlayerCityRadiusCount(kLoopPlayer.GetID(), iChange);
+								pLoopPlot->changeCityRadiusCount(iRadiusChange);
+								pLoopPlot->changePlayerCityRadiusCount(kLoopPlayer.GetID(), iRadiusChange);
 							}
 						}
 					}
@@ -3301,6 +3406,16 @@ void CvTeam::changeCityWorkingChange(int iChange)
 		}
 
 		m_iCityWorkingChange = (m_iCityWorkingChange + iChange);
+
+		// Reassign what the smaller ranges released, now that the new range is in force
+		for (size_t iI = 0; iI < vReleasedCitizens.size(); ++iI)
+		{
+			CvCityCitizens* pCitizens = vReleasedCitizens[iI].first->GetCityCitizens();
+			for (int iJ = 0; iJ < vReleasedCitizens[iI].second; ++iJ)
+			{
+				pCitizens->DoAddBestCitizenFromUnassigned();
+			}
+		}
 	}
 }
 #endif
@@ -3748,6 +3863,12 @@ bool CvTeam::isHasMet(TeamTypes eIndex)	const
 {
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eIndex < MAX_TEAMS, "eIndex is expected to be within maximum bounds (invalid Index)");
+	// x64: the asserts above are off in release; a NO_TEAM/-1 index (e.g. eWinningTeam when no
+	// team owns a unique majority of original capitals) would read m_abHasMet[-1]. Guard it.
+	if(eIndex < 0 || eIndex >= MAX_TEAMS)
+	{
+		return false;
+	}
 	return m_abHasMet[eIndex];
 }
 
@@ -4502,6 +4623,30 @@ int CvTeam::GetResearchAgreementStartTurn(TeamTypes eIndex) const
 	CvAssertMsg(eIndex < MAX_TEAMS, "eIndex is expected to be within maximum bounds (invalid Index)");
 	return m_aiResearchAgreementStartTurn[eIndex];
 }
+
+//	--------------------------------------------------------------------------------
+bool CvTeam::IsNonAggressionPact(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return false;
+	return GC.getGame().GetGameDeals()->IsNonAggressionPactActive(GetID(), eIndex);
+}
+
+//	--------------------------------------------------------------------------------
+int CvTeam::GetNonAggressionPactTurnsLeft(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return 0;
+	return GC.getGame().GetGameDeals()->GetNonAggressionPactTurnsLeft(GetID(), eIndex);
+}
+
+//	--------------------------------------------------------------------------------
+int CvTeam::GetNonAggressionPactCooldown(TeamTypes eIndex) const
+{
+	if(eIndex < 0 || eIndex >= MAX_TEAMS || eIndex == GetID())
+		return 0;
+	return GC.getGame().GetGameDeals()->GetNonAggressionPactCooldownTurns(GetID(), eIndex);
+}
 //	--------------------------------------------------------------------------------
 bool CvTeam::IsHasTradeAgreement(TeamTypes eIndex) const
 {
@@ -5087,10 +5232,7 @@ void CvTeam::changeObsoleteBuildingCount(BuildingTypes eIndex, int iChange)
 					{
 						for(pLoopCity = GET_PLAYER((PlayerTypes)iI).firstCity(&iLoop); pLoopCity != NULL; pLoopCity = GET_PLAYER((PlayerTypes)iI).nextCity(&iLoop))
 						{
-							if(pLoopCity->GetCityBuildings()->GetNumBuilding(eIndex) > 0)
-							{
-								pLoopCity->processBuilding(eIndex, ((isObsoleteBuilding(eIndex)) ? -pLoopCity->GetCityBuildings()->GetNumBuilding(eIndex) : pLoopCity->GetCityBuildings()->GetNumBuilding(eIndex)), /*bFirst*/ false, /*bObsolete*/ true);
-							}
+							pLoopCity->processBuildingObsolete(eIndex, isObsoleteBuilding(eIndex));
 						}
 					}
 				}
@@ -5525,6 +5667,275 @@ void CvTeam::announceTechToPlayers(TechTypes eIndex, bool bPartial)
 }
 
 //	--------------------------------------------------------------------------------
+namespace
+{
+	struct AutoUpgradeRule
+	{
+		CvString strGroup;
+		BuildingClassTypes eOld;
+		BuildingClassTypes eNew;
+		int iPrio;
+	};
+
+	// Restores the ordering the old per-tech query asked for with
+	// "ORDER BY UpgradeGroup, SPriority". SelectAll returns rows in physical
+	// order, so rules must be sorted explicitly once after loading.
+	bool CompareRuleOrder(const AutoUpgradeRule& kLeft, const AutoUpgradeRule& kRight)
+	{
+		if (kLeft.strGroup != kRight.strGroup)
+			return kLeft.strGroup < kRight.strGroup;
+		return kLeft.iPrio < kRight.iPrio;
+	}
+
+	struct AutoUpgradeHit
+	{
+		CvString strGroup;
+		BuildingTypes eNewBuilding;
+		std::vector<std::pair<int, BuildingClassTypes> > aOldClasses;    // (SPriority, old class)
+	};
+
+	// SPriority first; equal priorities fall back to the class id so the
+	// notification text is identical on every client.
+	bool CompareOldClassPriority(const std::pair<int, BuildingClassTypes>& kLeft, const std::pair<int, BuildingClassTypes>& kRight)
+	{
+		if (kLeft.first != kRight.first)
+			return kLeft.first < kRight.first;
+		return kLeft.second < kRight.second;
+	}
+
+	// All Building_AutoUpgrade rules, bucketed by tech. Loaded once per process:
+	// the game database is fixed for a session (switching mods restarts the game),
+	// so setHasTech never needs to query the database again.
+	std::vector<std::vector<AutoUpgradeRule> > s_aaAutoUpgradeRules;
+	bool s_bAutoUpgradeRulesLoaded = false;
+	TechTypes s_eAutoUpgradeRailroadTech = NO_TECH;
+
+	void EnsureAutoUpgradeRulesLoaded()
+	{
+		if (s_bAutoUpgradeRulesLoaded)
+			return;
+		s_bAutoUpgradeRulesLoaded = true;
+
+		s_eAutoUpgradeRailroadTech = (TechTypes)GC.getInfoTypeForString("TECH_RAILROAD");
+
+		const int iNumTechs = GC.getNumTechInfos();
+		if (iNumTechs <= 0)
+			return;
+		s_aaAutoUpgradeRules.resize(iNumTechs);
+
+		Database::Results kResults;
+		if (!DB.SelectAll(kResults, "Building_AutoUpgrade"))
+			return;
+
+		while (kResults.Step())
+		{
+			const char* szTech = kResults.GetText("TechType");
+			const char* szOldClass = kResults.GetText("OldBuildingClass");
+			const char* szNewClass = kResults.GetText("NewBuildingClass");
+			if (szTech == NULL || szOldClass == NULL || szNewClass == NULL)
+				continue;
+
+			const int eTech = GC.getInfoTypeForString(szTech);
+			const int eOld = GC.getInfoTypeForString(szOldClass);
+			const int eNew = GC.getInfoTypeForString(szNewClass);
+			if (eTech < 0 || eTech >= iNumTechs || eOld < 0 || eNew < 0)
+				continue;
+
+			AutoUpgradeRule kRule;
+			kRule.strGroup = kResults.GetText("UpgradeGroup");
+			kRule.eOld = (BuildingClassTypes)eOld;
+			kRule.eNew = (BuildingClassTypes)eNew;
+			kRule.iPrio = kResults.GetInt("SPriority");
+			s_aaAutoUpgradeRules[eTech].push_back(kRule);
+		}
+
+		for (size_t i = 0; i < s_aaAutoUpgradeRules.size(); ++i)
+			std::stable_sort(s_aaAutoUpgradeRules[i].begin(), s_aaAutoUpgradeRules[i].end(), CompareRuleOrder);
+	}
+
+	// Returns NULL when this tech has no building upgrade rule (the common case).
+	const std::vector<AutoUpgradeRule>* GetAutoUpgradeRules(TechTypes eTech)
+	{
+		EnsureAutoUpgradeRulesLoaded();
+		if (eTech < 0 || (size_t)eTech >= s_aaAutoUpgradeRules.size())
+			return NULL;
+
+		const std::vector<AutoUpgradeRule>& aRules = s_aaAutoUpgradeRules[eTech];
+		return aRules.empty() ? NULL : &aRules;
+	}
+
+	TechTypes GetAutoUpgradeRailroadTech()
+	{
+		EnsureAutoUpgradeRulesLoaded();
+		return s_eAutoUpgradeRailroadTech;
+	}
+
+	// Human players always upgrade; AI players only when the handicap column is set.
+	void DoAutoBuildingUpgrade(CvPlayerAI& kPlayer, const std::vector<AutoUpgradeRule>& aRules)
+	{
+		if (aRules.empty())
+			return;
+		if (kPlayer.getNumCities() <= 0)
+			return;
+		if (kPlayer.isBarbarian() || kPlayer.isMinorCiv())
+			return;
+		if (!kPlayer.isHuman() && kPlayer.getHandicapInfo().getAIAutoBuildingUpgrade() <= 0)
+			return;
+
+		const bool bHuman = kPlayer.isHuman();
+
+		// Resolve the civ-specific target once per rule instead of once per city.
+		std::vector<BuildingTypes> aNewBuildings(aRules.size(), NO_BUILDING);
+		for (size_t i = 0; i < aRules.size(); ++i)
+			aNewBuildings[i] = kPlayer.GetCivBuilding(aRules[i].eNew);
+
+		std::vector<AutoUpgradeHit> aHits;	// one entry per UpgradeGroup, humans only
+		int iLoop;
+		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			for (size_t i = 0; i < aRules.size(); ++i)
+			{
+				const AutoUpgradeRule& kRule = aRules[i];
+				const BuildingTypes eNewBuilding = aNewBuildings[i];
+				if (eNewBuilding == NO_BUILDING)
+					continue;
+
+				// GetNumBuildingClass (not HasBuildingClass) so UB/UU variants count.
+				if (pCity->GetNumBuildingClass(kRule.eOld) <= 0)
+					continue;
+
+				// Give exactly one copy; never overwrite a count the city already has.
+				// Old buildings are intentionally kept: a UB without ObsoleteTech keeps
+				// working by design, while base buildings stop via Buildings.ObsoleteTech.
+				if (pCity->GetCityBuildings()->GetNumRealBuilding(eNewBuilding) <= 0)
+					pCity->GetCityBuildings()->SetNumRealBuilding(eNewBuilding, 1);
+
+				if (!bHuman)
+					continue;
+
+				AutoUpgradeHit* pHit = NULL;
+				for (size_t j = 0; j < aHits.size(); ++j)
+				{
+					if (aHits[j].strGroup == kRule.strGroup)
+					{
+						pHit = &aHits[j];
+						break;
+					}
+				}
+				if (pHit == NULL)
+				{
+					AutoUpgradeHit kHit;
+					kHit.strGroup = kRule.strGroup;
+					kHit.eNewBuilding = eNewBuilding;
+					aHits.push_back(kHit);
+					pHit = &aHits.back();
+				}
+
+				bool bListed = false;
+				for (size_t j = 0; j < pHit->aOldClasses.size(); ++j)
+				{
+					if (pHit->aOldClasses[j].second == kRule.eOld)
+					{
+						bListed = true;
+						break;
+					}
+				}
+				if (!bListed)
+				{
+					const std::pair<int, BuildingClassTypes> kEntry(kRule.iPrio, kRule.eOld);
+					pHit->aOldClasses.push_back(kEntry);
+				}
+			}
+		}
+
+		if (!bHuman)
+			return;
+
+		CvNotifications* pNotifications = kPlayer.GetNotifications();
+		if (pNotifications == NULL)
+			return;
+
+		Localization::String strSeparator = Localization::Lookup("TXT_KEY_SP_UPGRADE_LIST_SEPARATOR");
+		const char* szSeparator = strSeparator.toUTF8();
+
+		for (size_t k = 0; k < aHits.size(); ++k)
+		{
+			CvBuildingEntry* pkNewBuilding = GC.getBuildingInfo(aHits[k].eNewBuilding);
+			if (pkNewBuilding == NULL)
+				continue;
+
+			// Report every old building that was upgraded, highest priority first.
+			std::sort(aHits[k].aOldClasses.begin(), aHits[k].aOldClasses.end(), CompareOldClassPriority);
+
+			CvString strOldList;
+			for (size_t j = 0; j < aHits[k].aOldClasses.size(); ++j)
+			{
+				const BuildingClassTypes eOldClass = aHits[k].aOldClasses[j].second;
+				const BuildingTypes eOldShown = kPlayer.GetCivBuilding(eOldClass);
+				const char* szOldKey = NULL;
+				if (eOldShown != NO_BUILDING && GC.getBuildingInfo(eOldShown) != NULL)
+				{
+					szOldKey = GC.getBuildingInfo(eOldShown)->GetDescriptionKey();
+				}
+				else if (GC.getBuildingClassInfo(eOldClass) != NULL)
+				{
+					szOldKey = GC.getBuildingClassInfo(eOldClass)->GetDescriptionKey();
+				}
+				if (szOldKey == NULL)
+					continue;
+
+				if (!strOldList.IsEmpty())
+					strOldList += szSeparator;
+				strOldList += Localization::Lookup(szOldKey).toUTF8();
+			}
+
+			if (strOldList.IsEmpty())
+				continue;
+
+			const char* szNewKey = pkNewBuilding->GetDescriptionKey();
+
+			Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE");
+			strText << strOldList.c_str() << szNewKey;
+			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE_SUMMARY");
+			strSummary << strOldList.c_str() << szNewKey;
+			pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+		}
+	}
+
+	// TECH_RAILROAD: upgrade every road on the map to railroad (SP design).
+	// Scan the map once per team, then notify every human member.
+	void DoAutoRoadUpgrade(const std::vector<PlayerTypes>& aHumans)
+	{
+		if (aHumans.empty())
+			return;
+
+		const RouteTypes eRoad = (RouteTypes)GC.getInfoTypeForString("ROUTE_ROAD");
+		const RouteTypes eRail = (RouteTypes)GC.getInfoTypeForString("ROUTE_RAILROAD");
+		if (eRoad == NO_ROUTE || eRail == NO_ROUTE)
+			return;
+
+		const int iNumPlots = GC.getMap().numPlots();
+		for (int i = 0; i < iNumPlots; ++i)
+		{
+			CvPlot* pPlot = GC.getMap().plotByIndexUnchecked(i);
+			if (pPlot->getRouteType() == eRoad)
+				pPlot->setRouteType(eRail);
+		}
+
+		for (size_t i = 0; i < aHumans.size(); ++i)
+		{
+			CvNotifications* pNotifications = GET_PLAYER(aHumans[i]).GetNotifications();
+			if (pNotifications == NULL)
+				continue;
+
+			Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE");
+			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY");
+			pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
 void CvTeam::setHasTech(TechTypes eIndex, bool bNewValue, PlayerTypes ePlayer, bool bFirst, bool bAnnounce)
 {
 	CvCity* pCapitalCity;
@@ -5759,6 +6170,39 @@ void CvTeam::setHasTech(TechTypes eIndex, bool bNewValue, PlayerTypes ePlayer, b
 	
 	}
 
+	// Tech-triggered automatic upgrades (building rules from Building_AutoUpgrade).
+	// Runs before processTech so a newly added building also receives same-tech
+	// effects such as EnhancedYieldTech, matching the old Lua event timing.
+	if (bNewValue && GC.getGame().isFinalInitialized())
+	{
+		// Rules are preloaded and bucketed by tech, so this is a map lookup.
+		const std::vector<AutoUpgradeRule>* paRules = GetAutoUpgradeRules(eIndex);
+		const bool bRailroadTech = (eIndex == GetAutoUpgradeRailroadTech());
+
+		// Most techs have no building rule and are not the railroad tech.
+		if (paRules != NULL || bRailroadTech)
+		{
+			std::vector<PlayerTypes> aHumans;
+
+			for (int iI = 0; iI < MAX_PLAYERS; iI++)
+			{
+				const PlayerTypes eLoopPlayer = static_cast<PlayerTypes>(iI);
+				CvPlayerAI& kLoopPlayer = GET_PLAYER(eLoopPlayer);
+				if (kLoopPlayer.isAlive() && kLoopPlayer.getTeam() == GetID())
+				{
+					if (paRules != NULL)
+						DoAutoBuildingUpgrade(kLoopPlayer, *paRules);
+					if (bRailroadTech && kLoopPlayer.isHuman())
+						aHumans.push_back(eLoopPlayer);
+				}
+			}
+
+			// Scan the map once per team, then notify every human member.
+			if (bRailroadTech)
+				DoAutoRoadUpgrade(aHumans);
+		}
+	}
+
 	processTech(eIndex, ((bNewValue) ? 1 : -1));
 
 	// Antiquity site notifications.
@@ -5922,7 +6366,7 @@ void CvTeam::setHasTech(TechTypes eIndex, bool bNewValue, PlayerTypes ePlayer, b
 				{
 					kPlayer.popResearch(eIndex);
 #ifdef MOD_GLOBAL_UNLIMITED_ONE_TURN_TECH
-					if (MOD_GLOBAL_UNLIMITED_ONE_TURN_TECH) {
+					if (MOD_GLOBAL_UNLIMITED_ONE_TURN_TECH || kPlayer.GetPlayerTraits()->IsGoldenAgeTechChainBoost() != 0 && kPlayer.isGoldenAge()) {
 						if (!kPlayer.isHuman()) {
 							kPlayer.AI_chooseResearch();
 						}
@@ -7222,6 +7666,10 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 							strMessage = Localization::Lookup("TXT_KEY_NTFN_PLAYER_ERA");
 
 							CvEraInfo* pkEraInfo = GC.getEraInfo(eNewValue);
+							if(pkEraInfo == NULL)
+							{
+								continue;
+							}
 							const char* szEraTextKey = pkEraInfo->GetTextKey();
 
 							// Notify player has met this team
@@ -7292,7 +7740,7 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 			}
 
 			CvEraInfo* pEraInfo = GC.getEraInfo(eNewValue);
-			if(pEraInfo->getSpiesGrantedForPlayer() > 0)
+			if(pEraInfo != NULL && pEraInfo->getSpiesGrantedForPlayer() > 0)
 			{
 				PlayerTypes ePlayer;
 				for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)

@@ -238,3 +238,22 @@ std::string toString(const YieldTypes& v)
 
 
 }
+
+#if !defined(VP32_CLANG)
+// The 32-bit clang build (tools/build32_clang.py passes -DVP32_CLANG) links the closed CvGameCoreDLLUtilWin32.lib,
+// whose CvEnumSerialization.obj already has these: defining them here again is LNK2005. The x64 build links the
+// closed libraries' stubs instead, so it needs them from here (global scope, after the namespace above).
+FDataStream& operator<<(FDataStream& saveTo, const PlayerVoteTypes& readFrom)
+{
+	const int iValue = static_cast<int>(readFrom);
+	saveTo << iValue;
+	return saveTo;
+}
+FDataStream& operator>>(FDataStream& loadFrom, PlayerVoteTypes& writeTo)
+{
+	int iValue;
+	loadFrom >> iValue;
+	writeTo = static_cast<PlayerVoteTypes>(iValue);
+	return loadFrom;
+}
+#endif

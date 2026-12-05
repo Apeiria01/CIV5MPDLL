@@ -2,6 +2,13 @@
 //  Copyright (c) 2007 Firaxis Games, Inc. All rights reserved.
 //---------------------------------------------------------------------------------------
 
+#ifdef	VP32_STRING_BLOCK_HOOK
+// openfires 32-bit build only: build32_clang.py passes this define when FireWorksWin32.lib is dropped.
+// The game EXE allocates FString buffers with its own FireWorks memory hooks (the small-object
+// allocator first), so the buffers must be freed the same way.
+void FireFreeNoTracking( void* pBlock );
+#endif
+
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Classes
 
@@ -1108,7 +1115,13 @@ inline void FStringA::Release( FStringAData* pkData )
 #endif	//	ENABLE_FSTRING_STATS
 
 		// Free any memory associated with the string
+#ifdef	VP32_STRING_BLOCK_HOOK
+		// The block may come from the game EXE's small-object allocator: a CRT delete would free a
+		// foreign block (access violation in free(), 2026-11-30 22:52/22:53).
+		FireFreeNoTracking( pkData );
+#else
 		delete [] ( byte* )pkData;
+#endif
 	}
 }
 #endif	//	!_NDS

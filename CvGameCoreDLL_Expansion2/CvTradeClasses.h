@@ -70,6 +70,8 @@ public:
 	bool CreateTradeRoute (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, TradeConnectionType eConnectionType, int& iRouteID);
 
 	bool IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain);
+	bool ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain);
+	void InvalidateTradePathCache (void);
 	CvPlot* GetPlotAdjacentToWater (CvPlot* pTarget, CvPlot* pOrigin);
 
 	bool IsDestinationExclusive(const TradeConnection& kTradeConnection);
@@ -77,7 +79,10 @@ public:
 
 	bool IsCityConnectedToPlayer (CvCity* pCity, PlayerTypes eOtherPlayer, bool bOnlyOwnedByCityOwner);
 	bool IsPlayerConnectedToPlayer (PlayerTypes eFirstPlayer, PlayerTypes eSecondPlayer);
+	bool HasTradeRouteToCity (PlayerTypes ePlayer, CvCity* pCity);
 	int CountNumPlayerConnectionsToPlayer (PlayerTypes eFirstPlayer, PlayerTypes eSecondPlayer);
+	// International trade routes the player originates (World Bank resolution uses this count)
+	int GetNumInternationalTradeRoutes (PlayerTypes ePlayer);
 
 	bool IsCityConnectedToCity (CvCity* pFirstCity, CvCity* pSecondCity);
 	bool IsCityConnectedFromCityToCity (CvCity* pOriginCity, CvCity* pDestCity);
@@ -134,12 +139,21 @@ public:
 
 	void DisplayTemporaryPopupTradeRoute(int iPlotX, int iPlotY, TradeConnectionType type, DomainTypes eDomain);
 	void HideTemporaryPopupTradeRoute(int iPlotX, int iPlotY, TradeConnectionType type);
+	void SendTradeRouteVisual(int iIndex) const;
+	void RefreshTradeRouteVisuals() const;
 
 	CvString GetLogFileName() const;
 	void LogTradeMsg(CvString& strMsg);
 
 	TradeConnectionList m_aTradeConnections;
 	int m_iNextID; // used to assign IDs to trade routes to avoid confusion when some are disrupted in multiplayer
+
+	// PERF: per-turn cache of the boolean trade path reachability (not serialized). It is
+	// rebuilt on first use each turn and cleared whenever the connection table or a city
+	// changes. The keys pack the city owner because city IDs are per player and get reused.
+	std::map<int, std::map<int, bool> > m_landTradePathValid;
+	std::map<int, std::map<int, bool> > m_waterTradePathValid;
+	int m_iTradePathCacheTurn;
 
 	int m_aaiTechDifference[MAX_MAJOR_CIVS][MAX_MAJOR_CIVS];
 
@@ -159,6 +173,13 @@ struct TradeConnectionWasPlundered
 };
 
 typedef FStaticVector<TradeConnectionWasPlundered, 10, false, c_eCiv5GameplayDLL > TradeConnectionWasPlunderedList;
+
+// PERF: per-player trade stats that are expensive to scan for and cheap to keep per turn.
+struct SPlayerTradeStats
+{
+	int iTurnSliceBuilt;
+	int iMinorTRs;
+};
 
 class CvPlayerTrade
 {
@@ -180,6 +201,7 @@ public:
 	int GetTradeConnectionTheirBuildingValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield, bool bAsOriginPlayer);
 	int GetTradeConnectionExclusiveValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield);
 	int GetTradeConnectionPolicyValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield);
+	int GetTradeConnectionCityStateValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield);
 	int GetTradeConnectionOtherTraitValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield, bool bAsOriginPlayer);
 	int GetTradeConnectionTraitValueTimes100(const TradeConnection& kTradeConnection, YieldTypes eYield, bool bAsOriginPlayer);
 
@@ -189,6 +211,9 @@ public:
 	void UpdateTradeConnectionValues (void); // updates the all the values for the trade routes that go to and from this player
 
 	int GetTradeValuesAtCityTimes100 (const CvCity* const pCity, YieldTypes eYield);
+	bool HasTradeRouteToPlayer (const CvCity* pOriginCity, PlayerTypes eDestPlayer);
+	// Mogadishu: does this city originate at least one international trade route (city-state destinations count)?
+	bool HasInternationalTradeRouteFromCity (const CvCity* pOriginCity);
 
 	int GetAllTradeValueTimes100 (YieldTypes eYield);
 	int GetAllTradeValueFromPlayerTimes100 (YieldTypes eYield, PlayerTypes ePlayer);
@@ -203,6 +228,12 @@ public:
 
 	TradeConnection* GetTradeConnection(CvCity* pOriginCity, CvCity* pDestCity);
 	int GetNumberOfCityStateTradeRoutes();
+	// PERF: city-state route count, rebuilt at most once per game turn and reset by every
+	// connection-table change that can affect it.
+	const SPlayerTradeStats& UpdateTradeStats();
+	void ResetTradeStats();
+	int GetNumberOfSeaTradeRoutes();
+	int GetNumberOfInternationalLandTradeRoutes();
 
 	bool IsPreviousTradeRoute(CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, TradeConnectionType eConnectionType);
 
@@ -251,6 +282,7 @@ public:
 	TradeConnectionWasPlunderedList m_aTradeConnectionWasPlundered;
 
 	CvPlayer* m_pPlayer;
+	SPlayerTradeStats m_TradeStats;
 };
 
 FDataStream& operator>>(FDataStream&, CvPlayerTrade&);

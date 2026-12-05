@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "cvStopWatch.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
 #include "CvCitySpecializationAI.h"
@@ -250,6 +251,7 @@ CvAIGrandStrategyXMLEntries* CvGrandStrategyAI::GetAIGrandStrategies()
 /// Runs every turn to determine what the player's Active Grand Strategy is and to change Priority Levels as necessary
 void CvGrandStrategyAI::DoTurn()
 {
+	AI_PERF_FORMAT("AI-perf.csv", ("GrandStrategyAI DoTurn, Turn %03d, %s", GC.getGame().getElapsedGameTurns(), m_pPlayer->getCivilizationShortDescription()) );
 	DoGuessOtherPlayersActiveGrandStrategy();
 
 	int iGrandStrategiesLoop;
@@ -1290,15 +1292,8 @@ void CvGrandStrategyAI::LogGuessOtherPlayerGrandStrategy(const FStaticVector< in
 			CvAIGrandStrategyXMLEntry* pEntry = GC.getAIGrandStrategyInfo(eGrandStrategy);
 			const char* szGrandStrategyType = (pEntry != NULL)? pEntry->GetType() : "Unknown Strategy";
 
-			// GrandStrategy Info
-			if(GetActiveGrandStrategy() == eGrandStrategy)
-			{
-				strTemp.Format("*** %s, %d", szGrandStrategyType, iPriority);
-			}
-			else
-			{
-				strTemp.Format("%s, %d", szGrandStrategyType, iPriority);
-			}
+			// This is the guess for another player: our own active strategy has nothing to highlight here.
+			strTemp.Format("%s, %d", szGrandStrategyType, iPriority);
 			otherPlayerName = GET_PLAYER(ePlayer).getCivilizationShortDescription();
 			strOutBuf = strBaseString + otherPlayerName + ", " + strTemp;
 

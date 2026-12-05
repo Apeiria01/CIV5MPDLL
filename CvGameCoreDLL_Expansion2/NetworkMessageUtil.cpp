@@ -124,7 +124,7 @@ void InvokeRecorder::clear() {
 
 
 void InvokeRecorder::pushInvoke(std::string& invoke) {
-	auto& targetEntry = valueMap.find(invoke);
+	auto targetEntry = valueMap.find(invoke);
 	if (targetEntry != valueMap.end()) {
 		//throw NetworkMessageCollisionExceptopn(invoke);
 		targetEntry->second->second++;
@@ -141,7 +141,7 @@ void InvokeRecorder::pushInvoke(std::string& invoke) {
 }
 
 bool InvokeRecorder::getInvokeExist(std::string& invoke) {
-	auto& iter = valueMap.find(invoke);
+	auto iter = valueMap.find(invoke);
 	bool rtn = false;
 	if (iter != valueMap.end()) {
 		rtn = true;

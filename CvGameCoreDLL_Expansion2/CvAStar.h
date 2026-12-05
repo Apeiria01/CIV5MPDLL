@@ -18,6 +18,7 @@
 #pragma		once
 
 #include	"CvAStarNode.h"
+#include	<vector>
 
 class CvAStar;
 
@@ -127,6 +128,13 @@ public:
 	inline int GetInfo()
 	{
 		return m_iInfo;
+	}
+
+	// Generation tag of the search currently running (or of the last one). Each node's cost cache is
+	// stamped with it, so a node's cache data is computed at most once per GeneratePath call.
+	inline unsigned int GetCurrentGenerationID() const
+	{
+		return m_iCurrentGenerationID;
 	}
 
 	inline void ForceReset()
@@ -285,9 +293,17 @@ protected:
 	CvAStarNode*	GetBest();
 
 	void CreateChildren(CvAStarNode* node);
+	void PrecalcNeighbors();
 	void LinkChild(CvAStarNode* node, CvAStarNode* check);
+	// x64: appends check to node's children in m_childNodes, keeping them contiguous
+	void AddChild(CvAStarNode* node, CvAStarNode* check);
 	void UpdateOpenNode(CvAStarNode* node);
 	void UpdateParents(CvAStarNode* node);
+
+	// Open-heap helpers
+	bool OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const;
+	void OpenHeapSiftUp(int iIndex);
+	void OpenHeapSiftDown(int iIndex);
 
 	void Push(CvAStarNode* node);
 	CvAStarNode* Pop();
@@ -323,19 +339,35 @@ protected:
 	int m_iYdest;
 	int m_iInfo;
 
+	// Search generation counter for the per-node cost cache; bumped by every GeneratePath call.
+	// Runtime only, never serialized.
+	unsigned int m_iCurrentGenerationID;
+
+	// x64: children of all nodes in the current search, each node's children stored contiguously (one buffer per
+	// pathfinder instead of one heap block per node); see CvAStarNode::m_iFirstChild and CvAStar::LinkChild.
+	std::vector<CvAStarNode*> m_childNodes;
+
 	bool m_bWrapX;
 	bool m_bWrapY;
 	bool m_bForceReset;
 	bool m_bIsMPCacheSafe;
 	bool m_bDataChangeInvalidatesCache;
 
-	CvAStarNode* m_pOpen;            // The open list
-	CvAStarNode* m_pOpenTail;        // The open list tail pointer (to speed up inserts)
 	CvAStarNode* m_pClosed;          // The closed list
 	CvAStarNode* m_pBest;            // The best node
 	CvAStarNode* m_pStackHead;		// The Push/Pop stack head
 
+	// Open list: an indexed binary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
+	// Replaces the old sorted doubly-linked list; insert/pop/update are O(log n) instead of O(n).
+	// Ties on total cost pop in insertion order (FIFO), so results are MP-deterministic across machines.
+	std::vector<CvAStarNode*> m_vOpenHeap;
+	unsigned int m_uiOpenSerialGenerator;
+
 	CvAStarNode** m_ppaaNodes;
+
+	// Per-node 6-neighbour table, indexed by (x * m_iRows + y) * 6. Entries point into m_ppaaNodes,
+	// or are NULL when the neighbour coordinate is off-map. Rebuilt by Initialize()/PrecalcNeighbors().
+	CvAStarNode** m_papNeighbors;
 
 	// Scratch buffers
 	void* m_pScratchPtr1;						// Will be cleared to NULL before each GeneratePath call
@@ -457,7 +489,7 @@ int AttackCityPathDest(int iToX, int iToY, const void* pointer, CvAStar* finder)
 int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);
 int FindValidDestinationDest(int iToX, int iToY, const void* pointer, CvAStar* finder);
 int FindValidDestinationPathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);
-int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths=false, bool bIgnoreUnits=false, bool bIgnoreStacking=false);
+int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths=false, bool bIgnoreUnits=false, bool bIgnoreStacking=false, int iTargetTurns=MAX_INT);
 bool CanReachInXTurns(UnitHandle pUnit, CvPlot* pTarget, int iTurns, bool bIgnoreUnits=false, int* piTurns = NULL);
 int TradeRouteHeuristic(int iFromX, int iFromY, int iToX, int iToY);
 int TradeRouteLandPathCost(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);

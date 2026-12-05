@@ -12,6 +12,7 @@
 #include "CvGameCoreUtils.h"
 #include "CvInfosSerializationHelper.h"
 #include "CvMinorCivAI.h"
+#include "CvDiplomacyAI.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
 #include "CvTechAI.h"
@@ -98,6 +99,16 @@ CvString LeagueHelpers::GetTextForChoice(ResolutionDecisionTypes eDecision, int 
 			{
 				Localization::String sTemp = Localization::Lookup("TXT_KEY_RESOLUTION_CHOICE_IDEOLOGY");
 				sTemp << pInfo->GetDescriptionKey();
+				s = sTemp.toUTF8();
+			}
+			break;
+		}
+	case RESOLUTION_DECISION_CITY_CSD:
+		{
+			if (iChoice >= MAX_MAJOR_CIVS && iChoice < MAX_CIV_PLAYERS)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_RESOLUTION_CHOICE_PLAYER");
+				sTemp << GET_PLAYER((PlayerTypes)iChoice).getCivilizationShortDescriptionKey();
 				s = sTemp.toUTF8();
 			}
 			break;
@@ -205,6 +216,28 @@ CvResolutionEffects::CvResolutionEffects(void)
 	iGlobalAttackModifier = 0;
 	iGlobalWarCasualtiesChanges = 0;
 	bEmbargoIdeology = false;
+	bInternationalLawProtection = false;
+	iWorldBankInterestBasisPoints = 0;
+	iWorldBankRouteInterestBasisPoints = 0;
+	iWorldBankIntervalTurns = 0;
+	iWHOFoodConsumptionModifier = 0;
+	iWHOSanitationFoodKeptPercent = 0;
+	iIMOOceanRouteGoldModifier = 0;
+	bIMOForbidWeakPlunder = false;
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bPermanentAlly = false;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	bSubmitSuzerain = false;
+	iVassalTaxPercent = 0;
+	bVassalTaxScience = false;
+	bVassalTaxCulture = false;
+	bVassalTaxFaith = false;
+	bVassalTaxGold = false;
+	bVassalForcePeace = false;
+	bVassalNoDenounce = false;
+	bVassalGetUC = false;
 #endif
 }
 
@@ -243,6 +276,33 @@ CvResolutionEffects::CvResolutionEffects(ResolutionTypes eType)
 		iGlobalAttackModifier 				= pInfo->GetGlobalAttackModifier();
 		iGlobalWarCasualtiesChanges 		= pInfo->GetGlobalWarCasualtiesChanges();
 		bEmbargoIdeology					= pInfo->IsEmbargoIdeology();
+		bInternationalLawProtection			= pInfo->IsInternationalLawProtection();
+		iWorldBankInterestBasisPoints		= pInfo->GetWorldBankInterestBasisPoints();
+		iWorldBankRouteInterestBasisPoints	= pInfo->GetWorldBankRouteInterestBasisPoints();
+		iWorldBankIntervalTurns				= pInfo->GetWorldBankIntervalTurns();
+		iWHOFoodConsumptionModifier			= pInfo->GetWHOFoodConsumptionModifier();
+		iWHOSanitationFoodKeptPercent		= pInfo->GetWHOSanitationFoodKeptPercent();
+		iIMOOceanRouteGoldModifier			= pInfo->GetIMOOceanRouteGoldModifier();
+		bIMOForbidWeakPlunder				= pInfo->IsIMOForbidWeakPlunder();
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bPermanentAlly = false;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+		// A resolution establishes vassalage if it levies any vassal tax or grants UC access.
+		// Checking the tax flags too (not just VassalTaxPercent) avoids silently ignoring a
+		// resolution that only sets a tax type.
+		bSubmitSuzerain = (pInfo->GetVassalTaxPercent() > 0 || pInfo->IsVassalGetUC()
+			|| pInfo->IsVassalTaxScience() || pInfo->IsVassalTaxCulture()
+			|| pInfo->IsVassalTaxFaith() || pInfo->IsVassalTaxGold());
+		iVassalTaxPercent = pInfo->GetVassalTaxPercent();
+		bVassalTaxScience = pInfo->IsVassalTaxScience();
+		bVassalTaxCulture = pInfo->IsVassalTaxCulture();
+		bVassalTaxFaith = pInfo->IsVassalTaxFaith();
+		bVassalTaxGold = pInfo->IsVassalTaxGold();
+		bVassalForcePeace = pInfo->IsVassalForcePeace();
+		bVassalNoDenounce = pInfo->IsVassalNoDenounce();
+		bVassalGetUC = pInfo->IsVassalGetUC();
 #endif
 	}
 }
@@ -316,8 +376,31 @@ bool CvResolutionEffects::HasOngoingEffects() const
 	if (iGlobalWarCasualtiesChanges != 0)
 		return true;	
 	if (bEmbargoIdeology)
-		return true;	
-#endif	
+		return true;
+	if (bInternationalLawProtection)
+		return true;
+	if (iWorldBankInterestBasisPoints != 0)
+		return true;
+	if (iWorldBankRouteInterestBasisPoints != 0)
+		return true;
+	if (iWHOFoodConsumptionModifier != 0)
+		return true;
+	if (iWHOSanitationFoodKeptPercent != 0)
+		return true;
+	if (iIMOOceanRouteGoldModifier != 0)
+		return true;
+	if (bIMOForbidWeakPlunder)
+		return true;
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (bPermanentAlly)
+		return true;
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (bSubmitSuzerain)
+		return true;
+#endif
 
 	return false;
 }
@@ -353,7 +436,30 @@ void CvResolutionEffects::AddOngoingEffects(const CvResolutionEffects* pOtherEff
 	iGlobalAttackModifier					+= pOtherEffects->iGlobalAttackModifier;
 	iGlobalWarCasualtiesChanges				+= pOtherEffects->iGlobalWarCasualtiesChanges;
 	bEmbargoIdeology						|= pOtherEffects->bEmbargoIdeology; // target ideology	
+	bInternationalLawProtection				|= pOtherEffects->bInternationalLawProtection; // target city-state
+	iWorldBankInterestBasisPoints			+= pOtherEffects->iWorldBankInterestBasisPoints;
+	iWorldBankRouteInterestBasisPoints		+= pOtherEffects->iWorldBankRouteInterestBasisPoints;
+	iWorldBankIntervalTurns					+= pOtherEffects->iWorldBankIntervalTurns;
+	iWHOFoodConsumptionModifier				+= pOtherEffects->iWHOFoodConsumptionModifier;
+	iWHOSanitationFoodKeptPercent			+= pOtherEffects->iWHOSanitationFoodKeptPercent;
+	iIMOOceanRouteGoldModifier				+= pOtherEffects->iIMOOceanRouteGoldModifier;
+	bIMOForbidWeakPlunder					|= pOtherEffects->bIMOForbidWeakPlunder;
+#if defined(MOD_GLOBAL_SUZERAIN)
+	bSubmitSuzerain						|= pOtherEffects->bSubmitSuzerain;
+	iVassalTaxPercent						+= pOtherEffects->iVassalTaxPercent;
+	bVassalTaxScience						|= pOtherEffects->bVassalTaxScience;
+	bVassalTaxCulture						|= pOtherEffects->bVassalTaxCulture;
+	bVassalTaxFaith							|= pOtherEffects->bVassalTaxFaith;
+	bVassalTaxGold							|= pOtherEffects->bVassalTaxGold;
+	bVassalForcePeace						|= pOtherEffects->bVassalForcePeace;
+	bVassalNoDenounce						|= pOtherEffects->bVassalNoDenounce;
+	bVassalGetUC							|= pOtherEffects->bVassalGetUC;
+#endif
 #endif		
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bPermanentAlly							|= pOtherEffects->bPermanentAlly; // target city-state
+#endif
 }
 
 // Serialization Read
@@ -461,7 +567,33 @@ FDataStream& operator>>(FDataStream& loadFrom, CvResolutionEffects& writeTo)
 	loadFrom >> writeTo.iGlobalAttackModifier;
 	loadFrom >> writeTo.iGlobalWarCasualtiesChanges;
 	loadFrom >> writeTo.bEmbargoIdeology;
-#endif	
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.bInternationalLawProtection, false);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWorldBankInterestBasisPoints, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWorldBankRouteInterestBasisPoints, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWorldBankIntervalTurns, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWHOFoodConsumptionModifier, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWHOSanitationFoodKeptPercent, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iIMOOceanRouteGoldModifier, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.bIMOForbidWeakPlunder, false);
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (uiVersion >= 10)
+		loadFrom >> writeTo.bPermanentAlly;
+	else
+		writeTo.bPermanentAlly = false;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bSubmitSuzerain, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.iVassalTaxPercent, 0);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalTaxScience, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalTaxCulture, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalTaxFaith, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalTaxGold, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalForcePeace, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalNoDenounce, false);
+	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalGetUC, false);
+#endif
+
 
 	return loadFrom;
 }
@@ -469,7 +601,7 @@ FDataStream& operator>>(FDataStream& loadFrom, CvResolutionEffects& writeTo)
 // Serialization Write
 FDataStream& operator<<(FDataStream& saveTo, const CvResolutionEffects& readFrom)
 {
-	uint uiVersion = 9;
+	uint uiVersion = 10;
 
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
@@ -503,7 +635,29 @@ FDataStream& operator<<(FDataStream& saveTo, const CvResolutionEffects& readFrom
 	saveTo << readFrom.iGlobalAttackModifier;
 	saveTo << readFrom.iGlobalWarCasualtiesChanges;
 	saveTo << readFrom.bEmbargoIdeology;
-#endif	
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bInternationalLawProtection);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWorldBankInterestBasisPoints);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWorldBankRouteInterestBasisPoints);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWorldBankIntervalTurns);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWHOFoodConsumptionModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWHOSanitationFoodKeptPercent);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iIMOOceanRouteGoldModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bIMOForbidWeakPlunder);
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	saveTo << readFrom.bPermanentAlly;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bSubmitSuzerain);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iVassalTaxPercent);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalTaxScience);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalTaxCulture);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalTaxFaith);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalTaxGold);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalForcePeace);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalNoDenounce);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.bVassalGetUC);
+#endif
 
 	return saveTo;
 }
@@ -959,7 +1113,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvVoterDecision& readFrom)
 
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
-	saveTo << readFrom.m_vVotes.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vVotes.size());
 	for (CvResolutionDecision::PlayerVoteList::const_iterator it = readFrom.m_vVotes.begin(); it != readFrom.m_vVotes.end(); it++)
 	{
 		saveTo << *it;
@@ -1312,6 +1466,11 @@ void CvActiveResolution::DoEffects(PlayerTypes ePlayer)
 	{
 		eTargetIdeology = (PolicyBranchTypes) GetProposerDecision()->GetDecision();
 	}
+	PlayerTypes eTargetCityState = NO_PLAYER;
+	if (eProposerDecision == RESOLUTION_DECISION_CITY_CSD)
+	{
+		eTargetCityState = (PlayerTypes) GetProposerDecision()->GetDecision();
+	}
 
 	// == Voter Choices ==
 	ResolutionDecisionTypes eVoterDecision = GetVoterDecision()->GetType();
@@ -1507,6 +1666,132 @@ void CvActiveResolution::DoEffects(PlayerTypes ePlayer)
 	}
 #endif
 	
+	// Civilization-unique proposal: lock target CS as permanent ally
+	// Only the proposer gets the effect, not every league member
+	// Guard: only the permanent-ally proposal runs this, not other CITY_CSD resolutions (e.g. international law protection)
+	if (eTargetCityState != NO_PLAYER && ePlayer == GetProposerDecision()->GetProposer()
+		&& !GetEffects()->bInternationalLawProtection)
+	{
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eTargetCityState).GetMinorCivAI();
+		if (pMinorAI)
+		{
+			// Only the first player to lock the CS becomes the permanent ally (same uniqueness rule as the Great Person gift path)
+			bool bAlreadyPermanentAlly = false;
+			for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			{
+				if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(eTargetCityState))
+				{
+					bAlreadyPermanentAlly = true;
+					break;
+				}
+			}
+			if (!bAlreadyPermanentAlly)
+			{
+				// Set influence via the permanent-ally target (above highest holder, ally threshold buffer, hard floor)
+				int iTarget = pMinorAI->GetPermanentAllyTargetInfluence(ePlayer);
+				pMinorAI->SetFriendshipWithMajor(ePlayer, iTarget);
+				// Mark as permanent ally to prevent decay and coups
+				GetEffects()->bPermanentAlly = true;
+				pPlayer->SetPermanentAlly(eTargetCityState, true);
+				pPlayer->ChangePrestigeExemptAllyCount(1);
+
+				// Clear all quests and notify players
+				pMinorAI->ResetQuestList();
+
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_PERMANENT_ALLY_ESTABLISHED");
+				sTemp << pPlayer->getCivilizationShortDescriptionKey();
+				sTemp << GET_PLAYER(eTargetCityState).getCivilizationShortDescriptionKey();
+				CvString sMsg = sTemp.toUTF8();
+				Localization::String sSummaryTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_PERMANENT_ALLY_ESTABLISHED");
+				sSummaryTemp << pPlayer->getCivilizationShortDescriptionKey();
+				sSummaryTemp << GET_PLAYER(eTargetCityState).getCivilizationShortDescriptionKey();
+				CvString sSum = sSummaryTemp.toUTF8();
+				for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+				{
+					PlayerTypes e = (PlayerTypes)i;
+					if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).isHuman())
+						pMinorAI->AddNotification(sMsg, sSum, e, -1, -1);
+				}
+			}
+		}
+	}
+
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (GetEffects()->bSubmitSuzerain)
+	{
+		PlayerTypes eOverlord = GetProposerDecision()->GetProposer();
+		PlayerTypes eVassal = (PlayerTypes)GetProposerDecision()->GetDecision();
+		// Guard against invalid decision targets (e.g. a dead or missing player)
+		if (eOverlord != NO_PLAYER && eVassal != NO_PLAYER)
+		{
+			CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			// If the target is already someone's vassal, skip (first resolution wins)
+			if (kVassal.GetOverlord() == NO_PLAYER)
+			{
+				// Establish vassal relationship
+				kOverlord.AddVassal(eVassal);
+				kVassal.SetOverlord(eOverlord);
+				// Vassalization changes the overlord's effective control over original capitals -
+				// re-check domination victory immediately rather than waiting for the next city capture
+				GC.getGame().DoTestConquestVictory();
+				// Force peace between overlord and vassal
+				if (GetEffects()->bVassalForcePeace)
+				{
+					TeamTypes eTeamA = kOverlord.getTeam();
+					TeamTypes eTeamB = kVassal.getTeam();
+					GET_TEAM(eTeamA).setForcePeace(eTeamB, true);
+					GET_TEAM(eTeamB).setForcePeace(eTeamA, true);
+				}
+				// Clear denouncements between overlord and vassal
+				if (GetEffects()->bVassalNoDenounce)
+				{
+					kOverlord.GetDiplomacyAI()->SetDenouncedPlayer(eVassal, false);
+					kVassal.GetDiplomacyAI()->SetDenouncedPlayer(eOverlord, false);
+				}
+				// Grant overlord access to vassal unique components
+				if (GetEffects()->bVassalGetUC)
+				{
+					kOverlord.RefreshUCFromVassals();
+				}
+				// Notify overlord and vassal of the new relationship
+				if (kOverlord.isHuman())
+				{
+					CvNotifications* pNotifications = kOverlord.GetNotifications();
+					if (pNotifications)
+					{
+						Localization::String sMsgTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_OVERLORD");
+						sMsgTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sMsgTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sMsg = sMsgTemp.toUTF8();
+						Localization::String sSumTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_OVERLORD");
+						sSumTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sSumTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sSum = sSumTemp.toUTF8();
+						pNotifications->Add(NOTIFICATION_GENERIC, sMsg, sSum, -1, -1, eVassal);
+					}
+				}
+				if (kVassal.isHuman())
+				{
+					CvNotifications* pNotifications = kVassal.GetNotifications();
+					if (pNotifications)
+					{
+						Localization::String sMsgTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_VASSAL");
+						sMsgTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sMsgTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sMsg = sMsgTemp.toUTF8();
+						Localization::String sSumTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_VASSAL");
+						sSumTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sSumTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sSum = sSumTemp.toUTF8();
+						pNotifications->Add(NOTIFICATION_GENERIC, sMsg, sSum, -1, -1, eOverlord);
+					}
+				}
+			}
+		}
+	}
+#endif
 	m_iTurnEnacted = GC.getGame().getGameTurn();
 }
 
@@ -1686,6 +1971,73 @@ void CvActiveResolution::RemoveEffects(PlayerTypes ePlayer)
 #if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
 #endif
 	
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (GetEffects()->bSubmitSuzerain)
+	{
+		PlayerTypes eOverlord = GetProposerDecision()->GetProposer();
+		PlayerTypes eVassal = (PlayerTypes)GetProposerDecision()->GetDecision();
+		// Guard against invalid decision targets (e.g. a dead or missing player)
+		if (eOverlord != NO_PLAYER && eVassal != NO_PLAYER)
+		{
+			CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			// Only remove if this resolution actually established the relationship
+			if (kVassal.GetOverlord() == eOverlord)
+			{
+				// Remove vassal relationship
+				kOverlord.RemoveVassal(eVassal);
+				kVassal.SetOverlord(NO_PLAYER);
+				// Remove force peace
+				if (GetEffects()->bVassalForcePeace)
+				{
+					TeamTypes eTeamA = kOverlord.getTeam();
+					TeamTypes eTeamB = kVassal.getTeam();
+					GET_TEAM(eTeamA).setForcePeace(eTeamB, false);
+					GET_TEAM(eTeamB).setForcePeace(eTeamA, false);
+				}
+				// Remove UC access acquired from vassals
+				if (GetEffects()->bVassalGetUC)
+				{
+					kOverlord.RefreshUCFromVassals();
+				}
+				// Notify overlord and vassal that the relationship has ended
+				if (kOverlord.isHuman())
+				{
+					CvNotifications* pNotifications = kOverlord.GetNotifications();
+					if (pNotifications)
+					{
+						Localization::String sMsgTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_RELEASED_OVERLORD");
+						sMsgTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sMsgTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sMsg = sMsgTemp.toUTF8();
+						Localization::String sSumTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_OVERLORD");
+						sSumTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sSumTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sSum = sSumTemp.toUTF8();
+						pNotifications->Add(NOTIFICATION_GENERIC, sMsg, sSum, -1, -1, eVassal);
+					}
+				}
+				if (kVassal.isHuman())
+				{
+					CvNotifications* pNotifications = kVassal.GetNotifications();
+					if (pNotifications)
+					{
+						Localization::String sMsgTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_RELEASED_VASSAL");
+						sMsgTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sMsgTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sMsg = sMsgTemp.toUTF8();
+						Localization::String sSumTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_VASSAL");
+						sSumTemp << kOverlord.getCivilizationShortDescriptionKey();
+						sSumTemp << kVassal.getCivilizationShortDescriptionKey();
+						CvString sSum = sSumTemp.toUTF8();
+						pNotifications->Add(NOTIFICATION_GENERIC, sMsg, sSum, -1, -1, eOverlord);
+					}
+				}
+			}
+		}
+	}
+#endif
 	m_iTurnEnacted = -1;
 }
 
@@ -1886,6 +2238,7 @@ CvLeague::CvLeague(void)
 	m_vActiveResolutions.clear();
 	m_vMembers.clear();
 	m_eHost = NO_PLAYER;
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	m_vProjects.clear();
 	m_iConsecutiveHostedSessions = 0;
 	m_eAssignedName = NO_LEAGUE_NAME;
@@ -1908,6 +2261,7 @@ CvLeague::CvLeague(LeagueTypes eID)
 	m_vActiveResolutions.clear();
 	m_vMembers.clear();
 	m_eHost = NO_PLAYER;
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	m_vProjects.clear();
 	m_iConsecutiveHostedSessions = 0;
 	m_eAssignedName = NO_LEAGUE_NAME;
@@ -1959,6 +2313,7 @@ void CvLeague::Init(LeagueSpecialSessionTypes eGoverningSpecialSession)
 	CvAssertMsg(m_eID != NO_LEAGUE, "Initializing a CvLeague without a proper ID. Please send Anton your save file and verison.");
 	CvAssert(eGoverningSpecialSession != NO_LEAGUE_SPECIAL_SESSION);
 	m_eLastSpecialSession = eGoverningSpecialSession; // Fake the last special session so we have data to inform the World Congress's status
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	AssignProposalPrivileges();
 	ResetTurnsUntilSession();
 }
@@ -2092,6 +2447,30 @@ int CvLeague::GetSessionTurnInterval()
 	// Modified by game speed
 	iInterval = (iInterval * GC.getGame().getGameSpeedInfo().getLeaguePercent()) / 100;
 
+
+	// Trait: WorldCongressTurnModifier = reduction percent (e.g. 30 = interval reduced by 30%)
+	// Sum the reductions across all living players, floor the interval at 1
+	int iTotalModifier = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes e = (PlayerTypes)i;
+		if (GET_PLAYER(e).isAlive())
+		{
+			int iTraitMod = GET_PLAYER(e).GetPlayerTraits()->GetWorldCongressTurnModifier();
+			if (iTraitMod > 0 && iTraitMod < 100)
+			{
+				iTotalModifier += iTraitMod;
+			}
+		}
+	}
+	if (iTotalModifier > 0)
+	{
+		iInterval = (iInterval * (100 - iTotalModifier)) / 100;
+		if (iInterval < 1)
+		{
+			iInterval = 1;
+		}
+	}
 	if (DEBUG_LEAGUES)
 	{
 		return 2;
@@ -2515,13 +2894,20 @@ bool CvLeague::CanProposeEnact(ResolutionTypes eResolution, PlayerTypes ePropose
 		// Must be a proposal that can be made by players
 		if (pInfo->IsNoProposalByPlayer())
 		{
-			if (sTooltipSink != NULL)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			// Check civilization-specific resolution access
+			if (pInfo->GetCivilizationType() == NO_CIVILIZATION ||
+				pInfo->GetCivilizationType() != GET_PLAYER(eProposer).getCivilizationType())
+#endif
 			{
-				(*sTooltipSink) += "[NEWLINE][NEWLINE][COLOR_WARNING_TEXT]";
-				(*sTooltipSink) += Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_INVALID_RESOLUTION_NO_PLAYER_PROPOSAL").toUTF8();
-				(*sTooltipSink) += "[ENDCOLOR]";
+				if (sTooltipSink != NULL)
+				{
+					(*sTooltipSink) += "[NEWLINE][NEWLINE][COLOR_WARNING_TEXT]";
+					(*sTooltipSink) += Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_INVALID_RESOLUTION_NO_PLAYER_PROPOSAL").toUTF8();
+					(*sTooltipSink) += "[ENDCOLOR]";
+				}
+				bValid = false;
 			}
-			bValid = false;
 		}
 
 		// Must be a member
@@ -2647,6 +3033,91 @@ bool CvLeague::CanProposeEnact(ResolutionTypes eResolution, PlayerTypes ePropose
 	}
 #endif
 	
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Check vassal suzerain resolution conditions
+	if (pInfo->GetVassalTaxPercent() > 0 || pInfo->IsVassalGetUC()
+		|| pInfo->IsVassalTaxScience() || pInfo->IsVassalTaxCulture()
+		|| pInfo->IsVassalTaxFaith() || pInfo->IsVassalTaxGold())
+	{
+		PlayerTypes eTarget = (PlayerTypes)iChoice;
+		if (eTarget != NO_PLAYER && eTarget != eProposer && eProposer != NO_PLAYER)
+		{
+			CvPlayer& kProposer = GET_PLAYER(eProposer);
+			CvPlayer& kTarget = GET_PLAYER(eTarget);
+			// 2x condition: population, cities, and military might must all exceed target.
+			// Optionally count the proposer's allied city-states and existing vassals toward the
+			// comparison, each controlled by its own on/off switch and percentage.
+			long long iProposerCities = kProposer.getNumCities();
+			long long iProposerPopulation = kProposer.getTotalPopulation();
+			long long iProposerMilitaryMight = kProposer.GetMilitaryMight();
+
+			// Allied city-states: accumulate raw stats first, then apply the percentage once so that
+			// per-city-state integer rounding does not silently zero out small contributions.
+			long long iAllyCities = 0;
+			long long iAllyPopulation = 0;
+			if (pInfo->IsVassalCountPermanentAllyCities() || pInfo->IsVassalCountPermanentAllyPopulation())
+			{
+				for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+				{
+					PlayerTypes eMinor = (PlayerTypes)iMinor;
+					CvPlayer& kMinor = GET_PLAYER(eMinor);
+					if (kMinor.isAlive() && kMinor.isMinorCiv() && kProposer.IsPermanentAlly(eMinor))
+					{
+						iAllyCities += kMinor.getNumCities();
+						iAllyPopulation += kMinor.getTotalPopulation();
+					}
+				}
+				if (pInfo->IsVassalCountPermanentAllyCities())
+					iProposerCities += iAllyCities * pInfo->GetVassalPermanentAllyCitiesPercent() / 100;
+				if (pInfo->IsVassalCountPermanentAllyPopulation())
+					iProposerPopulation += iAllyPopulation * pInfo->GetVassalPermanentAllyPopulationPercent() / 100;
+			}
+
+			// Existing vassals: same accumulate-then-apply-percentage pattern as the allied city-states above.
+			long long iVassalCities = 0;
+			long long iVassalPopulation = 0;
+			long long iVassalMilitaryMight = 0;
+			if (pInfo->IsVassalCountVassalCities() || pInfo->IsVassalCountVassalPopulation() || pInfo->IsVassalCountVassalMilitaryMight())
+			{
+				const std::vector<int>& vassals = kProposer.GetVassals();
+				for (size_t i = 0; i < vassals.size(); i++)
+				{
+					CvPlayer& kVassal = GET_PLAYER((PlayerTypes)vassals[i]);
+					if (kVassal.isAlive())
+					{
+						iVassalCities += kVassal.getNumCities();
+						iVassalPopulation += kVassal.getTotalPopulation();
+						iVassalMilitaryMight += kVassal.GetMilitaryMight();
+					}
+				}
+				if (pInfo->IsVassalCountVassalCities())
+					iProposerCities += iVassalCities * pInfo->GetVassalVassalCitiesPercent() / 100;
+				if (pInfo->IsVassalCountVassalPopulation())
+					iProposerPopulation += iVassalPopulation * pInfo->GetVassalVassalPopulationPercent() / 100;
+				if (pInfo->IsVassalCountVassalMilitaryMight())
+					iProposerMilitaryMight += iVassalMilitaryMight * pInfo->GetVassalVassalMilitaryMightPercent() / 100;
+			}
+
+			if (iProposerPopulation < (long long)kTarget.getTotalPopulation() * 2)
+				bValid = false;
+			if (iProposerCities < (long long)kTarget.getNumCities() * 2)
+				bValid = false;
+			if (iProposerMilitaryMight < (long long)kTarget.GetMilitaryMight() * 2)
+				bValid = false;
+			// Target must not already have an overlord
+			if (kTarget.GetOverlord() != NO_PLAYER)
+				bValid = false;
+			// Proposer must not already be a vassal
+			if (kProposer.GetOverlord() != NO_PLAYER)
+				bValid = false;
+		}
+		else
+		{
+			bValid = false;
+		}
+	}
+#endif
 	return bValid;
 }
 
@@ -2847,6 +3318,16 @@ bool CvLeague::IsResolutionEffectsValid(ResolutionTypes eResolution, int iPropos
 			return false;
 		}
 	}
+	if (pInfo->IsInternationalLawProtection())
+	{
+		// Target must be a living city-state
+		PlayerTypes eTargetCS = (PlayerTypes) iProposerChoice;
+		if (eTargetCS < 0 || eTargetCS >= MAX_CIV_PLAYERS
+			|| !GET_PLAYER(eTargetCS).isAlive() || !GET_PLAYER(eTargetCS).isMinorCiv())
+		{
+			return false;
+		}
+	}
 #endif
 
 	return true;
@@ -3030,7 +3511,52 @@ std::vector<int> CvLeague::GetChoicesForDecision(ResolutionDecisionTypes eDecisi
 		{
 			if (m_vMembers[i].ePlayer != eDecider && !GET_PLAYER(m_vMembers[i].ePlayer).isMinorCiv())
 			{
-				vChoices.push_back(m_vMembers[i].ePlayer);
+#if defined(MOD_GLOBAL_SUZERAIN)
+				PlayerTypes eMember = m_vMembers[i].ePlayer;
+				bool bSkip = false;
+				// Skip players already vassalized or already targeted by a vassalization resolution
+				if (GET_PLAYER(eMember).GetOverlord() != NO_PLAYER)
+				{
+					bSkip = true;
+				}
+				if (!bSkip)
+				{
+					for (uint j = 0; j < m_vEnactProposals.size(); j++)
+					{
+						if (m_vEnactProposals[j].GetEffects()->bSubmitSuzerain &&
+							m_vEnactProposals[j].GetProposerDecision()->GetDecision() == (int)eMember)
+						{
+							bSkip = true;
+							break;
+						}
+					}
+				}
+				if (!bSkip)
+				{
+					CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+					if (pLeagues)
+					{
+						CvLeague* pLeague = pLeagues->GetActiveLeague();
+						if (pLeague)
+						{
+							ActiveResolutionList vRes = pLeague->GetActiveResolutions();
+							for (size_t j = 0; j < vRes.size(); j++)
+							{
+								if (vRes[j].GetEffects()->bSubmitSuzerain &&
+									vRes[j].GetProposerDecision()->GetDecision() == (int)eMember)
+								{
+									bSkip = true;
+									break;
+								}
+							}
+						}
+					}
+				}
+				if (!bSkip)
+#endif
+				{
+					vChoices.push_back(m_vMembers[i].ePlayer);
+				}
 			}
 		}
 		break;
@@ -3057,6 +3583,52 @@ std::vector<int> CvLeague::GetChoicesForDecision(ResolutionDecisionTypes eDecisi
 				if (pInfo->IsPurchaseByLevel())
 				{
 					vChoices.push_back(pInfo->GetID());
+				}
+			}
+		}
+		break;
+	case RESOLUTION_DECISION_CITY_CSD:
+		for (int i = MAX_MAJOR_CIVS; i < MAX_CIV_PLAYERS; i++)
+		{
+			PlayerTypes e = (PlayerTypes)i;
+			if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).isMinorCiv())
+			{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				// Skip CSes already under permanent ally resolution or already permanent allies of the proposer.
+				// eDecider can be NO_PLAYER when choices are queried generically, so guard against it.
+				bool bSkip = false;
+				if (eDecider != NO_PLAYER && GET_PLAYER(eDecider).IsPermanentAlly(e))
+				{
+					bSkip = true;
+				}
+				// International law protection: only city-states the proposer has met
+				if (eDecider != NO_PLAYER && !GET_TEAM(GET_PLAYER(eDecider).getTeam()).isHasMet(GET_PLAYER(e).getTeam()))
+				{
+					bSkip = true;
+				}
+				CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+				if (pLeagues)
+				{
+					CvLeague* pLeague = pLeagues->GetActiveLeague();
+					if (pLeague)
+					{
+						ActiveResolutionList vRes = pLeague->GetActiveResolutions();
+						for (size_t j = 0; j < vRes.size(); j++)
+						{
+							// Skip CSes already locked as permanent ally or already under international law protection
+							if ((vRes[j].GetEffects()->bPermanentAlly || vRes[j].GetEffects()->bInternationalLawProtection) &&
+								vRes[j].GetProposerDecision()->GetDecision() == i)
+							{
+								bSkip = true;
+								break;
+							}
+						}
+					}
+				}
+				if (!bSkip)
+#endif
+				{
+					vChoices.push_back(i);
 				}
 			}
 		}
@@ -3418,19 +3990,49 @@ int CvLeague::CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUp
 			{
 				if (GET_PLAYER(ePlayer).GetEspionage()->IsMyDiplomatVisitingThem(eMajor))
 				{
-					iDiplomatVotes += GET_PLAYER(ePlayer).GetExtraVotesPerDiplomat();
+					// SP: a Master Spy posted as a diplomat is worth 3 votes instead of the usual 1.
+					// Gated on the base value so a diplomat still yields nothing before Globalization.
+					int iVotesFromDiplomat = GET_PLAYER(ePlayer).GetExtraVotesPerDiplomat();
+					if (iVotesFromDiplomat > 0
+						&& GET_PLAYER(ePlayer).GetEspionage()->HasMasterSpyDiplomatVisitingThem(eMajor))
+					{
+						iVotesFromDiplomat = 3;
+					}
+					iDiplomatVotes += iVotesFromDiplomat;
 				}
 			}
 		}
 		iVotes += iDiplomatVotes;
 
+		// Aid-point permanent votes come out of the extra votes: show them under their own source
+		// line instead of crediting them to World Wonders.
+		int iPermanentVotes = 0;
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			if (GET_PLAYER(ePlayer).HasAidPointPermanentVote((PlayerTypes)iMinorLoop))
+				iPermanentVotes++;
+		}
+
 		// Wonders
-		int iWonderVotes = GET_PLAYER(ePlayer).GetExtraLeagueVotes();
+		int iWonderVotes = GET_PLAYER(ePlayer).GetExtraLeagueVotes() - iPermanentVotes;
+		if (iWonderVotes < 0)
+			iWonderVotes = 0;
 		iVotes += iWonderVotes;
+		iVotes += iPermanentVotes;
 
 		// World Religion
 		int iWorldReligionVotes = GetExtraVotesForFollowingReligion(ePlayer);
 		iVotes += iWorldReligionVotes;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Vatican CS UA: Papal Recognition
+		int iPapalRecognitionVotes = GetPapalRecognitionVotes(ePlayer);
+		iVotes += iPapalRecognitionVotes;
+
+		// Kiev CS UA: one extra delegate per civilization this player has a Declaration of Friendship with
+		int iDoFVotes = GET_PLAYER(ePlayer).GetCSUALeagueVotesFromDoF();
+		iVotes += iDoFVotes;
+#endif
 
 		// World Ideology
 		int iWorldIdeologyVotes = GetExtraVotesForFollowingIdeology(ePlayer);
@@ -3478,6 +4080,14 @@ int CvLeague::CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUp
 				sTemp << iWonderVotes;
 				pMember->sVoteSources += sTemp.toUTF8();
 			}
+
+			// Aid-point votes bought at a city-state seat
+			if (iPermanentVotes > 0)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_MEMBER_DETAILS_PERMANENT_VOTE");
+				sTemp << iPermanentVotes;
+				pMember->sVoteSources += sTemp.toUTF8();
+			}
 			
 			if (iWorldReligionVotes > 0)
 			{
@@ -3485,6 +4095,20 @@ int CvLeague::CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUp
 				sTemp << iWorldReligionVotes;
 				pMember->sVoteSources += sTemp.toUTF8();
 			}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			if (iPapalRecognitionVotes > 0)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_MEMBER_DETAILS_PAPAL_RECOGNITION_VOTES");
+				sTemp << iPapalRecognitionVotes;
+				pMember->sVoteSources += sTemp.toUTF8();
+			}
+			if (iDoFVotes > 0)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_MEMBER_DETAILS_KIEV_DOF_VOTES");
+				sTemp << iDoFVotes;
+				pMember->sVoteSources += sTemp.toUTF8();
+			}
+#endif
 			if (iWorldIdeologyVotes > 0)
 			{
 				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_MEMBER_DETAILS_WORLD_IDEOLOGY_VOTES");
@@ -3506,6 +4130,51 @@ bool CvLeague::CanPropose(PlayerTypes ePlayer)
 		}
 	}
 	return false;
+}
+
+bool CvLeague::CanClaimEmergencyProposal(PlayerTypes ePlayer)
+{
+	if (ePlayer < 0 || ePlayer >= MAX_CIV_PLAYERS)
+		return false;
+
+	if (!IsMember(ePlayer) || !CanEverPropose(ePlayer))
+		return false;
+
+	if (m_eEmergencyProposalPlayer != NO_PLAYER)
+		return false;
+
+	if (IsInSession())
+		return false;
+
+	const int iTurns = GetTurnsUntilSession();
+	if (iTurns <= 0 || iTurns > 3)
+		return false;
+
+	// The action is only for members without any proposal right this session.
+	const Member* pMember = GetMember(ePlayer);
+	if (pMember == NULL)
+		return false;
+
+	if (pMember->bMayPropose || pMember->iProposals > 0)
+		return false;
+
+	return true;
+}
+
+bool CvLeague::DoClaimEmergencyProposal(PlayerTypes ePlayer)
+{
+	if (!CanClaimEmergencyProposal(ePlayer))
+		return false;
+
+	Member* pMember = GetMember(ePlayer);
+	if (pMember == NULL)
+		return false;
+
+	pMember->bMayPropose = true;
+	pMember->iProposals = 1;
+	m_eEmergencyProposalPlayer = ePlayer;
+	GC.GetEngineUserInterface()->setDirty(LeagueScreen_DIRTY_BIT, true);
+	return true;
 }
 
 bool CvLeague::CanEverPropose(PlayerTypes ePlayer)
@@ -4000,6 +4669,21 @@ bool CvLeague::IsPlayerEmbargoed(PlayerTypes ePlayer)
 }
 #endif
 
+bool CvLeague::IsCityStateUnderInternationalProtection(PlayerTypes eMinor)
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS) return false;
+	if (!GET_PLAYER(eMinor).isMinorCiv()) return false;
+
+	for (ActiveResolutionList::iterator it = m_vActiveResolutions.begin(); it != m_vActiveResolutions.end(); it++) {
+		if (it->GetEffects()->bInternationalLawProtection
+			&& eMinor == (PlayerTypes) it->GetProposerDecision()->GetDecision()) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool CvLeague::IsLuxuryHappinessBanned(ResourceTypes eResource)
 {
 	for (ActiveResolutionList::iterator it = m_vActiveResolutions.begin(); it != m_vActiveResolutions.end(); it++)
@@ -4116,6 +4800,46 @@ int CvLeague::GetExtraVotesForFollowingReligion(PlayerTypes ePlayer)
 			}
 		}
 	}
+	return iVotes;
+}
+
+// Vatican CS UA: Papal Recognition league delegate votes.
+// Every major civilization with a majority of its cities following the papal ally's religion gains PapalRecognitionVotes delegates (mainstream),
+// and the papal ally additionally gains PapalRecognitionAllyVotes delegates per civilization following its religion (including itself).
+// Example: if A, B, C, D all have a majority of cities following A's religion and A is the ally (Votes=1, AllyVotes=1), A gets 1 + 4 = 5 votes, B/C/D each get 1.
+int CvLeague::GetPapalRecognitionVotes(PlayerTypes ePlayer)
+{
+	int iVotes = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes ePapalAlly = (PlayerTypes)i;
+		if (!GET_PLAYER(ePapalAlly).isAlive() || GET_PLAYER(ePapalAlly).isMinorCiv())
+			continue;
+
+		int iFollowerVotes = GET_PLAYER(ePapalAlly).GetCSUAPapalRecognitionVotes();
+		int iAllyVotesPerFollower = GET_PLAYER(ePapalAlly).GetCSUAPapalRecognitionAllyVotes();
+		if (iFollowerVotes <= 0 && iAllyVotesPerFollower <= 0)
+			continue;
+
+		ReligionTypes eReligion = GET_PLAYER(ePapalAlly).GetReligions()->GetReligionCreatedByPlayer();
+		if (eReligion == NO_RELIGION)
+			continue;
+
+		if (ePlayer == ePapalAlly)
+		{
+			// The papal ally gets its own mainstream votes only if a majority of its own cities follow the religion,
+			// plus AllyVotes per following civilization (cached follower count, includes itself when it follows)
+			int iOwnMainstreamVotes = GET_PLAYER(ePapalAlly).GetReligions()->HasReligionInMostCities(eReligion) ? iFollowerVotes : 0;
+			iVotes += iOwnMainstreamVotes + iAllyVotesPerFollower * GET_PLAYER(ePapalAlly).GetCSUAPapalRecognitionFollowerCount();
+		}
+		else if (GET_PLAYER(ePlayer).GetReligions()->HasReligionInMostCities(eReligion))
+		{
+			// A recognized civilization gains the mainstream votes
+			iVotes += iFollowerVotes;
+		}
+	}
+#endif
 	return iVotes;
 }
 
@@ -4918,6 +5642,12 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 	PolicyBranchTypes eWorldIdeology = NO_POLICY_BRANCH_TYPE;
 	FStaticVector<PlayerTypes, MAX_MAJOR_CIVS, true, c_eCiv5GameplayDLL> veEmbargoedPlayers;
 	FStaticVector<ResourceTypes, 32, true, c_eCiv5GameplayDLL> veBannedResources;
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	FStaticVector<PlayerTypes, MAX_MAJOR_CIVS, true, c_eCiv5GameplayDLL> veProtectedCityStates;
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	FStaticVector<PlayerTypes, MAX_MAJOR_CIVS, true, c_eCiv5GameplayDLL> vePermanentAllyCityStates;
+#endif
 	CvResolutionEffects effects;
 	for (ActiveResolutionList::iterator it = m_vActiveResolutions.begin(); it != m_vActiveResolutions.end(); ++it)
 	{
@@ -4957,6 +5687,20 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 			CvAssert(eWorldIdeology == NO_POLICY_BRANCH_TYPE);
 			eWorldIdeology = eIdeology;
 		}
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+		if (it->GetEffects()->bInternationalLawProtection)
+		{
+			PlayerTypes eProtected = (PlayerTypes) it->GetProposerDecision()->GetDecision();
+			veProtectedCityStates.push_back(eProtected);
+		}
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		if (it->GetEffects()->bPermanentAlly)
+		{
+			PlayerTypes eAlly = (PlayerTypes) it->GetProposerDecision()->GetDecision();
+			vePermanentAllyCityStates.push_back(eAlly);
+		}
+#endif
 	}
 	if (eWorldReligion != NO_RELIGION)
 	{
@@ -5170,6 +5914,75 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 	if (effects.bEmbargoIdeology)
 	{
 		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_EMBARGO_IDEOLOGY");
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.bInternationalLawProtection)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION");
+		CvString sEntries = "";
+		for (uint i = 0; i < veProtectedCityStates.size(); i++)
+		{
+			if (veProtectedCityStates[i] != NO_PLAYER)
+			{
+				if (i != 0)
+				{
+					sEntries += ", ";
+				}
+				Localization::String sTempEntry = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION_ENTRY");
+				sTempEntry << GET_PLAYER(veProtectedCityStates[i]).getCivilizationShortDescriptionKey();
+				sEntries += sTempEntry.toUTF8();
+			}
+		}
+		sTemp << sEntries;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iWorldBankInterestBasisPoints != 0)
+	{
+		CvString sBaseRate;
+		sBaseRate.Format("%g", (double)effects.iWorldBankInterestBasisPoints / 100.0);
+		CvString sRouteRate;
+		sRouteRate.Format("%g", (double)effects.iWorldBankRouteInterestBasisPoints / 100.0);
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WORLD_BANK");
+		sTemp << sBaseRate << sRouteRate << effects.iWorldBankIntervalTurns;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iWHOFoodConsumptionModifier != 0)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WHO");
+		sTemp << -effects.iWHOFoodConsumptionModifier << effects.iWHOSanitationFoodKeptPercent;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iIMOOceanRouteGoldModifier != 0)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_GOLD");
+		sTemp << effects.iIMOOceanRouteGoldModifier;
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.bIMOForbidWeakPlunder)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER");
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (effects.bPermanentAlly)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY");
+		CvString sEntries = "";
+		for (uint i = 0; i < vePermanentAllyCityStates.size(); i++)
+		{
+			if (vePermanentAllyCityStates[i] != NO_PLAYER)
+			{
+				if (i != 0)
+				{
+					sEntries += ", ";
+				}
+				Localization::String sTempEntry = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY_ENTRY");
+				sTempEntry << GET_PLAYER(vePermanentAllyCityStates[i]).getCivilizationShortDescriptionKey();
+				sEntries += sTempEntry.toUTF8();
+			}
+		}
+		sTemp << sEntries;
 		vsEffects.push_back(sTemp.toUTF8());
 	}
 #endif
@@ -5712,6 +6525,7 @@ void CvLeague::AssignStartingVotes()
 
 void CvLeague::ClearProposalPrivileges()
 {
+	m_eEmergencyProposalPlayer = NO_PLAYER;
 	for (MemberList::iterator it = m_vMembers.begin(); it != m_vMembers.end(); it++)
 	{
 		it->bMayPropose = false;
@@ -5854,6 +6668,18 @@ void CvLeague::DoEnactResolution(CvEnactProposal* pProposal)
 		GC.getGame().GetGameLeagues()->SetColdWarActive(true);
 	}
 	
+	// World Bank / WHO / IMO: league-level effects applied to every player
+	GC.getGame().GetGameLeagues()->ChangeWorldBankInterestBasisPoints(resolution.GetEffects()->iWorldBankInterestBasisPoints);
+	GC.getGame().GetGameLeagues()->ChangeWorldBankRouteInterestBasisPoints(resolution.GetEffects()->iWorldBankRouteInterestBasisPoints);
+	GC.getGame().GetGameLeagues()->ChangeWorldBankIntervalTurns(resolution.GetEffects()->iWorldBankIntervalTurns);
+	GC.getGame().GetGameLeagues()->ChangeWHOFoodConsumptionModifier(resolution.GetEffects()->iWHOFoodConsumptionModifier);
+	GC.getGame().GetGameLeagues()->ChangeWHOSanitationFoodKeptPercent(resolution.GetEffects()->iWHOSanitationFoodKeptPercent);
+	GC.getGame().GetGameLeagues()->ChangeIMOOceanRouteGoldModifier(resolution.GetEffects()->iIMOOceanRouteGoldModifier);
+	if (resolution.GetEffects()->bIMOForbidWeakPlunder)
+	{
+		GC.getGame().GetGameLeagues()->SetIMOForbidWeakPlunder(true);
+	}
+
 	// Active Resolutions with only one-time effects immediately expire
 	if (resolution.HasOngoingEffects())
 	{
@@ -5904,6 +6730,17 @@ void CvLeague::DoRepealResolution(CvRepealProposal* pProposal)
 			if (it->GetEffects()->bEmbargoIdeology)
 			{
 				GC.getGame().GetGameLeagues()->SetColdWarActive(false);
+			}
+			// World Bank / WHO / IMO: league-level effects applied to every player
+			GC.getGame().GetGameLeagues()->ChangeWorldBankInterestBasisPoints(-it->GetEffects()->iWorldBankInterestBasisPoints);
+			GC.getGame().GetGameLeagues()->ChangeWorldBankRouteInterestBasisPoints(-it->GetEffects()->iWorldBankRouteInterestBasisPoints);
+			GC.getGame().GetGameLeagues()->ChangeWorldBankIntervalTurns(-it->GetEffects()->iWorldBankIntervalTurns);
+			GC.getGame().GetGameLeagues()->ChangeWHOFoodConsumptionModifier(-it->GetEffects()->iWHOFoodConsumptionModifier);
+			GC.getGame().GetGameLeagues()->ChangeWHOSanitationFoodKeptPercent(-it->GetEffects()->iWHOSanitationFoodKeptPercent);
+			GC.getGame().GetGameLeagues()->ChangeIMOOceanRouteGoldModifier(-it->GetEffects()->iIMOOceanRouteGoldModifier);
+			if (it->GetEffects()->bIMOForbidWeakPlunder)
+			{
+				GC.getGame().GetGameLeagues()->SetIMOForbidWeakPlunder(false);
 			}
 #endif
 			m_vActiveResolutions.erase(it);
@@ -6478,6 +7315,12 @@ void CvLeague::DoProjectReward(PlayerTypes ePlayer, LeagueProjectTypes eLeaguePr
 				}
 			}
 		}
+
+		// Diplomatic Prestige
+		if (pRewardInfo->GetDiplomaticPrestige() != 0)
+		{
+			GET_PLAYER(ePlayer).ChangeExtraDiplomaticPrestige(pRewardInfo->GetDiplomaticPrestige());
+		}
 	}
 }
 
@@ -6803,6 +7646,7 @@ FDataStream& operator>>(FDataStream& loadFrom, CvLeague& writeTo)
 		writeTo.m_vEnactProposalsOnHold.clear();
 		writeTo.m_vRepealProposalsOnHold.clear();
 	}
+	MOD_SERIALIZE_READ(168, loadFrom, writeTo.m_eEmergencyProposalPlayer, NO_PLAYER);
 
 	return loadFrom;
 }
@@ -6819,22 +7663,22 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 	saveTo << readFrom.m_bInSession;
 	saveTo << readFrom.m_iTurnsUntilSession;
 	saveTo << readFrom.m_iNumResolutionsEverEnacted;
-	saveTo << readFrom.m_vEnactProposals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vEnactProposals.size());
 	for (EnactProposalList::const_iterator it = readFrom.m_vEnactProposals.begin(); it != readFrom.m_vEnactProposals.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vRepealProposals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vRepealProposals.size());
 	for (RepealProposalList::const_iterator it = readFrom.m_vRepealProposals.begin(); it != readFrom.m_vRepealProposals.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vActiveResolutions.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vActiveResolutions.size());
 	for (ActiveResolutionList::const_iterator it = readFrom.m_vActiveResolutions.begin(); it != readFrom.m_vActiveResolutions.end(); it++)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vMembers.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vMembers.size());
 	for (CvLeague::MemberList::const_iterator it = readFrom.m_vMembers.begin(); it != readFrom.m_vMembers.end(); it++)
 	{
 		saveTo << it->ePlayer;
@@ -6848,7 +7692,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 		saveTo << it->bAlwaysBeenHost;
 	}
 	saveTo << readFrom.m_eHost;
-	saveTo << readFrom.m_vProjects.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vProjects.size());
 	for (CvLeague::ProjectList::const_iterator it = readFrom.m_vProjects.begin(); it != readFrom.m_vProjects.end(); it++)
 	{
 		saveTo << it->eType;
@@ -6865,16 +7709,17 @@ FDataStream& operator<<(FDataStream& saveTo, const CvLeague& readFrom)
 	saveTo << readFrom.m_szCustomName;
 	saveTo << readFrom.m_eLastSpecialSession;
 	saveTo << readFrom.m_eCurrentSpecialSession;
-	saveTo << readFrom.m_vEnactProposalsOnHold.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vEnactProposalsOnHold.size());
 	for (EnactProposalList::const_iterator it = readFrom.m_vEnactProposalsOnHold.begin(); it != readFrom.m_vEnactProposalsOnHold.end(); ++it)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_vRepealProposalsOnHold.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vRepealProposalsOnHold.size());
 	for (RepealProposalList::const_iterator it = readFrom.m_vRepealProposalsOnHold.begin(); it != readFrom.m_vRepealProposalsOnHold.end(); ++it)
 	{
 		saveTo << *it;
 	}
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_eEmergencyProposalPlayer);
 
 	return saveTo;
 }
@@ -6893,6 +7738,13 @@ CvGameLeagues::CvGameLeagues(void)
 	m_iGlobalAttackModifier = 0;
 	m_iGlobalWarCasualtiesChanges = 0;
 	m_bEmbargoIdeology = false;
+	m_iWorldBankInterestBasisPoints = 0;
+	m_iWorldBankRouteInterestBasisPoints = 0;
+	m_iWorldBankIntervalTurns = 0;
+	m_iWHOFoodConsumptionModifier = 0;
+	m_iWHOSanitationFoodKeptPercent = 0;
+	m_iIMOOceanRouteGoldModifier = 0;
+	m_bIMOForbidWeakPlunder = false;
 }
 
 CvGameLeagues::~CvGameLeagues(void)
@@ -6918,8 +7770,18 @@ void CvGameLeagues::DoTurn()
 				PlayerTypes eCiv = (PlayerTypes) iCiv;
 				if (GET_PLAYER(eCiv).isAlive())
 				{
-					// Has the unlock from tech?
-					if (GET_TEAM(GET_PLAYER(eCiv).getTeam()).HasTechForWorldCongress())
+						// Has the unlock from tech?
+						bool bHasWC = GET_TEAM(GET_PLAYER(eCiv).getTeam()).HasTechForWorldCongress();
+						// Trait: WorldCongressTechPrereq (e.g. TECH_MATHEMATICS for Tiandao)
+						if (!bHasWC)
+						{
+							int iAltTech = GET_PLAYER(eCiv).GetPlayerTraits()->GetWorldCongressTechPrereq();
+							if (iAltTech != -1)
+							{
+								bHasWC = GET_TEAM(GET_PLAYER(eCiv).getTeam()).GetTeamTechs()->HasTech((TechTypes)iAltTech);
+							}
+						}
+						if (bHasWC)
 					{
 						// Met every other civ?
 						bool bMetEveryone = true;
@@ -7517,6 +8379,62 @@ void CvGameLeagues::ChangeGlobalWarCasualtiesChanges(int iChange)
 {
 	m_iGlobalWarCasualtiesChanges += iChange;
 }
+int CvGameLeagues::GetWorldBankInterestBasisPoints() const
+{
+	return m_iWorldBankInterestBasisPoints;
+}
+void CvGameLeagues::ChangeWorldBankInterestBasisPoints(int iChange)
+{
+	m_iWorldBankInterestBasisPoints += iChange;
+}
+int CvGameLeagues::GetWorldBankRouteInterestBasisPoints() const
+{
+	return m_iWorldBankRouteInterestBasisPoints;
+}
+void CvGameLeagues::ChangeWorldBankRouteInterestBasisPoints(int iChange)
+{
+	m_iWorldBankRouteInterestBasisPoints += iChange;
+}
+int CvGameLeagues::GetWorldBankIntervalTurns() const
+{
+	return m_iWorldBankIntervalTurns;
+}
+void CvGameLeagues::ChangeWorldBankIntervalTurns(int iChange)
+{
+	m_iWorldBankIntervalTurns += iChange;
+}
+int CvGameLeagues::GetWHOFoodConsumptionModifier() const
+{
+	return m_iWHOFoodConsumptionModifier;
+}
+void CvGameLeagues::ChangeWHOFoodConsumptionModifier(int iChange)
+{
+	m_iWHOFoodConsumptionModifier += iChange;
+}
+int CvGameLeagues::GetWHOSanitationFoodKeptPercent() const
+{
+	return m_iWHOSanitationFoodKeptPercent;
+}
+void CvGameLeagues::ChangeWHOSanitationFoodKeptPercent(int iChange)
+{
+	m_iWHOSanitationFoodKeptPercent += iChange;
+}
+int CvGameLeagues::GetIMOOceanRouteGoldModifier() const
+{
+	return m_iIMOOceanRouteGoldModifier;
+}
+void CvGameLeagues::ChangeIMOOceanRouteGoldModifier(int iChange)
+{
+	m_iIMOOceanRouteGoldModifier += iChange;
+}
+bool CvGameLeagues::IsIMOForbidWeakPlunder() const
+{
+	return m_bIMOForbidWeakPlunder;
+}
+void CvGameLeagues::SetIMOForbidWeakPlunder(bool bValue)
+{
+	m_bIMOForbidWeakPlunder = bValue;
+}
 bool CvGameLeagues::IsIdeologyEmbargoed(PlayerTypes eTrader, PlayerTypes eRecipient)
 {
 	if(!m_bEmbargoIdeology) return false;
@@ -7677,9 +8595,16 @@ FDataStream& operator>>(FDataStream& loadFrom, CvGameLeagues& writeTo)
 	}
 
 #if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
-	loadFrom >> writeTo.m_iGlobalAttackModifier;
-	loadFrom >> writeTo.m_iGlobalWarCasualtiesChanges;
-	loadFrom >> writeTo.m_bEmbargoIdeology;
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iGlobalAttackModifier, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iGlobalWarCasualtiesChanges, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bEmbargoIdeology, false);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWorldBankInterestBasisPoints, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWorldBankRouteInterestBasisPoints, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWorldBankIntervalTurns, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWHOFoodConsumptionModifier, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWHOSanitationFoodKeptPercent, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iIMOOceanRouteGoldModifier, 0);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bIMOForbidWeakPlunder, false);
 #endif
 
 	return loadFrom;
@@ -7693,7 +8618,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameLeagues& readFrom)
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 	saveTo << readFrom.m_iGeneratedIDCount;
-	saveTo << readFrom.m_vActiveLeagues.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_vActiveLeagues.size());
 	for (uint iLeague = 0; iLeague < readFrom.m_vActiveLeagues.size(); iLeague++)
 	{
 		saveTo << readFrom.m_vActiveLeagues[iLeague];
@@ -7703,9 +8628,16 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameLeagues& readFrom)
 	saveTo << readFrom.m_eLastEraTrigger;
 
 #if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
-	saveTo << readFrom.m_iGlobalAttackModifier;
-	saveTo << readFrom.m_iGlobalWarCasualtiesChanges;
-	saveTo << readFrom.m_bEmbargoIdeology;
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iGlobalAttackModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iGlobalWarCasualtiesChanges);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bEmbargoIdeology);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWorldBankInterestBasisPoints);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWorldBankRouteInterestBasisPoints);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWorldBankIntervalTurns);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWHOFoodConsumptionModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWHOSanitationFoodKeptPercent);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iIMOOceanRouteGoldModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bIMOForbidWeakPlunder);
 #endif
 	
 	return saveTo;
@@ -7778,7 +8710,7 @@ void CvLeagueAI::Write(FDataStream& kStream)
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
-	kStream << m_vVoteCommitmentList.size();
+	kStream << static_cast<unsigned int>(m_vVoteCommitmentList.size());
 	for (VoteCommitmentList::iterator it = m_vVoteCommitmentList.begin(); it != m_vVoteCommitmentList.end(); ++it)
 	{
 		kStream << it->eToPlayer;
@@ -9149,6 +10081,11 @@ int CvLeagueAI::ScoreVoteChoiceYesNo(CvProposal* pProposal, int iChoice, bool bE
 	{
 		eTargetIdeology = (PolicyBranchTypes) pProposal->GetProposerDecision()->GetDecision();
 	}
+	PlayerTypes eTargetCityState = NO_PLAYER;
+	if (eProposerDecision == RESOLUTION_DECISION_CITY_CSD)
+	{
+		eTargetCityState = (PlayerTypes) pProposal->GetProposerDecision()->GetDecision();
+	}
 
 	// == Grand Strategy ==
 	AIGrandStrategyTypes eGrandStrategy = GetPlayer()->GetGrandStrategyAI()->GetActiveGrandStrategy();
@@ -9871,6 +10808,39 @@ int CvLeagueAI::ScoreVoteChoiceYesNo(CvProposal* pProposal, int iChoice, bool bE
 	}
 #endif
 
+	// Vassal/Suzerain resolution: AI colludes against humans, otherwise score by opinion of the target
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (pProposal->GetEffects()->bSubmitSuzerain)
+	{
+		if (eTargetPlayer != NO_PLAYER)
+		{
+			if (GET_PLAYER(eTargetPlayer).isHuman())
+			{
+				// Human develops fastest - limit them first, and ride their fast lane via vassal tax
+				iScore += 60;
+			}
+			else if (eTargetPlayer == GetPlayer()->GetID())
+			{
+				// We are the target - becoming a vassal costs us yields
+				iScore += -100;
+			}
+			else
+			{
+				// AI target: score by our opinion of them (enemy = worth subjugating, friend = protect them)
+				MajorCivOpinionTypes eOpinion = GetPlayer()->GetDiplomacyAI()->GetMajorCivOpinion(eTargetPlayer);
+				if (eOpinion <= MAJOR_CIV_OPINION_COMPETITOR)
+				{
+					iScore += 20;
+				}
+				else if (eOpinion >= MAJOR_CIV_OPINION_FRIEND)
+				{
+					iScore += -40;
+				}
+			}
+		}
+	}
+#endif
+
 	// == Diplomat knowledge, Vote Commitments we secured ==
 
 	// == Alignment with Proposer ==
@@ -9912,6 +10882,126 @@ int CvLeagueAI::ScoreVoteChoiceYesNo(CvProposal* pProposal, int iChoice, bool bE
 		}
 	}
 
+	// Tiandao unique resolution: score based on whether voter is the target CS ally
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		int iTiandaoRes = GC.getInfoTypeForString("RESOLUTION_TIANDAO_PROPOSAL", true);
+		if ((int)pProposal->GetType() == iTiandaoRes)
+			{
+				PlayerTypes eTargetCS = NO_PLAYER;
+				if (pProposal->GetProposerDecision()->GetType() == RESOLUTION_DECISION_CITY_CSD)
+					eTargetCS = (PlayerTypes)pProposal->GetProposerDecision()->GetDecision();
+
+				if (eTargetCS != NO_PLAYER)
+				{
+					// Score based on our desire to control this CS (same logic as gold gifting)
+					MinorCivApproachTypes eApproach = GetPlayer()->GetDiplomacyAI()->GetMinorCivApproach(eTargetCS);
+					if (eApproach == MINOR_CIV_APPROACH_PROTECTIVE || eApproach == MINOR_CIV_APPROACH_FRIENDLY)
+					{
+						// We want this CS - don't give it to Tiandao
+						iScore += -25;
+					}
+					else if (eApproach == MINOR_CIV_APPROACH_CONQUEST)
+					{
+						// We want to conquer it - let Tiandao have it (permanent ally means we can't conquer)
+						iScore += -10;
+					}
+					else
+					{
+						// IGNORE or other - don't care, support the proposal
+						iScore += 8;
+					}
+				}
+			}
+	}
+
+	// International law protection: support if we like the target CS, oppose if we want to conquer it or are at war with it
+	if (eTargetCityState != NO_PLAYER)
+	{
+		int iIntlLawRes = GC.getInfoTypeForString("RESOLUTION_INTERNATIONAL_LAW_PROTECTION", true);
+		if ((int)pProposal->GetType() == iIntlLawRes)
+		{
+			if (GET_TEAM(GetPlayer()->getTeam()).isAtWar(GET_PLAYER(eTargetCityState).getTeam()))
+			{
+				// At war with the target city-state: strongly oppose protecting it
+				iScore += -30;
+			}
+			else
+			{
+				MinorCivApproachTypes eApproach = GetPlayer()->GetDiplomacyAI()->GetMinorCivApproach(eTargetCityState);
+				if (eApproach == MINOR_CIV_APPROACH_PROTECTIVE || eApproach == MINOR_CIV_APPROACH_FRIENDLY)
+				{
+					// Friendly/protective towards this CS: support protecting it
+					iScore += 25;
+				}
+				else if (eApproach == MINOR_CIV_APPROACH_CONQUEST)
+				{
+					// We want to conquer it: oppose protection
+					iScore += -25;
+				}
+				else
+				{
+					iScore += 5;
+				}
+			}
+		}
+	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// City-state quest AI: vote for the trade sanction a focused quest asks for
+	if (MOD_SP_UNIQUE_CITYSTATE && eTargetPlayer != NO_PLAYER)
+	{
+		CvResolutionEntry* pkResolution = GC.getResolutionInfo(pProposal->GetType());
+		if (pkResolution != NULL && pkResolution->IsEmbargoPlayer())
+		{
+			PlayerTypes eMe = GetPlayer()->GetID();
+			int iTurn = GC.getGame().getGameTurn();
+
+			for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+			{
+				PlayerTypes eMinor = (PlayerTypes)iMinor;
+
+				if (!GET_PLAYER(eMinor).isAlive())
+					continue;
+
+				if (!GET_TEAM(GetPlayer()->getTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
+					continue;
+
+				CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+				if (pMinorAI == NULL)
+					continue;
+
+				if (!pMinorAI->IsActiveQuestForPlayer(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION))
+					continue;
+
+				if (pMinorAI->IsQuestExpired(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION))
+					continue;
+
+				if (!GetPlayer()->GetDiplomacyAI()->IsCityStateInQuestFocus(eMinor, GetPlayer()->GetDiplomacyAI()->GetCityStateQuestFocusCount()))
+					continue;
+
+				if ((PlayerTypes)pMinorAI->GetQuestData1(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION) != eTargetPlayer)
+					continue;
+
+				// Sanctioning a player is a hostile act: only vote for it against someone we
+				// are already preparing to attack, and never against an exempt player.
+				if (GetPlayer()->GetDiplomacyAI()->IsCityStateQuestTargetExempt(eTargetPlayer))
+					continue;
+
+				if (!GetPlayer()->GetDiplomacyAI()->IsPreparingAttackOnPlayer(eTargetPlayer))
+					continue;
+
+				int iStart = pMinorAI->GetQuestStartTurn(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION);
+				if (iStart < 0 || iTurn - iStart < 5)
+					continue;
+
+				iScore += 500;
+				break;
+			}
+		}
+	}
+#endif
+
 	// == Post-Processing ==
 	if (iChoice == LeagueHelpers::CHOICE_NO)
 	{
@@ -9941,6 +11031,16 @@ int CvLeagueAI::ScoreVoteChoicePlayer(CvProposal* pProposal, int iChoice, bool b
 
 	// How much do we like this choice for this proposal?  Positive is like, negative is dislike
 	int iScore = 0;
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// A vassal always votes for its overlord on Host / World Leader elections
+	if ((pProposal->GetEffects()->bDiplomaticVictory || pProposal->GetEffects()->bChangeLeagueHost) &&
+		GetPlayer()->GetOverlord() != NO_PLAYER &&
+		eChoicePlayer == GetPlayer()->GetOverlord())
+	{
+		return 100000; // far above any normal score (max ~200), guarantees sole top choice
+	}
+#endif
 
 	// == Grand Strategy and other factors ==
 	AIGrandStrategyTypes eGrandStrategy = GetPlayer()->GetGrandStrategyAI()->GetActiveGrandStrategy();
@@ -10176,6 +11276,63 @@ int CvLeagueAI::ScoreProposal(CvLeague* pLeague, ResolutionTypes eResolution, in
 		}
 	}
 	CvAssert(bFoundYes);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// City-state quest AI: actively push for a trade sanction against a focused quest target.
+	// There is no direct action for this quest - proposing (and voting for) it is the action.
+	if (MOD_SP_UNIQUE_CITYSTATE && iChoice >= 0 && iChoice < MAX_CIV_PLAYERS)
+	{
+		CvResolutionEntry* pkResolution = GC.getResolutionInfo(eResolution);
+		if (pkResolution != NULL && pkResolution->IsEmbargoPlayer())
+		{
+			PlayerTypes eMe = GetPlayer()->GetID();
+
+			for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+			{
+				PlayerTypes eMinor = (PlayerTypes)iMinor;
+
+				if (!GET_PLAYER(eMinor).isAlive())
+					continue;
+
+				if (!GET_TEAM(GetPlayer()->getTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
+					continue;
+
+				CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+				if (pMinorAI == NULL)
+					continue;
+
+				if (!pMinorAI->IsActiveQuestForPlayer(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION))
+					continue;
+
+				if (!GetPlayer()->GetDiplomacyAI()->IsCityStateInQuestFocus(eMinor, GetPlayer()->GetDiplomacyAI()->GetCityStateQuestFocusCount()))
+					continue;
+
+				if ((PlayerTypes)pMinorAI->GetQuestData1(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION) != (PlayerTypes)iChoice)
+					continue;
+
+				int iQuestTurn = GC.getGame().getGameTurn();
+
+				if (pMinorAI->IsQuestExpired(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION))
+					continue;
+
+				// Sanctioning a player is a hostile act: only propose it against someone we
+				// are already preparing to attack, and never against an exempt player.
+				if (GetPlayer()->GetDiplomacyAI()->IsCityStateQuestTargetExempt((PlayerTypes)iChoice))
+					continue;
+
+				if (!GetPlayer()->GetDiplomacyAI()->IsPreparingAttackOnPlayer((PlayerTypes)iChoice))
+					continue;
+
+				int iStart = pMinorAI->GetQuestStartTurn(eMe, MINOR_CIV_QUEST_LEAGUE_SANCTION);
+				if (iStart < 0 || iQuestTurn - iStart < 5)
+					continue;
+
+				iYesScore += 500;
+				break;
+			}
+		}
+	}
+#endif
 
 	return iYesScore;
 }
@@ -10538,6 +11695,7 @@ CvLeagueProjectRewardEntry::CvLeagueProjectRewardEntry(void)
 	m_iGoldenAgePoints					= 0;
 	m_iCityStateInfluenceBoost			= 0;
 	m_iBaseBeakersTurnsToCount			= 0;
+	m_iDiplomaticPrestige				= 0;
 	m_eFreeUnitClass					= NO_UNITCLASS;
 }
 
@@ -10560,6 +11718,7 @@ bool CvLeagueProjectRewardEntry::CacheResults(Database::Results& kResults, CvDat
 	m_iGoldenAgePoints					= kResults.GetInt("GoldenAgePoints");
 	m_iCityStateInfluenceBoost			= kResults.GetInt("CityStateInfluenceBoost");
 	m_iBaseBeakersTurnsToCount			= kResults.GetInt("BaseBeakersTurnsToCount");
+	m_iDiplomaticPrestige				= kResults.GetInt("DiplomaticPrestige");
 	m_eFreeUnitClass					= (UnitClassTypes) GC.getInfoTypeForString(kResults.GetText("FreeUnitClass"), true);
 
 	return true;
@@ -10603,6 +11762,11 @@ int CvLeagueProjectRewardEntry::GetCityStateInfluenceBoost() const
 int CvLeagueProjectRewardEntry::GetBaseBeakersTurnsToCount() const
 {
 	return m_iBaseBeakersTurnsToCount;
+}
+
+int CvLeagueProjectRewardEntry::GetDiplomaticPrestige() const
+{
+	return m_iDiplomaticPrestige;
 }
 
 UnitClassTypes CvLeagueProjectRewardEntry::GetFreeUnitClass() const
@@ -10795,6 +11959,35 @@ CvResolutionEntry::CvResolutionEntry(void)
 	m_iGlobalAttackModifier				= 0;
 	m_iGlobalWarCasualtiesChanges		= 0;
 	m_bEmbargoIdeology					= false;
+	m_iWorldBankInterestBasisPoints		= 0;
+	m_iWorldBankRouteInterestBasisPoints= 0;
+	m_iWorldBankIntervalTurns			= 0;
+	m_iWHOFoodConsumptionModifier		= 0;
+	m_iWHOSanitationFoodKeptPercent		= 0;
+	m_iIMOOceanRouteGoldModifier		= 0;
+	m_bIMOForbidWeakPlunder				= false;
+	m_bInternationalLawProtection		= false;
+#endif
+	m_eCivilizationType = NO_CIVILIZATION;
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_iVassalTaxPercent = 0;
+	m_bVassalTaxScience = false;
+	m_bVassalTaxCulture = false;
+	m_bVassalTaxFaith = false;
+	m_bVassalTaxGold = false;
+	m_bVassalForcePeace = false;
+	m_bVassalNoDenounce = false;
+	m_bVassalGetUC = false;
+	m_bVassalCountPermanentAllyCities = false;
+	m_bVassalCountVassalCities = false;
+	m_bVassalCountPermanentAllyPopulation = false;
+	m_bVassalCountVassalPopulation = false;
+	m_bVassalCountVassalMilitaryMight = false;
+	m_iVassalPermanentAllyCitiesPercent = 0;
+	m_iVassalVassalCitiesPercent = 0;
+	m_iVassalPermanentAllyPopulationPercent = 0;
+	m_iVassalVassalPopulationPercent = 0;
+	m_iVassalVassalMilitaryMightPercent = 0;
 #endif
 }
 
@@ -10815,6 +12008,8 @@ bool CvResolutionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtil
 	m_bAutomaticProposal				= kResults.GetBool("AutomaticProposal");
 	m_bUniqueType						= kResults.GetBool("UniqueType");
 	m_bNoProposalByPlayer				= kResults.GetBool("NoProposalByPlayer");
+	const char* szCivType = kResults.GetText("CivilizationType");
+	m_eCivilizationType = (CivilizationTypes)GC.getInfoTypeForString(szCivType, true);
 	m_iQuorumPercent					= kResults.GetInt("QuorumPercent");
 	m_iLeadersVoteBonusOnFail			= kResults.GetInt("LeadersVoteBonusOnFail");
 	m_bDiplomaticVictory				= kResults.GetBool("DiplomaticVictory");
@@ -10846,6 +12041,34 @@ bool CvResolutionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtil
 	m_iGlobalAttackModifier				= kResults.GetInt("GlobalAttackModifier");
 	m_iGlobalWarCasualtiesChanges		= kResults.GetInt("GlobalWarCasualtiesChanges");
 	m_bEmbargoIdeology					= kResults.GetBool("EmbargoIdeology");
+	m_bInternationalLawProtection		= kResults.GetBool("InternationalLawProtection");
+	m_iWorldBankInterestBasisPoints		= kResults.GetInt("WorldBankInterestBasisPoints");
+	m_iWorldBankRouteInterestBasisPoints= kResults.GetInt("WorldBankRouteInterestBasisPoints");
+	m_iWorldBankIntervalTurns			= kResults.GetInt("WorldBankIntervalTurns");
+	m_iWHOFoodConsumptionModifier		= kResults.GetInt("WHOFoodConsumptionModifier");
+	m_iWHOSanitationFoodKeptPercent		= kResults.GetInt("WHOSanitationFoodKeptPercent");
+	m_iIMOOceanRouteGoldModifier		= kResults.GetInt("IMOOceanRouteGoldModifier");
+	m_bIMOForbidWeakPlunder				= kResults.GetBool("IMOForbidWeakPlunder");
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_iVassalTaxPercent = kResults.GetInt("VassalTaxPercent");
+	m_bVassalTaxScience = kResults.GetBool("VassalTaxScience");
+	m_bVassalTaxCulture = kResults.GetBool("VassalTaxCulture");
+	m_bVassalTaxFaith   = kResults.GetBool("VassalTaxFaith");
+	m_bVassalTaxGold    = kResults.GetBool("VassalTaxGold");
+	m_bVassalForcePeace = kResults.GetBool("VassalForcePeace");
+	m_bVassalNoDenounce = kResults.GetBool("VassalNoDenounce");
+	m_bVassalGetUC      = kResults.GetBool("VassalGetUC");
+	m_bVassalCountPermanentAllyCities      = kResults.GetBool("VassalCountPermanentAllyCities");
+	m_bVassalCountVassalCities             = kResults.GetBool("VassalCountVassalCities");
+	m_bVassalCountPermanentAllyPopulation  = kResults.GetBool("VassalCountPermanentAllyPopulation");
+	m_bVassalCountVassalPopulation         = kResults.GetBool("VassalCountVassalPopulation");
+	m_bVassalCountVassalMilitaryMight      = kResults.GetBool("VassalCountVassalMilitaryMight");
+	m_iVassalPermanentAllyCitiesPercent     = kResults.GetInt("VassalPermanentAllyCitiesPercent");
+	m_iVassalVassalCitiesPercent            = kResults.GetInt("VassalVassalCitiesPercent");
+	m_iVassalPermanentAllyPopulationPercent = kResults.GetInt("VassalPermanentAllyPopulationPercent");
+	m_iVassalVassalPopulationPercent        = kResults.GetInt("VassalVassalPopulationPercent");
+	m_iVassalVassalMilitaryMightPercent     = kResults.GetInt("VassalVassalMilitaryMightPercent");
 #endif
 	return true;
 }
@@ -10878,6 +12101,11 @@ bool CvResolutionEntry::IsUniqueType() const
 bool CvResolutionEntry::IsNoProposalByPlayer() const
 {
 	return m_bNoProposalByPlayer;
+}
+
+CivilizationTypes CvResolutionEntry::GetCivilizationType() const
+{
+	return m_eCivilizationType;
 }
 
 int CvResolutionEntry::GetQuorumPercent() const
@@ -11027,7 +12255,114 @@ bool CvResolutionEntry::IsEmbargoIdeology() const
 {
 	return m_bEmbargoIdeology;
 }
+bool CvResolutionEntry::IsInternationalLawProtection() const
+{
+	return m_bInternationalLawProtection;
+}
+int CvResolutionEntry::GetWorldBankInterestBasisPoints() const
+{
+	return m_iWorldBankInterestBasisPoints;
+}
+int CvResolutionEntry::GetWorldBankRouteInterestBasisPoints() const
+{
+	return m_iWorldBankRouteInterestBasisPoints;
+}
+int CvResolutionEntry::GetWorldBankIntervalTurns() const
+{
+	return m_iWorldBankIntervalTurns;
+}
+int CvResolutionEntry::GetWHOFoodConsumptionModifier() const
+{
+	return m_iWHOFoodConsumptionModifier;
+}
+int CvResolutionEntry::GetWHOSanitationFoodKeptPercent() const
+{
+	return m_iWHOSanitationFoodKeptPercent;
+}
+int CvResolutionEntry::GetIMOOceanRouteGoldModifier() const
+{
+	return m_iIMOOceanRouteGoldModifier;
+}
+bool CvResolutionEntry::IsIMOForbidWeakPlunder() const
+{
+	return m_bIMOForbidWeakPlunder;
+}
 #endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+int CvResolutionEntry::GetVassalTaxPercent() const
+{
+	return m_iVassalTaxPercent;
+}
+bool CvResolutionEntry::IsVassalTaxScience() const
+{
+	return m_bVassalTaxScience;
+}
+bool CvResolutionEntry::IsVassalTaxCulture() const
+{
+	return m_bVassalTaxCulture;
+}
+bool CvResolutionEntry::IsVassalTaxFaith() const
+{
+	return m_bVassalTaxFaith;
+}
+bool CvResolutionEntry::IsVassalTaxGold() const
+{
+	return m_bVassalTaxGold;
+}
+bool CvResolutionEntry::IsVassalForcePeace() const
+{
+	return m_bVassalForcePeace;
+}
+bool CvResolutionEntry::IsVassalNoDenounce() const
+{
+	return m_bVassalNoDenounce;
+}
+bool CvResolutionEntry::IsVassalGetUC() const
+{
+	return m_bVassalGetUC;
+}
+bool CvResolutionEntry::IsVassalCountPermanentAllyCities() const
+{
+	return m_bVassalCountPermanentAllyCities;
+}
+bool CvResolutionEntry::IsVassalCountVassalCities() const
+{
+	return m_bVassalCountVassalCities;
+}
+bool CvResolutionEntry::IsVassalCountPermanentAllyPopulation() const
+{
+	return m_bVassalCountPermanentAllyPopulation;
+}
+bool CvResolutionEntry::IsVassalCountVassalPopulation() const
+{
+	return m_bVassalCountVassalPopulation;
+}
+bool CvResolutionEntry::IsVassalCountVassalMilitaryMight() const
+{
+	return m_bVassalCountVassalMilitaryMight;
+}
+int CvResolutionEntry::GetVassalPermanentAllyCitiesPercent() const
+{
+	return m_iVassalPermanentAllyCitiesPercent;
+}
+int CvResolutionEntry::GetVassalVassalCitiesPercent() const
+{
+	return m_iVassalVassalCitiesPercent;
+}
+int CvResolutionEntry::GetVassalPermanentAllyPopulationPercent() const
+{
+	return m_iVassalPermanentAllyPopulationPercent;
+}
+int CvResolutionEntry::GetVassalVassalPopulationPercent() const
+{
+	return m_iVassalVassalPopulationPercent;
+}
+int CvResolutionEntry::GetVassalVassalMilitaryMightPercent() const
+{
+	return m_iVassalVassalMilitaryMightPercent;
+}
+#endif
+
 
 // ================================================================================
 //			CvResolutionXMLEntries

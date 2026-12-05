@@ -189,6 +189,7 @@ private:
 
 	// Wonder builds
 	bool m_bInterruptWonders;
+	bool m_bChooseNewWonder;   // transient, not serialized: event-driven wonder refresh
 	BuildingTypes m_eNextWonderDesired;
 	int m_iWonderCityID;
 	int m_iNextWonderWeight;

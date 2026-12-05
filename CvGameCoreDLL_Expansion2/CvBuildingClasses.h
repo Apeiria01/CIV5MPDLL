@@ -145,6 +145,8 @@ public:
 	int GetGoldMaintenance() const;
 	int GetReplacementBuildingClass() const;
 	int GetPrereqAndTech() const;
+	// CSUA: building requires the player to have activated this city-state UA effect (e.g. Kathmandu ally UA)
+	int GetPrereqEffect() const;
 	int GetTechNoPrereqClasses() const;
 	int GetPolicyBranchType() const;
 	int GetPolicyNeededType() const;
@@ -154,6 +156,10 @@ public:
 	int GetSpecialistCount() const;
 	int GetSpecialistExtraCulture() const;
 	int GetGreatPeopleRateChange() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetDiplomaticPrestige() const;
+	int GetMinorCivAlliesThresholdModifier() const;
+#endif
 	GreatWorkSlotType GetGreatWorkSlotType() const;
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	YieldTypes GetGreatWorkYieldType() const;
@@ -213,13 +219,13 @@ public:
 
 #if defined(MOD_GLOBAL_BUILDING_INSTANT_YIELD)
 	int GetInstantYield(int i) const;
-	int* GetInstantYieldArray() const;
+	const int* GetInstantYieldArray() const;
 	bool IsAllowInstantYield() const;
 #endif
 
 #if defined(MOD_ROG_CORE)
 	int GetGreatWorkYieldChange(int i) const;
-	int* GetGreatWorkYieldChangeArray() const;
+	const int* GetGreatWorkYieldChangeArray() const;
 
 	int GetYieldChangePerPopInEmpire(int i) const;
 #endif
@@ -241,6 +247,7 @@ public:
 	int GetGlobalRangedStrikeModifier() const;
 	int GetResearchTotalCostModifier() const;
 	int GetResearchTotalCostModifierGoldenAge() const;
+	int GetImmigrationRegressandModifier() const;
 	int GetResetDamageValue() const;
 	int GetReduceDamageValue() const;
 
@@ -267,29 +274,39 @@ public:
 	int GetYieldChangeWorldWonder(int i) const;
 	int GetYieldChangeWorldWonderGlobal(int i) const;
 	int GetYieldFromInternal(int i) const;
-	int* GetYieldFromInternalArray() const;
+	const int* GetYieldFromInternalArray() const;
 	int GetYieldFromProcessModifier(int i) const;
-	int* GetYieldFromProcessModifierArray() const;
+	const int* GetYieldFromProcessModifierArray() const;
 	int GetYieldFromProcessModifierGlobal(int i) const;
-	int* GetYieldFromProcessModifierArrayGlobal() const;
+	const int* GetYieldFromProcessModifierArrayGlobal() const;
 	int GetResourceYieldChangeGlobal(int iResource, int iYieldType) const;
 	int GetImprovementYieldChange(int i, int j) const;
-	int* GetImprovementYieldChangeArray(int i) const;
+	const int* GetImprovementYieldChangeArray(int i) const;
 
 	int GetImprovementYieldChangeGlobal(int i, int j) const;
-	int* GetImprovementYieldChangeGlobalArray(int i) const;
+	const int* GetImprovementYieldChangeGlobalArray(int i) const;
+
+	// AdjacentImprovementYieldChanges
+	struct AdjacentImprovementYieldChange {
+		int m_iImprovementType;
+		int m_iOtherImprovementType;
+		int m_iYieldType;
+		int m_iYield;
+	};
+	const std::vector<AdjacentImprovementYieldChange>& GetAdjacentImprovementYieldChanges() const { return m_vAdjacentImprovementYieldChanges; }
+	const std::vector<AdjacentImprovementYieldChange>& GetAdjacentImprovementYieldChangesGlobal() const { return m_vAdjacentImprovementYieldChangesGlobal; }
 
 	int GetFeatureYieldChangesGlobal(int i, int j) const;
 	int GetTerrainYieldChangesGlobal(int i, int j) const;
 
 	int GetYieldPerXTerrain(int i, int j) const;
-	int* GetYieldPerXTerrainArray(int i) const;
+	const int* GetYieldPerXTerrainArray(int i) const;
 
 	int GetYieldPerXFeature(int i, int j) const;
-	int* GetYieldPerXFeatureArray(int i) const;
+	const int* GetYieldPerXFeatureArray(int i) const;
 
 	int GetSpecialistYieldChangeLocal(int i, int j) const;
-	int* GetSpecialistYieldChangeLocalArray(int i) const;
+	const int* GetSpecialistYieldChangeLocalArray(int i) const;
 
 	int GetBuildingClassYieldModifier(int i, int j) const;
 	int GetBuildingClassLocalYieldChange(int i, int j) const;
@@ -307,6 +324,8 @@ public:
 	int GetHappinessPerCity() const;
 	int GetHappinessPerXPolicies() const;
 	int GetCityCountUnhappinessMod() const;
+	int GetCorruptionUnhappinessModifier() const;
+	int GetCorruptionUnhappinessChange() const;
 	bool IsNoOccupiedUnhappiness() const;
 	bool IsNotNeedOccupied() const;
 	bool IsAllowSpaceshipLaunch() const;
@@ -332,6 +351,7 @@ public:
 	int GetGlobalEspionageModifier() const;
 	int GetGlobalEspionageSpeedModifier() const;
 	int GetExtraSpies() const;
+	int GetSpyPoints() const;
 	int GetSpyRankChange() const;
 	int GetTradeRouteRecipientBonus() const;
 	int GetTradeRouteTargetBonus() const;
@@ -342,6 +362,7 @@ public:
 	int GetGlobalConversionModifier() const;
 #endif
 	int GetLandmarksTourismPercent() const;
+	int GetLandmarksTourismPerXForeignFollowers() const;
 	int GetInstantMilitaryIncrease() const;
 	int GetGreatWorksTourismModifier() const;
 	int GetXBuiltTriggersIdeologyChoice() const;
@@ -377,6 +398,7 @@ public:
 	bool IsMapCentering() const;
 	bool IsNeverCapture() const;
 	bool IsNukeImmune() const;
+	bool IsBannedCityStateQuest() const;
 	bool IsExtraAttackOnKill() const;
 	bool IsForbiddenForeignSpy() const;
 	bool IsForbiddenForeignSpyGlobal() const;
@@ -404,59 +426,59 @@ public:
 	// Accessor Functions (Arrays)
 
 	int GetYieldChange(int i) const;
-	int* GetYieldChangeArray() const;
+	const int* GetYieldChangeArray() const;
 	int GetYieldChangePerEra(int i) const;
-	int* GetYieldChangePerEraArray() const;
+	const int* GetYieldChangePerEraArray() const;
 	int GetYieldModifierChangePerEra(int i) const;
-	int* GetYieldModifierChangePerEraArray() const;
+	const int* GetYieldModifierChangePerEraArray() const;
 	int GetCityStateTradeRouteYieldModifier(int i) const;
 	int GetCityStateTradeRouteYieldModifierGlobal(int i) const;
 	int GetYieldChangePerPop(int i) const;
-	int* GetYieldChangePerPopArray() const;
+	const int* GetYieldChangePerPopArray() const;
 	int GetYieldChangePerReligion(int i) const;
-	int* GetYieldChangePerReligionArray() const;
+	const int* GetYieldChangePerReligionArray() const;
 	int GetYieldModifier(int i) const;;
-	int* GetYieldModifierArray() const;
+	const int* GetYieldModifierArray() const;
 	int GetYieldMultiplier(int i) const;;
-	int* GetYieldMultiplierArray() const;
+	const int* GetYieldMultiplierArray() const;
 
 #if defined(MOD_ROG_CORE)
 	int GetYieldFromConstruction(int i) const;
-	int* GetYieldFromConstructionArray() const;
+	const int* GetYieldFromConstructionArray() const;
 	int GetYieldFromUnitProduction(int i) const;
-	int* GetYieldFromUnitProductionArray() const;
+	const int* GetYieldFromUnitProductionArray() const;
 	int GetYieldFromBirth(int i) const;
-	int* GetYieldFromBirthArray() const;
+	const int* GetYieldFromBirthArray() const;
 	int GetYieldFromBorderGrowth(int i) const;
-	int* GetYieldFromBorderGrowthArray() const;
+	const int* GetYieldFromBorderGrowthArray() const;
 
 	int GetYieldFromPillage(int i) const;
-	int* GetYieldFromPillageArray() const;
+	const int* GetYieldFromPillageArray() const;
 	int GetYieldFromPillageGlobal(int i) const;
-	int* GetYieldFromPillageGlobalArray() const;
+	const int* GetYieldFromPillageGlobalArray() const;
 	int GetYieldFromPillageGlobalPlayer(int i) const;
-	int* GetYieldFromPillageGlobalPlayerArray() const;
+	const int* GetYieldFromPillageGlobalPlayerArray() const;
 
 	int GetYieldModifierFromWonder(int i) const;;
-	int* GetYieldModifierFromWonderArray() const;
+	const int* GetYieldModifierFromWonderArray() const;
 #endif
 
 	int GetAreaYieldModifier(int i) const;
-	int* GetAreaYieldModifierArray() const;
+	const int* GetAreaYieldModifierArray() const;
 	int GetGlobalYieldModifier(int i) const;
-	int* GetGlobalYieldModifierArray() const;
+	const int* GetGlobalYieldModifierArray() const;
 	int GetTechEnhancedYieldChange(int i) const;
-	int* GetTechEnhancedYieldChangeArray() const;
+	const int* GetTechEnhancedYieldChangeArray() const;
 	int GetSeaPlotYieldChange(int i) const;
-	int* GetSeaPlotYieldChangeArray() const;
+	const int* GetSeaPlotYieldChangeArray() const;
 	int GetRiverPlotYieldChange(int i) const;
-	int* GetRiverPlotYieldChangeArray() const;
+	const int* GetRiverPlotYieldChangeArray() const;
 	int GetRiverPlotYieldChangeGlobal(int i) const;
-	int* GetRiverPlotYieldChangeGlobalArray() const;
+	const int* GetRiverPlotYieldChangeGlobalArray() const;
 	int GetLakePlotYieldChange(int i) const;
-	int* GetLakePlotYieldChangeArray() const;
+	const int* GetLakePlotYieldChangeArray() const;
 	int GetSeaResourceYieldChange(int i) const;
-	int* GetSeaResourceYieldChangeArray() const;
+	const int* GetSeaResourceYieldChangeArray() const;
 	int GetSpecialistCount(int i) const;
 	int GetUnitCombatFreeExperience(int i) const;
 	int GetUnitCombatProductionModifier(int i) const;
@@ -468,7 +490,9 @@ public:
 	int GetDomainFreeExperiencesPerTurnGlobal(int i) const;
 	int GetDomainEnemyCombatModifier(int i) const;
 	int GetDomainEnemyCombatModifierGlobal(int i) const;
+	int GetDomainEnemyCombatModifierPerGold(int i) const;
 	int GetDomainFriendsCombatModifierLocal(int i) const;
+	int GetDomainFriendsCombatModifierGlobal(int i) const;
 #if defined(MOD_ROG_CORE)
 	int GetDomainFreeExperiencePerGreatWorkGlobal(int i) const;
 	int GetDomainFreeExperienceGlobal(int i) const;
@@ -526,6 +550,8 @@ public:
 	int GetTradeRouteLandGoldBonusGlobal() const;
 	bool IsAnyWater() const;
 	bool IsRiverOrCoastal() const;
+	int GetFollowerCountDamageModifier() const;
+	int GetFollowingCityCountDamageModifier() const;
 #endif
 	int GetNumFreeUnit() const;
 	int GetNumFreeUnitTotal() const;
@@ -533,31 +559,31 @@ public:
 
 	int GetYieldFromYieldGlobal(int i, int j) const;
 	int GetResourceYieldChange(int i, int j) const;
-	int* GetResourceYieldChangeArray(int i) const;
+	const int* GetResourceYieldChangeArray(int i) const;
 	int GetFeatureYieldChange(int i, int j) const;
-	int* GetFeatureYieldChangeArray(int i) const;
+	const int* GetFeatureYieldChangeArray(int i) const;
 
 
 	int GetTerrainYieldModifier(int i, int j) const;
-	int* GetTerrainYieldModifierArray(int i) const;
+	const int* GetTerrainYieldModifierArray(int i) const;
 
 	int GetSpecialistYieldChange(int i, int j) const;
-	int* GetSpecialistYieldChangeArray(int i) const;
+	const int* GetSpecialistYieldChangeArray(int i) const;
 	int GetImprovementYieldModifier(int i, int j) const;
-	int* GetImprovementYieldModifierArray(int i) const;
+	const int* GetImprovementYieldModifierArray(int i) const;
 	int GetSpecialistYieldModifier(int i, int j) const;
-	int* GetSpecialistYieldModifierArray(int i) const;
+	const int* GetSpecialistYieldModifierArray(int i) const;
 	int GetSpecialistYieldModifierGlobal(int i, int j) const;
-	int* GetSpecialistYieldModifierGlobalArray(int i) const;
+	const int* GetSpecialistYieldModifierGlobalArray(int i) const;
 	int GetFeatureYieldModifier(int i, int j) const;
-	int* GetFeatureYieldModifierArray(int i) const;
+	const int* GetFeatureYieldModifierArray(int i) const;
 	int GetResourceYieldModifier(int i, int j) const;
-	int* GetResourceYieldModifierArray(int i) const;
+	const int* GetResourceYieldModifierArray(int i) const;
 	int GetTerrainYieldChange(int i, int j) const;
-	int* GetTerrainYieldChangeArray(int i) const;
+	const int* GetTerrainYieldChangeArray(int i) const;
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
 	int GetPlotYieldChange(int i, int j) const;
-	int* GetPlotYieldChangeArray(int i) const;
+	const int* GetPlotYieldChangeArray(int i) const;
 #endif
 	int GetBuildingClassYieldChange(int i, int j) const;
 	int GetBuildingClassHappiness(int i) const;
@@ -594,6 +620,7 @@ public:
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	int GetCorruptionScoreChange() const;
+	int GetCorruptionScoreGlobalChange() const;
 	int GetCorruptionLevelChange() const;
 	int GetCorruptionPolicyCostModifier() const;
 	int GetMinCorruptionLevelNeeded() const;
@@ -635,6 +662,8 @@ private:
 	int m_iGoldMaintenance;
 	int m_iReplacementBuildingClass;
 	int m_iPrereqAndTech;
+	// CSUA: prereq city-state UA effect (effect id, -1 = none)
+	int m_iPrereqEffect;
 	int m_iTechNoPrereqClasses;
 	int m_iPolicyBranchType;
 	int m_iPolicyNeededType;
@@ -644,6 +673,10 @@ private:
 	int m_iSpecialistCount;
 	int m_iSpecialistExtraCulture;
 	int m_iGreatPeopleRateChange;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iDiplomaticPrestige;
+	int m_iMinorCivAlliesThresholdModifier;
+#endif
 	GreatWorkSlotType m_eGreatWorkSlotType;
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	YieldTypes m_eGreatWorkYieldType;
@@ -724,6 +757,7 @@ private:
 	int m_iGlobalRangedStrikeModifier;
 	int m_iResearchTotalCostModifier;
 	int m_iResearchTotalCostModifierGoldenAge;
+	int m_iImmigrationRegressandModifier;
 	int m_iWaterTileDamage;
 	int m_iWaterTileMovementReduce;
 	int m_iWaterTileTurnDamage;
@@ -783,6 +817,8 @@ private:
 	int m_iHappinessPerCity;
 	int m_iHappinessPerXPolicies;
 	int m_iCityCountUnhappinessMod;
+	int m_iCorruptionUnhappinessModifier;
+	int m_iCorruptionUnhappinessChange;
 	bool m_bNoOccupiedUnhappiness;
 	bool m_bNotNeedOccupied;
 	bool m_bAllowSpaceshipLaunch;
@@ -809,6 +845,7 @@ private:
 	int m_iGlobalEspionageModifier;
 	int m_iGlobalEspionageSpeedModifier;
 	int m_iExtraSpies;
+	int m_iSpyPoints;
 	int m_iSpyRankChange;
 	int m_iInstantSpyRankChange;
 
@@ -827,6 +864,7 @@ private:
 #endif
 
 	int m_iLandmarksTourismPercent;
+	int m_iLandmarksTourismPerXForeignFollowers;
 	int m_iInstantMilitaryIncrease;
 	int m_iGreatWorksTourismModifier;
 	int m_iXBuiltTriggersIdeologyChoice;
@@ -865,6 +903,7 @@ private:
 	bool m_bMapCentering;
 	bool m_bNeverCapture;
 	bool m_bNukeImmune;
+	bool m_bBannedCityStateQuest;
 	bool m_bExtraAttackOnKill;
 	bool m_bIsForbiddenForeignSpy;
 	bool m_bIsForbiddenForeignSpyGlobal;
@@ -935,7 +974,9 @@ private:
 	int* m_piDomainFreeExperiencesPerTurnGlobal;
 	int* m_piDomainEnemyCombatModifier;
 	int* m_piDomainEnemyCombatModifierGlobal;
+	int* m_piDomainEnemyCombatModifierPerGold;
 	int* m_piDomainFriendsCombatModifierLocal;
+	int* m_piDomainFriendsCombatModifierGlobal;
 
 #if defined(MOD_ROG_CORE)
 	int* m_piDomainFreeExperiencePerGreatWorkGlobal;
@@ -991,6 +1032,8 @@ private:
 	int m_iTradeRouteLandGoldBonusGlobal;
 	bool m_bAnyWater;
 	bool m_bRiverOrCoastal;
+	int m_iFollowerCountDamageModifier;
+	int m_iFollowingCityCountDamageModifier;
 #endif
 	int m_iNumFreeUnit;
 	int m_iNumFreeUnitTotal;
@@ -1037,6 +1080,7 @@ private:
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	int m_iCorruptionScoreChange = 0;
+	int m_iCorruptionScoreGlobalChange = 0;
 	int m_iCorruptionLevelChange = 0;
 	int m_iCorruptionPolicyCostModifier = 0;
 	int m_iMinCorruptionLevelNeeded = -1;
@@ -1063,6 +1107,10 @@ private:
 
 	std::tr1::array<int, YieldTypes::NUM_YIELD_TYPES> m_aTradeRouteFromTheCityYields;
 	std::tr1::array<int, YieldTypes::NUM_YIELD_TYPES> m_aTradeRouteFromTheCityYieldsPerEra;
+
+	// AdjacentImprovementYieldChanges
+	std::vector<AdjacentImprovementYieldChange> m_vAdjacentImprovementYieldChanges;
+	std::vector<AdjacentImprovementYieldChange> m_vAdjacentImprovementYieldChangesGlobal;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1089,8 +1137,17 @@ public:
 
 	void DeleteArray();
 
+	// Cached building types with adjacent improvement yield entries
+	const std::vector<BuildingTypes>& GetBuildingsWithAdjacentYield() const;
+	const std::vector<BuildingTypes>& GetBuildingsWithAdjacentYieldGlobal() const;
+
 private:
+	void BuildAdjacentYieldCache() const;
+
 	std::vector<CvBuildingEntry*> m_paBuildingEntries;
+	mutable std::vector<BuildingTypes> m_vAdjacentYieldBuildingTypes;
+	mutable std::vector<BuildingTypes> m_vAdjacentYieldGlobalBuildingTypes;
+	mutable bool m_bAdjacentYieldCacheBuilt;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1121,6 +1178,11 @@ public:
 
 	int GetNumBuilding(BuildingTypes eIndex) const;
 	int GetNumActiveBuilding(BuildingTypes eIndex) const;
+
+	// Building types this City currently owns (GetNumBuilding() > 0), ascending by type.
+	// Lets callers that walk "the buildings this City has" skip scanning every BuildingInfo.
+	const std::vector<BuildingTypes>& GetOwnedBuildings() const;
+	void RebuildOwnedBuildings();
 
 	bool IsBuildingSellable(const CvBuildingEntry& kBuilding) const;
 	void DoSellBuilding(BuildingTypes eIndex);
@@ -1179,11 +1241,15 @@ public:
 	int GetNumGreatWorks(bool bIgnoreYield = true, bool bIncludeArtifact = true, bool bIncludeGreatWork = true) const;
 
 	int GetNumGreatWorks(GreatWorkSlotType eGreatWorkSlot) const;
+	int GetNumGreatWorks(GreatWorkClass eGreatWorkClass) const;
 
 	int GetLandmarksTourismPercent() const;
 	void ChangeLandmarksTourismPercent(int iChange);
 	int GetGreatWorksTourismModifier() const;
 	void ChangeGreatWorksTourismModifier(int iChange);
+
+	int GetLandmarksTourismPerXForeignFollowers() const;
+	void ChangeLandmarksTourismPerXForeignFollowers(int iChange);
 
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	int GetThemingBonuses(YieldTypes eYield) const;
@@ -1221,6 +1287,7 @@ private:
 	int m_iBuildingDefenseMod;
 	int m_iMissionaryExtraSpreads;
 	int m_iLandmarksTourismPercent;
+	int m_iLandmarksTourismPerXForeignFollowers;
 	int m_iGreatWorksTourismModifier;
 
 	int m_iNumBuildingsFromFaith;
@@ -1233,6 +1300,10 @@ private:
 	int* m_paiBuildingOriginalTime;
 	int* m_paiNumRealBuilding;
 	int* m_paiNumFreeBuilding;
+
+	// Kept in step with GetNumBuilding() by the two building setters; rebuilt after a load.
+	std::vector<BuildingTypes> m_vOwnedBuildings;
+	void UpdateOwnedBuilding(BuildingTypes eIndex);
 
 #if defined(MOD_ROG_CORE)
 	std::vector<BuildingTypes> m_buildingsThatExistAtLeastOnce;

@@ -128,6 +128,29 @@ struct CvResolutionEffects
 	int iGlobalAttackModifier;
 	int iGlobalWarCasualtiesChanges;
 	bool bEmbargoIdeology;
+	bool bInternationalLawProtection;
+	// World Bank / World Health Organization / International Maritime Organization
+	int iWorldBankInterestBasisPoints;
+	int iWorldBankRouteInterestBasisPoints;
+	int iWorldBankIntervalTurns;
+	int iWHOFoodConsumptionModifier;
+	int iWHOSanitationFoodKeptPercent;
+	int iIMOOceanRouteGoldModifier;
+	bool bIMOForbidWeakPlunder;
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bool bPermanentAlly;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	bool bSubmitSuzerain;
+	int iVassalTaxPercent;
+	bool bVassalTaxScience;
+	bool bVassalTaxCulture;
+	bool bVassalTaxFaith;
+	bool bVassalTaxGold;
+	bool bVassalForcePeace;
+	bool bVassalNoDenounce;
+	bool bVassalGetUC;
 #endif
 };
 
@@ -530,6 +553,10 @@ public:
 	int GetCoreVotesForMember(PlayerTypes ePlayer);
 	int CalculateStartingVotesForMember(PlayerTypes ePlayer, bool bForceUpdateSources = false);
 	bool CanPropose(PlayerTypes ePlayer);
+
+	// Super Power V11: emergency proposal slot (one per session, first claimant).
+	bool CanClaimEmergencyProposal(PlayerTypes ePlayer);
+	bool DoClaimEmergencyProposal(PlayerTypes ePlayer);
 	bool CanEverPropose(PlayerTypes ePlayer);
 	int GetRemainingProposalsForMember(PlayerTypes ePlayer);
 	int GetNumProposalsByMember(PlayerTypes ePlayer);
@@ -568,12 +595,15 @@ public:
 #if defined(MOD_API_EXTENSIONS)
 	bool IsPlayerEmbargoed(PlayerTypes ePlayer);
 #endif
+	bool IsCityStateUnderInternationalProtection(PlayerTypes eMinor);
 	bool IsLuxuryHappinessBanned(ResourceTypes eLuxury);
 	int GetResearchMod(TechTypes eTech);
 	int GetFeatureYieldChange(FeatureTypes eFeature, YieldTypes eYield);
 	int GetWorldWonderYieldChange(YieldTypes eYield);
 	bool IsNoTrainingNuclearWeapons();
 	int GetExtraVotesForFollowingReligion(PlayerTypes ePlayer);
+	// Vatican CS UA: Papal Recognition league delegate votes (1 = +1 vote per recognizing civilization)
+	int GetPapalRecognitionVotes(PlayerTypes ePlayer);
 	int GetCityTourismModifier(const CvCity* pCity);
 	int GetReligionSpreadStrengthModifier(ReligionTypes eReligion);
 	int GetExtraVotesForFollowingIdeology(PlayerTypes ePlayer);
@@ -602,6 +632,10 @@ public:
 	CvString GetLeagueSplashNextEraDetails(LeagueSpecialSessionTypes eGoverningSpecialSession, bool bJustFounded);
 	CvString GetGreatPersonRateModifierDetails(UnitClassTypes eGreatPersonClass);
 
+	// Super Power V11: exposed so the aid-point hasten action can re-announce the session-soon
+	// warning when pulling the countdown forward skips the turn DoTurn would have announced on.
+	void NotifySessionSoon(int iTurnsLeft);
+
 	// Achievements
 	void CheckProjectAchievements();
 
@@ -615,6 +649,7 @@ public:
 	ActiveResolutionList m_vActiveResolutions;
 	MemberList m_vMembers;
 	PlayerTypes m_eHost;
+	PlayerTypes m_eEmergencyProposalPlayer;
 	ProjectList m_vProjects;
 	int m_iConsecutiveHostedSessions;
 	LeagueNameTypes m_eAssignedName;
@@ -649,7 +684,6 @@ private:
 	void NotifySessionDone();
 	void NotifyProposalResult(CvEnactProposal* pProposal);
 	void NotifyProposalResult(CvRepealProposal* pProposal);
-	void NotifySessionSoon(int iTurnsLeft);
 	void NotifyProjectComplete(LeagueProjectTypes eProject);
 	void NotifyProjectProgress(LeagueProjectTypes eProject);
 
@@ -736,6 +770,21 @@ public:
 	bool IsIdeologyEmbargoed(PlayerTypes eTrader, PlayerTypes eRecipient);
 	bool IsColdWarActive();
 	void SetColdWarActive(int iValue);
+	// World Bank / World Health Organization / International Maritime Organization
+	int GetWorldBankInterestBasisPoints() const;
+	void ChangeWorldBankInterestBasisPoints(int iChange);
+	int GetWorldBankRouteInterestBasisPoints() const;
+	void ChangeWorldBankRouteInterestBasisPoints(int iChange);
+	int GetWorldBankIntervalTurns() const;
+	void ChangeWorldBankIntervalTurns(int iChange);
+	int GetWHOFoodConsumptionModifier() const;
+	void ChangeWHOFoodConsumptionModifier(int iChange);
+	int GetWHOSanitationFoodKeptPercent() const;
+	void ChangeWHOSanitationFoodKeptPercent(int iChange);
+	int GetIMOOceanRouteGoldModifier() const;
+	void ChangeIMOOceanRouteGoldModifier(int iChange);
+	bool IsIMOForbidWeakPlunder() const;
+	void SetIMOForbidWeakPlunder(bool bValue);
 #endif
 
 	// General Logging
@@ -751,6 +800,14 @@ public:
 	int m_iGlobalAttackModifier;
 	int m_iGlobalWarCasualtiesChanges;
 	bool m_bEmbargoIdeology;
+	// World Bank / World Health Organization / International Maritime Organization
+	int m_iWorldBankInterestBasisPoints;
+	int m_iWorldBankRouteInterestBasisPoints;
+	int m_iWorldBankIntervalTurns;
+	int m_iWHOFoodConsumptionModifier;
+	int m_iWHOSanitationFoodKeptPercent;
+	int m_iIMOOceanRouteGoldModifier;
+	bool m_bIMOForbidWeakPlunder;
 #endif
 
 private:
@@ -1100,6 +1157,7 @@ public:
 	int GetGoldenAgePoints() const;
 	int GetCityStateInfluenceBoost() const;
 	int GetBaseBeakersTurnsToCount() const;
+	int GetDiplomaticPrestige() const;
 	UnitClassTypes GetFreeUnitClass() const;
 
 protected:
@@ -1111,6 +1169,7 @@ protected:
 	int m_iGoldenAgePoints;
 	int m_iCityStateInfluenceBoost;
 	int m_iBaseBeakersTurnsToCount;
+	int m_iDiplomaticPrestige;
 	UnitClassTypes m_eFreeUnitClass;
 
 
@@ -1231,6 +1290,7 @@ public:
 	bool IsAutomaticProposal() const;
 	bool IsUniqueType() const;
 	bool IsNoProposalByPlayer() const;
+	CivilizationTypes GetCivilizationType() const;
 	int GetQuorumPercent() const;
 	int GetLeadersVoteBonusOnFail() const;
 	bool IsDiplomaticVictory() const;
@@ -1262,6 +1322,35 @@ public:
 	int GetGlobalAttackModifier() const;
 	int GetGlobalWarCasualtiesChanges() const;
 	bool IsEmbargoIdeology() const;
+	bool IsInternationalLawProtection() const;
+	// World Bank / World Health Organization / International Maritime Organization
+	int GetWorldBankInterestBasisPoints() const;
+	int GetWorldBankRouteInterestBasisPoints() const;
+	int GetWorldBankIntervalTurns() const;
+	int GetWHOFoodConsumptionModifier() const;
+	int GetWHOSanitationFoodKeptPercent() const;
+	int GetIMOOceanRouteGoldModifier() const;
+	bool IsIMOForbidWeakPlunder() const;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	int GetVassalTaxPercent() const;
+	bool IsVassalTaxScience() const;
+	bool IsVassalTaxCulture() const;
+	bool IsVassalTaxFaith() const;
+	bool IsVassalTaxGold() const;
+	bool IsVassalForcePeace() const;
+	bool IsVassalNoDenounce() const;
+	bool IsVassalGetUC() const;
+	bool IsVassalCountPermanentAllyCities() const;
+	bool IsVassalCountVassalCities() const;
+	bool IsVassalCountPermanentAllyPopulation() const;
+	bool IsVassalCountVassalPopulation() const;
+	bool IsVassalCountVassalMilitaryMight() const;
+	int GetVassalPermanentAllyCitiesPercent() const;
+	int GetVassalVassalCitiesPercent() const;
+	int GetVassalPermanentAllyPopulationPercent() const;
+	int GetVassalVassalPopulationPercent() const;
+	int GetVassalVassalMilitaryMightPercent() const;
 #endif
 protected:
 	ResolutionDecisionTypes m_eVoterDecision;
@@ -1270,6 +1359,7 @@ protected:
 	bool m_bAutomaticProposal;
 	bool m_bUniqueType;
 	bool m_bNoProposalByPlayer;
+	CivilizationTypes m_eCivilizationType;
 	int m_iQuorumPercent;
 	int m_iLeadersVoteBonusOnFail;
 	bool m_bDiplomaticVictory;
@@ -1301,6 +1391,35 @@ protected:
 	int m_iGlobalAttackModifier;
 	int m_iGlobalWarCasualtiesChanges;
 	bool m_bEmbargoIdeology;
+	bool m_bInternationalLawProtection;
+	// World Bank / World Health Organization / International Maritime Organization
+	int m_iWorldBankInterestBasisPoints;
+	int m_iWorldBankRouteInterestBasisPoints;
+	int m_iWorldBankIntervalTurns;
+	int m_iWHOFoodConsumptionModifier;
+	int m_iWHOSanitationFoodKeptPercent;
+	int m_iIMOOceanRouteGoldModifier;
+	bool m_bIMOForbidWeakPlunder;
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	int m_iVassalTaxPercent;
+	bool m_bVassalTaxScience;
+	bool m_bVassalTaxCulture;
+	bool m_bVassalTaxFaith;
+	bool m_bVassalTaxGold;
+	bool m_bVassalForcePeace;
+	bool m_bVassalNoDenounce;
+	bool m_bVassalGetUC;
+	bool m_bVassalCountPermanentAllyCities;
+	bool m_bVassalCountVassalCities;
+	bool m_bVassalCountPermanentAllyPopulation;
+	bool m_bVassalCountVassalPopulation;
+	bool m_bVassalCountVassalMilitaryMight;
+	int m_iVassalPermanentAllyCitiesPercent;
+	int m_iVassalVassalCitiesPercent;
+	int m_iVassalPermanentAllyPopulationPercent;
+	int m_iVassalVassalPopulationPercent;
+	int m_iVassalVassalMilitaryMightPercent;
 #endif
 
 private:

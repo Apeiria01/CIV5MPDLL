@@ -36,6 +36,7 @@ public:
 protected:
 
 	static int lCanHandleAction(lua_State* L);
+	static int lCanHandleActions(lua_State* L);
 	static int lHandleAction(lua_State* L);
 #ifdef MOD_API_MP_PLOT_SIGNAL
 	static int lHandleMultiplayerTeamSignal(lua_State* L);
@@ -99,6 +100,10 @@ protected:
 	static int lSetGameTurn(lua_State* L);
 	static int lGetTurnYear(lua_State* L);
 	static int lGetGameTurnYear(lua_State* L);
+	static int lIsEconomicAidActive(lua_State* L);
+	static int lGetEconomicAidWorldEra(lua_State* L);
+	static int lGetEconomicAidRound(lua_State* L);
+	static int lGetEconomicAidRoundTurnsLeft(lua_State* L);
 	static int lGetTurnString(lua_State* L);
 #if defined(MOD_API_LUA_EXTENSIONS)
 	LUAAPIEXTN(GetDateString, char*, iTurn);
@@ -168,6 +173,7 @@ protected:
 	static int lMakeCircumnavigated(lua_State* L);
 
 	static int lDoFromUIDiploEvent(lua_State* L);
+	static int lDoDiplomacyBargain(lua_State* L);
 
 	static int lIsDebugMode(lua_State* L);
 	static int lSetDebugMode(lua_State* L);
@@ -260,6 +266,12 @@ protected:
 	static int lSetPlotExtraYield(lua_State* L);
 	static int lSetPlotExtraYieldSync(lua_State* L);
 	static int lChangePlotExtraCost(lua_State* L);
+	static int lSetPlotName(lua_State* L);
+	static int lGetPlotName(lua_State* L);
+	static int lRemovePlotName(lua_State* L);
+	static int lGetAllPlotNames(lua_State* L);
+
+	static int lGetProjectFirstData(lua_State* L);
 
 	static int lIsCivEverActive(lua_State* L);
 	static int lIsLeaderEverActive(lua_State* L);
@@ -270,8 +282,47 @@ protected:
 	static int lDoControl(lua_State* L);
 
 	static int lDoMinorPledgeProtection(lua_State* L);
+	static int lDoMinorEconomicAid(lua_State* L);
 	static int lDoMinorGoldGift(lua_State* L); // old name, kept here for backwards compatibility with old Lua
 	static int lDoMinorGiftGold(lua_State* L);
+	static int lDoMinorFaithGift(lua_State* L);
+	static int lDoMinorFaithGiftFromMajor(lua_State* L);
+	// Economic Aid point spending (Super Power V11)
+	static int lDoMinorRerollQuestsFromMajor(lua_State* L);
+	static int lDoMinorBullyGoldWithAidPointsFromMajor(lua_State* L);
+	static int lDoSetNextGreatPersonChoiceFromMajor(lua_State* L);
+	static int lDoSetPendingGiftUnitFromMajor(lua_State* L);
+	static int lDoHastenCongressWithAidPointsFromMajor(lua_State* L);
+	static int lDoMinorCivDenounceWithAidPoints(lua_State* L);
+	static int lCanMinorCivDenounceWithAidPoints(lua_State* L);
+	static int lCanBuyPermanentVoteWithAidPoints(lua_State* L);
+	static int lDoMinorCivPeaceWithAidPoints(lua_State* L);
+	static int lDoBuyPermanentVoteWithAidPoints(lua_State* L);
+	static int lDoRequestEmergencyProposalWithAidPoints(lua_State* L);
+	static int lGetAidPointCostDenounce(lua_State* L);
+	static int lGetAidPointCostPeace(lua_State* L);
+	static int lGetAidPointCostPermanentVote(lua_State* L);
+	static int lGetAidPointCostEmergencyProposal(lua_State* L);
+	static int lCanRequestEmergencyProposal(lua_State* L);
+	static int lHasAidPointPermanentVote(lua_State* L);
+	static int lGetAidPointCostRerollQuests(lua_State* L);
+	static int lGetAidPointActions(lua_State* L);
+	static int lGetAidPointCostNextGreatPerson(lua_State* L);
+	static int lGetAidPointCostPendingGiftUnit(lua_State* L);
+	static int lGetAidPointCostHastenCongress(lua_State* L);
+	static int lGetAidPointHastenCongressTurns(lua_State* L);
+	static int lGetAidPointCostAnnexCityState(lua_State* L);
+	static int lGetBullyTreasurySharePercent(lua_State* L);
+	static int lGetTradeAgreementRouteGoldPercent(lua_State* L);
+	static int lGetBullyGoldAidPointCost(lua_State* L);
+	static int lGetMinorGiftUnitChoices(lua_State* L);
+	static int lGetCityStateFaithBeliefPurchaseCost(lua_State* L);
+	static int lIsCityStateFaithBeliefPurchased(lua_State* L);
+	static int lDoCityStateFaithBeliefPurchase(lua_State* L);
+	static int lDoCityStateFaithBeliefPurchaseFromMajor(lua_State* L);
+	static int lGetCityStateFaithPantheonPurchaseCost(lua_State* L);
+	static int lDoCityStateFaithPantheonPurchase(lua_State* L);
+	static int lDoCityStateFaithPantheonPurchaseFromMajor(lua_State* L);
 	static int lDoMinorGiftTileImprovement(lua_State* L);
 	static int lDoMinorBullyGold(lua_State* L);
 	static int lDoMinorBullyUnit(lua_State* L);
@@ -375,7 +426,14 @@ protected:
 	static int lGetNumLeaguesEverFounded(lua_State* L);
 	static int lGetLeague(lua_State* L);
 	static int lGetActiveLeague(lua_State* L);
-	
+
+	// Resolution state queries used by the UI (World Bank / WHO / IMO)
+	static int lGetLeagueWorldBankIntervalTurns(lua_State* L);
+	static int lGetLeagueWHOFoodConsumptionModifier(lua_State* L);
+	static int lGetLeagueWHOSanitationFoodKeptPercent(lua_State* L);
+	static int lGetLeagueIMOOceanRouteGoldModifier(lua_State* L);
+	static int lIsLeagueIMOForbidWeakPlunder(lua_State* L);
+
 	static int lIsProcessingMessages(lua_State* L);
 
 #if defined(MOD_API_LUA_EXTENSIONS)

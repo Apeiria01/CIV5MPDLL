@@ -893,6 +893,7 @@ public:
 	int getNumGoodies() const;
 	int getStrategicResourceMod() const;
 	int getStrategicResourceModPerEra() const;
+	int getAIAutoBuildingUpgrade() const;
 
 	// Arrays
 	int getGoodies(int i) const;
@@ -966,6 +967,7 @@ protected:
 	int m_iNumGoodies;
 	int m_iStrategicResourceMod;
 	int m_iStrategicResourceModPerEra;
+	int m_iAIAutoBuildingUpgrade;
 
 	CvString m_strHandicapName;
 
@@ -1164,6 +1166,8 @@ public:
 	bool IsWater() const;
 	bool IsCanBeEmbarked() const;
 
+	int getTerrainChange() const { return m_iTerrainChange; }
+
 	// Arrays
 	int getFeatureTech(int i) const;
 	int getFeatureTime(int i) const;
@@ -1177,6 +1181,9 @@ public:
 	bool isFeatureRemoveOnly(int i) const;
 #endif
 	bool isResourceRemove(int i) const;
+
+	bool isTerrainMakesValid(int i) const;
+	bool isAdjacentTerrainRequired(int i) const;
 
 	virtual bool CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility);
 
@@ -1200,6 +1207,8 @@ protected:
 	bool m_bWater;
 	bool m_bCanBeEmbarked;
 
+	int m_iTerrainChange;
+
 	// Arrays
 	int* m_paiFeatureTech;
 	int* m_paiFeatureTime;
@@ -1212,6 +1221,8 @@ protected:
 	bool* m_pabFeatureRemoveOnly;
 #endif
 	bool* m_pabResourceRemove;
+	bool* m_pabTerrainMakesValid;
+	bool* m_pabAdjacentTerrainRequired;
 
 private:
 	CvBuildInfo(const CvBuildInfo&);
@@ -1386,6 +1397,7 @@ public:
 	int getHappiness() const;
 	int getWonderProductionMod() const;
 	EraTypes getWonderProductionModObsoleteEra() const;
+	EraTypes getHappinessDecayEra() const;
 	int getMinAreaSize() const;
 	int getMinLatitude() const;
 	int getMaxLatitude() const;
@@ -1502,6 +1514,7 @@ protected:
 	CivilizationTypes m_eRequiredCivilization;
 	ResourceUsageTypes m_eResourceUsage;
 	EraTypes m_eWonderProductionModObsoleteEra;
+	EraTypes m_eHappinessDecayEra;
 
 	CvString m_strIconString;
 	CvString m_strArtDefineTag;
@@ -2265,6 +2278,9 @@ public:
 	int getDiplpEmphasisLatePolicies() const;
 	int getTradeRouteFoodBonusTimes100() const;
 	int getTradeRouteProductionBonusTimes100() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int getMinorCivAlliesThresholdExtra() const;
+#endif
 	int getLeaguePercent() const;
 	int getWarmongerPercent() const;
 
@@ -2326,6 +2342,9 @@ protected:
 	int m_iDiplpEmphasisLatePolicies;
 	int m_iTradeRouteFoodBonusTimes100;
 	int m_iTradeRouteProductionBonusTimes100;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iMinorCivAlliesThresholdExtra;
+#endif
 	int m_iLeaguePercent;
 	int m_iWarmongerPercent;
 
@@ -2533,6 +2552,15 @@ inline FDataStream& operator>>(FDataStream& is, PolicyResourceInfo& kResourceInf
 	is >> kResourceInfo.bLargerScaleValid;
 	return is;
 }
+
+// One row of Policy_FreeBuildingClass / ...Capital / ...CityStates. The owning policy is the
+// CvPolicyEntry that cached the row, so it is not stored here.
+struct PolicyFreeBuildingClassInfo
+{
+	BuildingClassTypes eBuildingClass = NO_BUILDINGCLASS;
+	int iCount = 1;
+	bool bRemovedWhenBlocked = true;
+};
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  class : CvDomainInfo

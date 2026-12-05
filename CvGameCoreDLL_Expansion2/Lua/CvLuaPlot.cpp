@@ -631,10 +631,17 @@ int CvLuaPlot::lIsAdjacentToIce(lua_State* L)
 }
 #endif
 //------------------------------------------------------------------------------
-//bool isCoastalLand();
+//bool isCoastalLand(int iMinWaterSize = -1, bool bUseCachedValue = true);
 int CvLuaPlot::lIsCoastalLand(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvPlot::isCoastalLand);
+	CvPlot* pkPlot = GetInstance(L);
+
+	// Keep the historical binding: BasicLuaMethod converted an absent argument to 0
+	const int iMinWaterSize = lua_tointeger(L, 2);
+
+	lua_pushboolean(L, pkPlot->isCoastalLand(iMinWaterSize));
+
+	return 1;
 }
 
 //------------------------------------------------------------------------------
@@ -644,16 +651,24 @@ int CvLuaPlot::lIsWithinTeamCityRadius(lua_State* L)
 	return BasicLuaMethod(L, &CvPlot::isWithinTeamCityRadius);
 }
 //------------------------------------------------------------------------------
-//bool isLake();
+//bool isLake(bool bUseCachedValue = true);
 int CvLuaPlot::lIsLake(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvPlot::isLake);
+	CvPlot* pkPlot = GetInstance(L);
+
+	lua_pushboolean(L, pkPlot->isLake());
+
+	return 1;
 }
 //------------------------------------------------------------------------------
-//bool isFreshWater();
+//bool isFreshWater(bool bUseCachedValue = true);
 int CvLuaPlot::lIsFreshWater(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvPlot::isFreshWater);
+	CvPlot* pkPlot = GetInstance(L);
+
+	lua_pushboolean(L, pkPlot->isFreshWater());
+
+	return 1;
 }
 
 //------------------------------------------------------------------------------

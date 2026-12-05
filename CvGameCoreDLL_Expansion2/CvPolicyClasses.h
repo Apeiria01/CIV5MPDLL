@@ -35,6 +35,10 @@ public:
 	int GetGridX() const;
 	int GetGridY() const;
 	int GetLevel() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetDiplomaticPrestige() const;
+	int GetMinorCivAlliesThresholdModifier() const;
+#endif
 	int GetPolicyCostModifier() const;
 	int GetCulturePerCity() const;
 	int GetCulturePerWonder() const;
@@ -70,6 +74,7 @@ public:
 	int GetExtraHappinessPerCity() const;
 	int GetUnhappinessMod() const;
 	int GetCityCountUnhappinessMod() const;
+	int GetCorruptionUnhappinessModifier() const;
 	int GetOccupiedPopulationUnhappinessMod() const;
 	int GetCapitalUnhappinessMod() const;
 	int GetFreeExperience() const;
@@ -189,11 +194,19 @@ public:
 	bool IsNoOccupiedUnhappinessGarrisonedCity() const;
 	int GetMilitaryUnitGiftExtraInfluence() const;
 	int GetProtectedMinorPerTurnInfluence() const;
+	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
+	int GetAidPointQuestReward() const;
+	int GetAidPointContestReward() const;
 	int GetAfraidMinorPerTurnInfluence() const;
 	int GetMinorBullyScoreModifier() const;
 	int GetMinorLocalBullyScoreModifier() const;
 	int GetMinorAllyBullyScoreModifier() const;
 	int GetMinorBullyInfluenceLossModifier() const;
+	int GetSameReligionMinorFriendshipMinimum() const;
+	int GetFoundedReligionMinorPerTurnInfluence() const;
+	int GetCityStateGiftUnitExperience() const;
+	int GetMinorCivTraitFriendshipMinimum(int i) const;
+	const std::multimap<int, int>& GetCityStateGiftUnitFreePromotions() const;
 	int GetThemingBonusMultiplier() const;
 	int GetInternalTradeRouteYieldModifier() const;
 	int GetSharedReligionTourismModifier() const;
@@ -261,6 +274,9 @@ public:
 	bool HasFaithPurchaseUnitClasses() const;
 	bool IsFaithPurchaseUnitClass(const int eUnitClass, const int eCurrentEra) const;
 #endif
+	bool HasUnitPurchaseClasses() const;
+	bool IsUnitPurchaseClass(const int eUnitClass) const;
+	int GetUnitPurchaseClassCostModifier(const int eUnitClass) const;
 	int GetUnitCombatProductionModifiers(int i) const;
 	int GetUnitCombatFreeExperiences(int i) const;
 	int GetBuildingClassHappiness(int i) const;
@@ -270,10 +286,21 @@ public:
 	std::pair<UnitClassTypes, int>* GetFreeUnitsByClass() const;
 	int GetTourismByUnitClassCreated(int i) const;
 	int GetImprovementCultureChanges(int i) const;
+	int GetImprovementHappinessWhenWorked(int i) const;
+
+	// AdjacentImprovementYieldChanges
+	struct AdjacentImprovementYieldChange {
+		int m_iImprovementType;
+		int m_iOtherImprovementType;
+		int m_iYieldType;
+		int m_iYield;
+	};
+	const std::vector<AdjacentImprovementYieldChange>& GetAdjacentImprovementYieldChanges() const { return m_vAdjacentImprovementYieldChanges; }
 
 	int GetHurryModifier(int i) const;
 	bool IsSpecialistValid(int i) const;
 	int GetImprovementYieldChanges(int i, int j) const;
+	int GetYieldPerGlobalPop(int i) const;
 	int GetCityLoveKingDayYieldMod(int i) const;
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
 	int GetPlotYieldChanges(int i, int j) const;
@@ -308,6 +335,7 @@ public:
 #endif
 	bool IsAlwaysWeLoveKindDayInGoldenAge() const;
 	bool IsNoResistance() const;
+	bool IsTechBoostFromCityWonderBuildings() const;
 	bool IsUpgradeAllTerritory() const;
 	bool IsNoTechForWonder() const;
 	bool IsNoTechForProject() const;
@@ -319,7 +347,14 @@ public:
 	int GetFreePopulation() const;
 	int GetFreePopulationCapital() const;
 	int GetExtraSpies() const;
+	int GetSpyPoints() const;
+	int GetGreatPersonPoints(int i) const;
 	int GetGreatScientistBeakerPolicyModifier() const;
+	int GetInstantTourismBombWhenFirstConquerMajorCapital() const;
+	int GetNaturalWonderFirstFinderTech() const;
+	int GetNaturalWonderSubsequentFinderPolicies() const;
+	int GetNaturalWonderSubsequentFinderTech() const;
+	int GetNaturalWonderFirstFinderPolicies() const;
 	int GetProductionBeakerMod() const;
 	bool IsOneShot() const;
 	bool IncludesOneShotFreeUnits() const;
@@ -348,10 +383,16 @@ public:
 	std::vector<PolicyYieldInfo>& GetTradeRouteCityYieldModifier();
 	std::vector<PolicyYieldInfo>& GetCityNumberCityYieldModifier();
 	std::vector<PolicyYieldInfo>& GetHappinessYieldModifier();
+	std::vector<PolicyYieldInfo>& GetYieldPercentPerCityFollowingReligion();
 
 	std::vector<PolicyResourceInfo>& GetCityResources();
 
+	std::vector<PolicyFreeBuildingClassInfo>& GetFreeBuildingClassInfo();
+	std::vector<PolicyFreeBuildingClassInfo>& GetFreeBuildingClassCapitalInfo();
+	std::vector<PolicyFreeBuildingClassInfo>& GetFreeBuildingClassCityStatesInfo();
+
 	int GetGlobalHappinessFromFaithPercent() const;
+	int GetLocalHappinessFromFaithPercent() const;
 	int GetHappinessInWLTKDCities() const;
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF
@@ -361,6 +402,8 @@ public:
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	int GetCorruptionScoreModifier() const;
+	int GetLocalHappinessCorruptionScoreMod() const;
+	int GetGoldenAgeCorruptionScoreReduction() const;
 	bool GetCorruptionLevelReduceByOne() const;
 	bool IsInvolveCorruption() const;
 	int GetCorruptionLevelPolicyCostModifier(CorruptionLevelTypes level) const;
@@ -372,6 +415,10 @@ private:
 	int m_iGridX;
 	int m_iGridY;
 	int m_iLevel;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iDiplomaticPrestige;
+	int m_iMinorCivAlliesThresholdModifier;
+#endif
 	int m_iPolicyCostModifier;
 	int m_iCulturePerCity;
 	int m_iCulturePerWonder;
@@ -407,6 +454,7 @@ private:
 	int m_iExtraHappinessPerCity;
 	int m_iUnhappinessMod;
 	int m_iCityCountUnhappinessMod;
+	int m_iCorruptionUnhappinessModifier;
 	int m_iOccupiedPopulationUnhappinessMod;
 	int m_iCapitalUnhappinessMod;
 	int m_iFreeExperience;
@@ -510,11 +558,17 @@ private:
 	bool m_bNoOccupiedUnhappinessGarrisonedCity;
 	int m_iMilitaryUnitGiftExtraInfluence;
 	int m_iProtectedMinorPerTurnInfluence;
+	int* m_piAidPointCostModifiers;
+	int m_iAidPointQuestReward;
+	int m_iAidPointContestReward;
 	int m_iAfraidMinorPerTurnInfluence;
 	int m_iMinorBullyScoreModifier;
 	int m_iMinorLocalBullyScoreModifier;
 	int m_iMinorAllyBullyScoreModifier;
 	int m_iMinorBullyInfluenceLossModifier;
+	int m_iSameReligionMinorFriendshipMinimum;
+	int m_iFoundedReligionMinorPerTurnInfluence;
+	int m_iCityStateGiftUnitExperience;
 	int m_iThemingBonusMultiplier;
 	int m_iInternalTradeRouteYieldModifier;
 	int m_iSharedReligionTourismModifier;
@@ -556,6 +610,7 @@ private:
 #endif
 	bool m_bAlwaysWeLoveKindDayInGoldenAge;
 	bool m_bNoResistance;
+	bool m_bTechBoostFromCityWonderBuildings;
 	bool m_bUpgradeAllTerritory;
 	bool m_bNoTechForWonder;
 	bool m_bNoTechForProject;
@@ -567,7 +622,14 @@ private:
 	int m_iFreePopulation;
 	int m_iFreePopulationCapital;
 	int m_iExtraSpies;
+	int m_iSpyPoints;
 	int m_iGreatScientistBeakerPolicyModifier;
+	int* m_piGreatPersonPoints;
+	int m_iInstantTourismBombWhenFirstConquerMajorCapital;
+	int m_iNaturalWonderFirstFinderTech;
+	int m_iNaturalWonderFirstFinderPolicies;
+	int m_iNaturalWonderSubsequentFinderTech;
+	int m_iNaturalWonderSubsequentFinderPolicies;
 	int m_iProductionBeakerMod;
 	bool m_bOneShot;
 	bool m_bIncludesOneShotFreeUnits;
@@ -579,9 +641,12 @@ private:
 
 	// Arrays
 	std::multimap<int, int> m_FreePromotionUnitCombats;
+	std::vector<int> m_viMinorCivTraitFriendshipMinimum;
+	std::multimap<int, int> m_CityStateGiftUnitFreePromotions;
 #if defined(MOD_RELIGION_POLICY_BRANCH_FAITH_GP)
 	std::multimap<int, int> m_FaithPurchaseUnitClasses;
 #endif
+	std::multimap<int, int> m_UnitPurchaseClasses;
 	int* m_piPrereqOrPolicies;
 	int* m_piPrereqAndPolicies;
 	int* m_piPolicyDisables;
@@ -591,10 +656,12 @@ private:
 	int* m_piCapitalYieldChange;
 	int* m_piCapitalYieldPerPopChange;
 	int* m_piYieldPerPopChange;
+	int* m_piYieldPerGlobalPop;
 	int* m_piCapitalYieldModifier;
 	int* m_piGreatWorkYieldChange;
 	int* m_piSpecialistExtraYield;
 	int* m_piImprovementCultureChange;
+	int* m_piImprovementHappinessWhenWorked;
 	bool* m_pabFreePromotion;
 	int* m_paiUnitCombatProductionModifiers;
 	int* m_paiUnitCombatFreeExperiences;
@@ -664,7 +731,9 @@ private:
 	std::vector<PolicyYieldInfo> m_vTradeRouteCityYieldModifier;
 	std::vector<PolicyYieldInfo> m_vCityNumberCityYieldModifier;
 	std::vector<PolicyYieldInfo> m_vHappinessYieldModifier;
+	std::vector<PolicyYieldInfo> m_vYieldPercentPerCityFollowingReligion;
 	int m_iGlobalHappinessFromFaithPercent = 0;
+	int m_iLocalHappinessFromFaithPercent = 0;
 	int m_iHappinessInWLTKDCities = 0;
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF
@@ -674,9 +743,18 @@ private:
 
 	std::vector<PolicyResourceInfo> m_vCityResources;
 
+	std::vector<PolicyFreeBuildingClassInfo> m_vFreeBuildingClass;
+	std::vector<PolicyFreeBuildingClassInfo> m_vFreeBuildingClassCapital;
+	std::vector<PolicyFreeBuildingClassInfo> m_vFreeBuildingClassCityStates;
+
+	// AdjacentImprovementYieldChanges
+	std::vector<AdjacentImprovementYieldChange> m_vAdjacentImprovementYieldChanges;
+
 #ifdef MOD_GLOBAL_CORRUPTION
 	int m_iCorruptionScoreModifier = 0;
+	int m_iGoldenAgeCorruptionScoreReduction = 0;
 	bool m_bCorruptionLevelReduceByOne = false;
+	int m_iLocalHappinessCorruptionScoreMod = 0;
 	std::vector<int> m_paiCorruptionLevelPolicyCostModifier;
 #endif
 };
@@ -755,6 +833,16 @@ public:
 
 	void DeletePoliciesArray();
 
+	// Cached view of the Policy_FreeBuildingClass* tables: which policies appear in them and
+	// the union of the building classes they name. Built on first use, after the database has
+	// been cached, so per-city rebuilds never scan unrelated policies and bail out at once
+	// when all three tables are empty.
+	void EnsureFreeBuildingClassCache();
+	void ResetFreeBuildingClassCache();
+	const std::vector<PolicyTypes>& GetPoliciesWithFreeBuildingClasses() const;
+	const std::vector<BuildingClassTypes>& GetFreeBuildingClasses() const;
+	const std::vector<BuildingClassTypes>& GetFreeBuildingClassesForPolicy(PolicyTypes ePolicy) const;
+
 	// Policy Branch functions
 	std::vector<CvPolicyBranchEntry*>& GetPolicyBranchEntries();
 	int GetNumPolicyBranches();
@@ -763,6 +851,13 @@ public:
 	void DeletePolicyBranchesArray();
 
 private:
+	void AddFreeBuildingClasses(const std::vector<PolicyFreeBuildingClassInfo>& vRows, std::vector<BuildingClassTypes>& vClasses, bool& bHasRow);
+
+	bool m_bFreeBuildingClassCacheBuilt;
+	std::vector<PolicyTypes> m_vPoliciesWithFreeBuildingClasses;
+	std::vector<BuildingClassTypes> m_vFreeBuildingClasses;
+	std::vector<std::vector<BuildingClassTypes> > m_vFreeBuildingClassesByPolicy;
+
 	std::vector<CvPolicyEntry*> m_paPolicyEntries;
 	std::vector<CvPolicyBranchEntry*> m_paPolicyBranchEntries;
 };
@@ -825,6 +920,7 @@ public:
 	int GetBuildingClassProductionModifier(BuildingClassTypes eBuildingClass);
 	int GetBuildingClassTourismModifier(BuildingClassTypes eBuildingClass);
 	int GetImprovementCultureChange(ImprovementTypes eImprovement);
+	int GetAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield);
 	bool HasPolicyEncouragingGarrisons() const;
 	bool HasPolicyGrantingReformationBelief() const;
 	CvString GetWeLoveTheKingString();

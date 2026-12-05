@@ -64,6 +64,7 @@ protected:
 
 	static int lGetPurchaseUnitTooltip(lua_State* L);
 	static int lGetFaithPurchaseUnitTooltip(lua_State* L);
+	static int lGetCulturePurchaseUnitTooltip(lua_State* L);
 	static int lGetPurchaseBuildingTooltip(lua_State* L);
 	static int lGetFaithPurchaseBuildingTooltip(lua_State* L);
 
@@ -128,6 +129,7 @@ protected:
 	static int lGetNumTimesAttackedThisTurn(lua_State* L);
 	static int lGetUnitPurchaseCost(lua_State* L);
 	static int lGetUnitFaithPurchaseCost(lua_State* L);
+	static int lGetUnitCulturePurchaseCost(lua_State* L);
 	static int lGetBuildingPurchaseCost(lua_State* L);
 	static int lGetBuildingFaithPurchaseCost(lua_State* L);
 	static int lGetProjectPurchaseCost(lua_State* L);
@@ -189,6 +191,7 @@ protected:
 	static int lIsHasBuilding(lua_State* L);
 #if defined(MOD_API_LUA_EXTENSIONS)
 	LUAAPIEXTN(GetNumBuildingClass, int, iBuildingClassType);
+	LUAAPIEXTN(GetNumBuildingClassActive, int, iBuildingClassType);
 	LUAAPIEXTN(IsHasBuildingClass, bool, iBuildingClassType);
 	LUAAPIEXTN(SetNumRealBuildingClass, int, iBuildingClassType, iNum);
 #endif
@@ -234,6 +237,10 @@ protected:
 	static int lGetChangeDamageValue(lua_State* L);
 #endif
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	static int lGetCSUADamageReductionPercent(lua_State* L);
+#endif
+
 	static int lGetHighestPopulation(lua_State* L);
 	static int lSetHighestPopulation(lua_State* L);
 	//static int lGetWorkingPopulation(lua_State* L);
@@ -244,6 +251,7 @@ protected:
 	static int lGetTotalGreatPeopleRateModifier(lua_State* L);
 	static int lChangeBaseGreatPeopleRate(lua_State* L);
 	static int lGetGreatPeopleRateModifier(lua_State* L);
+	static int lGetGoldenAgeGreatPersonRateModifierFromSpecialist(lua_State* L);
 
 	static int lGetJONSCultureStored(lua_State* L);
 	static int lSetJONSCultureStored(lua_State* L);
@@ -471,6 +479,11 @@ protected:
 	static int lChangeUnitProduction(lua_State* L);
 
 	static int lIsCanAddSpecialistToBuilding(lua_State* L);
+	static int lGetMaxSpecialistCount(lua_State* L);
+	static int lChangeMaxSpecialistCount(lua_State* L);
+	static int lIsCanAddSpecialist(lua_State* L);
+	static int lGetNumSpecialistsInBuildings(lua_State* L);
+	static int lDoRemoveSpecialist(lua_State* L);
 	static int lGetSpecialistUpgradeThreshold(lua_State* L);
 	static int lGetNumSpecialistsAllowedByBuilding(lua_State* L);
 	static int lGetSpecialistCount(lua_State* L);
@@ -486,6 +499,13 @@ protected:
 	static int lIsNoAutoAssignSpecialists(lua_State* L);
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	static int lGetGreatPersonPointFromReligion(lua_State* L);
+#endif
+
+	static int lGetGreatPersonPointsFromPolicies(lua_State* L);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	static int lGetGreatPersonPointsFromUA(lua_State* L);
+	static int lGetGreatPersonPointsFromUA_Building(lua_State* L);
+	static int lGetGreatPersonPointsFromUA_GreatWork(lua_State* L);
 #endif
 
 	static int lGetFocusType(lua_State* L);
@@ -705,6 +725,10 @@ protected:
 	LUAAPIEXTN(SetCanDoImmigration, void);
 	LUAAPIEXTN(CanImmigrantIn, bool);
 	LUAAPIEXTN(CanImmigrantOut, bool);
+	LUAAPIEXTN(GetTotalImmigrantsReceived, int);
+	LUAAPIEXTN(ChangeTotalImmigrantsReceived, void, iChange);
+	LUAAPIEXTN(GetTotalImmigrantsEmigrated, int);
+	LUAAPIEXTN(ChangeTotalImmigrantsEmigrated, void, iChange);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	LUAAPIEXTN(GetScale, int);
@@ -718,6 +742,7 @@ protected:
 	LUAAPIEXTN(CalculateTotalCorruptionScore, int);
 	LUAAPIEXTN(CalculateCorruptionScoreFromDistance, int);
 	LUAAPIEXTN(CalculateCorruptionScoreFromCoastalBonus, int);
+	LUAAPIEXTN(CalculateCorruptionScoreFromReligion, int);
 	LUAAPIEXTN(CalculateCorruptionScoreModifierFromSpy, int);
 	LUAAPIEXTN(CalculateCorruptionScoreModifierFromTrait, int);
 	LUAAPIEXTN(GetCorruptionScoreChangeFromBuilding, int);
@@ -726,9 +751,16 @@ protected:
 	LUAAPIEXTN(CalculateCorruptionScoreFromTrait, int);
 	LUAAPIEXTN(DecideCorruptionLevelForNormalCity, CorruptionLevelTypes, int);
 	LUAAPIEXTN(GetCorruptionScoreModifierFromPolicy, int);
+	LUAAPIEXTN(GetCorruptionScoreGlobalChangeFromBuilding, int);
+	LUAAPIEXTN(GetCorruptionScoreFromLocalHappiness, int);
+	
 	LUAAPIEXTN(GetMaxCorruptionLevel, int);
 	LUAAPIEXTN(IsCorruptionLevelReduceByOne, bool);
+	LUAAPIEXTN(GetReligionDamageModifier, int);
 #endif
+	static int lGetReligionTradeRouteHolyCityYield(lua_State* L);
+	static int lGetReligionTradeRouteHolyCityDestYield(lua_State* L);
+	static int lGetReligionTradeRouteSameReligionModifier(lua_State* L);
 	LUAAPIEXTN(GetHurryModifier, int);
 	LUAAPIEXTN(GetHurryModifierLocal, int);
 	LUAAPIEXTN(GetUnitMaxExperienceLocal, int);

@@ -31,7 +31,7 @@ typedef USHORT (WINAPI *CaptureStackBackTraceFuncType)(__in ULONG, __in ULONG, _
 		__asm{ mov context.Eip, eax } \
 		__asm{ pop eax } \
 		}
-#elif defined(_M_X64)
+#elif defined(_M_X64) || defined(_M_ARM64)
 	// This might be slow, but, it's better than nothing.
 	#define FILL_CONTEXT( context ) RtlCaptureContext( &context )
 #else

@@ -307,6 +307,8 @@ create table Building_CityWithWorldWonderYieldModifierGlobal (
 	YieldType text not null references Yields(Type),
 	Yield integer not null default 0
 );
+alter table Buildings add ImmigrationRegressandModifier integer default 0;
+alter table Buildings add LandmarksTourismPerXForeignFollowers integer default 0;
 --******************** New Multiplier ********************--
 create table Building_YieldMultiplier (
 	BuildingType text not null references Buildings(Type),
@@ -368,6 +370,16 @@ create table Building_DomainFriendsCombatModifierLocal (
 	DomainType text not null references Domains(Type),
 	Modifier integer default 0
 );
+create table Building_DomainFriendsCombatModifierGlobal (
+	BuildingType text not null references Buildings(Type),
+	DomainType text not null references Domains(Type),
+	Modifier integer default 0
+);
+create table Building_DomainEnemyCombatModifierPerGold (
+	BuildingType text not null references Buildings(Type),
+	DomainType text not null references Domains(Type),
+	Modifier integer default 0
+);
 create table Building_UnitTypePrmoteHealGlobal (
 	BuildingType text not null references Buildings(Type),
 	UnitType text not null references Units(Type),
@@ -419,6 +431,8 @@ alter table Buildings add PopulationChange integer default 0;
 alter table Buildings add FoodKeptFromPollution integer default 0;
 alter table Buildings add GoldenAgeMeterMod int not null default 0;
 alter table Buildings add GlobalEspionageSpeedModifier integer default 0;
+--Spy points per turn granted to the city owner while this building is in the city
+alter table Buildings add SpyPoints integer default 0;
 
 alter table Buildings add MinorFriendshipAnchorChange int not null default 0;
 alter table Buildings add MinorQuestFriendshipMod int not null default 0;
@@ -461,3 +475,24 @@ create table Building_SpecificGreatPersonRateModifier (
 	SpecialistType text not null references Specialists(Type),
 	Modifier integer not null default 0
 );
+--******************** Adjacent Improvement Yield ********************--
+create table Building_AdjacentImprovementYieldChanges (
+    BuildingType text references Buildings(Type),
+    ImprovementType text references Improvements(Type),
+    OtherImprovementType text references Improvements(Type),
+    YieldType text references Yields(Type),
+    Yield integer default 0
+);
+create table Building_AdjacentImprovementYieldChangesGlobal (
+    BuildingType text references Buildings(Type),
+    ImprovementType text references Improvements(Type),
+    OtherImprovementType text references Improvements(Type),
+    YieldType text references Yields(Type),
+    Yield integer default 0
+);
+alter table Buildings add column FollowerCountDamageModifier integer default 0;
+alter table Buildings add column FollowingCityCountDamageModifier integer default 0;
+
+-- City-state quests: a building marked here is never picked as a quest target (e.g. a national wonder
+-- destroyed on construction, which can never satisfy the "player owns it" completion test)
+alter table Buildings add column BannedCityStateQuest boolean default 0;

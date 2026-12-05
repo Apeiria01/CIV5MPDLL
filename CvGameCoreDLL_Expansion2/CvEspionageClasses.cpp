@@ -8,6 +8,7 @@
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
 #include "CvGameCoreDLLUtil.h"
+#include "CvCityStateUAClasses.h"
 #include "ICvDLLUserInterface.h"
 #include "CvGameCoreUtils.h"
 #include "CvDiplomacyAI.h"
@@ -46,6 +47,10 @@ CvEspionageSpy::CvEspionageSpy()
 #if defined(MOD_API_ESPIONAGE)
 	, m_bPassive(false)
 #endif
+	// Master Spy promotion conditions (rank 2 -> 3 requires all three)
+	, m_bHasStolenTech(false)
+	, m_bHasKilledSpy(false)
+	, m_bHasCoupSuccess(false)
 {
 }
 
@@ -114,6 +119,10 @@ FDataStream& operator>>(FDataStream& loadFrom, CvEspionageSpy& writeTo)
 #if defined(MOD_API_ESPIONAGE)
 	MOD_SERIALIZE_READ(23, loadFrom, writeTo.m_bPassive, false);
 #endif
+	// Master Spy promotion conditions (rank 2 -> 3 requires all three)
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bHasStolenTech, false);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bHasKilledSpy, false);
+	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bHasCoupSuccess, false);
 
 	return loadFrom;
 }
@@ -140,6 +149,10 @@ FDataStream& operator<<(FDataStream& saveTo, const CvEspionageSpy& readFrom)
 #if defined(MOD_API_ESPIONAGE)
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bPassive);
 #endif
+	// Master Spy promotion conditions (rank 2 -> 3 requires all three)
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bHasStolenTech);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bHasKilledSpy);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bHasCoupSuccess);
 
 	return saveTo;
 }
@@ -218,6 +231,9 @@ void CvPlayerEspionage::Reset()
 	{
 		m_aiMaxTechCost[ui] = -1;
 		m_aHeistLocations[ui].clear();
+		m_aiDiplomacyBargainCooldown[ui] = 0;
+		m_aiDiplomacyBargainBuffTurn[ui] = -1;
+		m_abDiplomacyBargainDeal[ui] = false;
 	}
 }
 
@@ -231,6 +247,18 @@ void CvPlayerEspionage::DoTurn()
 	for(uint ui = 0; ui < MAX_MAJOR_CIVS; ui++)
 	{
 		m_aHeistLocations[ui].clear();
+
+		// Diplomacy Bargain cooldown ticks down at the start of each of our turns.
+		if(m_aiDiplomacyBargainCooldown[ui] > 0)
+		{
+			m_aiDiplomacyBargainCooldown[ui]--;
+		}
+
+		// A Diplomacy Bargain buff only lasts for the current turn. Clear it once a new turn begins.
+		if(m_aiDiplomacyBargainBuffTurn[ui] != -1 && m_aiDiplomacyBargainBuffTurn[ui] < GC.getGame().getGameTurn())
+		{
+			m_aiDiplomacyBargainBuffTurn[ui] = -1;
+		}
 	}
 
 	for(uint uiSpy = 0; uiSpy < m_aSpyList.size(); uiSpy++)
@@ -241,6 +269,14 @@ void CvPlayerEspionage::DoTurn()
 
 /// AddSpy - Grants the player a spy to use
 void CvPlayerEspionage::CreateSpy()
+{
+	CreateSpyWithRank((CvSpyRank)m_pPlayer->GetStartingSpyRank());
+}
+
+/// AddSpyWithRank - Grants the player a spy of the given rank
+/// SP extended quests: the master spy reward needs an explicit rank because the
+/// regular promotion path to SPY_RANK_MASTER_SPY is gated behind very hard conditions
+void CvPlayerEspionage::CreateSpyWithRank(CvSpyRank eRank)
 {
 	// don't create spies if espionage is disabled
 	if(GC.getGame().isOption(GAMEOPTION_NO_ESPIONAGE))
@@ -254,7 +290,7 @@ void CvPlayerEspionage::CreateSpy()
 	}
 
 	CvEspionageSpy kNewSpy;
-	kNewSpy.m_eRank = (CvSpyRank)m_pPlayer->GetStartingSpyRank();
+	kNewSpy.m_eRank = eRank;
 	kNewSpy.m_eSpyState = SPY_STATE_UNASSIGNED;
 #if defined(MOD_BUGFIX_SPY_NAMES)
 	GetNextSpyName(&kNewSpy);
@@ -280,6 +316,12 @@ void CvPlayerEspionage::CreateSpy()
 		CvString strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_SPY_CREATED", szSpyName);
 		CvString strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_SPY_CREATED", szSpyName);
 		pNotifications->Add(NOTIFICATION_SPY_CREATED_ACTIVE_PLAYER, strBuffer, strSummary, -1, -1, 0);
+	}
+
+	// Handing out a Master Spy is a once-per-game event - announce it to everyone
+	if (eRank == SPY_RANK_MASTER_SPY)
+	{
+		AnnounceMasterSpyBirth();
 	}
 
 	if(GC.getLogging())
@@ -556,8 +598,23 @@ void CvPlayerEspionage::ProcessSpy(uint uiSpyIndex)
 				iSpyResult = GC.getGame().getJonRandNum(300, "Random roll for the result of a spy mission with a counterspy in the city");
 				int iCounterspyIndex = GET_PLAYER(eCityOwner).GetEspionage()->GetSpyIndexInCity(pCity);
 				iSpyResult += GET_PLAYER(eCityOwner).GetEspionage()->m_aSpyList[iCounterspyIndex].m_eRank * 30;
-				iSpyResult *= (100 + GET_PLAYER(pCity->getOwner()).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER));
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				// Sofia: each alive spy of the city owner raises the chance to catch/kill enemy spies
+				int iCatchSpiesModifier = GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER);
+				CvPlayerCityStateUA* pCatchCSUA = GET_PLAYER(eCityOwner).GetPlayerCityStateUA();
+				if (pCatchCSUA)
+					iCatchSpiesModifier += pCatchCSUA->GetSpyKillChancePerSpy() * GET_PLAYER(eCityOwner).GetEspionage()->GetNumAliveSpies();
+				iSpyResult *= (100 + iCatchSpiesModifier);
+#else
+				iSpyResult *= (100 + GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER));
+#endif
 				iSpyResult /= 100;
+				// Master Spy abilities (H counter-intel / G escape) adjust the detection roll
+				iSpyResult += GET_PLAYER(eCityOwner).GetEspionage()->GetNumMasterSpyCounterIntel() * 10;
+				if(m_aSpyList[uiSpyIndex].m_eRank == SPY_RANK_MASTER_SPY)
+				{
+					iSpyResult -= 100;
+				}
 				if(iSpyResult < 100)
 				{
 #if defined(MOD_EVENTS_ESPIONAGE)
@@ -603,8 +660,23 @@ void CvPlayerEspionage::ProcessSpy(uint uiSpyIndex)
 			else
 			{
 				iSpyResult = GC.getGame().getJonRandNum(300, "Random roll for the result of a spying mission without a counterspy in the city");
-				iSpyResult *= (100 + GET_PLAYER(pCity->getOwner()).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER));
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				// Sofia: each alive spy of the city owner raises the chance to catch enemy spies
+				int iCatchSpiesModifier = GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER);
+				CvPlayerCityStateUA* pCatchCSUA = GET_PLAYER(eCityOwner).GetPlayerCityStateUA();
+				if (pCatchCSUA)
+					iCatchSpiesModifier += pCatchCSUA->GetSpyKillChancePerSpy() * GET_PLAYER(eCityOwner).GetEspionage()->GetNumAliveSpies();
+				iSpyResult *= (100 + iCatchSpiesModifier);
+#else
+				iSpyResult *= (100 + GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CATCH_SPIES_MODIFIER));
+#endif
 				iSpyResult /= 100;
+				// Master Spy abilities (H counter-intel / G escape) adjust the detection roll
+				iSpyResult += GET_PLAYER(eCityOwner).GetEspionage()->GetNumMasterSpyCounterIntel() * 10;
+				if(m_aSpyList[uiSpyIndex].m_eRank == SPY_RANK_MASTER_SPY)
+				{
+					iSpyResult -= 100;
+				}
 				if(iSpyResult < 100)
 				{
 #if defined(MOD_EVENTS_ESPIONAGE)
@@ -686,15 +758,34 @@ void CvPlayerEspionage::ProcessSpy(uint uiSpyIndex)
 				{
 					pDefenderEspionageAI->m_aiTurnLastSpyKilled[m_pPlayer->GetID()] = GC.getGame().getGameTurn();
 					pDefenderEspionageAI->m_aiNumSpiesKilled[m_pPlayer->GetID()]++;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+					if (eCityOwner != NO_PLAYER)
+					{
+						CvPlayer& kDefender = GET_PLAYER(eCityOwner);
+						// Legacy CSUA progress pool (100 = one new spy), kept as an independent feature
+						int iSpyKillGainSpyProgress = kDefender.GetSpyKillGainSpyProgressPerKill();
+						if (iSpyKillGainSpyProgress > 0)
+							kDefender.DoCityStateUASpyKill(iSpyKillGainSpyProgress);
+
+						// Spy-point pool (plain points, shared with buildings/policies/beliefs/traits)
+						int iSpyKillGainSpyPoints = kDefender.GetSpyKillGainSpyPointsPerKill();
+						if (iSpyKillGainSpyPoints > 0)
+							kDefender.ChangeSpyPoints(iSpyKillGainSpyPoints);
+					}
+#endif
 				}
 
 				// level up the defending spy
-				int iDefendingSpy = pCityEspionage->m_aiSpyAssignment[eCityOwner];
+				// Custom (x64): the owner of a city-state's city is past MAX_MAJOR_CIVS
+				int iDefendingSpy = (eCityOwner >= 0 && eCityOwner < MAX_MAJOR_CIVS)
+				                        ? pCityEspionage->m_aiSpyAssignment[eCityOwner] : -1;
 				if(pDefendingPlayerEspionage)
 				{
 					CvAssertMsg(iDefendingSpy >= 0, "No defending spy. This is ok if debugging and killing a spy without having a defending spy present, but should not occur when playing the game normally.");
 					if(iDefendingSpy >= 0)
 					{
+						// Master Spy promotion: this spy has killed an enemy spy
+						pDefendingPlayerEspionage->m_aSpyList[iDefendingSpy].m_bHasKilledSpy = true;
 						pDefendingPlayerEspionage->LevelUpSpy(iDefendingSpy);
 					}
 				}
@@ -768,7 +859,7 @@ void CvPlayerEspionage::ProcessSpy(uint uiSpyIndex)
 					CvNotifications* pNotifications = m_pPlayer->GetNotifications();
 					if(pNotifications)
 					{
-						Localization::String strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SPY_STEAL_TECH_S");
+						Localization::String strSummary(GetLocalizedText("TXT_KEY_NOTIFICATION_SPY_STEAL_TECH_S").c_str());
 						Localization::String strNotification = Localization::Lookup("TXT_KEY_NOTIFICATION_SPY_STEAL_TECH");
 						strNotification << GetSpyRankName(pSpy->m_eRank);
 #if defined(MOD_BUGFIX_SPY_NAMES)
@@ -793,6 +884,9 @@ void CvPlayerEspionage::ProcessSpy(uint uiSpyIndex)
 					gDLL->UnlockAchievement(ACHIEVEMENT_XP1_12);
 				}
 #endif
+
+				// Master Spy promotion: this spy has stolen a tech
+				m_aSpyList[uiSpyIndex].m_bHasStolenTech = true;
 
 				LevelUpSpy(uiSpyIndex);
 
@@ -1357,7 +1451,15 @@ int CvPlayerEspionage::GetSpyIndexInCity(CvCity* pCity)
 		return -1;
 	}
 
-	return pCity->GetCityEspionage()->m_aiSpyAssignment[m_pPlayer->GetID()];
+	// m_aiSpyAssignment is sized MAX_MAJOR_CIVS; non-major players (city-states) own no
+	// spies, and indexing the per-city array with their player id reads past its end.
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+	{
+		return -1;
+	}
+
+	return pCity->GetCityEspionage()->m_aiSpyAssignment[ePlayer];
 }
 
 
@@ -1646,6 +1748,16 @@ void CvPlayerEspionage::LevelUpSpy(uint uiSpyIndex)
 	if(m_aSpyList[uiSpyIndex].m_eRank < NUM_SPY_RANKS - 1 && m_aSpyList[uiSpyIndex].m_eSpyState != SPY_STATE_DEAD)
 #endif
 	{
+		// Master Spy (rank 2 -> 3) requires all three promotion conditions, no other path
+		if (m_aSpyList[uiSpyIndex].m_eRank == SPY_RANK_SPECIAL_AGENT)
+		{
+			const CvEspionageSpy& spy = m_aSpyList[uiSpyIndex];
+			if(!(spy.m_bHasStolenTech && spy.m_bHasKilledSpy && spy.m_bHasCoupSuccess))
+			{
+				return;
+			}
+		}
+
 		CvSpyRank eOriginalRank = m_aSpyList[uiSpyIndex].m_eRank;
 
 		// announce promotion through notification
@@ -1680,6 +1792,12 @@ void CvPlayerEspionage::LevelUpSpy(uint uiSpyIndex)
 			CvString strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_SPY_PROMOTED", szSpyName, szOldPromotion, szNewPromotion);
 			CvString strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_SPY_PROMOTED", szSpyName);
 			pNotifications->Add(NOTIFICATION_SPY_PROMOTION, strBuffer, strSummary, -1, -1, 0);
+		}
+
+		// Reaching the Master Spy rank is a once-per-game event - announce it worldwide
+		if (m_aSpyList[uiSpyIndex].m_eRank == SPY_RANK_MASTER_SPY)
+		{
+			AnnounceMasterSpyBirth();
 		}
 	}
 }
@@ -1734,6 +1852,21 @@ void CvPlayerEspionage::SetOutcome(uint uiSpyIndex, uint uiSpyResult, bool bAffe
 			if (pDefenderEspionageAI) {
 				pDefenderEspionageAI->m_aiTurnLastSpyKilled[m_pPlayer->GetID()] = GC.getGame().getGameTurn();
 				pDefenderEspionageAI->m_aiNumSpiesKilled[m_pPlayer->GetID()]++;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				if (eCityOwner != NO_PLAYER)
+				{
+					CvPlayer& kDefender = GET_PLAYER(eCityOwner);
+					// Legacy CSUA progress pool (100 = one new spy), kept as an independent feature
+					int iSpyKillGainSpyProgress = kDefender.GetSpyKillGainSpyProgressPerKill();
+					if (iSpyKillGainSpyProgress > 0)
+						kDefender.DoCityStateUASpyKill(iSpyKillGainSpyProgress);
+
+					// Spy-point pool (plain points, shared with buildings/policies/beliefs/traits)
+					int iSpyKillGainSpyPoints = kDefender.GetSpyKillGainSpyPointsPerKill();
+					if (iSpyKillGainSpyPoints > 0)
+						kDefender.ChangeSpyPoints(iSpyKillGainSpyPoints);
+				}
+#endif
 			}
 
 			CvEspionageAI* pEspionageAI = m_pPlayer->GetEspionageAI();
@@ -1807,33 +1940,7 @@ int CvPlayerEspionage::CalcPerTurn(int iSpyState, CvCity* pCity, int iSpyIndex)
 	break;
 	case SPY_STATE_GATHERING_INTEL:
 	{
-		if(pCity)
-		{
-			PlayerTypes eCityOwner = pCity->getOwner();
-			int iBaseYieldRate = pCity->getYieldRateTimes100(YIELD_SCIENCE, false);
-			iBaseYieldRate *= GC.getESPIONAGE_GATHERING_INTEL_RATE_BASE_PERCENT();
-			iBaseYieldRate /= 100;
-			iBaseYieldRate *= GC.getGame().getGameSpeedInfo().getSpyRatePercent();
-			iBaseYieldRate /= 100;
-			int iCityEspionageModifier = pCity->GetEspionageModifier();
-			int iPlayerEspionageModifier = GET_PLAYER(eCityOwner).GetEspionageModifier();
-			int iTheirPoliciesEspionageModifier = GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_STEAL_TECH_SLOWER_MODIFIER);
-			int iMyPoliciesEspionageModifier = m_pPlayer->GetPlayerPolicies()->GetNumericModifier(POLICYMOD_STEAL_TECH_FASTER_MODIFIER);
-			int iFinalModifier = (iBaseYieldRate * (100 + iCityEspionageModifier + iPlayerEspionageModifier + iTheirPoliciesEspionageModifier + iMyPoliciesEspionageModifier)) / 100;
-
-			int iResult = max(iFinalModifier, 1);
-			if(iSpyIndex >= 0)
-			{
-				int iSpyRank = m_aSpyList[iSpyIndex].m_eRank;
-				iSpyRank += m_pPlayer->GetCulture()->GetInfluenceMajorCivSpyRankBonus(eCityOwner);
-				iResult *= 100 + (GC.getESPIONAGE_GATHERING_INTEL_RATE_BY_SPY_RANK_PERCENT() * iSpyRank);
-				iResult /= 100;
-				iResult *= 100 + (GET_PLAYER(m_pPlayer->GetID()).GetEspionageSpeedModifier());
-				iResult /= 100;
-			}
-
-			return iResult;
-		}
+		return CalcGatheringIntelPerTurn(pCity, iSpyIndex, NULL);
 	}
 	break;
 	case SPY_STATE_RIG_ELECTION:
@@ -1870,6 +1977,82 @@ int CvPlayerEspionage::CalcPerTurn(int iSpyState, CvCity* pCity, int iSpyIndex)
 
 	CvAssertMsg(false, "CalcPerTurn cannot handle that iSpyState");
 	return -1;
+}
+
+/// CalcGatheringIntelPerTurn - per-turn steal tech production, also fills the modifier breakdown for UI tooltips
+int CvPlayerEspionage::CalcGatheringIntelPerTurn(CvCity* pCity, int iSpyIndex, SpyGatheringIntelInfo* pkInfo)
+{
+	if(!pCity)
+	{
+		if(pkInfo)
+		{
+			pkInfo->iBaseRate = 0;
+			pkInfo->iCityMod = 0;
+			pkInfo->iPlayerMod = 0;
+			pkInfo->iTheirPolicyMod = 0;
+			pkInfo->iMyPolicyMod = 0;
+			pkInfo->iCSUAMod = 0;
+			pkInfo->iSpyRank = 0;
+			pkInfo->iSpyRankMod = 0;
+			pkInfo->iSpeedMod = 0;
+			pkInfo->iResult = 0;
+		}
+		return 0;
+	}
+
+	PlayerTypes eCityOwner = pCity->getOwner();
+	int iBaseYieldRate = pCity->getYieldRateTimes100(YIELD_SCIENCE, false);
+	iBaseYieldRate *= GC.getESPIONAGE_GATHERING_INTEL_RATE_BASE_PERCENT();
+	iBaseYieldRate /= 100;
+	iBaseYieldRate *= GC.getGame().getGameSpeedInfo().getSpyRatePercent();
+	iBaseYieldRate /= 100;
+	int iCityEspionageModifier = pCity->GetEspionageModifier();
+	int iPlayerEspionageModifier = GET_PLAYER(eCityOwner).GetEspionageModifier();
+	int iTheirPoliciesEspionageModifier = GET_PLAYER(eCityOwner).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_STEAL_TECH_SLOWER_MODIFIER);
+	int iMyPoliciesEspionageModifier = m_pPlayer->GetPlayerPolicies()->GetNumericModifier(POLICYMOD_STEAL_TECH_FASTER_MODIFIER);
+	int iCSUAModifier = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Sofia: each alive spy speeds up stealing tech by the configured percentage
+	CvPlayerCityStateUA* pCSUA = m_pPlayer->GetPlayerCityStateUA();
+	if (pCSUA)
+	{
+		iCSUAModifier = pCSUA->GetStealTechSpeedPerSpy() * m_pPlayer->GetEspionage()->GetNumAliveSpies();
+		iMyPoliciesEspionageModifier += iCSUAModifier;
+	}
+#endif
+	int iFinalModifier = (iBaseYieldRate * (100 + iCityEspionageModifier + iPlayerEspionageModifier + iTheirPoliciesEspionageModifier + iMyPoliciesEspionageModifier)) / 100;
+
+	int iResult = max(iFinalModifier, 1);
+	int iSpyRank = 0;
+	int iSpyRankMod = 0;
+	int iEspionageSpeedModifier = 0;
+	if(iSpyIndex >= 0)
+	{
+		iSpyRank = m_aSpyList[iSpyIndex].m_eRank;
+		iSpyRank += m_pPlayer->GetCulture()->GetInfluenceMajorCivSpyRankBonus(eCityOwner);
+		iSpyRankMod = GC.getESPIONAGE_GATHERING_INTEL_RATE_BY_SPY_RANK_PERCENT() * iSpyRank;
+		iResult *= 100 + iSpyRankMod;
+		iResult /= 100;
+		iEspionageSpeedModifier = GET_PLAYER(m_pPlayer->GetID()).GetEspionageSpeedModifier();
+		iResult *= 100 + iEspionageSpeedModifier;
+		iResult /= 100;
+	}
+
+	if(pkInfo)
+	{
+		pkInfo->iBaseRate = iBaseYieldRate;
+		pkInfo->iCityMod = iCityEspionageModifier;
+		pkInfo->iPlayerMod = iPlayerEspionageModifier;
+		pkInfo->iTheirPolicyMod = iTheirPoliciesEspionageModifier;
+		pkInfo->iMyPolicyMod = iMyPoliciesEspionageModifier - iCSUAModifier;
+		pkInfo->iCSUAMod = iCSUAModifier;
+		pkInfo->iSpyRank = iSpyRank;
+		pkInfo->iSpyRankMod = iSpyRankMod;
+		pkInfo->iSpeedMod = iEspionageSpeedModifier;
+		pkInfo->iResult = iResult;
+	}
+
+	return iResult;
 }
 
 /// CalcRequired - How much the spy is needed to do to accomplish this task
@@ -1948,6 +2131,9 @@ const char* CvPlayerEspionage::GetSpyRankName(int iRank) const
 		break;
 	case SPY_RANK_SPECIAL_AGENT:
 		return "TXT_KEY_SPY_RANK_2";
+		break;
+	case SPY_RANK_MASTER_SPY:
+		return "TXT_KEY_SPY_RANK_3";
 		break;
 	}
 
@@ -2135,6 +2321,11 @@ bool CvPlayerEspionage::CanStageCoup(uint uiSpyIndex)
 	CvMinorCivAI* pMinorCivAI = GET_PLAYER(eCityOwner).GetMinorCivAI();
 	PlayerTypes eMinorCivAlly = pMinorCivAI->GetAlly();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (eMinorCivAlly != NO_PLAYER && GET_PLAYER(eMinorCivAlly).IsPermanentAlly(eCityOwner))
+		return false;
+#endif
+
 	if(eMinorCivAlly != NO_PLAYER && eMinorCivAlly != m_pPlayer->GetID())
 	{
 		return true;
@@ -2189,18 +2380,37 @@ int CvPlayerEspionage::GetCoupChanceOfSuccess(uint uiSpyIndex)
 	}
 
 	PlayerTypes eAllyPlayer = pMinorCivAI->GetAlly();
+	// Custom (x64): GetAlly can be NO_PLAYER and the array stops at MAX_MAJOR_CIVS
+	const int iAllyAssignedSpy = (eAllyPlayer >= 0 && eAllyPlayer < MAX_MAJOR_CIVS)
+	                                 ? pCityEspionage->m_aiSpyAssignment[eAllyPlayer] : -1;
 	int iAllySpyRank = 0;
 	bool bNoAllySpy = true;
-	if(pCityEspionage->m_aiSpyAssignment[eAllyPlayer] != -1)
+	if(iAllyAssignedSpy != -1)
 	{
-		int iAllySpyIndex = pCityEspionage->m_aiSpyAssignment[eAllyPlayer];
+		int iAllySpyIndex = iAllyAssignedSpy;
 		iAllySpyRank = GET_PLAYER(eAllyPlayer).GetEspionage()->m_aSpyList[iAllySpyIndex].m_eRank;
 		bNoAllySpy = true;
+	}
+
+	// Master Spy defence: a Master Spy guarding the ally's city-state makes enemy coups always fail
+	if(eAllyPlayer != m_pPlayer->GetID() && iAllyAssignedSpy != -1)
+	{
+		int iAllySpyIndex = iAllyAssignedSpy;
+		const CvEspionageSpy& kAllySpy = GET_PLAYER(eAllyPlayer).GetEspionage()->m_aSpyList[iAllySpyIndex];
+		if(kAllySpy.m_eRank == SPY_RANK_MASTER_SPY && kAllySpy.m_eSpyState == SPY_STATE_COUNTER_INTEL)
+		{
+			return 0;
+		}
 	}
 
 	int iAllyInfluence = pMinorCivAI->GetEffectiveFriendshipWithMajorTimes100(eAllyPlayer);
 	int iMyInfluence = pMinorCivAI->GetEffectiveFriendshipWithMajorTimes100(m_pPlayer->GetID());
 	int iDeltaInfluence = iAllyInfluence - iMyInfluence;
+	if(m_aSpyList[uiSpyIndex].m_eRank == SPY_RANK_MASTER_SPY)
+	{
+		// Master Spy coup: the attacker's influence deficit is halved
+		iDeltaInfluence /= 2;
+	}
 
 	//float fNobodyBonus = 0.5;
 	//float fMultiplyConstant = 3.0f;
@@ -2271,6 +2481,16 @@ int CvPlayerEspionage::GetCoupChanceOfSuccess(uint uiSpyIndex)
 		iResultPercentage = 0;
 	}
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Sofia: add the coup-success modifier after the base cap so it can exceed 85% (up to a guaranteed 100%)
+	CvPlayerCityStateUA* pCSUA = m_pPlayer->GetPlayerCityStateUA();
+	if (pCSUA && pCSUA->GetCoupChanceModifier() != 0)
+	{
+		iResultPercentage += pCSUA->GetCoupChanceModifier();
+		iResultPercentage = iResultPercentage > 100 ? 100 : (iResultPercentage < 0 ? 0 : iResultPercentage);
+	}
+#endif
+
 	//int iAdjustedAllyInfluenceTimes100 = iAllyInfluence * (100 + m_aSpyList[uiSpyIndex].m_eRank * 100);
 	//int iAdjustedAllyInfluence = iAdjustedAllyInfluenceTimes100 / 100;
 	//int iResultPercentage = 0;
@@ -2286,6 +2506,9 @@ int CvPlayerEspionage::GetCoupChanceOfSuccess(uint uiSpyIndex)
 /// AttemptCoup - Have a spy try to overthrow a city state. If success, the spy's owner becomes the ally. If failure, the spy dies.
 bool CvPlayerEspionage::AttemptCoup(uint uiSpyIndex)
 {
+	// Sofia: whether a failed coup keeps the spy alive (returned to the safe house)
+	bool bCoupSpySurvives = false;
+
 	// if you're not allowed to stage a coup here, the coup fails
 	if(!CanStageCoup(uiSpyIndex))
 	{
@@ -2361,6 +2584,10 @@ bool CvPlayerEspionage::AttemptCoup(uint uiSpyIndex)
 		}
 
 		bAttemptSuccess = true;
+
+		// Master Spy promotion: this spy has succeeded a coup, then level up
+		m_aSpyList[uiSpyIndex].m_bHasCoupSuccess = true;
+		LevelUpSpy(uiSpyIndex);
 	}
 	else
 	{
@@ -2369,12 +2596,16 @@ bool CvPlayerEspionage::AttemptCoup(uint uiSpyIndex)
 		aiNewInfluenceValueTimes100[m_pPlayer->GetID()] = (-10 * 100);
 		bAttemptSuccess = false;
 
-		// kill the spy
-		ExtractSpyFromCity(uiSpyIndex); // move the dead body out so that someone else can move in
+		// kill the spy (Sofia: a surviving spy is returned to the safe house instead)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		CvPlayerCityStateUA* pCSUA = m_pPlayer->GetPlayerCityStateUA();
+		bCoupSpySurvives = (pCSUA && pCSUA->GetCoupFailSpySurvives());
+#endif
+		ExtractSpyFromCity(uiSpyIndex); // move the spy out so that someone else can move in
 #if defined(MOD_API_ESPIONAGE)
-		m_aSpyList[uiSpyIndex].SetSpyState(m_pPlayer->GetID(), uiSpyIndex, SPY_STATE_DEAD); // have to official kill him after the extraction
+		m_aSpyList[uiSpyIndex].SetSpyState(m_pPlayer->GetID(), uiSpyIndex, bCoupSpySurvives ? SPY_STATE_UNASSIGNED : SPY_STATE_DEAD);
 #else
-		m_aSpyList[uiSpyIndex].m_eSpyState = SPY_STATE_DEAD; // have to official kill him after the extraction
+		m_aSpyList[uiSpyIndex].m_eSpyState = bCoupSpySurvives ? SPY_STATE_UNASSIGNED : SPY_STATE_DEAD;
 #endif
 	}
 
@@ -2474,9 +2705,9 @@ bool CvPlayerEspionage::AttemptCoup(uint uiSpyIndex)
 		else
 		{
 			eNotification = NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE;
-			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_S");
+			strSummary = Localization::Lookup(bCoupSpySurvives ? "TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED_S" : "TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_S");
 			strSummary << pCity->getNameKey();
-			strNotification = Localization::Lookup("TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE");
+			strNotification = Localization::Lookup(bCoupSpySurvives ? "TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED" : "TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE");
 			strNotification << GetSpyRankName(m_aSpyList[uiSpyIndex].m_eRank);
 #if defined(MOD_BUGFIX_SPY_NAMES)
 			strNotification << m_aSpyList[uiSpyIndex].GetSpyName(m_pPlayer);
@@ -2808,6 +3039,255 @@ bool CvPlayerEspionage::IsOtherDiplomatVisitingMe(PlayerTypes ePlayer)
 	return GET_PLAYER(ePlayer).GetEspionage()->IsMyDiplomatVisitingThem(m_pPlayer->GetID());
 }
 
+/// GetSpyRankVisitingThem - The rank of our spy stationed as a diplomat in ePlayer's capital, or -1 if none
+int CvPlayerEspionage::GetSpyRankVisitingThem(PlayerTypes ePlayer, bool bIncludeTravelling)
+{
+	if(!IsMyDiplomatVisitingThem(ePlayer, bIncludeTravelling))
+	{
+		return -1;
+	}
+
+	CvCity* pTheirCapital = GET_PLAYER(ePlayer).getCapitalCity();
+	if(!pTheirCapital)
+	{
+		return -1;
+	}
+
+	int iSpyIndex = GetSpyIndexInCity(pTheirCapital);
+	if(iSpyIndex < 0)
+	{
+		return -1;
+	}
+
+	return m_aSpyList[iSpyIndex].m_eRank;
+}
+
+/// HasDiplomacyBargainBuff - Has our diplomat triggered a Diplomacy Bargain buff against eTargetPlayer for this turn?
+bool CvPlayerEspionage::HasDiplomacyBargainBuff(PlayerTypes eTargetPlayer) const
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return false;
+	}
+	return m_aiDiplomacyBargainBuffTurn[eTargetPlayer] == GC.getGame().getGameTurn();
+}
+
+/// GetDiplomacyBargainCooldown - Remaining cooldown turns before our diplomat can attempt a Diplomacy Bargain against eTargetPlayer
+int CvPlayerEspionage::GetDiplomacyBargainCooldown(PlayerTypes eTargetPlayer) const
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return 0;
+	}
+	return m_aiDiplomacyBargainCooldown[eTargetPlayer];
+}
+
+/// GetDiplomacyBargainChance - Success chance (0-100) of a Diplomacy Bargain against eTargetPlayer, or -1 if no diplomat is stationed
+int CvPlayerEspionage::GetDiplomacyBargainChance(PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return -1;
+	}
+
+	int iRank = GetSpyRankVisitingThem(eTargetPlayer, false);
+	if(iRank < 0)
+	{
+		return -1;
+	}
+
+	switch(iRank)
+	{
+	case SPY_RANK_RECRUIT:
+		return 15;
+	case SPY_RANK_AGENT:
+		return 30;
+	case SPY_RANK_SPECIAL_AGENT:
+		return 45;
+	case SPY_RANK_MASTER_SPY:
+		return 60;
+	default:
+		return 15;
+	}
+}
+
+/// TryDiplomacyBargain - Attempt a Diplomacy Bargain using our diplomat stationed in eTargetPlayer's capital.
+/// Returns: >0 = buff activated (value = duration in turns), 0 = attempt failed (cooldown started), -1 = on cooldown, -2 = no diplomat
+int CvPlayerEspionage::TryDiplomacyBargain(PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return -2;
+	}
+
+	if(m_aiDiplomacyBargainCooldown[eTargetPlayer] > 0)
+	{
+		return -1;
+	}
+
+	int iRank = GetSpyRankVisitingThem(eTargetPlayer, false);
+	if(iRank < 0)
+	{
+		return -2;
+	}
+
+	// Success chance and cooldown per spy rank (Recruit / Agent / Special Agent / Master Spy)
+	int iChance;
+	int iCooldown;
+	switch(iRank)
+	{
+	case SPY_RANK_RECRUIT:
+		iChance = 15; iCooldown = 20; break;
+	case SPY_RANK_AGENT:
+		iChance = 30; iCooldown = 18; break;
+	case SPY_RANK_SPECIAL_AGENT:
+		iChance = 45; iCooldown = 16; break;
+	case SPY_RANK_MASTER_SPY:
+		iChance = 60; iCooldown = 14; break;
+	default:
+		iChance = 15; iCooldown = 20; break;
+	}
+
+	// Cooldown starts regardless of the outcome.
+	m_aiDiplomacyBargainCooldown[eTargetPlayer] = iCooldown;
+
+	if(GC.getGame().getJonRandNum(100, "Diplomacy Bargain") < iChance)
+	{
+		m_aiDiplomacyBargainBuffTurn[eTargetPlayer] = GC.getGame().getGameTurn();
+		return 1;
+	}
+
+	return 0;
+}
+
+/// ClearDiplomacyBargainBuff - Remove the active Diplomacy Bargain buff against eTargetPlayer (used when a trade succeeds)
+void CvPlayerEspionage::ClearDiplomacyBargainBuff(PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return;
+	}
+	m_aiDiplomacyBargainBuffTurn[eTargetPlayer] = -1;
+}
+
+/// MarkDiplomacyBargainOnDeal - Remember that a deal was struck while our bargaining buff was active on eTargetPlayer.
+/// Used by the dishonesty punishment to decide whether the stationed diplomat should be demoted.
+void CvPlayerEspionage::MarkDiplomacyBargainOnDeal(PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return;
+	}
+	m_abDiplomacyBargainDeal[eTargetPlayer] = true;
+}
+
+/// HasDiplomacyBargainOnDeal - Did a deal get struck while our bargaining buff was active on eTargetPlayer?
+bool CvPlayerEspionage::HasDiplomacyBargainOnDeal(PlayerTypes eTargetPlayer) const
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return false;
+	}
+	return m_abDiplomacyBargainDeal[eTargetPlayer];
+}
+
+/// DemoteDiplomatToRecruit - Demote the diplomat stationed in eTargetPlayer's capital to a level-1 recruit
+/// (dishonesty punishment). Returns true if a diplomat was actually demoted.
+bool CvPlayerEspionage::DemoteDiplomatToRecruit(PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer < 0 || eTargetPlayer >= MAX_MAJOR_CIVS)
+	{
+		return false;
+	}
+	if(!IsMyDiplomatVisitingThem(eTargetPlayer, false))
+	{
+		return false;
+	}
+	CvCity* pTheirCapital = GET_PLAYER(eTargetPlayer).getCapitalCity();
+	if(!pTheirCapital)
+	{
+		return false;
+	}
+	int iSpyIndex = GetSpyIndexInCity(pTheirCapital);
+	if(iSpyIndex < 0)
+	{
+		return false;
+	}
+	if(m_aSpyList[iSpyIndex].m_eRank == SPY_RANK_RECRUIT)
+	{
+		return false;
+	}
+	m_aSpyList[iSpyIndex].m_eRank = SPY_RANK_RECRUIT;
+	// A freshly demoted spy loses the espionage achievements that a Master Spy had earned.
+	m_aSpyList[iSpyIndex].m_bHasStolenTech = false;
+	m_aSpyList[iSpyIndex].m_bHasKilledSpy = false;
+	m_aSpyList[iSpyIndex].m_bHasCoupSuccess = false;
+	// Consume the recorded bargain-boosted deal so this punishment fires only once.
+	m_abDiplomacyBargainDeal[eTargetPlayer] = false;
+	return true;
+}
+
+/// GetNumMasterSpyCounterIntel - How many of our Master Spies are currently on counter-intel duty?
+int CvPlayerEspionage::GetNumMasterSpyCounterIntel() const
+{
+	int iCount = 0;
+	for(uint ui = 0; ui < m_aSpyList.size(); ui++)
+	{
+		if(m_aSpyList[ui].m_eRank == SPY_RANK_MASTER_SPY && m_aSpyList[ui].m_eSpyState == SPY_STATE_COUNTER_INTEL)
+		{
+			iCount++;
+		}
+	}
+	return iCount;
+}
+
+/// HasMasterSpyDiplomatVisitingThem - Is one of our Master Spies a diplomat stationed in ePlayer's capital?
+bool CvPlayerEspionage::HasMasterSpyDiplomatVisitingThem(PlayerTypes ePlayer, bool bIncludeTravelling)
+{
+	if(!IsMyDiplomatVisitingThem(ePlayer, bIncludeTravelling))
+	{
+		return false;
+	}
+
+	CvCity* pTheirCapital = GET_PLAYER(ePlayer).getCapitalCity();
+	if (!pTheirCapital)
+	{
+		return false;
+	}
+
+	int iSpyIndex = GetSpyIndexInCity(pTheirCapital);
+	if (iSpyIndex < 0)
+	{
+		return false;
+	}
+
+	return m_aSpyList[iSpyIndex].m_eRank == SPY_RANK_MASTER_SPY;
+}
+
+/// AnnounceMasterSpyBirth - Tell every player that this player has gained a Master Spy.
+/// Both the promotion path and the quest reward funnel through here.
+void CvPlayerEspionage::AnnounceMasterSpyBirth()
+{
+	// The Master Spy is a once-per-game prize, so the whole world is told about it
+	Localization::String strBuffer = Localization::Lookup("TXT_KEY_NOTIFICATION_MASTER_SPY_BORN");
+	strBuffer << m_pPlayer->getCivilizationShortDescriptionKey();
+	Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_MASTER_SPY_BORN");
+	strSummary << m_pPlayer->getCivilizationShortDescriptionKey();
+
+	for (int iLoop = 0; iLoop < MAX_MAJOR_CIVS; iLoop++)
+	{
+		CvPlayer& kLoopPlayer = GET_PLAYER((PlayerTypes) iLoop);
+		if (!kLoopPlayer.isAlive())
+			continue;
+
+		CvNotifications* pNotifications = kLoopPlayer.GetNotifications();
+		if (pNotifications != NULL)
+		{
+			pNotifications->Add(NOTIFICATION_GENERIC, strBuffer.toUTF8(), strSummary.toUTF8(), -1, -1, m_pPlayer->GetID());
+		}
+	}
+}
+
 /// AddMessage - This function is called by another player's PlayerEspionage class. It records the spy activity to be played back at the beginning
 ///              of the turn. This prevents notifications from coming in during someone's turn, allowing players to game the system by watching when
 ///              the messages come in to determine which player did the spying.
@@ -2886,7 +3366,7 @@ void CvPlayerEspionage::ProcessSpyMessages()
 			case SPY_RESULT_DETECTED:
 				// notify defending player that a spy of unknown origin stole something
 			{
-				Localization::String strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_TECH_STOLEN_SPY_DETECTED_WO_TECH_S");;
+				Localization::String strSummary(GetLocalizedText("TXT_KEY_NOTIFICATION_TECH_STOLEN_SPY_DETECTED_WO_TECH_S").c_str());
 				Localization::String strNotification;
 
 				if(pCityEspionage->m_aiSpyAssignment[m_pPlayer->GetID()] == -1)
@@ -4316,6 +4796,14 @@ FDataStream& operator>>(FDataStream& loadFrom, CvPlayerEspionage& writeTo)
 		writeTo.m_aIntrigueNotificationMessages.push_back(kMessage);
 	}
 
+	// Diplomacy Bargain state (added in build 164)
+	for(int ui = 0; ui < MAX_MAJOR_CIVS; ui++)
+	{
+		MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_aiDiplomacyBargainCooldown[ui], 0);
+		MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_aiDiplomacyBargainBuffTurn[ui], -1);
+		MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_abDiplomacyBargainDeal[ui], false);
+	}
+
 	return loadFrom;
 }
 
@@ -4326,13 +4814,13 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 
-	saveTo << readFrom.m_aSpyList.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aSpyList.size());
 	for(uint i = 0; i < readFrom.m_aSpyList.size(); i++)
 	{
 		saveTo << readFrom.m_aSpyList[i];
 	}
 
-	saveTo << readFrom.m_aiSpyListNameOrder.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiSpyListNameOrder.size());
 	for(uint ui = 0; ui < readFrom.m_aiSpyListNameOrder.size(); ui++)
 	{
 		saveTo << readFrom.m_aiSpyListNameOrder[ui];
@@ -4340,17 +4828,17 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 
 	saveTo << readFrom.m_iSpyListNameOrderIndex;
 
-	saveTo << readFrom.m_aaPlayerStealableTechList.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aaPlayerStealableTechList.size());
 	for(uint uiCiv = 0; uiCiv < readFrom.m_aaPlayerStealableTechList.size(); uiCiv++)
 	{
-		saveTo << readFrom.m_aaPlayerStealableTechList[uiCiv].size();
+		saveTo << static_cast<unsigned int>(readFrom.m_aaPlayerStealableTechList[uiCiv].size());
 		for(uint uiTech = 0; uiTech < readFrom.m_aaPlayerStealableTechList[uiCiv].size(); uiTech++)
 		{
 			saveTo << readFrom.m_aaPlayerStealableTechList[uiCiv][uiTech];
 		}
 	}
 
-	saveTo << readFrom.m_aiNumTechsToStealList.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiNumTechsToStealList.size());
 	for(uint uiCiv = 0; uiCiv < readFrom.m_aiNumTechsToStealList.size(); uiCiv++)
 	{
 		saveTo << readFrom.m_aiNumTechsToStealList[uiCiv];
@@ -4365,7 +4853,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 	saveTo << MAX_MAJOR_CIVS;
 	for(uint uiCiv = 0; uiCiv < MAX_MAJOR_CIVS; uiCiv++)
 	{
-		saveTo << readFrom.m_aHeistLocations[uiCiv].size();
+		saveTo << static_cast<unsigned int>(readFrom.m_aHeistLocations[uiCiv].size());
 		for(uint ui = 0; ui < readFrom.m_aHeistLocations[uiCiv].size(); ui++)
 		{
 			saveTo << readFrom.m_aHeistLocations[uiCiv][ui].m_iX;
@@ -4373,7 +4861,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 		}
 	}
 
-	saveTo << readFrom.m_aSpyNotificationMessages.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aSpyNotificationMessages.size());
 	for(uint ui = 0; ui < readFrom.m_aSpyNotificationMessages.size(); ui++)
 	{
 		saveTo << readFrom.m_aSpyNotificationMessages[ui].m_iCityX;
@@ -4383,7 +4871,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 		saveTo << readFrom.m_aSpyNotificationMessages[ui].m_eStolenTech;
 	}
 
-	saveTo << readFrom.m_aIntrigueNotificationMessages.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aIntrigueNotificationMessages.size());
 	for(uint ui = 0; ui < readFrom.m_aIntrigueNotificationMessages.size(); ui++)
 	{
 		saveTo << readFrom.m_aIntrigueNotificationMessages[ui].m_eDiscoveringPlayer;
@@ -4397,6 +4885,14 @@ FDataStream& operator<<(FDataStream& saveTo, const CvPlayerEspionage& readFrom)
 		saveTo << readFrom.m_aIntrigueNotificationMessages[ui].m_iCityY;
 		saveTo << readFrom.m_aIntrigueNotificationMessages[ui].m_strSpyName;
 		saveTo << readFrom.m_aIntrigueNotificationMessages[ui].m_bShared;
+	}
+
+	// Diplomacy Bargain state
+	for(uint ui = 0; ui < MAX_MAJOR_CIVS; ui++)
+	{
+		saveTo << readFrom.m_aiDiplomacyBargainCooldown[ui];
+		saveTo << readFrom.m_aiDiplomacyBargainBuffTurn[ui];
+		saveTo << readFrom.m_abDiplomacyBargainDeal[ui];
 	}
 
 	return saveTo;
@@ -4520,7 +5016,11 @@ void CvCityEspionage::SetSpyResult(PlayerTypes eSpyOwner, int iResult)
 /// HasCounterSpy - if this city is occupied
 bool CvCityEspionage::HasCounterSpy()
 {
-	return m_aiSpyAssignment[m_pCity->getOwner()] != -1;
+	// Custom (x64): a city-state's or barbarian's city is past the array's end
+	const PlayerTypes eOwner = m_pCity->getOwner();
+	if(eOwner < 0 || eOwner >= MAX_MAJOR_CIVS)
+		return false;
+	return m_aiSpyAssignment[eOwner] != -1;
 }
 
 // serialization read
@@ -4862,6 +5362,90 @@ void CvEspionageAI::DoTurn()
 	}
 
 	CvPlayerEspionage* pEspionage = m_pPlayer->GetEspionage();
+
+	// SP quest AI: send idle spies to rig elections in focused city-states, and keep the ones
+	// already there in place until the quest is done.
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinor;
+
+			if (!GET_PLAYER(eMinor).isAlive())
+				continue;
+
+			if (!GET_TEAM(m_pPlayer->getTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
+				continue;
+
+			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+			if (pMinorAI == NULL)
+				continue;
+
+			PlayerTypes eMe = m_pPlayer->GetID();
+
+			bool bQuestActive = pMinorAI->IsActiveQuestForPlayer(eMe, MINOR_CIV_QUEST_RIG_ELECTION)
+				&& !pMinorAI->IsQuestExpired(eMe, MINOR_CIV_QUEST_RIG_ELECTION);
+
+			CvCity* pCapital = GET_PLAYER(eMinor).getCapitalCity();
+			if (pCapital == NULL)
+				continue;
+
+			int iSpyInCity = pEspionage->GetSpyIndexInCity(pCapital);
+			bool bHasSpyInCity = iSpyInCity != -1 && iSpyInCity < (int)pEspionage->m_aSpyList.size();
+
+			// Quest finished or no longer focused: release the spy we locked here. The normal
+			// reassignment pass below then decides whether it stays in the city-state or comes home.
+			if (!bQuestActive || !m_pPlayer->GetDiplomacyAI()->IsCityStateInQuestFocus(eMinor, 5))
+			{
+				// Release the spy regardless of whether it is still travelling, observing or
+				// already rigging the election; the normal pass decides if it stays or leaves.
+				if (bHasSpyInCity)
+				{
+					CvSpyState eState = pEspionage->m_aSpyList[iSpyInCity].m_eSpyState;
+
+					if (eState != SPY_STATE_DEAD
+#if defined(MOD_API_ESPIONAGE)
+						&& eState != SPY_STATE_TERMINATED
+#endif
+						)
+					{
+						pEspionage->m_aSpyList[iSpyInCity].m_bEvaluateReassignment = true;
+					}
+				}
+
+				continue;
+			}
+
+			// Already have a spy in the city-state: lock that spy in place
+			if (bHasSpyInCity)
+			{
+				pEspionage->m_aSpyList[iSpyInCity].m_bEvaluateReassignment = false;
+				continue;
+			}
+
+			// Otherwise use an idle spy, if any
+			for (uint uiSpy = 0; uiSpy < pEspionage->m_aSpyList.size(); uiSpy++)
+			{
+				if (pEspionage->m_aSpyList[uiSpy].m_eSpyState == SPY_STATE_DEAD
+#if defined(MOD_API_ESPIONAGE)
+					|| pEspionage->m_aSpyList[uiSpy].m_eSpyState == SPY_STATE_TERMINATED
+#endif
+					)
+				{
+					continue;
+				}
+
+				if (pEspionage->GetCityWithSpy(uiSpy) != NULL)
+					continue;
+
+				if (pEspionage->MoveSpyTo(pCapital, uiSpy, false))
+				{
+					pEspionage->m_aSpyList[uiSpy].m_bEvaluateReassignment = false;
+					break;
+				}
+			}
+		}
+	}
 
 	// loop through spies an extract all that aren't in a correct location
 	int iCorrectlyAssignedDiplomatSpies = 0;
@@ -5657,12 +6241,12 @@ void CvEspionageAI::BuildOffenseCityList(EspionageCityList& aOffenseCityList)
 					iDiploModifier *= 50;
 				}
 
-				if (GET_TEAM(eTeam).IsAllowsOpenBordersToTeam(eTargetTeam))
+				if (GET_PLAYER(ePlayer).IsAllowsOpenBordersToPlayer(eTargetPlayer))
 				{
 					iDiploModifier *= 2;
 				}
 
-				if (GET_TEAM(eTargetTeam).IsAllowsOpenBordersToTeam(eTeam))
+				if (GET_PLAYER(eTargetPlayer).IsAllowsOpenBordersToPlayer(ePlayer))
 				{
 					iDiploModifier *= 2;
 				}
@@ -6154,6 +6738,35 @@ void CvEspionageAI::EvaluateDiplomatSpies(void)
 	}
 }
 
+// Read one of the per-major-civ counters into the slots Reset() has already filled. CvPlayer::Read
+// resets the player before reading, so CvEspionageAI::Reset() has already put MAX_MAJOR_CIVS defaults
+// in place when the loader runs; appending the saved values after them left every indexed reader on
+// the defaults (after a load the AI forgot the spies it caught, killed and lost) and made each save
+// written after a load one MAX_MAJOR_CIVS longer. A save that has already grown holds the live values
+// first and stale copies after them, so keep the first MAX_MAJOR_CIVS and skip the tail; such saves
+// shrink back to the normal size on the next save. The save format is unchanged.
+static void ReadEspionageAIVector(FDataStream& loadFrom, FStaticVector<int, MAX_MAJOR_CIVS, false, c_eCiv5GameplayDLL>& aiValues, int iDefault)
+{
+	aiValues.clear();
+	for(uint ui = 0; ui < MAX_MAJOR_CIVS; ui++)
+	{
+		aiValues.push_back(iDefault);
+	}
+
+	uint uiCount = 0;
+	loadFrom >> uiCount;
+	for(uint ui = 0; ui < uiCount; ui++)
+	{
+		int iValue = 0;
+		loadFrom >> iValue;
+
+		if(ui < aiValues.size())
+		{
+			aiValues[(int)ui] = iValue;
+		}
+	}
+}
+
 // serialization read
 FDataStream& operator>>(FDataStream& loadFrom, CvEspionageAI& writeTo)
 {
@@ -6161,56 +6774,13 @@ FDataStream& operator>>(FDataStream& loadFrom, CvEspionageAI& writeTo)
 	loadFrom >> uiVersion;
 	MOD_SERIALIZE_INIT_READ(loadFrom);
 
-	uint uiCount;
-	loadFrom >> uiCount;
-	int iValue;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiCivOutOfTechTurn.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiNumSpiesCaught.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiNumSpiesKilled.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiNumSpiesDied.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiTurnLastSpyCaught.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiTurnLastSpyKilled.push_back(iValue);
-	}
-
-	loadFrom >> uiCount;
-	for(uint ui = 0; ui < uiCount; ui++)
-	{
-		loadFrom >> iValue;
-		writeTo.m_aiTurnLastSpyDied.push_back(iValue);
-	}
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiCivOutOfTechTurn, -1);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiNumSpiesCaught, 0);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiNumSpiesKilled, 0);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiNumSpiesDied, 0);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiTurnLastSpyCaught, -1);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiTurnLastSpyKilled, -1);
+	ReadEspionageAIVector(loadFrom, writeTo.m_aiTurnLastSpyDied, -1);
 
 	loadFrom >> writeTo.m_bUNCountdownStarted;
 	loadFrom >> writeTo.m_iTurnEspionageStarted;
@@ -6225,43 +6795,43 @@ FDataStream& operator<<(FDataStream& saveTo, const CvEspionageAI& readFrom)
 	saveTo << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(saveTo);
 
-	saveTo << readFrom.m_aiCivOutOfTechTurn.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiCivOutOfTechTurn.size());
 	for(uint ui = 0; ui < readFrom.m_aiCivOutOfTechTurn.size(); ui++)
 	{
 		saveTo << readFrom.m_aiCivOutOfTechTurn[ui];
 	}
 
-	saveTo << readFrom.m_aiNumSpiesCaught.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiNumSpiesCaught.size());
 	for(uint ui = 0; ui < readFrom.m_aiNumSpiesCaught.size(); ui++)
 	{
 		saveTo << readFrom.m_aiNumSpiesCaught[ui];
 	}
 
-	saveTo << readFrom.m_aiNumSpiesKilled.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiNumSpiesKilled.size());
 	for(uint ui = 0; ui < readFrom.m_aiNumSpiesKilled.size(); ui++)
 	{
 		saveTo << readFrom.m_aiNumSpiesKilled[ui];
 	}
 
-	saveTo << readFrom.m_aiNumSpiesDied.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiNumSpiesDied.size());
 	for(uint ui = 0; ui < readFrom.m_aiNumSpiesDied.size(); ui++)
 	{
 		saveTo << readFrom.m_aiNumSpiesDied[ui];
 	}
 
-	saveTo << readFrom.m_aiTurnLastSpyCaught.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiTurnLastSpyCaught.size());
 	for(uint ui = 0; ui < readFrom.m_aiTurnLastSpyCaught.size(); ui++)
 	{
 		saveTo << readFrom.m_aiTurnLastSpyCaught[ui];
 	}
 
-	saveTo << readFrom.m_aiTurnLastSpyKilled.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiTurnLastSpyKilled.size());
 	for(uint ui = 0; ui < readFrom.m_aiTurnLastSpyKilled.size(); ui++)
 	{
 		saveTo << readFrom.m_aiTurnLastSpyKilled[ui];
 	}
 
-	saveTo << readFrom.m_aiTurnLastSpyDied.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_aiTurnLastSpyDied.size());
 	for(uint ui = 0; ui < readFrom.m_aiTurnLastSpyDied.size(); ui++)
 	{
 		saveTo << readFrom.m_aiTurnLastSpyDied[ui];

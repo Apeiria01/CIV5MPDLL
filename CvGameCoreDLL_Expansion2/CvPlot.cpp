@@ -34,6 +34,9 @@
 #include "CvDiplomacyAI.h"
 #endif
 
+#if defined(SP64_RENDER_EVENTS)
+#include "VP64RenderEvents.h"
+#endif
 #include "CvDllPlot.h"
 #include "CvDllUnit.h"
 #include "CvUnitMovement.h"
@@ -175,6 +178,10 @@ CvPlot* CvPlot::Provide(int x, int y) {
 //////////////////////////////////////////////////////////////////////////
 // CvPlot
 //////////////////////////////////////////////////////////////////////////
+
+// Global stamp of the plot yield inputs, see CvPlot::GetYieldStamp()
+unsigned CvPlot::sm_uiYieldStamp = 0;
+
 CvPlot::CvPlot() :
 	m_syncArchive(*this)
 	, m_eFeatureType("CvPlot::m_eFeatureType", m_syncArchive, true)
@@ -220,7 +227,7 @@ void CvPlot::init(int iX, int iY)
 //	--------------------------------------------------------------------------------
 void CvPlot::uninit()
 {
-	SAFE_DELETE_ARRAY(m_szScriptData);
+	SAFE_FREE(&m_szScriptData);	// allocated with _strdup, so it must be freed with free()
 
 #if defined(SHOW_PLOT_POPUP)
 	m_fPopupDelay = 0.5;
@@ -276,6 +283,10 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_bImprovedByGiftFromMajor = false;
 	m_bIsAdjacentToLand = false;
 	m_bIsImpassable = false;
+	m_bIsAdjacentToWater = false;
+	m_bIsLake = false;
+	m_bIsFreshwater = false;
+	m_bWaterFlagsValid = false;
 
 	m_eOwner = NO_PLAYER;
 	m_ePlotType = PLOT_OCEAN;
@@ -883,7 +894,9 @@ void CvPlot::verifyUnitValidPlot()
 							
 							if (pLoopUnit != NULL)
 							{
-								if(!isValidDomainForLocation(*pLoopUnit) || !(pLoopUnit->canEnterTerritory(getTeam(), false /*bIgnoreRightOfPassage*/, isCity())))
+								// Pass the concrete plot owner so the player-level open borders rule applies here too.
+								// Without it canEnterTerritory falls back to the team-level rule, which deals no longer set.
+								if(!isValidDomainForLocation(*pLoopUnit) || !(pLoopUnit->canEnterTerritory(getTeam(), false /*bIgnoreRightOfPassage*/, isCity(), false /*bIsDeclareWarMove*/, getOwner())))
 								{
 									if (!pLoopUnit->jumpToNearestValidPlot())
 										pLoopUnit->kill(false);
@@ -987,9 +1000,10 @@ void CvPlot::verifyUnitValidPlot()
 
 //	--------------------------------------------------------------------------------
 // Left-over method, primarily because it is exposed to Lua.
-void CvPlot::nukeExplosion(int iDamageLevel, CvUnit*)
+void CvPlot::nukeExplosion(int iDamageLevel, CvUnit* pNukeUnit)
 {
-	CvUnitCombat::ApplyNuclearExplosionDamage(this, iDamageLevel);
+	// Pass the attacker through: it decides the extra blast radius, fallout and who is blamed
+	CvUnitCombat::ApplyNuclearExplosionDamage(this, iDamageLevel, pNukeUnit);
 }
 
 //	--------------------------------------------------------------------------------
@@ -1166,12 +1180,22 @@ bool CvPlot::isAdjacentToIce() const
 
 
 //	--------------------------------------------------------------------------------
-bool CvPlot::isCoastalLand(int iMinWaterSize) const
+bool CvPlot::isCoastalLand(int iMinWaterSize, bool bUseCachedValue) const
 {
 	CvPlot* pAdjacentPlot;
 	int iI;
 
 	if(isWater())
+	{
+		return false;
+	}
+
+	if(!bUseCachedValue || !m_bWaterFlagsValid)
+	{
+		updateWaterFlags();
+	}
+
+	if(!m_bIsAdjacentToWater)
 	{
 		return false;
 	}
@@ -1321,74 +1345,146 @@ bool CvPlot::isWithinTeamCityRadius(TeamTypes eTeam, PlayerTypes eIgnorePlayer) 
 
 
 //	--------------------------------------------------------------------------------
-bool CvPlot::isLake() const
+bool CvPlot::isLake(bool bUseCachedValue) const
 {
-	CvLandmass* pLandmass = GC.getMap().getLandmass(m_iLandmass);
-
-	if(pLandmass != NULL)
+	if(!bUseCachedValue || !m_bWaterFlagsValid)
 	{
-		return pLandmass->isLake();
+		updateWaterFlags();
 	}
 
-	return false;
+	return m_bIsLake;
 }
 
 
 //	--------------------------------------------------------------------------------
-// XXX precalculate this???
-bool CvPlot::isFreshWater() const
+bool CvPlot::isFreshWater(bool bUseCachedValue) const
 {
-	CvPlot* pLoopPlot;
-	int iDX, iDY;
-
-	if((isWater() || isImpassable() || isMountain()) && !isCity()) return false;
-
-	if(isRiver()) return true;
-
-	for(iDX = -1; iDX <= 1; iDX++)
+	if(!bUseCachedValue || !m_bWaterFlagsValid)
 	{
-		for(iDY = -1; iDY <= 1; iDY++)
-		{
-			pLoopPlot	= plotXYWithRangeCheck(getX(), getY(), iDX, iDY, 1);
+		updateWaterFlags();
+	}
 
-			if(pLoopPlot != NULL)
+	return m_bIsFreshwater;
+}
+
+//	--------------------------------------------------------------------------------
+// Rebuilds the cached water flags. The valid bit is set first so that nothing in
+// here can recurse through the cached getters; only raw plot data is used.
+void CvPlot::updateWaterFlags() const
+{
+	m_bWaterFlagsValid = true;
+
+	// Adjacent to water (6 plot directions)
+	bool bAdjacentToWater = false;
+	for(int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
+	{
+		CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+
+		if(pAdjacentPlot != NULL && pAdjacentPlot->isWater())
+		{
+			bAdjacentToWater = true;
+			break;
+		}
+	}
+	m_bIsAdjacentToWater = bAdjacentToWater;
+
+	// Lake flag comes from this plot's own landmass
+	CvLandmass* pLandmass = GC.getMap().getLandmass(m_iLandmass);
+	m_bIsLake = ((pLandmass != NULL) && pLandmass->isLake());
+
+	// Fresh water, mirroring the original scan (self + 6 neighbours)
+	bool bFreshWater = false;
+
+	if((isWater() || isImpassable() || isMountain()) && !isCity())
+	{
+		bFreshWater = false;
+	}
+	else if(isRiver())
+	{
+		bFreshWater = true;
+	}
+	else
+	{
+		for(int iDX = -1; iDX <= 1 && !bFreshWater; ++iDX)
+		{
+			for(int iDY = -1; iDY <= 1 && !bFreshWater; ++iDY)
 			{
-				if(pLoopPlot->isLake())
+				CvPlot* pLoopPlot = plotXYWithRangeCheck(getX(), getY(), iDX, iDY, 1);
+
+				if(pLoopPlot == NULL)
 				{
-					return true;
+					continue;
 				}
 
-				FeatureTypes feature_type = pLoopPlot->getFeatureType();
+				// Use the neighbour's landmass directly, its cached lake flag may be stale here
+				CvLandmass* pLoopLandmass = GC.getMap().getLandmass(pLoopPlot->m_iLandmass);
 
-				if(feature_type != NO_FEATURE)
+				if((pLoopLandmass != NULL) && pLoopLandmass->isLake())
 				{
-					if(GC.getFeatureInfo(feature_type)->isAddsFreshWater())
+					bFreshWater = true;
+					continue;
+				}
+
+				FeatureTypes eFeature = pLoopPlot->getFeatureType();
+
+				if(eFeature != NO_FEATURE)
+				{
+					if(GC.getFeatureInfo(eFeature)->isAddsFreshWater())
 					{
-						return true;
+						bFreshWater = true;
+						continue;
 					}
 				}
 
 #if defined(MOD_API_EXTENSIONS)
-				ImprovementTypes improvement_type = pLoopPlot->getImprovementType();
+				ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
 
-				if(improvement_type != NO_IMPROVEMENT)
+				if(eImprovement != NO_IMPROVEMENT)
 				{
-					if(GC.getImprovementInfo(improvement_type)->IsAddsFreshWater())
+					if(GC.getImprovementInfo(eImprovement)->IsAddsFreshWater())
 					{
-						return true;
+						bFreshWater = true;
+						continue;
 					}
 				}
 
-				if (pLoopPlot->isCity() && pLoopPlot->getPlotCity()->isAddsFreshWater())
+				if(pLoopPlot->isCity() && pLoopPlot->getPlotCity()->isAddsFreshWater())
 				{
-					return true;
+					bFreshWater = true;
+					continue;
 				}
 #endif
 			}
 		}
 	}
 
-	return false;
+	m_bIsFreshwater = bFreshWater;
+}
+
+//	--------------------------------------------------------------------------------
+// Marks only this plot as needing a water flag rebuild (used by the per-turn safety net).
+void CvPlot::dirtyWaterFlags()
+{
+	m_bWaterFlagsValid = false;
+}
+
+//	--------------------------------------------------------------------------------
+// Marks this plot and its neighbours as needing a water flag rebuild. Only the
+// valid bit is flipped here, the actual recompute stays lazy.
+void CvPlot::invalidateWaterFlags()
+{
+	for(int iDX = -1; iDX <= 1; ++iDX)
+	{
+		for(int iDY = -1; iDY <= 1; ++iDY)
+		{
+			CvPlot* pLoopPlot = plotXYWithRangeCheck(getX(), getY(), iDX, iDY, 1);
+
+			if(pLoopPlot != NULL)
+			{
+				pLoopPlot->m_bWaterFlagsValid = false;
+			}
+		}
+	}
 }
 
 
@@ -2943,6 +3039,95 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 		}
 	}
 
+	// TerrainChange Build extra validation:
+	//   - Cannot change terrain on a city plot (setPlotType would kill the city)
+	//   - Cannot change terrain on a plot with resources (resources would be destroyed)
+	//   - Water→Land: cannot have naval units on the plot (they can't survive on land)
+	//   - Land→Water: building player must have embarkation (otherwise the worker strands)
+	TerrainTypes eNewTerrain = (TerrainTypes)thisBuildInfo.getTerrainChange();
+	if (eNewTerrain != NO_TERRAIN)
+	{
+		if (getPlotCity() != NULL)
+			return false;
+
+		if (getResourceType() != NO_RESOURCE)
+			return false;
+
+		bool bNewWater = GC.getTerrainInfo(eNewTerrain)->isWater();
+		bool bOldWater = isWater();
+		if (bOldWater != bNewWater)
+		{
+			// Land→Water: building player MUST have embarkation, else worker strands
+			if (bNewWater)
+			{
+				if (!GET_TEAM(eTeam).canEmbark() && !GET_PLAYER(ePlayer).GetPlayerTraits()->IsEmbarkedAllWater())
+					return false;
+			}
+			// Water→Land: naval domain units cannot survive on land
+			else
+			{
+				const IDInfo* pUnitNode = headUnitNode();
+				while (pUnitNode != NULL)
+				{
+					CvUnit* pLoopUnit = ::getUnit(*pUnitNode);
+					pUnitNode = nextUnitNode(pUnitNode);
+					if (pLoopUnit)
+					{
+						if (pLoopUnit->getDomainType() == DOMAIN_SEA)
+							return false;
+					}
+				}
+			}
+		}
+
+		// TerrainChange Build is valid even without Improvement/Route/Feature
+		bValid = true;
+	}
+
+	// Build_ValidTerrains: if the table has entries, only those terrains are valid.
+	// Empty table = no terrain restriction (backward compatible).
+	{
+		bool bHasTerrainList = false;
+		for (int iI = 0; iI < GC.getNumTerrainInfos(); iI++)
+		{
+			if (thisBuildInfo.isTerrainMakesValid(iI))
+			{
+				bHasTerrainList = true;
+				break;
+			}
+		}
+		if (bHasTerrainList && !thisBuildInfo.isTerrainMakesValid(getTerrainType()))
+			return false;
+	}
+
+	// Build_AdjacentTerrainRequired: if entries exist, at least one adjacent plot must match
+	{
+		bool bHasAdjTerrainList = false;
+		for (int iI = 0; iI < GC.getNumTerrainInfos(); iI++)
+		{
+			if (thisBuildInfo.isAdjacentTerrainRequired(iI))
+			{
+				bHasAdjTerrainList = true;
+				break;
+			}
+		}
+		if (bHasAdjTerrainList)
+		{
+			bool bFoundAdjTerrain = false;
+			for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
+			{
+				CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+				if (pAdjacentPlot != NULL && thisBuildInfo.isAdjacentTerrainRequired(pAdjacentPlot->getTerrainType()))
+				{
+					bFoundAdjTerrain = true;
+					break;
+				}
+			}
+			if (!bFoundAdjTerrain)
+				return false;
+		}
+	}
+
 	return bValid;
 }
 
@@ -2995,6 +3180,16 @@ int CvPlot::getBuildTime(BuildTypes eBuild, PlayerTypes ePlayer) const
 	if (getFeatureType() != NO_FEATURE)
 	{
 		iTime += GC.getBuildInfo(eBuild)->getFeatureTime(getFeatureType());
+	}
+
+	// MOD_TRAIT_BUILD_COST_MODIFIER (positive = increases cost, negative = reduces cost)
+	if (ePlayer != NO_PLAYER)
+	{
+		int iTraitModifier = GET_PLAYER(ePlayer).GetPlayerTraits()->GetBuildCostChange(eBuild);
+		if (iTraitModifier != 0)
+		{
+			iTime += iTraitModifier;
+		}
 	}
 
 	iTime *= std::max(0, (GC.getTerrainInfo(getTerrainType())->getBuildModifier() + 100));
@@ -4004,7 +4199,7 @@ bool CvPlot::isFriendlyCity(const CvUnit& kUnit, bool) const
 			return true;
 		}
 
-		if(GET_TEAM(ePlotTeam).IsAllowsOpenBordersToTeam(eTeam))
+		if(getOwner() != NO_PLAYER && GET_PLAYER(getOwner()).IsAllowsOpenBordersToPlayer(kUnit.getOwner()))
 		{
 			return true;
 		}
@@ -4146,7 +4341,7 @@ bool CvPlot::IsFriendlyTerritory(PlayerTypes ePlayer) const
 	}
 
 	// Major's territory we have OB with
-	if(GET_TEAM(ePlotOwner).IsAllowsOpenBordersToTeam(eTeam))
+	if(getOwner() != NO_PLAYER && GET_PLAYER(getOwner()).IsAllowsOpenBordersToPlayer(ePlayer))
 	{
 		return true;
 	}
@@ -4367,6 +4562,14 @@ bool CvPlot::isVisibleEnemyUnit(PlayerTypes ePlayer) const
 
 		do
 		{
+			// Skip the owner's own units before the GET_PLAYER lookup: they can never be
+			// enemies, so resolving them is wasted work
+			if(pUnitNode->eOwner == ePlayer)
+			{
+				pUnitNode = m_units.next(pUnitNode);
+				continue;
+			}
+
 			const CvUnit* pLoopUnit = GetPlayerUnit(*pUnitNode);
 			pUnitNode = m_units.next(pUnitNode);
 
@@ -4396,6 +4599,14 @@ bool CvPlot::isVisibleEnemyUnit(const CvUnit* pUnit) const
 
 		do
 		{
+			// Skip the owner's own units before the GET_PLAYER lookup: they can never be
+			// enemies, so resolving them is wasted work
+			if(pUnitNode->eOwner == pUnit->getOwner())
+			{
+				pUnitNode = m_units.next(pUnitNode);
+				continue;
+			}
+
 			const CvUnit* pLoopUnit = GetPlayerUnit(*pUnitNode);
 			pUnitNode = m_units.next(pUnitNode);
 
@@ -4424,6 +4635,14 @@ bool CvPlot::isVisibleOtherUnit(PlayerTypes ePlayer) const
 
 		do
 		{
+			// Skip the owner's own units before the GET_PLAYER lookup: they are never on
+			// another team, so resolving them is wasted work
+			if(pUnitNode->eOwner == ePlayer)
+			{
+				pUnitNode = m_units.next(pUnitNode);
+				continue;
+			}
+
 			const CvUnit* pLoopUnit = GetPlayerUnit(*pUnitNode);
 			pUnitNode = m_units.next(pUnitNode);
 
@@ -5007,6 +5226,8 @@ void CvPlot::setLandmass(int iNewValue)
 #endif
 
 		m_iLandmass = iNewValue;
+
+		invalidateWaterFlags();
 
 		pLandmass = GC.getMap().getLandmass(m_iLandmass);
 		if(pLandmass != NULL)
@@ -6317,6 +6538,10 @@ void CvPlot::SetRoughFeature(bool bValue)
 //	--------------------------------------------------------------------------------
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics, bool bEraseUnitsIfWater)
 {
+#if defined(SP64_RENDER_EVENTS)
+	const PlotTypes eVp64OldPlot = getPlotType();
+	const TerrainTypes eVp64OldTerrain = getTerrainType();
+#endif
 	CvArea* pNewArea;
 	CvArea* pCurrArea;
 	CvArea* pLastArea;
@@ -6348,6 +6573,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 #endif
 
 		m_ePlotType = eNewValue;
+
+		invalidateWaterFlags();
 
 		updateYield();
 
@@ -6563,6 +6790,11 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 			//Update terrain graphical
 			setLayoutDirty(true);
 		}
+#if defined(SP64_RENDER_EVENTS)
+		// The layout update above reports the plot to the host; a change without it is reported here.
+		if(!bRebuildGraphics && GC.IsGraphicsInitialized())
+			SP64_RENDER_EVENT(SP64_RENDER_EVENT_PLOT_CHANGED, GetPlotIndex(), getPlotType(), getTerrainType(), eVp64OldPlot, eVp64OldTerrain);
+#endif
 	}
 }
 
@@ -6577,6 +6809,10 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 	if(getTerrainType() != eNewValue)
 	{
+#if defined(SP64_RENDER_EVENTS)
+		const PlotTypes eVp64OldPlot = getPlotType();
+		const TerrainTypes eVp64OldTerrain = getTerrainType();
+#endif
 		if((getTerrainType() != NO_TERRAIN) &&
 		        (eNewValue != NO_TERRAIN) &&
 		        ((GC.getTerrainInfo(getTerrainType())->getSeeFromLevel() != GC.getTerrainInfo(eNewValue)->getSeeFromLevel()) ||
@@ -6601,6 +6837,8 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 #endif
 
 		m_eTerrainType = eNewValue;
+
+		invalidateWaterFlags();
 
 		updateYield();
 		updateImpassable();
@@ -6627,12 +6865,19 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 		{
 			setPlotType((bTypeIsWater)? PLOT_OCEAN : PLOT_LAND, bRecalculate, bRebuildGraphics);
 		}
+#if defined(SP64_RENDER_EVENTS)
+		// The layout update the caller may do reports the plot to the host; a change without it is reported here.
+		if(!bRebuildGraphics && GC.IsGraphicsInitialized())
+			SP64_RENDER_EVENT(SP64_RENDER_EVENT_PLOT_CHANGED, GetPlotIndex(), getPlotType(), getTerrainType(), eVp64OldPlot, eVp64OldTerrain);
+#endif
 	}
 }
 
 //	--------------------------------------------------------------------------------
 void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety)
 {
+	++sm_uiYieldStamp;
+
 	FeatureTypes eOldFeature;
 	bool bUpdateSight;
 
@@ -6668,11 +6913,13 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety)
 
 #if defined(MOD_EVENTS_TERRAFORMING)
 		if (MOD_EVENTS_TERRAFORMING) {
-			GAMEEVENTINVOKE_HOOK(GAMEEVENT_TerraformingPlot, TERRAFORMINGEVENT_FEATURE, m_iX, m_iY, 0, eNewValue, m_eFeatureType, -1, -1);
+			GAMEEVENTINVOKE_HOOK(GAMEEVENT_TerraformingPlot, TERRAFORMINGEVENT_FEATURE, m_iX, m_iY, 0, eNewValue, (int)m_eFeatureType, -1, -1);
 		}
 #endif
 
 		m_eFeatureType = eNewValue;
+
+		invalidateWaterFlags();
 
 #if defined(MOD_ROG_CORE)
 		CvCity* pOwningCity = getWorkingCity();
@@ -6785,7 +7032,12 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety)
 					continue;
 				}
 
-				if (GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange(eOldFeature) || GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange(eNewValue))
+			#if defined(SP_OUT_OF_PROCESS)
+	CvPlotInfo* pPlotInfoCheck = GC.getPlotInfo(ePlot);
+	if (pPlotInfoCheck && (pPlotInfoCheck->IsAdjacentFeatureYieldChange(eOldFeature) || pPlotInfoCheck->IsAdjacentFeatureYieldChange(eNewValue)))
+#else
+	if (GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange(eOldFeature) || GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange(eNewValue))
+#endif
 				{
 					for (int iJ = 0; iJ < NUM_DIRECTION_TYPES; iJ++)
 					{
@@ -7331,6 +7583,8 @@ ImprovementTypes CvPlot::getImprovementTypeNeededToImproveResource(PlayerTypes e
 //	--------------------------------------------------------------------------------
 void CvPlot::setImprovementType(ImprovementTypes eNewValue, PlayerTypes eBuilder)
 {
+	++sm_uiYieldStamp;
+
 	int iI;
 	ImprovementTypes eOldImprovement = getImprovementType();
 	bool bGiftFromMajor = false;
@@ -7594,6 +7848,23 @@ void CvPlot::setImprovementType(ImprovementTypes eNewValue, PlayerTypes eBuilder
 		}
 
 		m_eImprovementType = eNewValue;
+
+		invalidateWaterFlags();
+
+		// Barbarian camps are potential explorer targets, so flag the goody hut/exploration plot
+		// lists for a rebuild when a camp is created or removed. Garrison changes on an existing
+		// camp are not tracked here.
+		if(eOldImprovement == GC.getBARBARIAN_CAMP_IMPROVEMENT() || eNewValue == GC.getBARBARIAN_CAMP_IMPROVEMENT())
+		{
+			for(int iDirtyPlayerLoop = 0; iDirtyPlayerLoop < MAX_PLAYERS; iDirtyPlayerLoop++)
+			{
+				if(GET_PLAYER((PlayerTypes)iDirtyPlayerLoop).isAlive())
+				{
+					GET_PLAYER((PlayerTypes)iDirtyPlayerLoop).GetEconomicAI()->m_bExplorationPlotsDirty = true;
+				}
+			}
+		}
+
 #if defined(MOD_GLOBAL_STACKING_RULES)
 		calculateAdditionalUnitsFromImprovement();
 #endif
@@ -7907,7 +8178,13 @@ void CvPlot::setImprovementType(ImprovementTypes eNewValue, PlayerTypes eBuilder
 
 		SetImprovedByGiftFromMajor(bGiftFromMajor); // Assumes that only one tile improvement can be on this plot at a time
 
-		if(GC.getGame().isDebugMode() || GET_PLAYER(GC.getGame().getActivePlayer()).isObserver())
+		// x64 render split: with ServerLandmarks the EXE still lays the landmarks out and the server draws them, and
+		// the EXE re-reads a plot's improvement only when its layout is sent (CvPlot::updateLayout). The
+		// debug/observer-only flag this replaces therefore left removed improvements standing (an ancient ruin
+		// kept its model after being taken; 2026-11-29). One plot per change is the same cost as setResourceType.
+		PlayerTypes eActivePlayer = GC.getGame().getActivePlayer();
+		if(GC.IsGraphicsInitialized() || GC.getGame().isDebugMode() ||
+		        (eActivePlayer != NO_PLAYER && GET_PLAYER(eActivePlayer).isObserver()))
 		{
 			setLayoutDirty(true);
 		}
@@ -7936,6 +8213,8 @@ void CvPlot::SetImprovementPillaged(bool bPillaged, bool bEvents)
 void CvPlot::SetImprovementPillaged(bool bPillaged)
 #endif
 {
+	++sm_uiYieldStamp;
+
 	bool bWasPillaged = m_bImprovementPillaged;
 
 	if(bPillaged != bWasPillaged)
@@ -8163,6 +8442,8 @@ RouteTypes CvPlot::getRouteType() const
 //	--------------------------------------------------------------------------------
 void CvPlot::setRouteType(RouteTypes eNewValue)
 {
+	++sm_uiYieldStamp;
+
 	bool bOldRoute;
 	RouteTypes eOldRoute = getRouteType();
 	int iI;
@@ -8587,6 +8868,8 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 			m_plotCity.reset();
 		}
 
+		invalidateWaterFlags();
+
 		if(isCity())
 		{
 #if defined(MOD_GLOBAL_CITY_WORKING)
@@ -8781,8 +9064,17 @@ int CvPlot::getRiverCrossingCount() const
 //	--------------------------------------------------------------------------------
 void CvPlot::changeRiverCrossingCount(int iChange)
 {
+	const bool bWasRiver = isRiver();
+
 	m_iRiverCrossingCount = (m_iRiverCrossingCount + iChange);
 	CvAssert(getRiverCrossingCount() >= 0);
+
+	// isFreshWater() short-circuits on isRiver(), so a river appearing or
+	// disappearing changes this plot's and its neighbours' cached value.
+	if(bWasRiver != isRiver())
+	{
+		invalidateWaterFlags();
+	}
 }
 
 
@@ -8833,7 +9125,14 @@ int CvPlot::calculateNatureYield(YieldTypes eYield, TeamTypes eTeam, bool bIgnor
 
 #if defined(MOD_API_PLOT_YIELDS)
 	if (MOD_API_PLOT_YIELDS) {
+#if defined(SP_OUT_OF_PROCESS)
+		// The host can run before the Plots collection is filled; a missing entry must not be dereferenced.
+		const CvPlotInfo* pPlotInfo = GC.getPlotInfo(getPlotType());
+		if(pPlotInfo != NULL)
+			iYield += pPlotInfo->getYield(eYield);
+#else
 		iYield += GC.getPlotInfo(getPlotType())->getYield(eYield);
+#endif
 	}
 #endif
 
@@ -8971,6 +9270,7 @@ int CvPlot::calculateNatureYield(YieldTypes eYield, TeamTypes eTeam, bool bIgnor
 #endif
 
 				iMod += GET_PLAYER((PlayerTypes)m_eOwner).GetPlayerTraits()->GetNaturalWonderYieldModifier();
+				iMod += GET_PLAYER((PlayerTypes)m_eOwner).GetPlayerTraits()->GetNaturalWonderYieldModifierPerEra() * GET_PLAYER((PlayerTypes)m_eOwner).GetCurrentEra();
 				if(iMod > 0)
 				{
 					iYieldChange *= (100 + iMod);
@@ -9073,7 +9373,12 @@ int CvPlot::calculateNatureYield(YieldTypes eYield, TeamTypes eTeam, bool bIgnor
 	if (MOD_ROG_CORE)
 	{
 		PlotTypes ePlot = getPlotType();
-		if (ePlot != NO_PLOT && GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange())
+	#if defined(SP_OUT_OF_PROCESS)
+	CvPlotInfo* pPlotInfoAdj = (ePlot != NO_PLOT) ? GC.getPlotInfo(ePlot) : NULL;
+	if (pPlotInfoAdj && pPlotInfoAdj->IsAdjacentFeatureYieldChange())
+#else
+	if (ePlot != NO_PLOT && GC.getPlotInfo(ePlot)->IsAdjacentFeatureYieldChange())
+#endif
 		{
 			// yield from adjacent features
 			bool bNaturalWonderPlot = IsNaturalWonder(true);
@@ -9086,7 +9391,12 @@ int CvPlot::calculateNatureYield(YieldTypes eYield, TeamTypes eTeam, bool bIgnor
 
 				if (pAdjacentPlot->getFeatureType() != NO_FEATURE)
 				{
-					iYield += GC.getPlotInfo(ePlot)->GetAdjacentFeatureYieldChange(pAdjacentPlot->getFeatureType(), eYield, bNaturalWonderPlot);
+			#if defined(SP_OUT_OF_PROCESS)
+		if (pPlotInfoAdj)
+			iYield += pPlotInfoAdj->GetAdjacentFeatureYieldChange(pAdjacentPlot->getFeatureType(), eYield, bNaturalWonderPlot);
+#else
+		iYield += GC.getPlotInfo(ePlot)->GetAdjacentFeatureYieldChange(pAdjacentPlot->getFeatureType(), eYield, bNaturalWonderPlot);
+#endif
 				}
 			}
 		}
@@ -9154,6 +9464,32 @@ int CvPlot::calculateImprovementYieldChange(ImprovementTypes eImprovement, Yield
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
 		iYield += ComputeYieldFromOtherAdjacentImprovement(*pImprovement, eYield);
 #endif
+		// Policy and Trait adjacent improvement yield bonuses
+		{
+			CvPlayerAI& kPlayer = GET_PLAYER(ePlayer);
+			for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
+			{
+				CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+				if (pAdjacentPlot && pAdjacentPlot->getImprovementType() != NO_IMPROVEMENT
+					&& pAdjacentPlot->getOwner() == ePlayer)
+				{
+					ImprovementTypes eOtherImp = pAdjacentPlot->getImprovementType();
+					iYield += kPlayer.GetPlayerPolicies()->GetAdjacentImprovementYieldChange(
+						eOtherImp, eImprovement, eYield);
+					iYield += kPlayer.GetPlayerTraits()->GetAdjacentImprovementYieldChange(
+						eOtherImp, eImprovement, eYield);
+					iYield += kPlayer.GetAdjacentImprovementYieldChangeFromBuildingsGlobal(
+						eOtherImp, eImprovement, eYield);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+					// Yerevan CS UA: a holy-site neighbour grants extra flat yield to this improvement
+					// plot (e.g. +1 culture to any improved plot next to a holy site). Mirrors the
+					// Policy/Trait/Building adjacent-improvement family (no worked-neighbour requirement):
+					// this plot itself is only shown once worked, so the bonus always lands on a worked plot.
+					iYield += kPlayer.GetCSUAAdjacentImprovementYieldChange(eImprovement, eOtherImp, eYield);
+#endif
+				}
+			}
+		}
 	}
 	if(eYield == YIELD_CULTURE && getOwner() != NO_PLAYER)
 	{
@@ -9349,11 +9685,52 @@ int CvPlot::calculateImprovementYieldChange(ImprovementTypes eImprovement, Yield
 					iReligionAdjacentCityYield += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetImprovementAdjacentCityYieldChange(eImprovement, eYield);
 				}
 				iYield += iReligionChange;
+				// Belief adjacent improvement yield bonuses
+				for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
+				{
+					CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+					if (pAdjacentPlot && pAdjacentPlot->getImprovementType() != NO_IMPROVEMENT)
+					{
+						ImprovementTypes eOtherImp = pAdjacentPlot->getImprovementType();
+						iYield += pReligion->m_Beliefs.GetAdjacentImprovementYieldChange(
+							eOtherImp, eImprovement, eYield);
+						if (eSecondaryPantheon != NO_BELIEF)
+						{
+							CvBeliefEntry* pSecBelief = GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon);
+							if (pSecBelief)
+							{
+								const auto& vChanges = pSecBelief->GetAdjacentImprovementYieldChanges();
+								for (const auto& change : vChanges)
+								{
+									if ((int)change.m_iImprovementType == (int)eOtherImp &&
+										(int)change.m_iOtherImprovementType == (int)eImprovement &&
+										(int)change.m_iYieldType == (int)eYield)
+									{
+										iYield += change.m_iYield;
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 		
 		// Extra yield for improvements
 		iYield += pWorkingCity->GetImprovementExtraYield(eImprovement, eYield);
+			// Building adjacent improvement yield bonuses
+			{
+				for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
+				{
+					CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+					if (pAdjacentPlot && pAdjacentPlot->getImprovementType() != NO_IMPROVEMENT)
+					{
+						ImprovementTypes eOtherImp = pAdjacentPlot->getImprovementType();
+						iYield += pWorkingCity->GetAdjacentImprovementYieldChangeFromBuildings(
+							eOtherImp, eImprovement, eYield);
+					}
+				}
+			}
 		if(ePlayer != NO_PLAYER) iYield += GET_PLAYER(ePlayer).GetImprovementExtraYield(eImprovement, eYield);
 	}
 
@@ -9620,7 +9997,16 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay)
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
 		PlotTypes ePlot = getPlotType();
 		// Extra yield for plot City
-		if(ePlot != NO_PLOT) iYield += GC.getPlotInfo(ePlot)->getCityYield(eYield);
+	#if defined(SP_OUT_OF_PROCESS)
+	if(ePlot != NO_PLOT)
+	{
+		CvPlotInfo* pPlotInfoCity = GC.getPlotInfo(ePlot);
+		if(pPlotInfoCity)
+			iYield += pPlotInfoCity->getCityYield(eYield);
+	}
+#else
+	if(ePlot != NO_PLOT) iYield += GC.getPlotInfo(ePlot)->getCityYield(eYield);
+#endif
 #endif
 		// Mod for Player; used for Policies and such
 		int iTemp = GET_PLAYER(getOwner()).GetCityYieldChangeTimes100(eYield);	// In hundreds - will be added to capitalYieldChange below
@@ -9697,6 +10083,13 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay)
 			{
 				iYield += kYield.getGoldenAgeYield();
 			}
+
+			// Golden Age yield changes from Traits (absolute bonus per yield)
+			int iTraitGoldenAgeYield = GET_PLAYER(ePlayer).GetPlayerTraits()->GetGoldenAgeYieldChange(eYield);
+			if(iTraitGoldenAgeYield > 0 && iYield >= 1)
+			{
+				iYield += iTraitGoldenAgeYield;
+			}
 		}
 	}
 
@@ -9724,6 +10117,8 @@ bool CvPlot::hasYield() const
 //	--------------------------------------------------------------------------------
 void CvPlot::updateYield()
 {
+	++sm_uiYieldStamp;
+
 	CvCity* pWorkingCity;
 	bool bChange;
 	short iNewYield;
@@ -9777,12 +10172,8 @@ int CvPlot::getFoundValue(PlayerTypes eIndex)
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eIndex < MAX_PLAYERS, "eIndex is expected to be within maximum bounds (invalid Index)");
 
-	if(m_aiFoundValue[eIndex] == -1)
-	{
-		m_aiFoundValue[eIndex] = GET_PLAYER(eIndex).AI_foundValue(getX(), getY(), -1, true);
-	}
-
-	return m_aiFoundValue[eIndex];
+	// Found values now live in a per-player, per-turn cache (CvPlayer::m_viPlotFoundValues)
+	return GET_PLAYER(eIndex).getPlotFoundValue(getX(), getY());
 }
 
 
@@ -9823,7 +10214,9 @@ void CvPlot::setFoundValue(PlayerTypes eIndex, int iNewValue)
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eIndex < MAX_PLAYERS, "eIndex is expected to be within maximum bounds (invalid Index)");
 
-	m_aiFoundValue[eIndex] = iNewValue;
+	// Writing through the player cache also marks it up to date, so a manual write survives
+	// the next lazy update (CvStartPositioner relies on this)
+	GET_PLAYER(eIndex).setPlotFoundValue(getX(), getY(), iNewValue);
 }
 
 
@@ -10255,13 +10648,114 @@ void CvPlot::SetNoSettling(PlayerTypes eMajor, bool bValue)
 
 //	--------------------------------------------------------------------------------
 #if defined(MOD_API_EXTENSIONS)
+//	--------------------------------------------------------------------------------
+// Helper: send Natural Wonder finder reward notifications to the active player
+//	--------------------------------------------------------------------------------
+static void SendNWFinderNotifications(
+	CvPlayerAI& player,
+	int iTraitTech, int iTraitPolicy,
+	int iPolicyTech, int iPolicyPolicy,
+	const char* szFinderKey,
+	const char* szFeatureKey,
+	int iX, int iY)
+{
+	CvNotifications* pNotifications = player.GetNotifications();
+	if (!pNotifications)
+		return;
+
+	if (iTraitTech > 0)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_NW_FINDER_TECH");
+		strText << "TXT_KEY_NOTIFICATION_NW_SOURCE_TRAIT";
+		strText << szFinderKey;
+		strText << szFeatureKey;
+		strText << iTraitTech;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER");
+		pNotifications->Add(NOTIFICATION_FREE_TECH, strText.toUTF8(), strSummary.toUTF8(), iX, iY, 0);
+	}
+	if (iTraitPolicy > 0)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_NW_FINDER_POLICY");
+		strText << "TXT_KEY_NOTIFICATION_NW_SOURCE_TRAIT";
+		strText << szFinderKey;
+		strText << szFeatureKey;
+		strText << iTraitPolicy;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER");
+		pNotifications->Add(NOTIFICATION_FREE_POLICY, strText.toUTF8(), strSummary.toUTF8(), iX, iY, 0);
+	}
+	if (iPolicyTech > 0)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_NW_FINDER_TECH");
+		strText << "TXT_KEY_NOTIFICATION_NW_SOURCE_POLICY";
+		strText << szFinderKey;
+		strText << szFeatureKey;
+		strText << iPolicyTech;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER");
+		pNotifications->Add(NOTIFICATION_FREE_TECH, strText.toUTF8(), strSummary.toUTF8(), iX, iY, 0);
+	}
+	if (iPolicyPolicy > 0)
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_NW_FINDER_POLICY");
+		strText << "TXT_KEY_NOTIFICATION_NW_SOURCE_POLICY";
+		strText << szFinderKey;
+		strText << szFeatureKey;
+		strText << iPolicyPolicy;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER");
+		pNotifications->Add(NOTIFICATION_FREE_POLICY, strText.toUTF8(), strSummary.toUTF8(), iX, iY, 0);
+	}
+}
+
 bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, CvUnit* pUnit, bool bTerrainOnly, TeamTypes eFromTeam)
 #else
 bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly, TeamTypes eFromTeam)
 #endif
 {
 	int iI;
-	
+	if (bNewValue && !isRevealed(eTeam))  
+{
+#if defined(MOD_API_EXTENSIONS)
+    if (pUnit != NULL)  
+    {
+        int iEra = GET_TEAM(pUnit->getTeam()).GetCurrentEra();
+        int aiTotalYield[NUM_YIELD_TYPES] = {0};
+        
+        for (int i = 0; i < GC.getNumPromotionInfos(); i++)
+        {
+            PromotionTypes ePromotion = (PromotionTypes)i;
+            if (!pUnit->isHasPromotion(ePromotion)) continue;
+            
+            CvPromotionEntry* pkPromotion = GC.getPromotionInfo(ePromotion);
+            if (!pkPromotion) continue;
+            
+            for (int j = 0; j < NUM_YIELD_TYPES; j++)
+            {
+                YieldTypes eYield = (YieldTypes)j;
+                int iYieldBonus = pkPromotion->GetExploreYield(eYield);
+                if (iYieldBonus <= 0) continue;
+                int iEraPercent = pkPromotion->GetEraPercent(eYield);
+                iYieldBonus = iYieldBonus * (100 + iEra * iEraPercent) / 100;
+                
+                aiTotalYield[j] += iYieldBonus;
+            }
+        }
+        
+        for (int j = 0; j < NUM_YIELD_TYPES; j++)
+        {
+            YieldTypes eYield = (YieldTypes)j;
+            if (aiTotalYield[j] <= 0) continue;
+            
+            GET_PLAYER(pUnit->getOwner()).doInstantYield(eYield, aiTotalYield[j]);
+            
+            char text[256] = {0};
+            sprintf_s(text, "%s+%d[ENDCOLOR]%s", 
+                GC.getYieldInfo(eYield)->getColorString(), 
+                aiTotalYield[j], 
+                GC.getYieldInfo(eYield)->getIconString());
+            SHOW_PLOT_POPUP(this, pUnit->getOwner(), text, 0.0f);
+        }
+    }
+#endif
+}
 #if defined(MOD_EVENTS_TILE_REVEALED)
 	// We need to capture this value here, as a Natural Wonder may update it before we need it
 	int iRevealedMajors = getNumMajorCivsRevealed();
@@ -10279,6 +10773,16 @@ bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly, Tea
 	{
 
 		m_bfRevealed.ToggleBit(eTeam);
+
+		// The map-wide recon counts cached by the economic AI are stale for every player on this team
+		for(int iDirtyPlayerLoop = 0; iDirtyPlayerLoop < MAX_PLAYERS; iDirtyPlayerLoop++)
+		{
+			CvPlayerAI& kDirtyPlayer = GET_PLAYER((PlayerTypes)iDirtyPlayerLoop);
+			if(kDirtyPlayer.isAlive() && kDirtyPlayer.getTeam() == eTeam)
+			{
+				kDirtyPlayer.GetEconomicAI()->InvalidateReconCounts();
+			}
+		}
 
 #if !defined(NO_ACHIEVEMENTS)
 		bool bEligibleForAchievement = GET_PLAYER(GC.getGame().getActivePlayer()).isHuman() && !GC.getGame().isGameMultiPlayer();
@@ -10383,6 +10887,29 @@ bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly, Tea
 									if(playerI.getTeam() == eTeam)
 									{
 										iFinderGold += playerI.GetPlayerTraits()->GetNaturalWonderFirstFinderGold();
+										int iTraitTech = playerI.GetPlayerTraits()->GetNaturalWonderFirstFinderTech();
+										int iTraitPolicy = playerI.GetPlayerTraits()->GetNaturalWonderFirstFinderPolicies();
+										int iPolicyTech = playerI.GetNaturalWonderFirstFinderTech();
+										int iPolicyPolicy = playerI.GetNaturalWonderFirstFinderPolicies();
+
+										int iTotalTech = iTraitTech + iPolicyTech;
+										int iTotalPolicy = iTraitPolicy + iPolicyPolicy;
+
+										if(iTotalTech > 0)
+										{
+											playerI.SetNumFreeTechs(playerI.GetNumFreeTechs() + iTotalTech);
+										}
+										if(iTotalPolicy > 0)
+										{
+											playerI.SetNumFreePolicies(playerI.GetNumFreePolicies() + iTotalPolicy);
+										}
+
+										if(playerI.GetID() == GC.getGame().getActivePlayer())
+										{
+											const char* szFeatureKey = GC.getFeatureInfo(getFeatureType())->GetTextKey();
+											SendNWFinderNotifications(playerI, iTraitTech, iTraitPolicy, iPolicyTech, iPolicyPolicy,
+												"TXT_KEY_NOTIFICATION_NW_FIRST", szFeatureKey, getX(), getY());
+										}
 									}
 								}
 							}
@@ -10398,6 +10925,29 @@ bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly, Tea
 									if(playerI.getTeam() == eTeam)
 									{
 										iFinderGold += playerI.GetPlayerTraits()->GetNaturalWonderSubsequentFinderGold();
+										int iTraitTech = playerI.GetPlayerTraits()->GetNaturalWonderSubsequentFinderTech();
+										int iTraitPolicy = playerI.GetPlayerTraits()->GetNaturalWonderSubsequentFinderPolicies();
+										int iPolicyTech = playerI.GetNaturalWonderSubsequentFinderTech();
+										int iPolicyPolicy = playerI.GetNaturalWonderSubsequentFinderPolicies();
+
+										int iTotalTech = iTraitTech + iPolicyTech;
+										int iTotalPolicy = iTraitPolicy + iPolicyPolicy;
+
+										if(iTotalTech > 0)
+										{
+											playerI.SetNumFreeTechs(playerI.GetNumFreeTechs() + iTotalTech);
+										}
+										if(iTotalPolicy > 0)
+										{
+											playerI.SetNumFreePolicies(playerI.GetNumFreePolicies() + iTotalPolicy);
+										}
+
+										if(playerI.GetID() == GC.getGame().getActivePlayer())
+										{
+											const char* szFeatureKey = GC.getFeatureInfo(getFeatureType())->GetTextKey();
+											SendNWFinderNotifications(playerI, iTraitTech, iTraitPolicy, iPolicyTech, iPolicyPolicy,
+												"TXT_KEY_NOTIFICATION_NW_SUBSEQUENT", szFeatureKey, getX(), getY());
+										}
 									}
 								}
 							}
@@ -10954,6 +11504,81 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, PlayerTypes ePl
 		if(getBuildProgress(eBuild) >= getBuildTime(eBuild, ePlayer))
 		{
 			m_paiBuildProgress[eBuild] = 0;
+
+			// ★★★ TerrainChange: must execute BEFORE improvement construction ★★★
+			// When setPlotType() is triggered by water↔land transition, it clears
+			// improvements/resources/routes/features. By doing terrain change first,
+			// the subsequent improvement/route construction happens on the new terrain.
+			{
+				TerrainTypes eNewTerrain = (TerrainTypes)pkBuildInfo->getTerrainChange();
+				if (eNewTerrain != NO_TERRAIN && eNewTerrain != getTerrainType())
+				{
+					bool bOldWater = GC.getTerrainInfo(getTerrainType())->isWater();
+					bool bNewWater = GC.getTerrainInfo(eNewTerrain)->isWater();
+
+					if (bOldWater != bNewWater)
+					{
+						// Water↔Land transition: switch plot type first.
+						// bEraseUnitsIfWater=false → do NOT kill units on the plot
+						// (the worker itself is a land unit and would die on land→water).
+						PlayerTypes eOwner = getOwner();
+						setPlotType(bNewWater ? PLOT_OCEAN : PLOT_LAND, true,  false, false);
+						if (eOwner != NO_PLAYER)
+							setOwner(eOwner, -1, false, false);
+
+						// After land→water conversion, auto-embark land units
+						if (bNewWater)
+						{
+							const IDInfo* pUnitNode = headUnitNode();
+							while (pUnitNode != NULL)
+							{
+								CvUnit* pLoopUnit = ::getUnit(*pUnitNode);
+								pUnitNode = nextUnitNode(pUnitNode);
+								if (pLoopUnit && pLoopUnit->getDomainType() == DOMAIN_LAND && !pLoopUnit->isEmbarked())
+								{
+									CvPlayer& kUnitPlayer = GET_PLAYER(pLoopUnit->getOwner());
+									if (GET_TEAM(kUnitPlayer.getTeam()).canEmbark() || kUnitPlayer.GetPlayerTraits()->IsEmbarkedAllWater())
+									{
+										pLoopUnit->setEmbarked(true);
+									}
+									// else: unit stranded on water — modder's responsibility
+									// to ensure embarkation tech is available before terraforming
+								}
+							}
+						}
+						// After water→land conversion, auto-disembark all embarked land units
+						else
+						{
+							const IDInfo* pUnitNode = headUnitNode();
+							while (pUnitNode != NULL)
+							{
+								CvUnit* pLoopUnit = ::getUnit(*pUnitNode);
+								pUnitNode = nextUnitNode(pUnitNode);
+								if (pLoopUnit && pLoopUnit->getDomainType() == DOMAIN_LAND && pLoopUnit->isEmbarked())
+								{
+									pLoopUnit->setEmbarked(false);
+								}
+							}
+						}
+					}
+
+					setTerrainType(eNewTerrain, false, false);
+					updateYield();
+					updateImpassable();
+
+					// Update 3D map graphics immediately
+					setLayoutDirty(true);
+					// Adjacent plots also need reblending (terrain texture transitions)
+					for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
+					{
+						CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+						if (pAdjacentPlot != NULL)
+						{
+							pAdjacentPlot->setLayoutDirty(true);
+						}
+					}
+				}
+			}
 
 			// Constructed Improvement
 			if (eImprovement != NO_IMPROVEMENT)
@@ -11602,8 +12227,14 @@ CvString CvPlot::getScriptData() const
 //	--------------------------------------------------------------------------------
 void CvPlot::setScriptData(const char* szNewValue)
 {
-	SAFE_DELETE_ARRAY(m_szScriptData);
-	m_szScriptData = _strdup(szNewValue);
+	SAFE_FREE(&m_szScriptData);
+
+	// Lua's Plot:SetScriptData(nil) arrives here as NULL, and _strdup(NULL) would trip the CRT's
+	// invalid parameter handler; clearing the data is the sensible reading anyway.
+	if(szNewValue != NULL)
+	{
+		m_szScriptData = _strdup(szNewValue);
+	}
 }
 
 #if defined(SHOW_PLOT_POPUP)
@@ -11842,56 +12473,49 @@ void CvPlot::read(FDataStream& kStream)
 	kStream >> m_purchaseCity.eOwner;
 	kStream >> m_purchaseCity.iID;
 
-	for(uint i = 0; i < NUM_YIELD_TYPES; i++)
-		kStream >> m_aiYield[i];
+	FDataStreamReadBlock(kStream, m_aiYield, NUM_YIELD_TYPES);
 
-	for(uint i = 0; i < REALLY_MAX_PLAYERS; i++)
-		kStream >> m_aiFoundValue[i];
+	FDataStreamReadBlock(kStream, m_aiFoundValue, REALLY_MAX_PLAYERS);
 
-	for(uint i = 0; i < REALLY_MAX_PLAYERS; i++)
-		kStream >> m_aiPlayerCityRadiusCount[i];
+	FDataStreamReadBlock(kStream, m_aiPlayerCityRadiusCount, REALLY_MAX_PLAYERS);
 
+	FDataStreamReadBlock(kStream, m_aiVisibilityCount, REALLY_MAX_TEAMS);
 	for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
 	{
-		kStream >> m_aiVisibilityCount[i];
 		if (m_aiVisibilityCount[i] < 0)
 			m_aiVisibilityCount[i] = 0;
 	}
 
-	for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
-		kStream >> m_aiRevealedOwner[i];
+	FDataStreamReadBlock(kStream, m_aiRevealedOwner, REALLY_MAX_TEAMS);
 
 	kStream >> m_cRiverCrossing;
 
-	for(uint i = 0; i<PlotBoolField::eCount; ++i)
-	{
-		kStream >> m_bfRevealed.m_dwBits[i];
-	}
+	FDataStreamReadBlock(kStream, m_bfRevealed.m_dwBits, PlotBoolField::eCount);
 
-	for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
-		kStream >> m_abResourceForceReveal[i];
+	FDataStreamReadBlock(kStream, m_abResourceForceReveal, REALLY_MAX_TEAMS);
 
 	if (uiVersion >= 6)
 	{
+		// vp64: the 80 hashed ids are 80 reads of a plain uint; read them in one block, then look them up
+		uint auiRevealedImprovementHash[REALLY_MAX_TEAMS];
+		FDataStreamReadBlock(kStream, auiRevealedImprovementHash, REALLY_MAX_TEAMS);
 		for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
-			m_aeRevealedImprovementType[i] = (ImprovementTypes) CvInfosSerializationHelper::ReadHashed(kStream);
+			m_aeRevealedImprovementType[i] = (ImprovementTypes) CvInfosSerializationHelper::ReadHashedValue(auiRevealedImprovementHash[i]);
 	}
 	else
 	{
+		FDataStreamReadBlock(kStream, m_aeRevealedImprovementType, REALLY_MAX_TEAMS);
 		for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
 		{
-			kStream >> m_aeRevealedImprovementType[i];
 			if (m_aeRevealedImprovementType[i] != NO_IMPROVEMENT)
 				if (GC.getImprovementInfo((ImprovementTypes)m_aeRevealedImprovementType[i]) == NULL)
 					m_aeRevealedImprovementType[i] = NO_IMPROVEMENT;
 		}
 	}
 
-	for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
-		kStream >> m_aeRevealedRouteType[i];
+	FDataStreamReadBlock(kStream, m_aeRevealedRouteType, REALLY_MAX_TEAMS);
 
-	for(uint i = 0; i < MAX_MAJOR_CIVS; i++)
-		kStream >> m_abNoSettling[i];
+	FDataStreamReadBlock(kStream, m_abNoSettling, MAX_MAJOR_CIVS);
 
 	bool hasScriptData = false;
 	kStream >> hasScriptData;
@@ -11913,7 +12537,7 @@ void CvPlot::read(FDataStream& kStream)
 		BuildArrayHelpers::Read(kStream, m_paiBuildProgress);
 	}
 
-	kStream >> m_apaiInvisibleVisibilityCount;
+	FDataStreamReadBlock(kStream, &m_apaiInvisibleVisibilityCount[0][0], REALLY_MAX_TEAMS * NUM_INVISIBLE_TYPES);
 
 	//m_units.Read(kStream);
 	UINT uLength;
@@ -12343,18 +12967,11 @@ void CvPlot::getVisibleResourceState(ResourceTypes& eType, bool& bImproved, bool
 //	--------------------------------------------------------------------------------
 int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer) const
 {
-	int iYield;
-
-	const CvYieldInfo& kYield = *GC.getYieldInfo(eYield);
-	TeamTypes eTeam = GET_PLAYER(ePlayer).getTeam();
-
 	if(getTerrainType() == NO_TERRAIN)
 		return 0;
 
 	if(!isPotentialCityWork())
 		return 0;
-
-	bool bCity = false;
 
 	// Will the build remove the feature?
 	bool bIgnoreFeature = false;
@@ -12366,9 +12983,6 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 
 	// Will the build remove the Resource?
 	bool bIgnoreResource = (getResourceType() != NO_RESOURCE && GC.getBuildInfo(eBuild)->isResourceRemove(getResourceType()));
-
-	// Nature yield
-	iYield = calculateNatureYield(eYield, getTeam(), bIgnoreFeature, bIgnoreResource);
 
 	ImprovementTypes eImprovement = (ImprovementTypes)GC.getBuildInfo(eBuild)->getImprovement();
 
@@ -12390,6 +13004,43 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 			eImprovement = eNewImprovement;
 		}
 #endif
+	}
+
+	RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(eBuild)->getRoute();
+
+	// If we're not changing the route that's here, use the route that's here already
+	if(eRoute == NO_ROUTE)
+	{
+		if(!IsRoutePillaged() || GC.getBuildInfo(eBuild)->isRepair())
+		{
+			eRoute = getRouteType();
+		}
+	}
+
+	return getYieldWithBuild(eBuild, eYield, bWithUpgrade, ePlayer, getWorkingCity(), bIgnoreFeature, bIgnoreResource, eImprovement, eRoute);
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer, CvCity* pOwningCity, bool bIgnoreFeature, bool bIgnoreResource, ImprovementTypes eImprovement, RouteTypes eRoute) const
+{
+	int iYield;
+
+	const CvYieldInfo& kYield = *GC.getYieldInfo(eYield);
+	TeamTypes eTeam = GET_PLAYER(ePlayer).getTeam();
+
+	if(getTerrainType() == NO_TERRAIN)
+		return 0;
+
+	if(!isPotentialCityWork())
+		return 0;
+
+	bool bCity = false;
+
+	// Nature yield
+	iYield = calculateNatureYield(eYield, getTeam(), bIgnoreFeature, bIgnoreResource);
+
+	if(eImprovement != NO_IMPROVEMENT)
+	{
 		if(bWithUpgrade)
 		{
 			//in the case that improvements upgrade, use 2 upgrade levels higher for the
@@ -12417,26 +13068,15 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 		iYield += calculateImprovementYieldChange(eImprovement, eYield, ePlayer, false);
 	}
 
-	RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(eBuild)->getRoute();
-
-	// If we're not changing the route that's here, use the route that's here already
-	if(eRoute == NO_ROUTE)
+	if(eRoute != NO_ROUTE)
 	{
-		if(!IsRoutePillaged() || GC.getBuildInfo(eBuild)->isRepair())
+		ImprovementTypes eRouteImprovement = getImprovementType();
+		if(eRouteImprovement != NO_IMPROVEMENT)
 		{
-			eRoute = getRouteType();
-		}
-	}
-
-	if (eRoute != NO_ROUTE)
-	{
-		eImprovement = getImprovementType();
-		if (eImprovement != NO_IMPROVEMENT)
-		{
-			iYield += GC.getImprovementInfo(eImprovement)->GetRouteYieldChanges(eRoute, eYield);
+			iYield += GC.getImprovementInfo(eRouteImprovement)->GetRouteYieldChanges(eRoute, eYield);
 			if (getRouteType() != NO_ROUTE)
 			{
-				iYield -= GC.getImprovementInfo(eImprovement)->GetRouteYieldChanges(getRouteType(), eYield);
+				iYield -= GC.getImprovementInfo(eRouteImprovement)->GetRouteYieldChanges(getRouteType(), eYield);
 			}
 
 		}
@@ -12460,7 +13100,8 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 			}
 		}
 
-		CvCity* pWorkingCity = getWorkingCity();
+		CvCity* pWorkingCity = pOwningCity;
+		const ResourceTypes ePlotResource = getResourceType(eTeam);
 
 		// Water plots
 		if(isWater())
@@ -12488,7 +13129,7 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 				}
 
 				// Worked water resources
-				if(getResourceType(GET_PLAYER(ePlayer).getTeam()) != NO_RESOURCE)
+				if(ePlotResource != NO_RESOURCE)
 				{
 					if(pWorkingCity != NULL)
 					{
@@ -12547,7 +13188,7 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 			iYield += GET_PLAYER(ePlayer).getTerrainYieldChange(getTerrainType(), eYield);
 		}
 
-		ResourceTypes eResource = getResourceType(GET_PLAYER(ePlayer).getTeam());
+		ResourceTypes eResource = ePlotResource;
 		if(eResource != NO_RESOURCE)
 		{
 			const CvResourceInfo* pkResourceInfo = GC.getResourceInfo(eResource);
@@ -12623,6 +13264,13 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 			if(iYield >= kYield.getGoldenAgeYieldThreshold())
 			{
 				iYield += kYield.getGoldenAgeYield();
+			}
+
+			// Golden Age yield changes from Traits (absolute bonus per yield)
+			int iTraitGoldenAgeYield = GET_PLAYER(ePlayer).GetPlayerTraits()->GetGoldenAgeYieldChange(eYield);
+			if(iTraitGoldenAgeYield > 0 && iYield >= 1)
+			{
+				iYield += iTraitGoldenAgeYield;
 			}
 		}
 	}
@@ -13010,6 +13658,7 @@ void CvPlot::updateImpassable()
 {
 	const TerrainTypes eTerrain = getTerrainType();
 	const FeatureTypes eFeature = getFeatureType();
+	const bool bWasImpassable = m_bIsImpassable;
 
 	m_bIsImpassable = false;
 
@@ -13027,6 +13676,11 @@ void CvPlot::updateImpassable()
 			if(pkFeatureInfo)
 				m_bIsImpassable = pkFeatureInfo->isImpassable();
 		}
+	}
+
+	if(m_bIsImpassable != bWasImpassable)
+	{
+		invalidateWaterFlags();
 	}
 }
 
@@ -13294,6 +13948,35 @@ int CvPlot::ComputeYieldToOtherAdjacentImprovement(CvImprovementEntry& kImprovem
 		}
 	}
 	return iRtnValue;
+}
+
+int CvPlot::calcAdjacentImprovementYieldForAllYields(ImprovementTypes eImprovement, int (&aiYieldOut)[NUM_YIELD_TYPES]) const
+{
+	for(uint ui = 0; ui < NUM_YIELD_TYPES; ui++)
+	{
+		aiYieldOut[ui] = 0;
+	}
+
+	if(!MOD_API_VP_ADJACENT_YIELD_BOOST) return 0;
+
+	CvImprovementEntry* pImprovement = GC.getImprovementInfo(eImprovement);
+	if(pImprovement == NULL) return 0;
+
+	// Direction loop on the outside so that the six neighbours are walked only once
+	for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
+	{
+		CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+		if(pAdjacentPlot && pAdjacentPlot->getImprovementType() != NO_IMPROVEMENT)
+		{
+			ImprovementTypes eAdjacentImprovement = pAdjacentPlot->getImprovementType();
+			for(uint ui = 0; ui < NUM_YIELD_TYPES; ui++)
+			{
+				aiYieldOut[ui] += pImprovement->GetAdjacentImprovementYieldChanges(eAdjacentImprovement, (YieldTypes)ui);
+			}
+		}
+	}
+
+	return 1;
 }
 #endif
 

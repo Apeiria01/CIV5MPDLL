@@ -322,7 +322,7 @@ public:
  		return static_cast<T*>(QueryInterface(T::GetInterfaceId()));
  	}
 
-protected:
+	// 原为 protected；x64 server 的生成代码要直接调用 Destroy，改为 public（只改访问级别，不影响 vtable 布局）。
 	virtual void DLLCALL Destroy() = 0;
 };
 
@@ -1648,7 +1648,7 @@ public:
 	virtual unsigned short DLLCALL Get(unsigned short usNum, const char* pszLog = NULL) = 0;  //  Returns value from 0 to num-1 inclusive.
 	virtual float DLLCALL GetFloat() = 0;
 
-	virtual unsigned long DLLCALL GetSeed() const = 0;
+	virtual unsigned long long DLLCALL GetSeed() const = 0;
 	
 	virtual void DLLCALL Read(FDataStream& Stream) = 0;
 	virtual void DLLCALL Write(FDataStream& Stream) const = 0;

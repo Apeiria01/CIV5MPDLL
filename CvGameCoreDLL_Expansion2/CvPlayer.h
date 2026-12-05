@@ -50,11 +50,13 @@ class CvEventLog;
 #endif
 class CvTreasury;
 class CvPlayerTraits;
+class CvPlayerCityStateUA;
 class CvGameInitialItemsOverrides;
 class CvDiplomacyRequests;
 class CvPlayerEspionage;
 class CvEspionageAI;
 class CvPlayerTrade;
+struct TradeConnection;
 class CvTradeAI;
 class CvLeagueAI;
 class CvPlayerCulture;
@@ -66,12 +68,41 @@ typedef std::vector< std::pair<UnitClassTypes, PromotionTypes> > UnitClassPromot
 typedef std::vector< std::pair<CivilizationTypes, LeaderHeadTypes> > CivLeaderArray;
 typedef FStaticVector<int, 180*92, true, c_eCiv5GameplayDLL, 0> CvPlotsVector; // allocate the size of HUGE Terra world just in case (this is max that we ship with)
 
+// x64: a player's replay data per data set was std::map<unsigned int, int> (one tree node per turn).
+// The turns of a data set are written in ascending order and are very sparse (one entry per turn), so a
+// sorted vector with binary search is smaller and faster; the save format is the same (see CvPlayer.cpp).
+class CvReplayTurnData
+{
+public:
+	typedef std::pair<unsigned int, int> value_type;
+	typedef std::vector<value_type>::size_type size_type;
+	typedef std::vector<value_type>::const_iterator const_iterator;
+
+	const_iterator begin() const { return m_entries.begin(); }
+	const_iterator end() const { return m_entries.end(); }
+	size_type size() const { return m_entries.size(); }
+	bool empty() const { return m_entries.empty(); }
+
+	const_iterator find(unsigned int uiTurn) const;
+	// Sets the value for a turn, replacing the old one if the turn is already present.
+	void set(unsigned int uiTurn, int iValue);
+	// Adds the value only if the turn is not present yet, like std::map::insert.
+	void insert(unsigned int uiTurn, int iValue);
+
+	friend FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom);
+	friend FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo);
+
+private:
+	size_type lowerBound(unsigned int uiTurn) const;
+	std::vector<value_type> m_entries;
+};
+
 class CvPlayer : public CvGameObjectExtractable
 {
 	friend class CvPlayerPolicies;
 
 public:
-	typedef std::map<unsigned int, int> TurnData;
+	typedef CvReplayTurnData TurnData;
 
 
 	CvPlayer();
@@ -105,6 +136,8 @@ public:
 #if defined(MOD_GLOBAL_CITY_WORKING)
 	int getBuyPlotDistance() const;
 	int getWorkPlotDistance() const;
+	//! Distance if the player's (or its team's) working change moved by iChange, clamped at the end
+	int getWorkPlotDistanceWithChange(int iChange) const;
 	int GetNumWorkablePlots() const;
 #endif
 
@@ -328,6 +361,9 @@ public:
 	int calculateResearchModifier(TechTypes eTech);
 	int calculateGoldRate() const;
 	int calculateGoldRateTimes100() const;
+	int GetEconomicAidExpensePerTurn() const;
+	int GetTradableGoldRate() const;
+	bool IsAidingCityState(PlayerTypes eMinor) const;
 
 	int unitsRequiredForGoldenAge() const;
 	int unitsGoldenAgeCapable() const;
@@ -362,7 +398,7 @@ public:
 	int getTotalPopulation() const;
 	int getAveragePopulation() const;
 	void changeTotalPopulation(int iChange);
-	long getRealPopulation() const;
+	long long getRealPopulation() const;
 
 	int GetNewCityExtraPopulation() const;
 	void ChangeNewCityExtraPopulation(int iChange);
@@ -524,6 +560,7 @@ public:
 	int GetExtraHappinessPerXPolicies() const;
 	void ChangeExtraHappinessPerXPolicies(int iChange);
 
+	int GetLuxuryHappinessBaseTotal() const;
 	int GetHappinessFromResources() const;
 	int GetHappinessFromResourceVariety() const;
 	int GetHappinessFromReligion();
@@ -536,6 +573,8 @@ public:
 
 	int GetHappinessFromLuxury(ResourceTypes eResource) const;
 	int GetAdequateLuxuryKindCount(int threshold) const;
+	// City-state UA: count of luxury types currently producing happiness (used by Malacca)
+	int GetHappyLuxuryTypeCount() const;
 	int GetStrengthModifierFromAlly() const;
 
 	int GetUnhappiness() const;
@@ -544,6 +583,7 @@ public:
 	int GetUnhappinessFromCityForUI(CvCity* pCity) const;
 
 	int GetUnhappinessFromCityCount(CvCity* pAssumeCityAnnexed = NULL, CvCity* pAssumeCityPuppeted = NULL) const;
+	int GetUnhappinessFromCorruption(CvCity* pAssumeCityAnnexed = NULL, CvCity* pAssumeCityPuppeted = NULL) const;
 	int GetUnhappinessFromCapturedCityCount(CvCity* pAssumeCityAnnexed = NULL, CvCity* pAssumeCityPuppeted = NULL) const;
 	int GetUnhappinessFromCityPopulation(CvCity* pAssumeCityAnnexed = NULL, CvCity* pAssumeCityPuppeted = NULL) const;
 	int GetUnhappinessFromCitySpecialists(CvCity* pAssumeCityAnnexed, CvCity* pAssumeCityPuppeted) const;
@@ -561,6 +601,8 @@ public:
 
 	int GetCityCountUnhappinessMod() const;
 	void ChangeCityCountUnhappinessMod(int iChange);
+	int GetCorruptionUnhappinessModifier() const;
+	void ChangeCorruptionUnhappinessModifier(int iChange);
 
 	int GetOccupiedPopulationUnhappinessMod() const;
 	void ChangeOccupiedPopulationUnhappinessMod(int iChange);
@@ -580,6 +622,9 @@ public:
 	void SetHappinessPerXPopulation(int iValue);
 	void ChangeHappinessPerXPopulation(int iChange);
 
+	int GetPolicyYieldPerGlobalPop(YieldTypes eYield) const;
+	void ChangePolicyYieldPerGlobalPop(YieldTypes eYield, int iChange);
+
 	int GetHappinessFromMinorCivs() const;
 	int GetHappinessFromMinor(PlayerTypes eMinor) const;
 
@@ -597,6 +642,17 @@ public:
 	int GetStartingSpyRank() const;
 	void ChangeStartingSpyRank(int iChange);
 	int GetSpyLevelUpWhenRiggingCount() const;
+	int GetSpyPoints(bool bTotal = false) const;
+	int GetSpyPointsThreshold() const;
+	int GetSpyPointsCreated() const;
+	int GetSpyPointsPerTurn() const;
+	void ChangeSpyPoints(int iChange);
+	int getSpyPointsThresholdModifier() const;
+	void changeSpyPointsThresholdModifier(int iChange);
+	void ChangeSpyPointsPerTurn(int iChange);
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	int GetSpyPointsPerTurnFromBeliefCity() const;
+#endif
 	// END Espionage
 
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
@@ -606,6 +662,20 @@ public:
 
 	int GetExtraLeagueVotes() const;
 	void ChangeExtraLeagueVotes(int iChange);
+
+	// Super Power V11: one permanent World Congress vote purchase per city-state.
+	bool HasAidPointPermanentVote(PlayerTypes eMinor) const;
+	void SetAidPointPermanentVote(PlayerTypes eMinor);
+	// Percent modifier from adopted policies applied to one aid-point action (negative = cheaper)
+	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
+	// Cost of one aid-point action with this player's policy discount applied
+	int GetAidPointCost(AidPointActionTypes eAction) const;
+	// Convenience wrappers used by the current call sites
+	int GetAidPointCostDenounce() const;
+	int GetAidPointCostPermanentVote() const;
+	// Aid points granted on quest completion / contest victory, summed over adopted policies
+	int GetAidPointQuestReward() const;
+	int GetAidPointContestReward() const;
 
 	int GetWoundedUnitDamageMod() const;
 	void SetWoundedUnitDamageMod(int iValue);
@@ -781,6 +851,29 @@ public:
 	void SetGreatScientistBeakerPolicyMod(int iValue);
 	void ChangeGreatScientistBeakerPolicyMod(int iChange);
 
+	int GetInstantTourismBombWhenFirstConquerMajorCapital() const;
+	void SetInstantTourismBombWhenFirstConquerMajorCapital(int iValue);
+	void ChangeInstantTourismBombWhenFirstConquerMajorCapital(int iChange);
+
+	int GetNaturalWonderFirstFinderPolicies() const;
+	void SetNaturalWonderFirstFinderPolicies(int iValue);
+	void ChangeNaturalWonderFirstFinderPolicies(int iChange);
+	int GetNaturalWonderFirstFinderTech() const;
+	void SetNaturalWonderFirstFinderTech(int iValue);
+	void ChangeNaturalWonderFirstFinderTech(int iChange);
+	int GetNaturalWonderSubsequentFinderPolicies() const;
+	void SetNaturalWonderSubsequentFinderPolicies(int iValue);
+	void ChangeNaturalWonderSubsequentFinderPolicies(int iChange);
+	int GetNaturalWonderSubsequentFinderTech() const;
+	void SetNaturalWonderSubsequentFinderTech(int iValue);
+	void ChangeNaturalWonderSubsequentFinderTech(int iChange);
+
+	// Venice buy-food: authoritative per-player cooldown (returns 1=success, 0=cooldown, 2=not enough gold).
+	int TryBuyFoodFromVenice(int iFood, int iGold);
+	int GetLastVeniceBuyFoodTurn() const;
+	void SetLastVeniceBuyFoodTurn(int iTurn);
+
+
 	int GetGreatScientistBeakerMod() const;
 	void SetGreatScientistBeakerMod(int iValue);
 	void ChangeGreatScientistBeakerMod(int iChange);
@@ -796,6 +889,10 @@ public:
 	bool CanNoResistance() const;
 	int GetNoResistance() const;
 	void ChangeNoResistance(int iValue);
+	
+	bool CanTechBoostFromCityWonderBuildings() const;
+	int GetTechBoostFromCityWonderBuildings() const;
+	void ChangeTechBoostFromCityWonderBuildings(int iValue);
 
 	bool CanUpgradeAllTerritory() const;
 	int GetUpgradeAllTerritory() const;
@@ -841,6 +938,11 @@ public:
 
 	void DoSpawnGreatPerson(PlayerTypes eMinor, bool bIsFree = MOD_GLOBAL_TRULY_FREE_GP);
 	void DoGreatPeopleSpawnTurn();
+
+	// Economic Aid point spending (Super Power V11): the Great Person type the next city-state
+	// gift should spawn (NO_UNIT = random). One-shot: consumed by DoSpawnGreatPerson.
+	UnitTypes GetNextGreatPersonChoice() const;
+	void SetNextGreatPersonChoice(UnitTypes eUnit);
 	CvCity* GetGreatPersonSpawnCity(UnitTypes eUnit);
 
 	// End Great People Stuff
@@ -946,6 +1048,15 @@ public:
 
 	int getWonderProductionModifier() const;
 	void changeWonderProductionModifier(int iChange);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetGoldDonationHappiness() const;
+	int GetTotalGoldDonated() const;
+	void ChangeTotalGoldDonated(int iChange);
+	int GetGoldDonatedToMinor(int iMinor) const;
+	void ChangeGoldDonatedToMinor(int iMinor, int iChange);
+	int GetBornGreatPersonCount(int iGP) const;
+	void ChangeBornGreatPersonCount(int iGP, int iChange);
+#endif
 
 	int getSettlerProductionModifier() const;
 	void changeSettlerProductionModifier(int iChange);
@@ -1032,6 +1143,8 @@ public:
 	int GetDomainFreeExperiencesPerTurnGlobal(DomainTypes eDomain) const;
 	void ChangeDomainEnemyCombatModifierGlobal(DomainTypes eDomain, int iChange);
 	int GetDomainEnemyCombatModifierGlobal(DomainTypes eDomain) const;
+	void ChangeDomainFriendsCombatModifierGlobal(DomainTypes eDomain, int iChange);
+	int GetDomainFriendsCombatModifierGlobal(DomainTypes eDomain) const;
 	void ChangeDomainFreeExperience(DomainTypes eDomain, int iChange);
 	int GetDomainFreeExperience(DomainTypes) const;
 
@@ -1105,6 +1218,43 @@ public:
 
 	int getMinorGoldFriendshipMod() const;
 	void changeMinorGoldFriendshipMod(int iChange);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetCSUAGoldDonationInfluenceModifier() const;
+	int GetCSUAYieldPercentModifier(YieldTypes eYield) const;
+	int GetCSUAImmigrantYieldModifierFromImmigrants(YieldTypes eYield) const;
+	// Sum of all CSUA trade-route gold % modifiers for this connection (settlement/preview/AI paths)
+	int GetCSUATradeRouteGoldModifier(const TradeConnection& kTradeConnection) const;
+	// Kyzyl CS UA: land trade-route range % gained per trade-route slot the player has (plain percent,
+	// 10 = +10% per slot). Consumed by CvPlayerTrade::GetTradeRouteRange for DOMAIN_LAND.
+	int GetCSUALandTradeRouteRangePerSlot() const;
+	// Yerevan CS UA: if this plot is an improvement and an adjacent plot's improvement is eAdjacentImprovement,
+	// this plot gains +Yield of eYield (flat yield, e.g. +1 culture next to a worked holy site).
+	int GetCSUAAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eAdjacentImprovement, YieldTypes eYield) const;
+	// Bucharest CS UA: immigration / emigration rate modifiers derived from the player's cumulative
+	// immigrant counts (applied in GetImmigrationRate).
+	int GetCSUAImmigrationRateModifier() const;
+	int GetCSUAEmigrationRateModifier() const;
+	// Quebec CS UA: percent by which this player's lifetime culture is inflated when another
+	// civilization computes its culture-victory progress against this player (0 = no effect).
+	int GetCSUACultureVictoryProgressModifier() const;
+	// Kiev CS UA: total national wonders completed by this player (used by the great-person rate modifier).
+	int GetNumNationalWonders();
+	// Kiev CS UA: great-person rate % modifier granted per national wonder completed (applied in
+	// CvCity::getGreatPeopleRateModifier).
+	int GetCSUAGreatPersonRateModifierFromNationalWonders() const;
+	// Kiev CS UA: extra League delegate votes, one per civilization this player has a Declaration of
+	// Friendship with (applied in CvLeague::CalculateStartingVotesForMember).
+	int GetCSUALeagueVotesFromDoF() const;
+	// Hanoi CS UA: cumulative number of war peace treaties this player has completed (serialized, never
+	// decays). Consumed by GetCSUAYieldPercentModifier for a nation-wide Culture % modifier.
+	int GetNumWarPeacesCompleted() const;
+	void ChangeNumWarPeacesCompleted(int iChange);
+	// Hanoi CS UA: cumulative number of times this player has been declared war on (serialized, never
+	// decays). Consumed by CvUnit::GetGenericMaxStrengthModifier for an in-borders enemy strength penalty.
+	int GetNumTimesDeclaredWarOn() const;
+	void ChangeNumTimesDeclaredWarOn(int iChange);
+#endif
 
 	int GetMinorFriendshipAnchorMod() const;
 	void SetMinorFriendshipAnchorMod(int iValue);
@@ -1286,6 +1436,16 @@ public:
 	int GetNumCitiesFounded() const;
 	void ChangeNumCitiesFounded(int iValue);
 
+	// SP contest quest counters (lifetime totals, used as quest baselines)
+	int GetNumWorldWondersBuilt() const;
+	void ChangeNumWorldWondersBuilt(int iValue);
+	int GetNumFollowersConverted() const;
+	void ChangeNumFollowersConverted(int iValue);
+	int GetNumCitiesCaptured() const;
+	void ChangeNumCitiesCaptured(int iValue);
+	int GetNumGreatPeopleBorn() const;
+	void ChangeNumGreatPeopleBorn(int iValue);
+
 	// slewis - centralizing code where a player gets whacked by another player
 	void CheckForMurder(PlayerTypes ePossibleVictimPlayer); // check to see if we defeated this other player
 
@@ -1330,6 +1490,11 @@ public:
 	void setTeam(TeamTypes eTeam);
 	bool IsAITeammateOfHuman() const;
 
+	// Player-level open borders (team-level counterpart lives on CvTeam and stays intact).
+	// "This player allows its open borders to ePlayer."
+	bool IsAllowsOpenBordersToPlayer(PlayerTypes ePlayer) const;
+	void SetAllowsOpenBordersToPlayer(PlayerTypes ePlayer, bool bNewValue);
+
 	PlayerColorTypes getPlayerColor() const;
 	const CvColorA& getPlayerTextColor() const;
 
@@ -1360,6 +1525,7 @@ public:
 
 	int GetImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes eYield) const;
 	void ChangeImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes eYield, int iChange);
+	int GetAdjacentImprovementYieldChangeFromBuildingsGlobal(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const;
 
 	int GetYieldModifierFromSpecialistGlobal(SpecialistTypes eSpecialist, YieldTypes eYield) const;
 	void ChangeYieldModifierFromSpecialistGlobal(SpecialistTypes eSpecialist, YieldTypes eYield, int iChange);
@@ -1588,6 +1754,10 @@ public:
 
 	int getImprovementYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2) const;
 	void changeImprovementYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2, int iChange);
+	int getImprovementHappinessFromPolicies(ImprovementTypes eIndex) const;
+	void changeImprovementHappinessFromPolicies(ImprovementTypes eIndex, int iChange);
+	int getGreatPersonPointsFromPolicies(SpecialistTypes eIndex) const;
+	void changeGreatPersonPointsFromPolicies(SpecialistTypes eIndex, int iChange);
 
 	CvUnitCycler& GetUnitCycler() { return m_UnitCycle; };
 
@@ -1707,10 +1877,164 @@ public:
 	int GetResearchTotalCostModifierGoldenAge() const;
 	void ChangeResearchTotalCostModifierGoldenAge(int iChange);
 
+	int GetImmigrationRegressandModifier() const;
+	void ChangeImmigrationRegressandModifier(int iChange);
+
 	int GetLiberatedInfluence() const;
 	void SetLiberatedInfluence(int iValue);
 	void ChangeLiberatedInfluence(int iChange);
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetExtraDiplomaticPrestige() const;
+	void SetExtraDiplomaticPrestige(int iValue);
+	void ChangeExtraDiplomaticPrestige(int iChange);
+	int GetDiplomaticPrestige() const;
+	int GetNumCityStateAllies() const;
+	void SetNumCityStateAllies(int iValue);
+	void ChangeNumCityStateAllies(int iChange);
+	int GetDiplomaticOverextensionCount() const;
+	int GetDiplomaticOverextensionDecayPenalty() const;
+	int GetDiplomaticOverextensionRisePenalty() const;
+	int GetDiplomaticOverextensionUnhappinessPercent() const;
+	int GetMinorCivAlliesThresholdModifier() const;
+	void SetMinorCivAlliesThresholdModifier(int iValue);
+	void ChangeMinorCivAlliesThresholdModifier(int iChange);
+	int GetMinorCivAlliesThreshold() const;
+	void RefreshCSAllUAEffects();
+	// Buyout (unit fields GainAlly/FriendCityStateUAOnBuy, or the Austria UA trait GainAnnexedCityStateUA):
+	// record that we permanently keep this city-state's ally/friend-tier UA effect. Called from
+	// CvUnit::buyCityState and CvMinorCivAI::DoBuyout.
+	void GainCityStateUAOnBuyout(PlayerTypes eMinor, bool bAlly, bool bFriend);
+#endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	int GetCSAllyCountByTrait(MinorCivTraitTypes eTrait) const;
+	int GetCSPolicyCostModifier() const;
+	int GetCSImmigrationRegressandModifier() const;
+	int GetCSLandXPPerTurn() const;
+	int GetCSSeaTradeGoldBonus() const;
+	int GetCSFaithCostModifier() const;
+	int GetCSReligiousPressureModifier() const;
+	int GetCSLuxuryHappinessModifier() const;
+	int GetCSLuxuryHappinessValue() const;
+	int GetCSTreasuryInterestRate() const;
+#endif
+
+	// Jerusalem CS UA: per holy city religious pressure / per following-city capital yield / denounce immunity
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetCSUAReligiousPressureModifier();
+	int GetCSUACapitalYieldModifierPerFollowingCity(YieldTypes eYield) const;
+	int GetCapturedHolyCityCount();
+	void RefreshHolyCityCount();
+	bool IsDenounceImmunity() const;
+	// Sidon CS UA: % of a defended city's building defense bypassed by this player's attacking units
+	int GetCSACityAttackIgnoreBuildingDefensePercent() const;
+	// Sidon CS UA: % modifier on the per-turn XP granted by allied militaristic city-states
+	int GetCSAMilitaryXPPerTurnModifier() const;
+	// Sidon CS UA: whether the militaristic per-turn XP also applies to sea and air domains
+	bool IsCSAMilitaryXPSeaAir() const;
+	// Budapest CS UA: extra flat damage this player's units deal against an already-wounded target
+	int GetCSAWoundedFixedDamage() const;
+	// Vatican CS UA: spread speed of the founder's religion (ally +50% / friend +20%)
+	int GetCSUAReligionSpreadSpeedModifier() const;
+	// Ife CS UA: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int GetCSUAHolySiteMinSpreadsLeft() const;
+	// Vatican CS UA: Papal Recognition league delegate votes granted to each following civilization (mainstream votes)
+	int GetCSUAPapalRecognitionVotes() const;
+	// Vatican CS UA: Papal Recognition league delegate votes granted to the ally per following civilization (including itself)
+	int GetCSUAPapalRecognitionAllyVotes() const;
+	// Vatican CS UA: per city worldwide following the player's religion, the holy city gains +Modifier% of the yield (100 = +1% per city)
+	int GetCSUAHolyCityYieldModifierPerFollowingCity(YieldTypes eYield) const;
+	// Vatican CS UA: number of major civs (including this player) following the founded religion, cached once per turn in doTurn()
+	int GetCSUAPapalRecognitionFollowerCount();
+	void RefreshPapalRecognitionFollowerCount();
+	// Gangtok CS UA: per city worldwide following the player's religion, global happiness (100 = +1 happiness per city)
+	int GetCSUAHappinessPerFollowingCity() const;
+	// Vancouver CS UA: global happiness per coastal city owned by the player (100 = +1 happiness per coastal city)
+	int GetCSUACoastalCityHappiness() const;
+	// Vancouver CS UA: number of the player's coastal cities (cached once per turn; lazy on first access)
+	int GetNumCoastalCities() const;
+	// Vancouver CS UA: recompute the cached coastal-city count (called once per turn in RefreshCSAllUAEffects)
+	void RefreshCoastalCityCount();
+	// Gangtok CS UA: buy influence at ANY city-state with faith (gold price / divisor faith; divisor > 0 enables the feature)
+	int GetCSUAFaithInfluencePurchaseCostDivisor() const;
+	// Gangtok CS UA: how many faith influence purchases the ally may make per turn (globally)
+	int GetCSUAFaithInfluencePurchasePerTurnLimit() const;
+	// Gangtok CS UA: faith influence purchases already made this turn (reset in doTurn())
+	int GetCSUAFaithInfluencePurchaseUsed() const;
+	int GetCSUAFaithInfluencePurchaseRemaining() const;
+	void ChangeCSUAFaithInfluencePurchaseUsed(int iChange);
+	// Wittenberg CS UA: ally may spend faith to add one belief to the city-state's religion
+	bool GetCSUAAnyFaithBeliefPurchase() const;
+	// Wittenberg CS UA: keep this % of the followers when an inquisitor clears the city-state's religion
+	int GetCSUAInquisitorRetentionPercent() const;
+	// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+	bool IsCSUAInquisitorCanUseOnCityState() const;
+	// Wittenberg CS UA: does this city-state's own UA grant the faith-belief-purchase ability?
+	bool HasCSUABeliefPurchaseUA() const;
+	// La Venta CS UA: +X% great-person rate per masterpiece/artifact the player owns
+	int GetCSUAGreatPersonRateModifierPerGreatWork() const;
+	// La Venta CS UA: total great-person rate modifier from every masterpiece/artifact the player owns
+	int GetCSUAGreatPersonRateModifierFromGreatWorks() const;
+	// La Venta CS UA: ally may spend faith to add an idle pantheon belief to the religion the ally leads
+	bool GetCSUAAnyFaithPantheonPurchase() const;
+	// La Venta CS UA: does this city-state's own UA grant the faith-pantheon-purchase ability?
+	bool HasCSUAFaithPantheonPurchaseUA() const;
+	// Kathmandu CS UA: the first gold donation each turn refunds this % of the amount as faith
+	int GetCSUAFaithRefundPerDonationPercent() const;
+	// Monaco CS UA: does the player's activated CSUA grant the first-donation wager?
+	bool HasCSUAGoldDonationGamble() const;
+	// Monaco CS UA: roll the first-donation wager and return the refund multiplier (0 = no payout)
+	int GetCSUAGoldDonationGambleMultiplier() const;
+	// Monaco CS UA: building gold maintenance modifier while the player is in a golden age
+	int GetCSUABuildingMaintenanceMod() const;
+	// CSUA: does any city-state UA this player has activated (as ally or friend) grant the given effect id?
+	bool HasCSUAEffect(int eEffect) const;
+#endif
+
+	int GetPrestigeExemptAllyCount() const;
+	void SetPrestigeExemptAllyCount(int iValue);
+	void ChangePrestigeExemptAllyCount(int iChange);
+	bool IsPermanentAlly(PlayerTypes eMinor) const;
+	void SetPermanentAlly(PlayerTypes eMinor, bool bValue);
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Vassal suzerain relationship
+	PlayerTypes GetOverlord() const;
+	void SetOverlord(PlayerTypes e);
+	bool IsVassalOf(PlayerTypes e) const;
+	bool IsOverlordOf(PlayerTypes e) const;
+	bool HasAnyVassal() const;
+	const std::vector<int>& GetVassals() const;
+	void AddVassal(PlayerTypes e);
+	void RemoveVassal(PlayerTypes e);
+	void RefreshUCFromVassals();
+	void ClearUCFromVassals();
+	std::tr1::unordered_set<UnitTypes>& GetUUFromVassals();
+	std::tr1::unordered_set<BuildingTypes>& GetUBFromVassals();
+	std::tr1::unordered_set<ImprovementTypes>& GetUIFromVassals();
+	void UpdateVassalTaxation();
+	unsigned long long GetScienceTimes100FromVassals() const;
+	int GetCultureFromVassals() const;
+	int GetFaithFromVassals() const;
+	int GetGoldFromVassals() const;
+	unsigned long long GetScienceTimes100FromOneVassal(PlayerTypes e) const;
+	int GetCultureFromOneVassal(PlayerTypes e) const;
+	int GetFaithFromOneVassal(PlayerTypes e) const;
+	int GetGoldFromOneVassal(PlayerTypes e) const;
+	// Tax paid to our overlord (vassal side)
+	unsigned long long GetScienceTimes100ToOverlord() const;
+	int GetCultureToOverlord() const;
+	int GetFaithToOverlord() const;
+	int GetGoldToOverlord() const;
+	int GetVassalTaxPercentFor(PlayerTypes eVassal) const;
+	int GetGoldFromVassalDeals() const;
+	int GetGoldFromVassalDealsLumpSum() const;
+	void ResetGoldFromVassalDeals();
+	void RecordVassalDealGold(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax);
+	void RecordVassalDealGPT(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax);
+	void RecordVassalDealGPTEnd(PlayerTypes eVassal, int iTax);
+	void NotifyVassalDealTax(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax, bool bPerTurn);
+#endif
 	int GetExtraUnitPlayerInstances() const;
 	void SetExtraUnitPlayerInstances(int iValue);
 	void ChangeExtraUnitPlayerInstances(int iChange);
@@ -1799,6 +2123,13 @@ public:
 	int GetNumPuppetCities() const;
 	int GetMaxEffectiveCities(bool bIncludePuppets = false);
 
+	// Research threshold (the city-count tech cost modifier) broken into its component parts, for UI display.
+	// Returns the final modifier; any non-NULL out-param receives one component. Shared with
+	// CvPlayerTechs::GetResearchCost so the tooltip can never drift from the real math.
+	// piBuildingClassCut is a number of threshold points subtracted (Singapore CS UA), not a percent.
+	int GetResearchThresholdMod(int* piModPerCity = NULL, int* piEffectiveCities = NULL,
+		int* piPuppetDiscount = NULL, int* piBuildingClassCut = NULL, int* piGoldenAgePercent = NULL);
+
 	int GetNumNaturalWondersDiscoveredInArea() const;
 	void SetNumNaturalWondersDiscoveredInArea(int iValue);
 	void ChangeNumNaturalWondersDiscoveredInArea(int iChange);
@@ -1810,6 +2141,10 @@ public:
 	void ChangeTurnsSinceSettledLastCity(int iChange);
 
 	int GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea);
+	void updatePlotFoundValues();
+	int getPlotFoundValue(int iX, int iY);
+	void setPlotFoundValue(int iX, int iY, int iValue);
+	void invalidatePlotFoundValues();
 	CvPlot* GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea = -1) const;
 
 	// New Victory Stuff
@@ -1891,6 +2226,10 @@ public:
 	int GetLastSliceMoved() const;
 	void SetLastSliceMoved(int iValue);
 
+	int GetNoProgressCount() const;
+	void SetNoProgressCount(int iValue);
+	void ChangeNoProgressCount(int iChange);
+
 	void SetEverConqueredBy(PlayerTypes ePlayer, bool bValue);
 	bool IsEverConqueredBy(PlayerTypes ePlayer);
 
@@ -1908,6 +2247,15 @@ public:
 
 	CvPlayerPolicies* GetPlayerPolicies() const;
 	CvPlayerTraits* GetPlayerTraits() const;
+	CvPlayerCityStateUA* GetPlayerCityStateUA() const;
+	int GetTotalLuxuryHappinessModifier() const;
+	int GetTotalLuxuryHappinessValue() const;
+	int GetCrossContinentRouteUnhappinessReduction() const;
+	int GetCityStateSpecialistPointRate(SpecialistTypes eSpecialist) const;
+	void DoUnitBornYield(UnitClassTypes eUnitClass);
+	void DoCityStateUASpyKill(int iProgressGained);
+	int GetSpyKillGainSpyProgressPerKill() const;
+	int GetSpyKillGainSpyPointsPerKill() const;
 	CvEconomicAI* GetEconomicAI() const;
 	CvMilitaryAI* GetMilitaryAI() const;
 	CvCitySpecializationAI* GetCitySpecializationAI() const;
@@ -2129,11 +2477,13 @@ public:
 	std::vector<PolicyYieldInfo>& GetTradeRouteCityYieldModifier();
 	std::vector<PolicyYieldInfo>& GetCityNumberCityYieldModifier();
 	std::vector<PolicyYieldInfo>& GetHappinessYieldModifier();
+	std::vector<PolicyYieldInfo>& GetYieldPercentPerCityFollowingReligion();
 
 	std::vector<PolicyResourceInfo>& GetCityResourcesFromPolicy();
 	const std::vector<PolicyResourceInfo>& GetCityResourcesFromPolicy() const;
 	int GetGlobalHappinessFromFaithPercent() const;
 	void ChangeGlobalHappinessFromFaithPercent(int iChange);
+	int GetLocalHappinessFromFaithPercent() const;
 
 	int GetHappinessInWLTKDCities() const;
 	void ChangeHappinessInWLTKDCities(int iChange);
@@ -2185,9 +2535,16 @@ public:
 
 	int GetCorruptionScoreModifierFromPolicy() const;
 	void ChangeCorruptionScoreModifierFromPolicy(int change);
+	int GetGoldenAgeCorruptionScoreReduction() const;
+	void ChangeGoldenAgeCorruptionScoreReduction(int change);
+	int GetLocalHappinessCorruptionScoreMod() const;
+	void ChangeLocalHappinessCorruptionScoreMod(int change);
 	int GetCorruptionLevelReduceByOneRC() const;
 	bool IsCorruptionLevelReduceByOne() const;
 	void ChangeCorruptionLevelReduceByOneRC(int change);
+
+	int GetCorruptionScoreGlobalChangeFromBuilding() const;
+	void ChangeCorruptionScoreGlobalChangeFromBuilding(int change);
 
 	int GetCorruptionPolicyCostModifier() const;
 	void ChangeCorruptionPolicyCostModifier(int change);
@@ -2215,6 +2572,11 @@ public:
 	void RemoveUnitAuraPromotion(int iUnitID, PromotionTypes ePromotion);
 	void RemoveAuraUnit(int iUnitID);
 #endif
+
+	// City-state gift unit free promotions aggregated from the player's adopted policies
+	// (promotionID -> unitCombatID), so gifting only needs a single lookup
+	const std::multimap<int, int>& GetCityStateGiftUnitFreePromotions() const;
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	int GetDomainTroopsTotalTimes100(DomainTypes eDomain = DOMAIN_SEA) const;
 	void ChangeDomainTroopsTotalTimes100(int iChange, DomainTypes eDomain = DOMAIN_SEA);
@@ -2249,6 +2611,13 @@ public:
 	void ChangeImmigrationCounter(int iIndex, int iChange);
 	void SetImmigrationCounter(int iIndex, int iValue);
 	int GetImmigrationRate(PlayerTypes eTargetPlayer) const;
+	int GetTotalImmigrantsReceived() const;
+	void ChangeTotalImmigrantsReceived(int iChange);
+	void DoImmigrantCashReward();
+	int GetTotalImmigrantsEmigrated() const;
+	void ChangeTotalImmigrantsEmigrated(int iChange);
+	void DoInternationalImmigration();
+	bool DoImmigration(PlayerTypes eOutPlayer, PlayerTypes eInPlayer);
 #endif
 	int GetNegateWarmongerTurn(int iIndex) const;
 	void SetNegateWarmongerTurn(int iIndex, int iValue);
@@ -2390,6 +2759,7 @@ protected:
 	FAutoVariable<int, CvPlayer> m_iUnhappinessFromUnitsMod;
 	FAutoVariable<int, CvPlayer> m_iUnhappinessMod;
 	FAutoVariable<int, CvPlayer> m_iCityCountUnhappinessMod;
+	FAutoVariable<int, CvPlayer> m_iCorruptionUnhappinessModifier;
 	FAutoVariable<int, CvPlayer> m_iOccupiedPopulationUnhappinessMod;
 	FAutoVariable<int, CvPlayer> m_iCapitalUnhappinessMod;
 	FAutoVariable<int, CvPlayer> m_iCityRevoltCounter;
@@ -2409,10 +2779,16 @@ protected:
 	int m_iEspionageModifier;
 	int m_iEspionageSpeedModifier;
 	int m_iSpyStartingRank;
+	int m_iSpyPoints;
+	int m_iSpyPointsTotal;
+	int m_iSpyPointsThresholdModifier;
+	int m_iSpyPointsCreated;
+	mutable int m_iSpyPointsPerTurn;
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 	int m_iConversionModifier;
 #endif
 	int m_iExtraLeagueVotes;
+	unsigned long long m_uiAidPointPermanentVoteMask;
 	FAutoVariable<int, CvPlayer> m_iAdvancedStartPoints;
 	FAutoVariable<int, CvPlayer> m_iAttackBonusTurns;
 	int m_iCultureBonusTurns;
@@ -2455,6 +2831,7 @@ protected:
 	int m_iGreatAdmiralsThresholdModifier;
 	int m_iAlwaysWeLoveKindDayInGoldenAge;
 	int m_iNoResistance;
+	int m_iTechBoostFromCityWonderBuildings;
 	int m_iUpgradeAllTerritory;
 	int m_iNoTechForWonder;
 	int m_iNoTechForProject;
@@ -2479,6 +2856,16 @@ protected:
 	int m_iGreatScientistRateModifier;
 	int m_iGreatScientistBeakerModifier;
 	int m_iGreatScientistBeakerPolicyModifier;
+	int m_iInstantTourismBombWhenFirstConquerMajorCapital;
+	int m_iNaturalWonderFirstFinderPolicies;
+	int m_iNaturalWonderFirstFinderTech;
+	int m_iNaturalWonderSubsequentFinderPolicies;
+	int m_iNaturalWonderSubsequentFinderTech;
+	int m_iLastVeniceBuyFoodTurn; // authoritative per-player Venice buy-food cooldown (MP-synced via broadcast)
+	int m_iNumWorldWondersBuilt; // lifetime world wonders completed (SP contest quest baseline)
+	int m_iNumFollowersConverted; // lifetime followers added by missionary/prophet spread
+	int m_iNumCitiesCaptured; // lifetime cities captured by conquest
+	int m_iNumGreatPeopleBorn; // lifetime great people born (every class, including prophets)
 	int m_iProductionBeakerMod;
 	int m_iGreatEngineerRateModifier;
 	int m_iGreatPersonExpendGold;
@@ -2520,6 +2907,11 @@ protected:
 	FAutoVariable<int, CvPlayer> m_iUnitFortificationModifier;
 	FAutoVariable<int, CvPlayer> m_iUnitBaseHealModifier;
 	FAutoVariable<int, CvPlayer> m_iWonderProductionModifier;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	FAutoVariable<int, CvPlayer> m_iTotalGoldDonated;
+	std::vector<int> m_paiGoldDonatedToMinor;
+	std::vector<int> m_paiBornGreatPersonCount;
+#endif
 	FAutoVariable<int, CvPlayer> m_iSettlerProductionModifier;
 	FAutoVariable<int, CvPlayer> m_iCapitalSettlerProductionModifier;
 	FAutoVariable<int, CvPlayer> m_iUnitProductionMaintenanceMod;
@@ -2613,7 +3005,28 @@ protected:
 	int m_iGlobalRangedStrikeModifier;
 	int m_iResearchTotalCostModifier;
 	int m_iResearchTotalCostModifierGoldenAge;
+	int m_iImmigrationRegressandModifier;
 	int m_iLiberatedInfluence;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iExtraDiplomaticPrestige;
+	int m_iCityStateAllyCount;
+	int m_iMinorCivAlliesThresholdModifier;
+	// Rome trait (GainConqueredCityStateUA): indexed by city-state player id, true once we have
+	// conquered that city-state's ORIGINAL capital. Permanent - survives later city loss, the
+	// city-state's death and any later alliance. Rebuilt into UA effects each turn.
+	bool m_abConqueredCityStateUA[MAX_CIV_PLAYERS];
+	// Buyout record: indexed by city-state player id, true once that city-state has been bought out -
+	// either by a unit carrying GainAlly/FriendCityStateUAOnBuy (Venice) or by the Austria UA trait
+	// GainAnnexedCityStateUA (CvMinorCivAI::DoBuyout). Permanent - the city-state is gone for good,
+	// so these effects can never be provided by diplomacy afterwards.
+	bool m_abBoughtCityStateAllyUA[MAX_CIV_PLAYERS];
+	bool m_abBoughtCityStateFriendUA[MAX_CIV_PLAYERS];
+#endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	int m_aiCSAllyCountByTrait[NUM_MINOR_CIV_TRAIT_TYPES]; // City-state ally count by trait type, refreshed each turn in RefreshCSAlliesFriends
+#endif
+	int m_iPrestigeExemptAllyCount;
+	std::vector<int> m_vecPermanentAllies;
 	int m_iExtraUnitPlayerInstances;
 	int m_iConquestCasualtiesModifier;
 	int m_iWaterTileDamageGlobal;
@@ -2622,6 +3035,29 @@ protected:
 	int m_iLandTileDamageGlobal;
 	int m_iLandTileMovementReduceGlobal;
 	int m_iLandTileTurnDamageGlobal;
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Vassal suzerain relationship
+	PlayerTypes m_eOverlord;
+	std::vector<int> m_vecVassals;
+	// UC caches from vassals
+	std::tr1::unordered_set<UnitTypes> m_sUUFromVassals;
+	std::tr1::unordered_set<BuildingTypes> m_sUBFromVassals;
+	std::tr1::unordered_set<ImprovementTypes> m_sUIFromVassals;
+	// Per-turn tax caches from vassals
+	std::tr1::array<unsigned long long, MAX_MAJOR_CIVS> m_aScienceTimes100FromVassals;
+	std::tr1::array<int, MAX_MAJOR_CIVS> m_aCultureFromVassals;
+	std::tr1::array<int, MAX_MAJOR_CIVS> m_aFaithFromVassals;
+	std::tr1::array<int, MAX_MAJOR_CIVS> m_aGoldFromVassals;
+	// Per-turn tax paid to our overlord (vassal side)
+	unsigned long long m_iScienceTimes100ToOverlord;
+	int m_iCultureToOverlord;
+	int m_iFaithToOverlord;
+	int m_iGoldToOverlord;
+	// Vassal deal tax (gold received by our vassals from their own trades)
+	int m_iGoldFromVassalDeals;        // this-turn lump-sum deal tax, reset each turn (not serialized)
+	int m_iGoldPerTurnFromVassalDeals; // current total per-turn deal tax (serialized)
 #endif
 
 #if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING) || defined(MOD_TECHS_CITY_WORKING)
@@ -2652,6 +3088,7 @@ protected:
 	FAutoVariable<int, CvPlayer> m_iStrategicResourceMod;
 	FAutoVariable<int, CvPlayer> m_iSpecialistCultureChange;
 	FAutoVariable<int, CvPlayer> m_iGreatPeopleSpawnCounter;
+	UnitTypes m_eNextGreatPersonChoice; // Economic Aid point spending: preselected next gifted Great Person (NO_UNIT = random)
 
 	FAutoVariable<int, CvPlayer> m_iFreeTechCount;
 	int m_iMedianTechPercentage;
@@ -2664,6 +3101,7 @@ protected:
     int m_iMaxEffectiveCities;
 
 	int m_iLastSliceMoved;
+	int m_iNoProgressCount;  // Tracks consecutive AI slices where no unit moved (for stuck-unit detection)
 
 	FAutoVariable<uint, CvPlayer> m_uiStartTime;  // XXX save these?
 
@@ -2720,6 +3158,7 @@ protected:
 	std::vector<int> m_aiDomainFreeExperiencePerGreatWorkGlobal;
 	std::vector<int> m_aiDomainFreeExperiencesPerTurnGlobal;
 	std::vector<int> m_aiDomainEnemyCombatModifierGlobal;
+	std::vector<int> m_aiDomainFriendsCombatModifierGlobal;
 
 	std::map<int, int> m_piDomainFreeExperience;
 	std::tr1::unordered_map<int, int> m_piUnitTypePrmoteHealGlobal;
@@ -2769,6 +3208,9 @@ protected:
 	FAutoVariable<std::vector<int>, CvPlayer> m_paiBuildingClassCount;
 	FAutoVariable<std::vector<int>, CvPlayer> m_paiBuildingClassMaking;
 	FAutoVariable<std::vector<int>, CvPlayer> m_paiProjectMaking;
+	std::vector<int> m_paiImprovementHappinessFromPolicies;
+	std::vector<int> m_aiGreatPersonPointsFromPolicies;
+	std::vector<int> m_aiYieldPerGlobalPop;
 	FAutoVariable<std::vector<int>, CvPlayer> m_paiHurryCount;
 	FAutoVariable<std::vector<int>, CvPlayer> m_paiHurryModifier;
 
@@ -2826,9 +3268,21 @@ protected:
 	std::vector<PolicyYieldInfo> m_vTradeRouteCityYieldModifier;
 	std::vector<PolicyYieldInfo> m_vCityNumberCityYieldModifier;
 	std::vector<PolicyYieldInfo> m_vHappinessYieldModifier;
+	std::vector<PolicyYieldInfo> m_vYieldPercentPerCityFollowingReligion;
 
 	std::vector<PolicyResourceInfo> m_vCityResourcesFromPolicy;
 	int m_iGlobalHappinessFromFaithPercent = 0;
+	// Derived sum of Policy.LocalHappinessFromFaithPercent, recomputed on the first query after
+	// processPolicies() runs. Not serialised: an unset cache just costs one policy scan.
+	mutable int m_iLocalHappinessFromFaithPercentCache = 0;
+	mutable bool m_bLocalHappinessFromFaithPercentValid = false;
+	// Derived per-policy aid-point sums (cost discount per action, quest and contest rewards).
+	// Not serialised; rebuilt on the first query after processPolicies() runs.
+	mutable int m_aiAidPointCostModifierCache[NUM_AID_POINT_ACTION_TYPES];
+	mutable int m_iAidPointQuestRewardCache = 0;
+	mutable int m_iAidPointContestRewardCache = 0;
+	mutable bool m_bAidPointPolicyCacheValid = false;
+	void BuildAidPointPolicyCache() const;
 	int m_iHappinessInWLTKDCities = 0;
 
 	// Obsolete: only used to read old saves
@@ -2840,6 +3294,12 @@ protected:
 	FAutoVariable<bool, CvPlayer> m_bEverPoppedGoody;
 	FAutoVariable<bool, CvPlayer> m_bEverTrainedBuilder;
 	// end slewis's tutorial variables
+
+	// Player-level open borders, indexed by the player we allow into our territory.
+	Firaxis::Array< bool, REALLY_MAX_PLAYERS > m_abPlayerOpenBorders;
+	// True after a save written by this code path is loaded; used to distinguish new saves from
+	// old saves (which only carry legacy team-level open borders).
+	bool m_bPlayerOBsValid;
 
 	EndTurnBlockingTypes  m_eEndTurnBlockingType;
 	int  m_iEndTurnBlockingNotificationIndex;
@@ -2938,6 +3398,16 @@ protected:
 	CvTreasury* m_pTreasury;
 
 	CvPlayerTraits* m_pTraits;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	CvPlayerCityStateUA* m_pCityStateUA;
+	int m_iCityStateUASpyKillProgress;
+	int m_iCachedHolyCityCount; // Jerusalem CS UA: cached holy-city count, refreshed once per turn in doTurn(); -1 = not computed yet
+	int m_iCachedPapalRecognitionFollowerCount; // Vatican CS UA: cached follower-civ count, refreshed once per turn in doTurn(); -1 = not computed yet
+	int m_iCachedCoastalCityCount; // Vancouver CS UA: cached coastal-city count, refreshed once per turn in RefreshCSAllUAEffects(); -1 = not computed yet
+	int m_iCSUAFaithInfluencePurchaseUsed; // Gangtok CS UA: faith influence purchases made this turn (reset each turn in doTurn())
+	int m_iNumWarPeacesCompleted; // Hanoi CS UA: cumulative completed war peace treaties (serialized, never decays)
+	int m_iNumTimesDeclaredWarOn; // Hanoi CS UA: cumulative times declared war on (serialized, never decays)
+#endif
 
 	// human player wanted to end turn processing but hasn't received
 	// the net turn complete message
@@ -2988,8 +3458,12 @@ protected:
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	int m_iCorruptionScoreModifierFromPolicy = 0;
+	int m_iGoldenAgeCorruptionScoreReduction = 0;
+	int m_iLocalHappinessCorruptionScoreMod = 0;
 	int m_iCorruptionLevelReduceByOneRC = 0;
 	int m_iCorruptionPolicyCostModifier = 0;
+	int m_iCorruptionScoreGlobalChangeFromBuilding = 0;
+	bool m_bUpdatingReligion = false; // recursion guard for UpdateReligion()
 
 	std::vector<int> m_paiCorruptionLevelPolicyCostModifier;
 #endif
@@ -3004,6 +3478,10 @@ protected:
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
 	std::multimap<PromotionTypes, int> m_mAuraPromotionUnits;
 #endif
+
+	// City-state gift unit free promotions aggregated from the player's adopted policies
+	// (promotionID -> unitCombatID)
+	std::multimap<int, int> m_mCityStateGiftUnitFreePromotions;
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	std::vector<int> m_aiDomainTroopsTotal;
 	std::vector<int> m_aiDomainTroopsUsed;
@@ -3016,10 +3494,16 @@ protected:
 
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	std::vector<int> m_aiImmigrationCounter;
+	int m_iTotalImmigrantsReceived = 0;
+	int m_iTotalImmigrantsEmigrated = 0;
 #endif
 	std::vector<int> m_aiNegateWarmongerTurn;
 
 	std::vector<int> m_viSecondCapitals;
+
+	// not serialized: rebuilt on demand each turn
+	std::vector<int> m_viPlotFoundValues;
+	int m_iPlotFoundValuesUpdateTurn;
 
 	std::tr1::unordered_set<UnitTypes> m_sCanTrainUnitsFromCapturedOriginalCapitals;
 	std::tr1::unordered_set<BuildingTypes> m_sCanConstructBuildingsFromCapturedOriginalCapitals;

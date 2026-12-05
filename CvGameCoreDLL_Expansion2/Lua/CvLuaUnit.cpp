@@ -374,6 +374,10 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(GetAirCombatDamage);
 	Method(GetRangeCombatDamage);
 	Method(GetAirStrikeDefenseDamage);
+	Method(GetInterceptionCombatStrength);
+	Method(GetAirSweepCombatStrength);
+	Method(GetAirSweepDamageToInterceptor);
+	Method(GetAirSweepDamageFromInterceptor);
 	Method(GetBestInterceptor);
 	Method(GetInterceptorCount);
 	Method(GetBestSeaPillageInterceptor);
@@ -427,6 +431,12 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(GetHPHealedIfDefeatEnemyGlobal);
 	Method(GetNumOriginalCapitalDefenseMod);
 	Method(GetNumOriginalCapitalAttackMod);
+	Method(GetGoldAttackBonus);
+	Method(GetCultureAttackBonus);
+	Method(GetFaithAttackBonus);
+	Method(GetGoldDefenseBonus);
+	Method(GetCultureDefenseBonus);
+	Method(GetFaithDefenseBonus);
 	Method(GetOnCapitalLandAttackMod);
 	Method(GetOutsideCapitalLandAttackMod);
 	Method(GetOnCapitalLandDefenseMod);
@@ -463,6 +473,8 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 #endif
 	Method(GetDamageFixValueToUnit);
 	Method(GetDamageFixValueToCity);
+	Method(GetFixDamagePerPromotionTotalMod);
+	Method(GetFixReducePerPromotionTotalMod);
 
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_PROMOTIONS_IMPROVEMENT_BONUS)
 	Method(GetNearbyImprovementCombatBonus);
@@ -538,6 +550,7 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(GetStrategicResourceCombatPenalty);
 	Method(GetUnhappinessCombatPenalty);
 	Method(AirSweepCombatMod);
+	Method(InterceptionCombatMod);
 	Method(CapitalDefenseModifier);
 	Method(CapitalDefenseFalloff);
 	Method(GetUnitRangeSuppressModifier);
@@ -599,6 +612,8 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(SetExperience);
 
 	Method(ChangeExperience);
+	Method(GetTotalKills);
+	Method(ChangeTotalKills);
 
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_UNITS_XP_TIMES_100)
 	Method(GetExperienceTimes100);
@@ -653,6 +668,12 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 
 	Method(GetExtraCombatPercent);
 	Method(GetCombatModifierFromBuilding);
+	Method(GetCSUACombatModifierInBorders);
+	Method(GetCSUACombatModifier);
+	Method(GetCSUAFixedDamageScale);
+	Method(GetCSUADamageTakenScale);
+	Method(GetMeleeAttackCityReduceDamage);
+	Method(GetMeleeAttackUnitReduceDamage);
 	Method(GetFriendlyLandsModifier);
 	Method(GetFriendlyLandsAttackModifier);
 	Method(GetOutsideFriendlyLandsModifier);
@@ -683,6 +704,7 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(GetNumAttacks);
 	Method(ChangeMadeAttackNum);
 	Method(GetNumAttacksMadeThisTurn);
+	Method(GetNumPromotions);
 
 	Method(isOutOfInterceptions);
 	Method(SetMadeInterception);
@@ -860,6 +882,12 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(GetAllyCityStateCombatModifier);
 	Method(GetHappinessCombatModifier);
 	Method(GetResourceCombatModifier);
+	Method(GetDifferentReligionAttackModifier);
+	Method(GetDifferentReligionDefenseModifier);
+	Method(GetGoldenAgeTurnAttackModifier);
+	Method(GetGoldenAgeTurnDefenseModifier);
+	Method(GetFollowerCountCombatModifier);
+	Method(GetFollowingCityCountCombatModifier);
 	Method(GetNearbyUnitPromotionBonus);
 	Method(GetBarbarianCombatBonusTotal);
 	Method(IsBatchMark);
@@ -3087,6 +3115,52 @@ int CvLuaUnit::lGetAirStrikeDefenseDamage(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//int GetInterceptionCombatStrength( CyUnit* pAttacker);
+int CvLuaUnit::lGetInterceptionCombatStrength(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkAttacker = GetInstance(L, 2);
+
+	const int iResult = pkUnit->GetInterceptionCombatStrength(pkAttacker);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAirSweepCombatStrength( CyUnit* pDefender);
+int CvLuaUnit::lGetAirSweepCombatStrength(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkDefender = GetInstance(L, 2);
+
+	const int iResult = pkUnit->GetAirSweepCombatStrength(pkDefender);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAirSweepDamageToInterceptor( CyUnit* pInterceptor, bool bIncludeRand);
+int CvLuaUnit::lGetAirSweepDamageToInterceptor(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkInterceptor = GetInstance(L, 2);
+	const bool bIncludeRand = lua_toboolean(L, 3);
+
+	const int iResult = pkUnit->GetAirSweepDamageToInterceptor(pkInterceptor, bIncludeRand);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetAirSweepDamageFromInterceptor( CyUnit* pInterceptor, bool bIncludeRand);
+int CvLuaUnit::lGetAirSweepDamageFromInterceptor(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkInterceptor = GetInstance(L, 2);
+	const bool bIncludeRand = lua_toboolean(L, 3);
+
+	const int iResult = pkUnit->GetAirSweepDamageFromInterceptor(pkInterceptor, bIncludeRand);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
 //CvUnit* GetBestInterceptor( CvPlot* pPlot, CvUnit *pDefender, bool bLandInterceptorsOnly, bool bVisibleInterceptorsOnly);
 int CvLuaUnit::lGetBestInterceptor(lua_State* L)
 {
@@ -3726,7 +3800,6 @@ int CvLuaUnit::lGetDefenseModifier(lua_State* L)
 	lua_pushinteger(L, iResult);
 	return 1;
 }
-
 #if defined(MOD_ROG_CORE)
 int CvLuaUnit::lGetDoFallBackAttackMod(lua_State* L)
 {
@@ -3849,7 +3922,7 @@ int CvLuaUnit::lGetChangeDamageValue(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 
-	const int iResult = pkUnit->getChangeDamageValue();
+	const int iResult = pkUnit->getChangeDamageValue() - pkUnit->GetNumPromotions() * pkUnit->GetFixReducePerPromotionTotal() / 100 - pkUnit->GetPerKillDefenseDamageChangeValue();
 	lua_pushinteger(L, iResult);
 	return 1;
 }
@@ -3877,11 +3950,15 @@ int CvLuaUnit::lGetDamageFixValueToUnit(lua_State* L)
 		int iSpecialDamageFix = pkUnit->GetOriginalCapitalSpecialDamageFixTotal();
 		iSpecialDamageFix = pkOtherUnit->getDomainType() == DOMAIN_LAND ? iSpecialDamageFix : iSpecialDamageFix / 2;
 		iResult += iSpecialDamageFix;
+		iResult += pkUnit->GetFixDamagePerPromotionTotal() * pkUnit->GetNumPromotions() / 100;
+		iResult += pkUnit->GetPerKillInflictDamageChangeValue();
 	}
 	else
 	{
 		iResult += pkUnit->GetDefenseInflictDamageChange();
 		iResult += pkUnit->GetDefenseInflictDamageChangeMaxHPPercent() * pkOtherUnit->GetMaxHitPoints() / 100;
+		iResult += pkUnit->GetFixDamagePerPromotionTotal() * pkUnit->GetNumPromotions() / 100;
+		iResult += pkUnit->GetPerKillInflictDamageChangeValue();
 	}
 
 	auto* targetPlot = bIsAttack ? pkOtherUnit->plot() : pkUnit->plot();
@@ -3910,8 +3987,9 @@ int CvLuaUnit::lGetDamageFixValueToCity(lua_State* L)
 
 	int iResult = 0;
 	iResult += pkUnit->GetSiegeInflictDamageChange();
-		iResult += pkUnit->GetOriginalCapitalDamageFixTotal();
+	iResult += pkUnit->GetOriginalCapitalDamageFixTotal();
 	iResult += pkUnit->GetOriginalCapitalSpecialDamageFixTotal() / 2;
+	iResult += pkUnit->GetFixDamagePerPromotionTotal() * pkUnit->GetNumPromotions() / 100;
 	iResult += pkUnit->GetOutsideFriendlyLandsInflictDamageChange();
 
 	int iInflictDamagePerCapturedHolyCity = kAttacker.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity();
@@ -3932,6 +4010,22 @@ int CvLuaUnit::lGetDamageFixValueToCity(lua_State* L)
 }
 
 //------------------------------------------------------------------------------
+int CvLuaUnit::lGetFixDamagePerPromotionTotalMod(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	lua_pushinteger(L, pkUnit->GetFixDamagePerPromotionTotal());
+	return 1;
+}
+
+//------------------------------------------------------------------------------
+int CvLuaUnit::lGetFixReducePerPromotionTotalMod(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	lua_pushinteger(L, pkUnit->GetFixReducePerPromotionTotal());
+	return 1;
+}
+//------------------------------------------------------------------------------
+
 int CvLuaUnit::lGetDamageCombatModifier(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
@@ -4007,6 +4101,60 @@ int CvLuaUnit::lGetNumOriginalCapitalAttackMod(lua_State* L)
 	return 1;
 }
 #endif
+
+int CvLuaUnit::lGetGoldAttackBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetGoldAttackBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetCultureAttackBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetCultureAttackBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetFaithAttackBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetFaithAttackBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetGoldDefenseBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetGoldDefenseBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetCultureDefenseBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetCultureDefenseBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetFaithDefenseBonus(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetFaithDefenseBonus();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
 
 
 
@@ -4679,6 +4827,12 @@ int CvLuaUnit::lAirSweepCombatMod(lua_State* L)
 	return BasicLuaMethod(L, &CvUnit::GetAirSweepCombatModifier);
 }
 //------------------------------------------------------------------------------
+//int InterceptionCombatMod();
+int CvLuaUnit::lInterceptionCombatMod(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvUnit::GetInterceptionCombatModifier);
+}
+//------------------------------------------------------------------------------
 //int CapitalDefenseModifier();
 int CvLuaUnit::lCapitalDefenseModifier(lua_State* L)
 {
@@ -5128,6 +5282,22 @@ int CvLuaUnit::lChangeExperience(lua_State* L)
 	return 0;
 }
 
+#if defined(MOD_API_LUA_EXTENSIONS)
+int CvLuaUnit::lGetTotalKills(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	lua_pushinteger(L, pkUnit->GetTotalKills());
+	return 1;
+}
+int CvLuaUnit::lChangeTotalKills(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const int iChange = lua_tointeger(L, 2);
+	pkUnit->ChangeTotalKills(iChange);
+	return 0;
+}
+#endif
+
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_UNITS_XP_TIMES_100)
 //------------------------------------------------------------------------------
 //int getExperience();
@@ -5553,6 +5723,70 @@ int CvLuaUnit::lGetCombatModifierFromBuilding(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//int GetCSUACombatModifierInBorders(const CvPlot* pPlot);
+int CvLuaUnit::lGetCSUACombatModifierInBorders(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvPlot* pkPlot = CvLuaPlot::GetInstance(L, 2, false);
+
+	const int iResult = pkUnit->GetCSUACombatModifierInBorders(pkPlot);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetCSUACombatModifier(const CvUnit* pOtherUnit, const CvPlot* pBattlePlot);
+int CvLuaUnit::lGetCSUACombatModifier(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkOtherUnit = GetInstance(L, 2, false);
+	CvPlot* pkPlot = CvLuaPlot::GetInstance(L, 3, false);
+
+	const int iResult = pkUnit->GetCSUACombatModifier(pkOtherUnit, pkPlot);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetCSUAFixedDamageScale(const CvPlot* pPlot);
+int CvLuaUnit::lGetCSUAFixedDamageScale(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvPlot* pkPlot = CvLuaPlot::GetInstance(L, 2, false);
+
+	const int iResult = pkUnit->GetCSUAFixedDamageScale(pkPlot);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetCSUADamageTakenScale(const CvUnit* pOtherUnit, const CvCity* pOtherCity);
+int CvLuaUnit::lGetCSUADamageTakenScale(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	CvUnit* pkOtherUnit = GetInstance(L, 2, false);
+	CvCity* pkOtherCity = CvLuaCity::GetInstance(L, 3, false);
+
+	const int iResult = pkUnit->GetCSUADamageTakenScale(pkOtherUnit, pkOtherCity);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetMeleeAttackCityReduceDamage();
+int CvLuaUnit::lGetMeleeAttackCityReduceDamage(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	lua_pushinteger(L, pkUnit->GetMeleeAttackCityReduceDamage());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetMeleeAttackUnitReduceDamage();
+int CvLuaUnit::lGetMeleeAttackUnitReduceDamage(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	lua_pushinteger(L, pkUnit->GetMeleeAttackUnitReduceDamage());
+	return 1;
+}
+//------------------------------------------------------------------------------
 //int GetFriendlyLandsModifier();
 int CvLuaUnit::lGetFriendlyLandsModifier(lua_State* L)
 {
@@ -5783,6 +6017,14 @@ int CvLuaUnit::lGetNumAttacksMadeThisTurn(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 	const int iResult = pkUnit->getNumAttacksMadeThisTurn();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaUnit::lGetNumPromotions(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const int iResult = pkUnit->GetNumPromotions();
 	lua_pushinteger(L, iResult);
 	return 1;
 }
@@ -6803,6 +7045,12 @@ LUAAPIIMPL(Unit, SetIsBatchMark)
 
 LUAAPIIMPL(Unit, IsCheat)
 LUAAPIIMPL(Unit, SetIsCheat)
+LUAAPIIMPL(Unit, GetDifferentReligionAttackModifier)
+LUAAPIIMPL(Unit, GetDifferentReligionDefenseModifier)
+LUAAPIIMPL(Unit, GetGoldenAgeTurnAttackModifier)
+LUAAPIIMPL(Unit, GetGoldenAgeTurnDefenseModifier)
+LUAAPIIMPL(Unit, GetFollowerCountCombatModifier)
+LUAAPIIMPL(Unit, GetFollowingCityCountCombatModifier)
 int CvLuaUnit::lLoadUnit(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);

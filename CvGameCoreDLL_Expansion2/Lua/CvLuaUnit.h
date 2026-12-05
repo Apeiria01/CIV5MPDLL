@@ -242,6 +242,8 @@ protected:
 	LUAAPIEXTN(GetMaxHitPointsChangeFromRazedCityPop, int);
 	LUAAPIEXTN(SetMaxHitPointsChangeFromRazedCityPop, void, int);
 #endif
+	static int lGetTotalKills(lua_State* L);
+	static int lChangeTotalKills(lua_State* L);
 
 	static int lGetCombatStrengthChangeFromKilledUnits(lua_State* L);
 	static int lChangeCombatStrengthChangeFromKilledUnits(lua_State* L);
@@ -294,6 +296,10 @@ protected:
 	static int lGetAirCombatDamage(lua_State* L);
 	static int lGetRangeCombatDamage(lua_State* L);
 	static int lGetAirStrikeDefenseDamage(lua_State* L);
+	static int lGetInterceptionCombatStrength(lua_State* L);
+	static int lGetAirSweepCombatStrength(lua_State* L);
+	static int lGetAirSweepDamageToInterceptor(lua_State* L);
+	static int lGetAirSweepDamageFromInterceptor(lua_State* L);
 	static int lGetBestInterceptor(lua_State* L);
 	static int lGetInterceptorCount(lua_State* L);
 	static int lGetBestSeaPillageInterceptor(lua_State* L);
@@ -419,6 +425,7 @@ protected:
 	static int lGetStrategicResourceCombatPenalty(lua_State* L);
 	static int lGetUnhappinessCombatPenalty(lua_State* L);
 	static int lAirSweepCombatMod(lua_State* L);
+	static int lInterceptionCombatMod(lua_State* L);
 	static int lCapitalDefenseModifier(lua_State* L);
 	static int lCapitalDefenseFalloff(lua_State* L);
 	
@@ -456,6 +463,12 @@ protected:
 	static int lGetHPHealedIfDefeatEnemyGlobal(lua_State* L);
 	static int lGetNumOriginalCapitalDefenseMod(lua_State* L);
 	static int lGetNumOriginalCapitalAttackMod(lua_State* L);
+	static int lGetGoldAttackBonus(lua_State* L);
+	static int lGetCultureAttackBonus(lua_State* L);
+	static int lGetFaithAttackBonus(lua_State* L);
+	static int lGetGoldDefenseBonus(lua_State* L);
+	static int lGetCultureDefenseBonus(lua_State* L);
+	static int lGetFaithDefenseBonus(lua_State* L);
 	static int lGetBarbarianCombatBonus(lua_State* L);
 	static int lGetNumSpyDefenseMod(lua_State* L);
 	static int lGetNumSpyAttackMod(lua_State* L);
@@ -478,6 +491,8 @@ protected:
 #endif
 	static int lGetDamageFixValueToUnit(lua_State* L);
 	static int lGetDamageFixValueToCity(lua_State* L);
+	static int lGetFixDamagePerPromotionTotalMod(lua_State* L);
+	static int lGetFixReducePerPromotionTotalMod(lua_State* L);
 	static int lGetDamageCombatModifier(lua_State* L);
 	static int lDomainAttack(lua_State* L);
 	static int lDomainDefense(lua_State* L);
@@ -582,6 +597,12 @@ protected:
 
 	static int lGetExtraCombatPercent(lua_State* L);
 	static int lGetCombatModifierFromBuilding(lua_State* L);
+	static int lGetCSUACombatModifierInBorders(lua_State* L);
+	static int lGetCSUACombatModifier(lua_State* L);
+	static int lGetCSUAFixedDamageScale(lua_State* L);
+	static int lGetCSUADamageTakenScale(lua_State* L);
+	static int lGetMeleeAttackCityReduceDamage(lua_State* L);
+	static int lGetMeleeAttackUnitReduceDamage(lua_State* L);
 	static int lGetFriendlyLandsModifier(lua_State* L);
 	static int lGetFriendlyLandsAttackModifier(lua_State* L);
 	static int lGetOutsideFriendlyLandsModifier(lua_State* L);
@@ -608,6 +629,7 @@ protected:
 	static int lGetNumAttacks(lua_State* L);
 	static int lChangeMadeAttackNum(lua_State* L);
 	static int lGetNumAttacksMadeThisTurn(lua_State* L);
+	static int lGetNumPromotions(lua_State* L);
 
 	static int lisOutOfInterceptions(lua_State* L);
 	static int lSetMadeInterception(lua_State* L);
@@ -789,6 +811,12 @@ protected:
 	LUAAPIEXTN(GetAllyCityStateCombatModifier, int);
 	LUAAPIEXTN(GetHappinessCombatModifier, int);
 	LUAAPIEXTN(GetResourceCombatModifier, int);
+	LUAAPIEXTN(GetDifferentReligionAttackModifier, int);
+	LUAAPIEXTN(GetDifferentReligionDefenseModifier, int);
+	LUAAPIEXTN(GetGoldenAgeTurnAttackModifier, int);
+	LUAAPIEXTN(GetGoldenAgeTurnDefenseModifier, int);
+	LUAAPIEXTN(GetFollowerCountCombatModifier, int);
+	LUAAPIEXTN(GetFollowingCityCountCombatModifier, int);
 	LUAAPIEXTN(GetNearbyUnitPromotionBonus, int);
 	LUAAPIEXTN(GetBarbarianCombatBonusTotal, int);
 	LUAAPIEXTN(IsBatchMark, bool);

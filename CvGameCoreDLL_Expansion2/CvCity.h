@@ -124,7 +124,7 @@ public:
 	void SetIndustrialRouteToCapital(bool bValue);
 	void DoUpdateIndustrialRouteToCapital();
 
-	void SetRouteToCapitalConnected(bool bValue);
+	void SetRouteToCapitalConnected(bool bValue, bool bSkipReligionUpdate = false);
 #if defined(MOD_API_EXTENSIONS)
 	bool IsRouteToCapitalConnected(void) const;
 #else
@@ -190,6 +190,7 @@ public:
 
 	int GetImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes eYield) const;
 	void ChangeImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes eYield, int iChange);
+	int GetAdjacentImprovementYieldChangeFromBuildings(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const;
 
 #if defined(MOD_ROG_CORE)
 	int GetYieldPerXFeature(FeatureTypes eFeature, YieldTypes eYield) const;
@@ -239,7 +240,7 @@ public:
 
 	bool IsHasResourceLocal(ResourceTypes eResource, bool bTestVisible) const;
 #if defined(MOD_API_EXTENSIONS) || defined(MOD_TRADE_WONDER_RESOURCE_ROUTES)
-	int GetNumResourceLocal(ResourceTypes eResource, bool bImproved = false);
+	int GetNumResourceLocal(ResourceTypes eResource, bool bImproved = false) const;
 #endif
 	void ChangeNumResourceLocal(ResourceTypes eResource, int iChange);
 
@@ -315,12 +316,13 @@ public:
 #endif
 	int GetPurchaseCost(UnitTypes eUnit);
 	int GetFaithPurchaseCost(UnitTypes eUnit, bool bIncludeBeliefDiscounts);
+	int GetCulturePurchaseCost(UnitTypes eUnit);
 	int GetPurchaseCost(BuildingTypes eBuilding);
 	int GetFaithPurchaseCost(BuildingTypes eBuilding);
 	int GetPurchaseCost(ProjectTypes eProject);
 	int GetPurchaseCostFromProduction(int iProduction, bool bIsNoHurry = false);
 
-	int getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iFirstProductionDifference, int iProductionDifference) const;
+	int getProductionTurnsLeft(int iProductionNeeded, int iProduction, int iDifference, int iOverflow) const;
 	void setProduction(int iNewValue);
 	void changeProduction(int iChange);
 	void setProductionTimes100(int iNewValue);
@@ -374,6 +376,7 @@ public:
 	void processImprovement(ImprovementTypes eImprovement, int iChange);
 	void processResource(ResourceTypes eResource, int iChange);
 	void processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, bool bObsolete = false, bool bApplyingAllCitiesBonus = false);
+	void processBuildingObsolete(BuildingTypes eBuilding, bool bObsolete);
 	void processProcess(ProcessTypes eProcess, int iChange);
 	void processSpecialist(SpecialistTypes eSpecialist, int iChange);
 
@@ -498,7 +501,7 @@ public:
 	void changeAutomatons(int iChange, bool bReassignPop = true);
 #endif
 
-	long getRealPopulation() const;
+	long long getRealPopulation() const;
 
 	int getHighestPopulation() const;
 	void setHighestPopulation(int iNewValue);
@@ -513,6 +516,10 @@ public:
 
 	int getGreatPeopleRateModifier() const;
 	void changeGreatPeopleRateModifier(int iChange);
+
+	// Golden Age great person rate modifier, summed across all sources (player instance + traits + city religion beliefs)
+	int GetGoldenAgeGreatPersonRateModifier(GreatPersonTypes eGreatPerson) const;
+	int GetGoldenAgeGreatPersonRateModifierFromSpecialist(SpecialistTypes eSpecialist) const;
 
 	// Culture stuff
 
@@ -676,12 +683,18 @@ public:
 	int GetCuttingBonusModifier() const;
 	void DoCuttingExtraInstantYield(int iBaseYield);
 #endif	
+	int GetGreatPersonPointsFromPolicies(SpecialistTypes eIndex) const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetGreatPersonPointsFromUA(SpecialistTypes eIndex) const;
+	int GetGreatPersonPointsFromUA_Building(SpecialistTypes eIndex) const;
+	int GetGreatPersonPointsFromUA_GreatWork(SpecialistTypes eIndex) const;
+#endif
 #if defined(MOD_GLOBAL_BUILDING_INSTANT_YIELD)
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	void doRelogionInstantYield(ReligionTypes eReligion);
 	void doBeliefInstantYield(BeliefTypes eBelief);
 #endif	
-	void doBuildingInstantYield(int* iInstantYieldArray);
+	void doBuildingInstantYield(const int* iInstantYieldArray);
 	void doInstantYield(YieldTypes iYield, int iValue);
 #endif
 
@@ -721,6 +734,7 @@ public:
 	void DoAnnex();
 
 	int GetLocalHappiness() const;
+	int CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;
 	void ChangeBaseHappinessFromBuildings(int iChange);
@@ -807,6 +821,11 @@ public:
 
 #ifdef MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD
 	int GetBaseYieldRateFromOtherYield(YieldTypes eYield) const;
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// City-State UA: extra yield granted from a percentage of input base yield for cities with a trade route to an allied/friendly city-state
+	int GetYieldRateFromUCSConversion(YieldTypes eYield) const;
 #endif
 
 	int getBaseYieldRateModifier(YieldTypes eIndex, int iExtra = 0, CvString* toolTipSink = NULL) const;
@@ -1069,7 +1088,8 @@ public:
 	void changeSpecialistFreeExperience(int iChange);
 
 	void updateStrengthValue();
-	int getStrengthValue(bool bForRangeStrike = false) const;
+	// iIgnoreBuildingDefensePercent: portion (in %) of this city's building defense the attacker bypasses (0 = none)
+	int getStrengthValue(bool bForRangeStrike = false, int iIgnoreBuildingDefensePercent = 0) const;
 	int GetPower() const;
 
 	int getDamage() const;
@@ -1109,7 +1129,14 @@ public:
 	int getReduceDamageValue()const;
 	void changeReduceDamageValue(int iChange);
 
-
+	int getFollowerCountDamageModifier() const;
+	void changeFollowerCountDamageModifier(int iChange);
+	int getFollowingCityCountDamageModifier() const;
+	void changeFollowingCityCountDamageModifier(int iChange);
+	int GetReligionDamageModifier() const;
+	int GetReligionTradeRouteHolyCityYield(CvCity* pDestCity, YieldTypes eYield) const;
+	int GetReligionTradeRouteHolyCityDestYield(CvCity* pDestCity, YieldTypes eYield) const;
+	int GetReligionTradeRouteSameReligionModifier(CvCity* pDestCity, YieldTypes eYield) const;
 
 	int getWaterTileDamage()const;
 	void changeWaterTileDamage(int iChange);
@@ -1205,6 +1232,9 @@ public:
 	void PurchaseCurrentOrder();
 #endif	
 	void Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectTypes eProjectType, YieldTypes ePurchaseYield);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	void GrantPurchasedBuildingXP(BuildingTypes eBuildingType);
+#endif
 
 	PlayerTypes getLiberationPlayer() const;
 	void liberate();
@@ -1268,6 +1298,11 @@ public:
 	bool HasBuildingClass(BuildingClassTypes iBuildingClassType) const;
 	int GetNumBuildingClass(BuildingClassTypes iBuildingClassType) const;
 	void ChangeNumBuildingClass(BuildingClassTypes iBuildingClassType, int iValue);
+	// Like GetNumBuildingClass, but counts only non-obsolete buildings (all types of the class).
+	// Maintained incrementally in processBuilding; rebuilt lazily on first use (e.g. after a load).
+	int GetNumBuildingClassActive(BuildingClassTypes iBuildingClassType) const;
+	void ChangeNumBuildingClassActive(BuildingClassTypes iBuildingClassType, int iValue);
+	void RebuildActiveBuildingClassCounts();
 	bool HasAnyWonder() const;
 	bool HasWonder(BuildingTypes iBuildingType) const;
 	bool IsCivilization(CivilizationTypes iCivilizationType) const;
@@ -1287,11 +1322,26 @@ public:
 	bool IsConnectedTo(CvCity* pCity) const;
 	bool HasSpecialistSlot(SpecialistTypes iSpecialistType) const;
 	bool HasSpecialist(SpecialistTypes iSpecialistType) const;
+	// Specialist slot inventory: how many specialists of each type this City can support.
+	// Maintained incrementally by whatever provides the slots (buildings go through
+	// ChangeMaxSpecialistCountFromBuilding; other slot sources may call
+	// ChangeMaxSpecialistCount as well) instead of being recomputed by scanning the
+	// buildings on demand. A slot is therefore owned by the City, not by an individual
+	// building.
+	int GetMaxSpecialistCount(SpecialistTypes eIndex) const;
+	void ChangeMaxSpecialistCount(SpecialistTypes eIndex, int iChange);
+	void ChangeMaxSpecialistCountFromBuilding(BuildingTypes eBuilding, int iNumBuildingChange);
+	void RebuildMaxSpecialistCountsFromBuildings();
+	bool IsRebuildMaxSpecialistCountsNeeded() const;
 	bool HasTerrain(TerrainTypes iTerrainType) const;
 	bool HasWorkedTerrain(TerrainTypes iTerrainType) const;
 	bool HasAnyDomesticTradeRoute() const;
 	bool HasAnyInternationalTradeRoute() const;
 	bool HasTradeRouteToAnyCity() const;
+	//CityState UA: true when this city satisfies the named special city type's predicate
+	bool IsSpecialCityType(int iSpecialCityType) const;
+	//CityState UA: summed percent damage reduction this city receives from its owner's UA effects (0 if none)
+	int GetCSUADamageReductionPercent() const;
 	bool HasTradeRouteTo(CvCity* pCity) const;
 	bool HasTradeRouteFromAnyCity() const;
 	bool HasTradeRouteFrom(CvCity* pCity) const;
@@ -1347,6 +1397,10 @@ public:
 	bool CanImmigrantOut() const;
 	bool CanAllScaleImmigrantIn() const;
 	void ChangeNumAllScaleImmigrantIn(int iChange);
+	int GetTotalImmigrantsReceived() const;
+	void ChangeTotalImmigrantsReceived(int iChange);
+	int GetTotalImmigrantsEmigrated() const;
+	void ChangeTotalImmigrantsEmigrated(int iChange);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes GetScale() const { return m_eCityScale; }
@@ -1357,6 +1411,16 @@ public:
 	bool CanScaleImmigrantIn() const;
 	bool CanScaleImmigrantOut() const;
 #endif
+
+	// Rebuilds the free buildings granted by the Policy_FreeBuildingClass* tables from the
+	// owner's current policies. Idempotent, so every entry point can call it unconditionally.
+	void UpdatePolicyFreeBuildings();
+
+	// How many free buildings this City last received from the policy tables for one class.
+	// The free slot is shared with wonders, traits and other sources, so the count is kept
+	// separately and a rebuild only reclaims our own share.
+	int GetPolicyFreeBuildingGranted(BuildingClassTypes eBuildingClass) const;
+	void SetPolicyFreeBuildingGranted(BuildingClassTypes eBuildingClass, int iValue);
 
 #ifdef MOD_PROMOTION_CITY_DESTROYER
 	int GetSiegeKillCitizensModifier() const;
@@ -1370,12 +1434,20 @@ public:
 	CorruptionLevelTypes GetCorruptionLevel() const;
 	void UpdateCorruption();
 
+	// Guard setters for batch building transfer (CvPlayer::acquireCity) and city init (CvPlayer::initCity).
+	// While set, processBuilding() skips per-building DoUpdateHappiness / player-level UpdateReligion
+	// cascades; one unified update is performed after the batch.
+	void SetUpdatingCorruptionGuard(bool bValue) { m_bUpdatingCorruption = bValue; }
+	void SetUpdatingReligionGuard(bool bValue) { m_bUpdatingReligion = bValue; }
+
 	int CalculateTotalCorruptionScore() const;
 	int CalculateCorruptionScoreFromDistance() const;
 	int CalculateCorruptionScoreFromCoastalBonus() const;
 	int CalculateCorruptionScoreFromResource() const;
+	int CalculateCorruptionScoreFromReligion() const;
 	int CalculateCorruptionScoreFromTrait() const;
 	int CalculateCorruptionScoreModifierFromSpy() const;
+	int CalculateCorruptionScoreModifierFromMasterSpy() const;
 	int CalculateCorruptionScoreModifierFromTrait() const;
 
 	CvCorruptionLevel* DecideCorruptionLevelForNormalCity(const int score) const;
@@ -1385,8 +1457,12 @@ public:
 
 	int GetCorruptionLevelChangeFromBuilding() const;
 	void ChangeCorruptionLevelChangeFromBuilding(int value);
+	void ChangeCorruptionUnhappinessChangeFromBuildings(int value);
 
 	int GetCorruptionScoreModifierFromPolicy() const;
+	int GetCorruptionScoreGlobalChangeFromBuilding() const;
+	int GetCorruptionUnhappinessChangeFromBuildings() const;
+	int GetCorruptionScoreFromLocalHappiness() const;
 	int GetMaxCorruptionLevel() const;
 	bool IsCorruptionLevelReduceByOne() const;
 #endif
@@ -1569,6 +1645,8 @@ protected:
 
 	FAutoVariable<int, CvCity> m_iResetDamageValue;
 	FAutoVariable<int, CvCity> m_iReduceDamageValue;
+	FAutoVariable<int, CvCity> m_iFollowerCountDamageModifier;
+	FAutoVariable<int, CvCity> m_iFollowingCityCountDamageModifier;
 
 
 	FAutoVariable<int, CvCity> m_iWaterTileDamage;
@@ -1636,6 +1714,7 @@ protected:
 	std::vector<int> m_aiYieldFromUnitProduction;
 	std::vector<int> m_aiYieldFromBirth;
 	std::vector<int> m_aiYieldFromBorderGrowth;
+	std::vector<int> m_aiPolicyFreeBuildingGranted;
 
 	std::vector<int> m_aiYieldFromPillage;
 
@@ -1727,6 +1806,8 @@ protected:
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	bool m_bCanDoImmigration = true;
 	int m_iNumAllScaleImmigrantIn = 0;
+	int m_iTotalImmigrantsReceived = 0;
+	int m_iTotalImmigrantsEmigrated = 0;
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes m_eCityScale = NO_CITY_SCALE;
@@ -1738,7 +1819,12 @@ protected:
 
 	int m_iCorruptionScoreChangeFromBuilding = 0;
 	int m_iCorruptionLevelChangeFromBuilding = 0;
+	int m_iCorruptionUnhappinessChangeFromBuildings = 0;
+
+	bool m_bUpdatingReligion = false;
 #endif
+	// guard during acquireCity building transfer
+	bool m_bUpdatingCorruption = false; 
 
 	bool m_bIsSecondCapital = false;
 
@@ -1834,6 +1920,9 @@ protected:
 	int m_iDefendedAgainstSpreadUntilTurn = 0;
 
 	std::vector<int> m_paiNumBuildingClasses;
+	// Non-obsolete buildings per class; not serialized (rebuilt lazily on first use).
+	std::vector<int> m_paiNumActiveBuildingClasses;
+	bool m_bActiveBuildingClassCountsValid;
 };
 
 namespace FSerialization

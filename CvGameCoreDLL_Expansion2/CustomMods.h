@@ -33,7 +33,7 @@
  ****************************************************************************/
 #define MOD_DLL_GUID {0xcf7d28a8, 0x1684, 0x4420, { 0xaf, 0x45, 0x11, 0x7, 0xc, 0xb, 0x8c, 0x4a }} // {CF7D28A8-1684-4420-AF45-11070C0B8C4A}
 #define MOD_DLL_NAME "CIV5 MPDLL"
-#define MOD_DLL_VERSION_NUMBER ((uint) 159)
+#define MOD_DLL_VERSION_NUMBER ((uint) 169)
 #define MOD_DLL_VERSION_STATUS ""			// a (alpha), b (beta) or blank (released)
 #define MOD_DLL_CUSTOM_BUILD_NAME ""
 
@@ -63,6 +63,9 @@
 // Comment out this line to remove minidumps - see http://forums.civfanatics.com/showthread.php?t=498919
 // If minidumps are enabled, do NOT set GenerateDebugInfo=No (Props -> Config Props -> Linker -> Debugging)
 #define MOD_DEBUG_MINIDUMP
+
+// Perf optimization: use O(n) capital-only pathfinding instead of O(n²) all-pairs for city connections
+#define MOD_PERF_CITY_CONNECTIONS
 
 
 // Comment these lines out to remove the associated code from the DLL,
@@ -122,6 +125,9 @@
 // Push various hard-coded values controlling the AI out into XML - see DB/CONFIG/AiInXml.sql for specific values
 #define MOD_CONFIG_AI_IN_XML                        gCustomMods.isCONFIG_AI_IN_XML()
 
+// Exe interop framework: resolves addresses in the running game EXE
+#define MOD_BIN_HOOKS                               gCustomMods.isBIN_HOOKS()
+
 #define MOD_GLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY gCustomMods.isGLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY()
 
 // If A declares war on B that preempts a co-op war, A is locked into the war for the same number of turns as if they had agreed to the co-op war (v86) 
@@ -133,6 +139,8 @@
 #if defined(MOD_GLOBAL_BREAK_CIVILIAN_1UPT)
 #define MOD_GLOBAL_BREAK_CIVILIAN_RESTRICTIONS     (MOD_GLOBAL_BREAK_CIVILIAN_1UPT && gCustomMods.isGLOBAL_BREAK_CIVILIAN_RESTRICTIONS())
 #endif
+// Expansion civilian units (settlers, etc) cannot pass through foreign regular military units
+#define MOD_GLOBAL_BREAK_CIVILIAN_EXPANSION_BLOCK  (MOD_GLOBAL_BREAK_CIVILIAN_1UPT && gCustomMods.isGLOBAL_BREAK_CIVILIAN_EXPANSION_BLOCK())
 // Great Generals and Admirals gained from combat experience spawn in the war-zone and not in a distant city
 #define MOD_GLOBAL_LOCAL_GENERALS                   gCustomMods.isGLOBAL_LOCAL_GENERALS()
 // Separates out the repair fleet and change port abilities of the Great Admiral (v61)
@@ -231,6 +239,8 @@
 // Removes free GP (from buildings, policies, traits, etc) from the GP counters (v61)
 #define MOD_GLOBAL_TRULY_FREE_GP                    gCustomMods.isGLOBAL_TRULY_FREE_GP()
 
+#define MOD_GLOBAL_SUZERAIN              gCustomMods.isGLOBAL_SUZERAIN()
+
 // Displays the opinion weight in the tooltip when meeting a leader (v80)
 #define MOD_DIPLOMACY_BY_NUMBERS                    gCustomMods.isDIPLOMACY_BY_NUMBERS()
 // Tech bonuses from other teams require an embassy or spy in their capital and not from just having met them (v30)
@@ -288,6 +298,8 @@
 #define MOD_PROMOTIONS_CROSS_ICE                    gCustomMods.isPROMOTIONS_CROSS_ICE()
 // Adds a HalfMove feature to the UnitPromotions_Terrains and UnitPromotions_Features tables
 #define MOD_PROMOTIONS_HALF_MOVE                    gCustomMods.isPROMOTIONS_HALF_MOVE()
+// Immediately grants extra movement points when gaining a promotion with MovesChange
+#define MOD_PROMOTION_INSTANT_MOVES                 gCustomMods.isPROMOTION_INSTANT_MOVES()
 // Permits Deep Water (Ocean) embarkation for hovering units - AFFECTS SAVE GAME DATA FORMAT
 #define MOD_PROMOTIONS_DEEP_WATER_EMBARKATION       gCustomMods.isPROMOTIONS_DEEP_WATER_EMBARKATION()
 // Permits naval units to transfer their moves to Great Admirals (like land units can to Great Generals) (v39)
@@ -765,6 +777,10 @@
 #define MOD_BUGFIX_CITY_STACKING                    gCustomMods.isBUGFIX_CITY_STACKING()
 // Fixes the bug in goody hut messages that have parameters (v38)
 #define MOD_BUGFIX_GOODY_HUT_MESSAGES               (true)
+// Fixes the MP desync where the goody hut reward pick branched on getActivePlayer() (each client's
+// own local player); a client without the popup rolled a random reward instead of waiting for the
+// owner's choice. The branch now uses isHuman() and only gates the popup locally.
+#define MOD_BUGFIX_GOODY_HUT_CHOICE_MP              (true)
 // Fixes the bug where Barb Camps ignore the ValidTerrains and ValidFeatures tables
 #define MOD_BUGFIX_BARB_CAMP_TERRAINS               gCustomMods.isBUGFIX_BARB_CAMP_TERRAINS()
 // Fixes the bug where Barb Camps won't spawn units if they are added via pPlot:SetImprovementType() (v21)
@@ -955,6 +971,7 @@
 
 #define MOD_GLOBAL_CITY_SCALES gCustomMods.isGLOBAL_CITY_SCALES()
 #define MOD_EVENTS_CITY_SCALES gCustomMods.isEVENTS_CITY_SCALES()
+#define MOD_EVENTS_INTERNATIONAL_IMMIGRATION gCustomMods.isEVENTS_INTERNATIONAL_IMMIGRATION()
 
 #define MOD_PROMOTION_COLLECTIONS
 #define MOD_BUILDINGCLASS_COLLECTIONS
@@ -972,6 +989,20 @@
 #define MOD_SP_SMART_AI_DEAL MOD_SP_SMART_AI
 
 #define MOD_SP_FASTER_AI	 gCustomMods.isSP_FASTER_AI()
+#define MOD_SP_UNIQUE_CITYSTATE gCustomMods.isSP_UNIQUE_CITYSTATE()
+#define MOD_SP_CITYSTATE_BASIC gCustomMods.isSP_CITYSTATE_BASIC()
+// Specialist AI searches the City-owned slot inventory per Specialist TYPE instead of walking
+// every building that offers a slot (same picks, far less work per unassigned citizen).
+#define MOD_SP_SPECIALIST_AI_BY_TYPE gCustomMods.isSP_SPECIALIST_AI_BY_TYPE()
+// Citizen reallocation plans the whole assignment first and applies only the changes.
+#define MOD_SP_CITIZEN_REALLOC_PLANNED gCustomMods.isSP_CITIZEN_REALLOC_PLANNED()
+// Logs a warning when the planned citizen reallocation leaves citizens without a job. Off by
+// default: the check only exists to catch a divergence in the planned path during testing.
+#define MOD_SP_CITIZEN_REALLOC_AUDIT gCustomMods.isSP_CITIZEN_REALLOC_AUDIT()
+// Policy/belief building-class bonuses count every (non-obsolete) building of the class
+// the city owns, instead of only the civilization's own building for that class.
+#define MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES gCustomMods.isSP_BUILDING_CLASS_COUNT_ALL_TYPES()
+#define MOD_LUXURY_ERA_DECAY gCustomMods.isLUXURY_ERA_DECAY()
 
 #define MOD_TRAITS_SPREAD_RELIGION_AFTER_KILLING gCustomMods.isTRAITS_SPREAD_RELIGION_AFTER_KILLING()
 #define MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY gCustomMods.isTRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY()
@@ -1117,8 +1148,8 @@ enum BattleTypeTypes
 
 
 // LUA API wrappers
-#define LUAAPIEXTN(method, type, ...) static int l##method(lua_State* L)
-#define LUAAPIIMPL(object, method) int CvLua##object::l##method(lua_State* L) { return BasicLuaMethod(L, &Cv##object::##method); }
+#define LUAAPIEXTN(method, ...) static int l##method(lua_State* L)
+#define LUAAPIIMPL(object, method) int CvLua##object::l##method(lua_State* L) { return BasicLuaMethod(L, &Cv##object::method); }
 #define LUAAPIINLINE(method, hasMethod, type) inline bool method() const { return hasMethod(type); }
 
 
@@ -1180,6 +1211,9 @@ enum BattleTypeTypes
 #define GAMEEVENT_CityCreated					"CityCreated",					"iiibb"
 #define GAMEEVENT_CityPrepared					"CityPrepared",					"iiibb"
 #define GAMEEVENT_CitySoldBuilding				"CitySoldBuilding",				"iii"
+// Event sent when a city-state ability adds a belief to a religion the purchasing major leads.
+//   GameEvents.CityStateFaithBeliefPurchased.Add(function(iPlayer, iMinor, iBelief, iReligion) end)
+#define GAMEEVENT_CityStateFaithBeliefPurchased	"CityStateFaithBeliefPurchased",	"iiii"
 #define GAMEEVENT_CityTrained					"CityTrained",					"iiibb"
 #define GAMEEVENT_CityProjectComplete			"CityProjectComplete",			"iii"
 #define GAMEEVENT_CustomMissionCompleted		"CustomMissionCompleted",		"iiiiiii"
@@ -1339,6 +1373,7 @@ enum BattleTypeTypes
 #define GAMEEVENT_CanRemovePromotion			"CanRemovePromotion",			"iii"
 
 #define GAMEEVENT_LoyaltyStateChanged       	"LoyaltyStateChanged",			"iiii"
+#define GAMEEVENT_InternationalImmigration   "InternationalImmigration",     "iiii"
 
 // Serialization wrappers
 #define MOD_SERIALIZE
@@ -1364,24 +1399,63 @@ enum BattleTypeTypes
 	} else {																	\
 		for (int iI = 0; iI < size; iI++) { (member)[iI] = def; }				\
 	}
+#define MOD_SERIALIZE_READ_UNORDERED_MAP(version, stream, map) \
+	if (uiDllSaveVersion >= version) { \
+		int iLen = 0; \
+		stream >> iLen; \
+		map.clear(); \
+		for (int i = 0; i < iLen; i++) { \
+			decltype(map)::key_type key = 0; \
+			decltype(map)::mapped_type value; \
+			stream >> key; \
+			stream >> value; \
+			map[key] = value; \
+		} \
+	} else { \
+		map.clear(); \
+	}
+#define MOD_SERIALIZE_WRITE_UNORDERED_MAP(stream, map) \
+	CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); \
+	stream << static_cast<unsigned int>(map.size()); \
+	for (auto iter = map.begin(); iter != map.end(); iter++) { \
+		stream << iter->first; \
+		stream << iter->second; \
+	}
 #define MOD_SERIALIZE_INIT_WRITE(stream) uint uiDllSaveVersion = MOD_DLL_VERSION_NUMBER; stream << uiDllSaveVersion
 #define MOD_SERIALIZE_WRITE(stream, member) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); stream << member
 #define MOD_SERIALIZE_WRITE_AUTO(stream, member) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); stream << member
 #define MOD_SERIALIZE_WRITE_ARRAY(stream, member, type, size) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); stream << ArrayWrapper<type>(size, member)
 #define MOD_SERIALIZE_WRITE_CONSTARRAY(stream, member, type, size) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); stream << ArrayWrapperConst<type>(size, member)
 #define MOD_SERIALIZE_WRITE_HASH(stream, member, type, size, obj) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); CvInfosSerializationHelper::WriteHashedDataArray<obj, type>(stream, member, size)
+#define MOD_SERIALIZE_READ_VECTOR(version, stream, member, size, def_val) \
+	if (uiDllSaveVersion >= version) { stream >> member; } \
+	else { member.clear(); member.resize(size, def_val); }
+#define MOD_SERIALIZE_WRITE_VECTOR(stream, member) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); stream << member
+#define MOD_SERIALIZE_READ_HASH_VECTOR(version, stream, member, size, def_val) \
+	if (uiDllSaveVersion >= version) { \
+		CvInfosSerializationHelper::ReadHashedDataArray(stream, member); \
+	} else { \
+		member.clear(); member.resize(size, def_val); \
+	}
+#define MOD_SERIALIZE_WRITE_HASH_VECTOR(stream, member, type) CvAssert(uiDllSaveVersion == MOD_DLL_VERSION_NUMBER); CvInfosSerializationHelper::WriteHashedDataArray<type>(stream, member)
 #else
 #define MOD_SERIALIZE_INIT_READ(stream) __noop
 #define MOD_SERIALIZE_READ(version, stream, member, def) __noop
 #define MOD_SERIALIZE_READ_AUTO(version, stream, member, size, def) __noop
 #define MOD_SERIALIZE_READ_ARRAY(version, stream, member, type, size, def) __noop
 #define MOD_SERIALIZE_READ_HASH(version, stream, member, type, size, def) __noop
+#define MOD_SERIALIZE_READ_UNORDERED_MAP(version, stream, map) __noop
 #define MOD_SERIALIZE_INIT_WRITE(stream) __noop
 #define MOD_SERIALIZE_WRITE(stream, member) __noop
 #define MOD_SERIALIZE_WRITE_AUTO(stream, member) __noop
 #define MOD_SERIALIZE_WRITE_ARRAY(stream, member, type, size) __noop
 #define MOD_SERIALIZE_WRITE_ARRAYCONST(stream, member, type, size) __noop
 #define MOD_SERIALIZE_WRITE_HASH(stream, member, type, size) __noop
+#define MOD_SERIALIZE_WRITE_UNORDERED_MAP(stream, map) __noop
+#define MOD_SERIALIZE_READ_VECTOR(version, stream, member, size, def_val) __noop
+#define MOD_SERIALIZE_WRITE_VECTOR(stream, member) __noop
+#define MOD_SERIALIZE_READ_HASH_VECTOR(version, stream, member, size, def_val) __noop
+#define MOD_SERIALIZE_WRITE_HASH_VECTOR(stream, member, type) __noop
 #endif
 
 #define SERIALIZE_READ_UNORDERED_MAP(stream, map) \
@@ -1400,11 +1474,11 @@ enum BattleTypeTypes
 }
 #define SERIALIZE_WRITE_UNORDERED_MAP(stream, map) \
 { \
-	stream << map.size(); \
+	stream << static_cast<unsigned int>(map.size()); \
 	for (auto iter = map.begin(); iter != map.end(); iter++) \
 	{ \
-		stream << (int) iter->first; \
-		stream << (int) iter->second; \
+		stream << iter->first; \
+		stream << iter->second; \
 	} \
 }
 
@@ -1450,6 +1524,7 @@ public:
 	MOD_OPT_DECL(GLOBAL_STACKING_RULES);
 	MOD_OPT_DECL(GLOBAL_BREAK_CIVILIAN_1UPT);
 	MOD_OPT_DECL(GLOBAL_BREAK_CIVILIAN_RESTRICTIONS);
+	MOD_OPT_DECL(GLOBAL_BREAK_CIVILIAN_EXPANSION_BLOCK);
 	MOD_OPT_DECL(GLOBAL_LOCAL_GENERALS);
 	MOD_OPT_DECL(GLOBAL_SEPARATE_GREAT_ADMIRAL);
 	MOD_OPT_DECL(GLOBAL_PROMOTION_CLASSES);
@@ -1497,6 +1572,7 @@ public:
 	MOD_OPT_DECL(GLOBAL_CANNOT_EMBARK);
 	MOD_OPT_DECL(GLOBAL_SEPARATE_GP_COUNTERS);
 	MOD_OPT_DECL(GLOBAL_TRULY_FREE_GP);
+	MOD_OPT_DECL(GLOBAL_SUZERAIN);
 	
 	MOD_OPT_DECL(DIPLOMACY_BY_NUMBERS);
 	MOD_OPT_DECL(DIPLOMACY_TECH_BONUSES);
@@ -1528,6 +1604,7 @@ public:
 	MOD_OPT_DECL(PROMOTIONS_CROSS_OCEANS);
 	MOD_OPT_DECL(PROMOTIONS_CROSS_ICE);
 	MOD_OPT_DECL(PROMOTIONS_HALF_MOVE);
+	MOD_OPT_DECL(PROMOTION_INSTANT_MOVES);
 	MOD_OPT_DECL(PROMOTIONS_DEEP_WATER_EMBARKATION);
 	MOD_OPT_DECL(PROMOTIONS_FLAGSHIP);
 	MOD_OPT_DECL(PROMOTIONS_UNIT_NAMING);
@@ -1574,6 +1651,7 @@ public:
 	MOD_OPT_DECL(AI_GREAT_PEOPLE_CHOICES);
 	MOD_OPT_DECL(AI_MP_DIPLOMACY);
 	MOD_OPT_DECL(AI_SMART_V3);
+	MOD_OPT_DECL(GLOBAL_AI_PERF_LOGGING);
 
 	MOD_OPT_DECL(EVENTS_TERRAFORMING);
 	MOD_OPT_DECL(EVENTS_TILE_IMPROVEMENTS);
@@ -1655,6 +1733,7 @@ public:
 
 	MOD_OPT_DECL(CONFIG_GAME_IN_XML);
 	MOD_OPT_DECL(CONFIG_AI_IN_XML);
+	MOD_OPT_DECL(BIN_HOOKS);
 
 	MOD_OPT_DECL(BUGFIX_DUMMY_POLICIES);
 	MOD_OPT_DECL(BUGFIX_RADARING);
@@ -1759,6 +1838,7 @@ public:
 
 	MOD_OPT_DECL(GLOBAL_CITY_SCALES);
 	MOD_OPT_DECL(EVENTS_CITY_SCALES);
+	MOD_OPT_DECL(EVENTS_INTERNATIONAL_IMMIGRATION);
 
 	MOD_OPT_DECL(SPECIALIST_RESOURCES);
 
@@ -1774,6 +1854,13 @@ public:
 
 	MOD_OPT_DECL(SP_SMART_AI);
 	MOD_OPT_DECL(SP_FASTER_AI);
+	MOD_OPT_DECL(SP_UNIQUE_CITYSTATE);
+	MOD_OPT_DECL(SP_CITYSTATE_BASIC);
+	MOD_OPT_DECL(SP_SPECIALIST_AI_BY_TYPE);
+	MOD_OPT_DECL(SP_CITIZEN_REALLOC_PLANNED);
+	MOD_OPT_DECL(SP_CITIZEN_REALLOC_AUDIT);
+	MOD_OPT_DECL(SP_BUILDING_CLASS_COUNT_ALL_TYPES);
+	MOD_OPT_DECL(LUXURY_ERA_DECAY);
 
 	MOD_OPT_DECL(TRAITS_SPREAD_RELIGION_AFTER_KILLING);
 	MOD_OPT_DECL(TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY);

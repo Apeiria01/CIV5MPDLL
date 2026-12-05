@@ -72,12 +72,21 @@ BEGIN
         BEGIN
             VALUE "Comments", "Use the SDK to override the default game rules"
             VALUE "CompanyName", "Firaxis Games"
+#ifdef SP64
+            VALUE "FileDescription", "SP64 game core DLL"
+            VALUE "FileVersion", "0.1b5"
+            VALUE "InternalName", "SP64"
+            VALUE "LegalCopyright", "SP64"
+            VALUE "OriginalFilename", "CvGameCoreDLL.dll"
+            VALUE "ProductName", "SP64"
+#else
             VALUE "FileDescription", "Game core DLL for Sid Meier's Civilization V"
             VALUE "FileVersion", "3, 0, 3, 0"
             VALUE "InternalName", "Sid Meier's Civilization V Game Core DLL"
             VALUE "LegalCopyright", "Copyright (C) Firaxis Games.  All Rights Reserved."
             VALUE "OriginalFilename", "CvGameCoreDLL.dll"
             VALUE "ProductName", "Sid Meier's Civilization V"
+#endif
             VALUE "ProductVersion", "3, 0, 3, 1"
         END
     END

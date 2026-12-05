@@ -113,6 +113,12 @@ class CvEmphasisEntry;
 class CvEmphasisXMLEntries;
 class CvTraitEntry;
 class CvTraitXMLEntries;
+class CvCityStateUAEffectEntry;
+class CvCityStateUAEffectXMLEntries;
+class CvSpecialCityTypeEntry;
+class CvCityStateUASpecialCityTypeXMLEntries;
+class CvCityStateUAEntry;
+class CvCityStateUAXMLEntries;
 class CvNotificationEntry;
 class CvNotificationXMLEntries;
 #if defined(MOD_API_ACHIEVEMENTS) || defined(ACHIEVEMENT_HACKS)
@@ -343,6 +349,12 @@ public:
 	int getNumGreatPersonInfos();
 	std::vector<CvGreatPersonInfo*>& getGreatPersonInfo();
 	CvGreatPersonInfo* getGreatPersonInfo(GreatPersonTypes eGreatPersonNum);
+
+	// First-hit lookup tables for the great person rows; rebuilt when the rows are reloaded and never serialized
+	void CacheGreatPersonLookups();
+	void ClearGreatPersonLookups();
+	std::map<SpecialistTypes, GreatPersonTypes>& getSpecialistToGreatPersonCache();
+	std::map<UnitClassTypes, GreatPersonTypes>& getUnitClassToGreatPersonCache();
 #endif
 
 	int getNumTerrainInfos();
@@ -587,6 +599,10 @@ public:
 	std::vector<CvTraitEntry*>& getTraitInfo();
 	_Ret_maybenull_ CvTraitEntry* getTraitInfo(TraitTypes eTraitNum);
 	CvTraitXMLEntries* GetGameTraits() const;
+	CvCityStateUAEffectXMLEntries* GetGameCityStateUAEffects() const;
+	CvCityStateUASpecialCityTypeXMLEntries* GetGameCityStateUASpecialCityTypes() const;
+	CvCityStateUAXMLEntries* GetGameCityStateUAs() const;
+	CvCityStateUAEffectEntry* getCityStateUAEffectEntry(int index) const;
 
 	int getNumReligionInfos();
 	std::vector<CvReligionEntry*>& getReligionInfo();
@@ -630,7 +646,7 @@ public:
 
 	int getNumEraInfos();
 	std::vector<CvEraInfo*>& getEraInfo();
-	CvEraInfo* getEraInfo(EraTypes eEraNum);
+	_Ret_maybenull_ CvEraInfo* getEraInfo(EraTypes eEraNum);
 
 	int getNumHurryInfos();
 	std::vector<CvHurryInfo*>& getHurryInfo();
@@ -1668,6 +1684,10 @@ public:
 	{
 		return m_iMINOR_FRIENDSHIP_DROP_DISHONOR_PLEDGE_TO_PROTECT;
 	}
+	inline int getECONOMIC_AID_ROUND_LENGTH()
+	{
+		return m_iECONOMIC_AID_ROUND_LENGTH;
+	}
 	inline int getMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS()
 	{
 		return m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS;
@@ -1763,6 +1783,18 @@ public:
 	inline int getFRIENDSHIP_THRESHOLD_ALLIES()
 	{
 		return m_iFRIENDSHIP_THRESHOLD_ALLIES;
+	}
+	inline int getDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER()
+	{
+		return m_iDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER;
+	}
+	inline int getDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER()
+	{
+		return m_iDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER;
+	}
+	inline int getDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER()
+	{
+		return m_iDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER;
 	}
 	inline int getFRIENDSHIP_THRESHOLD_MAX()
 	{
@@ -5619,6 +5651,44 @@ public:
 		return m_iIMMIGRATION_BASE_RATE;
 	}
 #endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	inline int getCS_CULTURED_POLICY_COST_MODIFIER()
+	{
+		return m_iCS_CULTURED_POLICY_COST_MODIFIER;
+	}
+	inline int getCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER()
+	{
+		return m_iCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER;
+	}
+	inline int getCS_MILITARISTIC_LAND_XP_PER_TURN()
+	{
+		return m_iCS_MILITARISTIC_LAND_XP_PER_TURN;
+	}
+	inline int getCS_MARITIME_SEA_TRADE_GOLD_PER_ERA()
+	{
+		return m_iCS_MARITIME_SEA_TRADE_GOLD_PER_ERA;
+	}
+	inline int getCS_RELIGIOUS_FAITH_COST_MODIFIER()
+	{
+		return m_iCS_RELIGIOUS_FAITH_COST_MODIFIER;
+	}
+	inline int getCS_RELIGIOUS_PRESSURE_MODIFIER()
+	{
+		return m_iCS_RELIGIOUS_PRESSURE_MODIFIER;
+	}
+	inline int getCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER()
+	{
+		return m_iCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER;
+	}
+	inline int getCS_MERCANTILE_TREASURY_INTEREST_RATE()
+	{
+		return m_iCS_MERCANTILE_TREASURY_INTEREST_RATE;
+	}
+	inline int getCS_TREASURY_INTEREST_CAP_MULTIPLIER()
+	{
+		return m_iCS_TREASURY_INTEREST_CAP_MULTIPLIER;
+	}
+#endif
 
 	inline int getMAX_POPULATION_INCREASE_NOTIOFACATION()
 	{
@@ -5639,6 +5709,24 @@ public:
 	inline int getGOLDEN_AGE_GREAT_PEOPLE_MODIFIER()
 	{
 		return m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER;
+	}
+
+	// SP: extra gold (percent) international trade routes earn between Trade Agreement partners
+	inline int getTRADE_AGREEMENT_ROUTE_GOLD_PERCENT()
+	{
+		return m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT;
+	}
+
+	// SP: turns before the same (target, city-state) pair may be denounced again with aid points
+	inline int getSP_AID_POINT_DENOUNCE_COOLDOWN()
+	{
+		return m_iSP_AID_POINT_DENOUNCE_COOLDOWN;
+	}
+
+	// SP: how many city-states the AI may pay to denounce one target in a turn (0 = no limit)
+	inline int getSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN()
+	{
+		return m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
 	}
 	inline int getMIN_UNIT_GOLDEN_AGE_TURNS()
 	{
@@ -6368,6 +6456,10 @@ public:
 	{
 		return m_iMINOR_POLICY_RESOURCE_HAPPINESS_MULTIPLIER;
 	}
+	inline int getMINOR_GOLD_GIFT_HUGE()
+	{
+		return m_iMINOR_GOLD_GIFT_HUGE;
+	}
 	inline int getMINOR_GOLD_GIFT_LARGE()
 	{
 		return m_iMINOR_GOLD_GIFT_LARGE;
@@ -6403,6 +6495,10 @@ public:
 	inline int getMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED()
 	{
 		return m_iMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED;
+	}
+	inline int getMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID()
+	{
+		return m_iMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID;
 	}
 	inline int getMINOR_FRIENDSHIP_ANCHOR_MOD_WARY_OF()
 	{
@@ -6672,6 +6768,14 @@ public:
 	{
 		return m_iGREAT_GENERALS_THRESHOLD;
 	}
+	inline int getSPY_POINTS_THRESHOLD_BASE()
+	{
+		return m_iSPY_POINTS_THRESHOLD_BASE;
+	}
+	inline int getSPY_POINTS_THRESHOLD_INCREASE()
+	{
+		return m_iSPY_POINTS_THRESHOLD_INCREASE;
+	}
 	inline int getUNIT_DEATH_XP_GREAT_GENERAL_LOSS()
 	{
 		return m_iUNIT_DEATH_XP_GREAT_GENERAL_LOSS;
@@ -6766,7 +6870,7 @@ public:
 	inline int getMAXIMUM_ACQUIRE_PLOT_DISTANCE()
 	{
 #if defined(MOD_GLOBAL_CITY_WORKING)
-		return std::min(m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE, MAX_CITY_RADIUS);
+		return (std::min)(m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE, MAX_CITY_RADIUS);
 #else
 		return m_iMAXIMUM_ACQUIRE_PLOT_DISTANCE;
 #endif
@@ -7421,6 +7525,14 @@ public:
 	{
 		return m_iESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION;
 	}
+	inline int getESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS()
+	{
+		return m_iESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS;
+	}
+	inline int getESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK()
+	{
+		return m_iESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK;
+	}
 	inline int getESPIONAGE_SURVEILLANCE_SIGHT_RANGE()
 	{
 		return m_iESPIONAGE_SURVEILLANCE_SIGHT_RANGE;
@@ -7944,6 +8056,8 @@ protected:
 #endif
 #if defined(MOD_API_UNIFIED_YIELDS)
 	std::vector<CvGreatPersonInfo*> m_paGreatPersonInfo;
+	std::map<SpecialistTypes, GreatPersonTypes> m_specialistToGreatPersonCache;
+	std::map<UnitClassTypes, GreatPersonTypes> m_unitClassToGreatPersonCache;
 #endif
 	std::vector<CvTerrainInfo*> m_paTerrainInfo;
 	std::vector<CvYieldInfo*> m_paYieldInfo;
@@ -8007,6 +8121,11 @@ protected:
 	CvImprovementXMLEntries* m_pImprovements;
 	CvEmphasisXMLEntries* m_pEmphases;
 	CvTraitXMLEntries* m_pTraits;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	CvCityStateUAEffectXMLEntries* m_pCityStateUAEffects;
+	CvCityStateUASpecialCityTypeXMLEntries* m_pCityStateUASpecialCityTypes;
+	CvCityStateUAXMLEntries* m_pCityStateUAs;
+#endif
 	CvReligionXMLEntries* m_pReligions;
 	CvBeliefXMLEntries* m_pBeliefs;
 	CvLeagueSpecialSessionXMLEntries* m_pLeagueSpecialSessions;
@@ -8318,6 +8437,7 @@ protected:
 	int m_iMINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE;
 	int m_iMINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR;
 	int m_iMINOR_FRIENDSHIP_DROP_DISHONOR_PLEDGE_TO_PROTECT;
+	int m_iECONOMIC_AID_ROUND_LENGTH;
 	int m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS;
 	int m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_FAILURE;
 	int m_iMINOR_FRIENDSHIP_DROP_BULLY_WORKER_SUCCESS;
@@ -8342,6 +8462,9 @@ protected:
 	int m_iFRIENDSHIP_THRESHOLD_FRIENDS;
 	int m_iFRIENDSHIP_ALLIES_ON_DEATH;
 	int m_iFRIENDSHIP_THRESHOLD_ALLIES;
+	int m_iDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER;
+	int m_iDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER;
+	int m_iDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER;
 	int m_iFRIENDSHIP_THRESHOLD_MAX;
 	int m_iFRIENDSHIP_THRESHOLD_CAN_BULLY;
 	int m_iFRIENDSHIP_THRESHOLD_CAN_PLEDGE_TO_PROTECT;
@@ -9316,9 +9439,23 @@ protected:
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	int m_iIMMIGRATION_BASE_RATE;
 #endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	int m_iCS_CULTURED_POLICY_COST_MODIFIER;
+	int m_iCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER;
+	int m_iCS_MILITARISTIC_LAND_XP_PER_TURN;
+	int m_iCS_MARITIME_SEA_TRADE_GOLD_PER_ERA;
+	int m_iCS_RELIGIOUS_FAITH_COST_MODIFIER;
+	int m_iCS_RELIGIOUS_PRESSURE_MODIFIER;
+	int m_iCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER;
+	int m_iCS_MERCANTILE_TREASURY_INTEREST_RATE;
+	int m_iCS_TREASURY_INTEREST_CAP_MULTIPLIER;
+#endif
 
 #if defined(MOD_ROG_CORE)
 	int m_iORIGINAL_CAPITAL_MODMAX;
+	int m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT;
+	int m_iSP_AID_POINT_DENOUNCE_COOLDOWN;
+	int m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
 #endif
 	int m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER;
 	int m_iMIN_UNIT_GOLDEN_AGE_TURNS;
@@ -9503,6 +9640,7 @@ protected:
 	int m_iMINOR_CIV_TECH_PERCENT;
 	int m_iMINOR_POLICY_RESOURCE_MULTIPLIER;
 	int m_iMINOR_POLICY_RESOURCE_HAPPINESS_MULTIPLIER;
+	int m_iMINOR_GOLD_GIFT_HUGE;
 	int m_iMINOR_GOLD_GIFT_LARGE;
 	int m_iMINOR_GOLD_GIFT_MEDIUM;
 	int m_iMINOR_GOLD_GIFT_SMALL;
@@ -9513,6 +9651,7 @@ protected:
 	int m_iMINOR_FRIENDSHIP_ANCHOR_DEFAULT;
 	int m_iMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED;
 	int m_iMINOR_FRIENDSHIP_ANCHOR_MOD_WARY_OF;
+	int m_iMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID;
 	int m_iMINOR_UNIT_GIFT_TRAVEL_TURNS;
 	int m_iPLOT_UNIT_LIMIT;
 	int m_iZONE_OF_CONTROL_ENABLED;
@@ -9581,6 +9720,8 @@ protected:
 	int m_iGREAT_GENERALS_THRESHOLD_INCREASE;
 	int m_iGREAT_GENERALS_THRESHOLD_INCREASE_TEAM;
 	int m_iGREAT_GENERALS_THRESHOLD;
+	int m_iSPY_POINTS_THRESHOLD_BASE;
+	int m_iSPY_POINTS_THRESHOLD_INCREASE;
 	int m_iUNIT_DEATH_XP_GREAT_GENERAL_LOSS;
 	int m_iMIN_EXPERIENCE_PER_COMBAT;
 	int m_iMAX_EXPERIENCE_PER_COMBAT;
@@ -9676,6 +9817,8 @@ protected:
 	int m_iESPIONAGE_TURNS_BETWEEN_CITY_STATE_ELECTIONS;
 	int m_iESPIONAGE_INFLUENCE_GAINED_FOR_RIGGED_ELECTION;
 	int m_iESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION;
+	int m_iESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS;
+	int m_iESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK;
 	int m_iESPIONAGE_SURVEILLANCE_SIGHT_RANGE;
 	int m_iESPIONAGE_COUP_OTHER_PLAYERS_INFLUENCE_DROP;
 	int m_iINTERNATIONAL_TRADE_BASE;

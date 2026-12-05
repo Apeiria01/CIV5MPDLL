@@ -98,7 +98,9 @@ void CvPlayerAI::AI_doTurnPre()
 		return;
 	}
 
-	AI_updateFoundValues();
+	// Drop the cache instead of precomputing the whole map: the cost is paid on the first
+	// query of this turn (CvPlayer::updatePlotFoundValues)
+	invalidatePlotFoundValues();
 
 	AI_doResearch();
 	AI_considerAnnex();
@@ -164,6 +166,8 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 	}
 }
 
+// Not called from the per-turn AI flow any more; CvPlayer::updatePlotFoundValues() now owns the
+// per-turn computation. Kept because CvLuaPlayer still exposes it and AI_foundValue shares its rules.
 void CvPlayerAI::AI_updateFoundValues(bool bStartingLoc)
 {
 	int iGoodEnoughToBeWorthOurTime = GC.getAI_STRATEGY_MINIMUM_SETTLE_FERTILITY();
@@ -1461,7 +1465,7 @@ CvPlot* CvPlayerAI::FindBestMerchantTargetPlot(CvUnit* pGreatMerchant, bool bOnl
 		return NULL;
 	}
 
-	int iBestTurnsToReach = MAX_INT;
+	int iBestScore = -1;
 	CvPlot* pBestTargetPlot = NULL;
 	int iPathTurns;
 	UnitHandle pMerchant = UnitHandle(pGreatMerchant);
@@ -1523,10 +1527,18 @@ CvPlot* CvPlayerAI::FindBestMerchantTargetPlot(CvUnit* pGreatMerchant, bool bOnl
 					if(bRightOwner && bIsRevealed)
 					{
 						iPathTurns = TurnsToReachTarget(pMerchant, pAdjacentPlot, true /*bReusePaths*/, !bOnlySafePaths/*bIgnoreUnits*/);
-						if(iPathTurns < iBestTurnsToReach)
+						if(iPathTurns > 0)
 						{
-							iBestTurnsToReach = iPathTurns;
-							pBestTargetPlot = pAdjacentPlot;
+							// Trade mission value: influence x2 weight (influence is the primary value) plus gold,
+							// normalized to per-turn gain so the AI weighs value against travel distance.
+							int iInf = pGreatMerchant->getTradeInfluence(pAdjacentPlot);
+							int iGold = pGreatMerchant->getTradeGold(pAdjacentPlot);
+							int iScore = ((iGold + iInf * 2) * 100) / iPathTurns;
+							if(iScore > iBestScore)
+							{
+								iBestScore = iScore;
+								pBestTargetPlot = pAdjacentPlot;
+							}
 						}
 					}
 				}

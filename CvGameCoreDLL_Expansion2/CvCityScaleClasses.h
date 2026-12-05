@@ -1,6 +1,7 @@
 #pragma once
 #include "CvInfos.h"
 #include "CvEnums.h"
+#include <vector>
 
 #ifdef MOD_GLOBAL_CITY_SCALES
 

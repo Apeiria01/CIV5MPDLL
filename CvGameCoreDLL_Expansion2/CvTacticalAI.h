@@ -977,6 +977,9 @@ private:
 	TacticalList m_AllTargets;
 	TacticalList m_ZoneTargets;
 	TacticalList m_NavalResourceBlockadePoints;
+	// Per-zone cache of m_AllTargets indices, invalidated when the target list is rebuilt
+	std::vector<std::vector<int> > m_ZoneTargetIndexCache;
+	std::vector<char> m_ZoneTargetIndexCacheValid;
 #if defined(MOD_GLOBAL_CITY_WORKING)
 	FStaticVector<CvTacticalTarget, MAX_CITY_PLOTS, true, c_eCiv5GameplayDLL, 0> m_TempTargets;
 #else

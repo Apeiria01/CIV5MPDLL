@@ -56,7 +56,7 @@ bool CvNuclearWinterLevel::CacheResults(Database::Results& kResults, CvDatabaseU
 			m_aiYieldModifierTimes100[YieldID] = Yield;
 		}
 	}
-}
+	return true;}
 
 int CvNuclearWinterLevel::GetTriggerThreshold()
 {

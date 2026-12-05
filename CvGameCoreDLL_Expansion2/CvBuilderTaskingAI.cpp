@@ -55,6 +55,11 @@ void CvBuilderTaskingAI::Init(CvPlayer* pPlayer)
 	m_vKeepAdjacentFeatures.clear();
 	m_vKeepAdjacentFeatures.resize(GC.getNumFeatureInfos(), false);
 
+	// Reverse lookup used by the plot evaluation. The builds are visited in index order and
+	// only the first hit is stored, which is the build the old linear scans used to pick.
+	m_aeBuildForImprovement.clear();
+	m_aeBuildForImprovement.resize(GC.getNumImprovementInfos(), NO_BUILD);
+
 	for(int i = 0; i < GC.getNumBuildInfos(); i++)
 	{
 		BuildTypes eBuild = (BuildTypes)i;
@@ -68,6 +73,11 @@ void CvBuilderTaskingAI::Init(CvPlayer* pPlayer)
 		if(eImprovement == NO_IMPROVEMENT)
 		{
 			continue;
+		}
+
+		if(eImprovement < (int)m_aeBuildForImprovement.size() && m_aeBuildForImprovement[eImprovement] == NO_BUILD)
+		{
+			m_aeBuildForImprovement[eImprovement] = eBuild;
 		}
 
 		CvImprovementEntry* pkImprovementInfo = GC.getImprovementInfo(eImprovement);
@@ -107,6 +117,10 @@ void CvBuilderTaskingAI::Uninit(void)
 	m_iNumCities = -1;
 	m_pTargetPlot = NULL;
 	m_vKeepAdjacentFeatures.clear();
+	m_aePlayerBuilds.clear();
+	m_aeBuildForImprovement.clear();
+	m_mPlotScores.clear();
+	m_uiPlotScoreStamp = 0;
 }
 
 /// Serialization read
@@ -143,6 +157,8 @@ void CvBuilderTaskingAI::Read(FDataStream& kStream)
 	kStream >> m_vKeepAdjacentFeatures;
 	m_iNumCities = -1; //Force everyone to do an CvBuilderTaskingAI::Update() after loading
 	m_pTargetPlot = NULL;		//Force everyone to recalculate current yields after loading.
+	m_mPlotScores.clear();
+	m_uiPlotScoreStamp = 0;
 }
 
 /// Serialization write
@@ -156,7 +172,7 @@ void CvBuilderTaskingAI::Write(FDataStream& kStream)
 	kStream << m_eRepairBuild;
 
 	// non-territory plots
-	kStream << m_aiNonTerritoryPlots.size();
+	kStream << static_cast<unsigned int>(m_aiNonTerritoryPlots.size());
 	for(uint ui = 0; ui < m_aiNonTerritoryPlots.size(); ui++)
 	{
 		kStream << m_aiNonTerritoryPlots[ui];
@@ -173,6 +189,40 @@ void CvBuilderTaskingAI::Update(void)
 {
 	UpdateRoutePlots();
 	m_iNumCities = m_pPlayer->getNumCities();
+
+	// The cached plot scores are only valid within one turn: the city strategies, the
+	// policies, the golden age state and so on also feed them.
+	m_mPlotScores.clear();
+	m_uiPlotScoreStamp = CvPlot::GetYieldStamp();
+
+	// x64: the plot independent pre-filter is written out inline instead of calling
+	// CvPlayer::canBuild(NULL, ...), whose NULL-plot path corrupted memory in the x64 build
+	// (the citizen AI then crashed on a garbage CvBuildingEntry*). Same set of builds:
+	// the tech prerequisite is usable and the obsolete tech is not owned.
+	m_aePlayerBuilds.clear();
+	for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+	{
+		BuildTypes eBuild = (BuildTypes)iBuild;
+		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
+		if(pkBuild == NULL)
+		{
+			continue;
+		}
+
+		const TechTypes ePrereq = (TechTypes)pkBuild->getTechPrereq();
+		if(ePrereq != NO_TECH && !GET_TEAM(m_pPlayer->getTeam()).GetTeamTechs()->HasTech(ePrereq))
+		{
+			continue;
+		}
+
+		const TechTypes eObsolete = (TechTypes)pkBuild->getTechObsolete();
+		if(eObsolete != NO_TECH && GET_TEAM(m_pPlayer->getTeam()).GetTeamTechs()->HasTech(eObsolete))
+		{
+			continue;
+		}
+
+		m_aePlayerBuilds.push_back(eBuild);
+	}
 
 	int iLoop;
 	CvCity* pCity;
@@ -689,6 +739,40 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 		return true;
 	}
 
+	// Collect the plots that already hold a MISSIONAI_BUILD mission once per
+	// evaluation. ShouldBuilderConsiderPlot() used to call AI_plotTargetMissionAIs()
+	// for every plot, which walks all of the player's units. The set has to be
+	// rebuilt on every call because ExecuteWorkerMove() pushes missions between
+	// evaluations.
+	std::tr1::unordered_set<int> missionPlots;
+	int iUnitLoop;
+	for(CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iUnitLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iUnitLoop))
+	{
+		if(pLoopUnit->GetMissionAIType() != MISSIONAI_BUILD)
+		{
+			continue;
+		}
+
+		CvPlot* pMissionPlot = pLoopUnit->GetMissionAIPlot();
+		if(pMissionPlot != NULL)
+		{
+			missionPlots.insert(pMissionPlot->GetPlotIndex());
+		}
+	}
+
+	// Filter the player wide build list down to the builds this unit can do at all.
+	// Every plot below would otherwise walk the whole build table.
+	std::vector<BuildTypes> aUnitBuilds;
+	aUnitBuilds.reserve(m_aePlayerBuilds.size());
+	CvUnitEntry& kUnitInfo = pUnit->getUnitInfo();
+	for(BuildTypes eBuild : m_aePlayerBuilds)
+	{
+		if(kUnitInfo.GetBuilds(eBuild) || pUnit->IsPromotionBuilds(eBuild))
+		{
+			aUnitBuilds.push_back(eBuild);
+		}
+	}
+
 	// go through all the plots the player has under their control
 	for(auto *pPlot : lPlayerPlots)
 	{
@@ -707,7 +791,7 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 			continue;
 		}
 
-		if(!ShouldBuilderConsiderPlot(pUnit, pPlot))
+		if(!ShouldBuilderConsiderPlot(pUnit, pPlot, missionPlots))
 		{
 			continue;
 		}
@@ -716,9 +800,9 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 
 		//AddRepairDirectives(pUnit, pPlot, iMoveTurnsAway);
 		AddRouteDirectives(pUnit, pPlot, iMoveTurnsAway);
-		AddImprovingResourcesDirectives(pUnit, pPlot, iMoveTurnsAway);
-		AddImprovingPlotsDirectives(pUnit, pPlot, iMoveTurnsAway);
-		AddChopDirectives(pUnit, pPlot, iMoveTurnsAway);
+		AddImprovingResourcesDirectives(pUnit, pPlot, iMoveTurnsAway, aUnitBuilds);
+		AddImprovingPlotsDirectives(pUnit, pPlot, iMoveTurnsAway, aUnitBuilds);
+		AddChopDirectives(pUnit, pPlot, iMoveTurnsAway, aUnitBuilds);
 		AddScrubFalloutDirectives(pUnit, pPlot, iMoveTurnsAway);
 		// only AIs have permission to remove roads
 		/*if(!m_pPlayer->isHuman())
@@ -759,7 +843,7 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 			continue;
 		}
 
-		if(!ShouldBuilderConsiderPlot(pUnit, pPlot))
+		if(!ShouldBuilderConsiderPlot(pUnit, pPlot, missionPlots))
 		{
 			continue;
 		}
@@ -850,7 +934,7 @@ bool CvBuilderTaskingAI::EvaluateBuilder(CvUnit* pUnit, BuilderDirective* paDire
 
 
 /// Evaluating a plot to see if we can build resources there
-void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway)
+void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds)
 {
 	ImprovementTypes eExistingPlotImprovement = pPlot->getImprovementType();
 
@@ -874,13 +958,25 @@ void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* 
 		return;
 	}
 
-	// loop through the build types to find one that we can use
-	BuildTypes eBuild;
-	BuildTypes eOriginalBuild;
-	int iBuildIndex;
-	for(iBuildIndex = 0; iBuildIndex < GC.getNumBuildInfos(); iBuildIndex++)
+	// A pillaged resource improvement can be repaired through any build that defines it, even
+	// when this player could not build it from scratch; walk that build too.
+	std::vector<BuildTypes> aPillagedSourceBuilds;
+	const std::vector<BuildTypes>* pBuildsToWalk = &aUnitBuilds;
+	if(pPlot->IsImprovementPillaged() && eExistingPlotImprovement != NO_IMPROVEMENT)
 	{
-		eBuild = (BuildTypes)iBuildIndex;
+		const BuildTypes eSourceBuild = GetBuildTypeFromImprovement(eExistingPlotImprovement);
+		if(eSourceBuild != NO_BUILD && std::find(aUnitBuilds.begin(), aUnitBuilds.end(), eSourceBuild) == aUnitBuilds.end())
+		{
+			aPillagedSourceBuilds = aUnitBuilds;
+			aPillagedSourceBuilds.push_back(eSourceBuild);
+			pBuildsToWalk = &aPillagedSourceBuilds;
+		}
+	}
+
+	// loop through the build types to find one that we can use
+	BuildTypes eOriginalBuild;
+	for(BuildTypes eBuild : *pBuildsToWalk)
+	{
 		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
 		if(pkBuild == NULL)
 			continue;
@@ -936,18 +1032,7 @@ void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* 
 		int iInvestedImprovementTime = 0;
 		if(eExistingPlotImprovement != NO_IMPROVEMENT)
 		{
-			BuildTypes eExistingBuild = NO_BUILD;
-			BuildTypes eBuild2 = NO_BUILD;
-			for(int iBuildIndex2 = 0; iBuildIndex2 < GC.getNumBuildInfos(); iBuildIndex2++)
-			{
-				eBuild2 = (BuildTypes)iBuildIndex2;
-				CvBuildInfo* pkBuild2 = GC.getBuildInfo(eBuild2);
-				if(pkBuild2 && pkBuild2->getImprovement() == eExistingPlotImprovement)
-				{
-					eExistingBuild = eBuild2;
-					break;
-				}
-			}
+			BuildTypes eExistingBuild = GetBuildTypeFromImprovement(eExistingPlotImprovement);
 
 			if(eExistingBuild != NO_BUILD)
 			{
@@ -962,8 +1047,7 @@ void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* 
 		iWeight += GetResourceWeight(eResource, eImprovement, pPlot->getNumResource());
 		iWeight = CorrectWeight(iWeight);
 
-		UpdateProjectedPlotYields(pPlot, eBuild);
-		int iScore = ScorePlot(eImprovement, eExistingPlotImprovement);
+		int iScore = GetCachedPlotScore(pPlot, eBuild, eImprovement, eExistingPlotImprovement);
 		if(iScore > 0)
 		{
 			long long i64Value = (long long)iWeight;
@@ -1014,7 +1098,7 @@ void CvBuilderTaskingAI::AddImprovingResourcesDirectives(CvUnit* pUnit, CvPlot* 
 }
 
 /// Evaluating a plot to determine what improvement could be best there
-void CvBuilderTaskingAI::AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway)
+void CvBuilderTaskingAI::AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds)
 {
 	ImprovementTypes eExistingImprovement = pPlot->getImprovementType();
 
@@ -1059,13 +1143,27 @@ void CvBuilderTaskingAI::AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlo
 		return;
 	}
 
-	// loop through the build types to find one that we can use
-	BuildTypes eBuild;
-	BuildTypes eOriginalBuildType;
-	int iBuildIndex;
-	for (iBuildIndex = 0; iBuildIndex < GC.getNumBuildInfos(); iBuildIndex++)
+	// A pillaged improvement can be repaired through any build that defines it, including
+	// builds this player could not start from scratch (captured or obsolete improvements).
+	// Walk that build too when the plot independent pre-filter dropped it, otherwise the plot
+	// would stay pillaged (special improvements cannot be replaced by another improvement).
+	std::vector<BuildTypes> aPillagedSourceBuilds;
+	const std::vector<BuildTypes>* pBuildsToWalk = &aUnitBuilds;
+	if(pPlot->IsImprovementPillaged() && eExistingImprovement != NO_IMPROVEMENT)
 	{
-		eBuild = (BuildTypes)iBuildIndex;
+		const BuildTypes eSourceBuild = GetBuildTypeFromImprovement(eExistingImprovement);
+		if(eSourceBuild != NO_BUILD && std::find(aUnitBuilds.begin(), aUnitBuilds.end(), eSourceBuild) == aUnitBuilds.end())
+		{
+			aPillagedSourceBuilds = aUnitBuilds;
+			aPillagedSourceBuilds.push_back(eSourceBuild);
+			pBuildsToWalk = &aPillagedSourceBuilds;
+		}
+	}
+
+	// loop through the build types to find one that we can use
+	BuildTypes eOriginalBuildType;
+	for (BuildTypes eBuild : *pBuildsToWalk)
+	{
 		eOriginalBuildType = eBuild;
 		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
 		if (pkBuild == NULL)
@@ -1234,8 +1332,8 @@ void CvBuilderTaskingAI::AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlo
 			}
 		}
 
-		UpdateProjectedPlotYields(pPlot, eBuild);
-		int iScore = ScorePlot(eImprovement, eExistingImprovement);
+		int iBuildCost = 0;
+		int iScore = GetCachedPlotScore(pPlot, eBuild, eImprovement, eExistingImprovement, &iBuildCost);
 		//if this plot already has a improvement, reduce the iScore
 		if (eExistingImprovement != NO_IMPROVEMENT) iScore -= 150;
 		if (pkBuild->isFeatureRemove(FEATURE_ICE)) iScore += 600;
@@ -1261,7 +1359,7 @@ void CvBuilderTaskingAI::AddImprovingPlotsDirectives(CvUnit* pUnit, CvPlot* pPlo
 
 		min(iScore, 0x7FFF);
 
-		iWeight = GetBuildCostWeight(iWeight, pPlot, eBuild);
+		iWeight = GetBuildCostWeight(iWeight, iBuildCost);
 		int iBuildTimeWeight = GetBuildTimeWeight(pUnit, pPlot, eBuild, DoesBuildHelpRush(pUnit, pPlot, eBuild), iMoveTurnsAway);
 		iWeight += iBuildTimeWeight;
 		iWeight *= iScore;
@@ -1395,7 +1493,7 @@ void CvBuilderTaskingAI::AddRouteDirectives(CvUnit* pUnit, CvPlot* pPlot, int iM
 }
 
 /// Determines if the builder should "chop" the feature in the tile
-void CvBuilderTaskingAI::AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway)
+void CvBuilderTaskingAI::AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds)
 {
 	// if it's not within a city radius
 	if(!pPlot->isWithinTeamCityRadius(pUnit->getTeam()))
@@ -1452,9 +1550,8 @@ void CvBuilderTaskingAI::AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMo
 	}
 
 	BuildTypes eChopBuild = NO_BUILD;
-	for(int iBuildIndex = 0; iBuildIndex < GC.getNumBuildInfos(); iBuildIndex++)
+	for(BuildTypes eBuild : aUnitBuilds)
 	{
-		BuildTypes eBuild = (BuildTypes)iBuildIndex;
 		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
 		if(NULL != pkBuild && pkBuild->getImprovement() == NO_IMPROVEMENT && pkBuild->isFeatureRemove(eFeature) && pkBuild->getFeatureProduction(eFeature) > 0 && pUnit->canBuild(pPlot, eBuild))
 		{
@@ -1609,7 +1706,7 @@ void CvBuilderTaskingAI::AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMo
 	}
 }
 
-void CvBuilderTaskingAI::AddRemoveUselessRoadDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway)
+void CvBuilderTaskingAI::AddRemoveUselessRoadDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMoveTurnsAway, const std::vector<BuildTypes>& aUnitBuilds)
 {
 	// if it's not within a city radius
 	if(!pPlot->isWithinTeamCityRadius(pUnit->getTeam()))
@@ -1636,9 +1733,8 @@ void CvBuilderTaskingAI::AddRemoveUselessRoadDirectives(CvUnit* pUnit, CvPlot* p
 	}
 
 	BuildTypes eRemoveRouteBuild = NO_BUILD;
-	for(int iBuildIndex = 0; iBuildIndex < GC.getNumBuildInfos(); iBuildIndex++)
+	for(BuildTypes eBuild : aUnitBuilds)
 	{
-		BuildTypes eBuild = (BuildTypes)iBuildIndex;
 		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
 		if(NULL != pkBuild && pkBuild->IsRemoveRoute() && pUnit->canBuild(pPlot, eBuild))
 		{
@@ -1716,7 +1812,7 @@ void CvBuilderTaskingAI::AddScrubFalloutDirectives(CvUnit* pUnit, CvPlot* pPlot,
 
 
 /// Evaluates all the circumstances to determine if the builder can and should evaluate the given plot
-bool CvBuilderTaskingAI::ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot)
+bool CvBuilderTaskingAI::ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot, const std::tr1::unordered_set<int>& missionPlots)
 {
 	// can't build on plots others own (unless inside a minor)
 	PlayerTypes eOwner = pPlot->getOwner();
@@ -1790,7 +1886,7 @@ bool CvBuilderTaskingAI::ShouldBuilderConsiderPlot(CvUnit* pUnit, CvPlot* pPlot)
 	// check to see if someone already has a mission here
 	if(pUnit->GetMissionAIPlot() != pPlot)
 	{
-		if(m_pPlayer->AI_plotTargetMissionAIs(pPlot, MISSIONAI_BUILD) > 0)
+		if(missionPlots.find(pPlot->GetPlotIndex()) != missionPlots.end())
 		{
 			if(m_bLogging)
 			{
@@ -1878,9 +1974,8 @@ int CvBuilderTaskingAI::FindTurnsAway(CvUnit* pUnit, CvPlot* pPlot, bool bLimit)
 }
 
 /// Get the weight determined by the cost of building the item
-int CvBuilderTaskingAI::GetBuildCostWeight(int iWeight, CvPlot* pPlot, BuildTypes eBuild)
+int CvBuilderTaskingAI::GetBuildCostWeight(int iWeight, int iBuildCost)
 {
-	int iBuildCost = m_pPlayer->getBuildCost(pPlot, eBuild);
 	if(iBuildCost > 0)
 	{
 		iWeight = (iWeight * 100) / iBuildCost;
@@ -1894,6 +1989,12 @@ int CvBuilderTaskingAI::GetBuildCostWeight(int iWeight, CvPlot* pPlot, BuildType
 		iWeight = (iWeight * 100);
 	}
 	return iWeight;
+}
+
+/// Get the weight determined by the cost of building the item
+int CvBuilderTaskingAI::GetBuildCostWeight(int iWeight, CvPlot* pPlot, BuildTypes eBuild)
+{
+	return GetBuildCostWeight(iWeight, m_pPlayer->getBuildCost(pPlot, eBuild));
 }
 
 /// Get the weight determined by the building time of the item
@@ -2181,6 +2282,14 @@ int CvBuilderTaskingAI::ScorePlot(ImprovementTypes eImprovement, ImprovementType
 
 	int iScore = 0;
 	bool bAnyNegativeMultiplier = false;
+
+#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
+	// The bonus from the adjacent improvements only depends on this improvement and the
+	// neighbouring plots, so collect it once for all the yields.
+	int aiAdjacentImprovementYield[NUM_YIELD_TYPES];
+	const bool bAdjacentYieldBoost = (m_pTargetPlot->calcAdjacentImprovementYieldForAllYields(eImprovement, aiAdjacentImprovementYield) != 0);
+#endif
+
 	YieldTypes eFocusYield = pCityStrategy->GetFocusYield();
 	for(uint ui = 0; ui < NUM_YIELD_TYPES; ui++)
 	{
@@ -2215,7 +2324,10 @@ int CvBuilderTaskingAI::ScorePlot(ImprovementTypes eImprovement, ImprovementType
 		}
 
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-		iScore += (100 * m_pTargetPlot->ComputeYieldToOtherAdjacentImprovement(*pImprovement, eYield));
+		if(bAdjacentYieldBoost)
+		{
+			iScore += (100 * aiAdjacentImprovementYield[ui]);
+		}
 #endif
 	}
 
@@ -2249,20 +2361,58 @@ int CvBuilderTaskingAI::ScorePlot(ImprovementTypes eImprovement, ImprovementType
 	return iScore;
 }
 
-BuildTypes CvBuilderTaskingAI::GetBuildTypeFromImprovement(ImprovementTypes eImprovement)
+/// Score the build on the plot, reusing the result of an earlier evaluation as long as
+/// nothing that changes the plot yields has happened since. Only the outcome is cached,
+/// the m_aiCurrentPlotYields/m_aiProjectedPlotYields buffers stay whatever the last
+/// evaluation left in them, exactly like before.
+int CvBuilderTaskingAI::GetCachedPlotScore(CvPlot* pPlot, BuildTypes eBuild, ImprovementTypes eImprovement, ImprovementTypes eExistingImprovement, int* piBuildCost)
 {
-	for(int iBuildIndex = 0; iBuildIndex < GC.getNumBuildInfos(); iBuildIndex++)
+	const unsigned uiStamp = CvPlot::GetYieldStamp();
+	if(uiStamp != m_uiPlotScoreStamp)
 	{
-		BuildTypes eBuild = (BuildTypes)iBuildIndex;
-		CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
-
-		if(NULL != pkBuild && eImprovement == (ImprovementTypes)pkBuild->getImprovement())
-		{
-			return eBuild;
-		}
+		m_mPlotScores.clear();
+		m_uiPlotScoreStamp = uiStamp;
 	}
 
-	return NO_BUILD;
+	// The plot index starts at bit 16; a build index has to fit in the lower 16 bits
+	const unsigned long long ullKey = ((unsigned long long)(unsigned)pPlot->GetPlotIndex() << 16) | (unsigned)eBuild;
+
+	std::tr1::unordered_map<unsigned long long, SCachedPlotScore>::const_iterator it = m_mPlotScores.find(ullKey);
+	if(it != m_mPlotScores.end())
+	{
+		if(piBuildCost != NULL)
+		{
+			*piBuildCost = it->second.iBuildCost;
+		}
+
+		return it->second.iScore;
+	}
+
+	UpdateProjectedPlotYields(pPlot, eBuild);
+	const int iScore = ScorePlot(eImprovement, eExistingImprovement);
+
+	SCachedPlotScore kCached;
+	kCached.iScore = iScore;
+	kCached.iBuildCost = m_pPlayer->getBuildCost(pPlot, eBuild);
+	kCached.uiYieldStamp = uiStamp;
+	m_mPlotScores.insert(std::make_pair(ullKey, kCached));
+
+	if(piBuildCost != NULL)
+	{
+		*piBuildCost = kCached.iBuildCost;
+	}
+
+	return iScore;
+}
+
+BuildTypes CvBuilderTaskingAI::GetBuildTypeFromImprovement(ImprovementTypes eImprovement)
+{
+	if(eImprovement == NO_IMPROVEMENT || (int)eImprovement < 0 || (int)eImprovement >= (int)m_aeBuildForImprovement.size())
+	{
+		return NO_BUILD;
+	}
+
+	return m_aeBuildForImprovement[eImprovement];
 }
 
 BuildTypes CvBuilderTaskingAI::GetRepairBuild(void)
@@ -2558,9 +2708,64 @@ void CvBuilderTaskingAI::UpdateProjectedPlotYields(CvPlot* pPlot, BuildTypes eBu
 		UpdateCurrentPlotYields(pPlot);
 	}
 
+	CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
+	if(pkBuild == NULL)
+	{
+		for(uint ui = 0; ui < NUM_YIELD_TYPES; ui++)
+		{
+			m_aiProjectedPlotYields[ui] = 0;
+		}
+		return;
+	}
+
+	// Resolve what does not depend on the yield once, the per yield calls below then only
+	// recompute the yields themselves.
+	const PlayerTypes ePlayer = m_pPlayer->GetID();
+
+	bool bIgnoreFeature = false;
+	FeatureTypes eFeature = pPlot->getFeatureType();
+	if(eFeature != NO_FEATURE && pkBuild->isFeatureRemove(eFeature))
+	{
+		bIgnoreFeature = true;
+	}
+
+	const ResourceTypes ePlotResource = pPlot->getResourceType();
+	const bool bIgnoreResource = (ePlotResource != NO_RESOURCE && pkBuild->isResourceRemove(ePlotResource));
+
+	ImprovementTypes eImprovement = (ImprovementTypes)pkBuild->getImprovement();
+	if(eImprovement == NO_IMPROVEMENT)
+	{
+		if(!pPlot->IsImprovementPillaged() || pkBuild->isRepair())
+		{
+			eImprovement = pPlot->getImprovementType();
+		}
+	}
+
+	if(eImprovement != NO_IMPROVEMENT)
+	{
+#if defined(MOD_IMPROVEMENTS_CREATE_ITEMS)
+		ImprovementTypes eNewImprovement = (ImprovementTypes)GC.getImprovementInfo(eImprovement)->GetNewImprovement();
+		if(GC.getImprovementInfo(eImprovement)->GetCreateItemMod() <= 2 && eNewImprovement != NO_IMPROVEMENT)
+		{
+			eImprovement = eNewImprovement;
+		}
+#endif
+	}
+
+	RouteTypes eRoute = (RouteTypes)pkBuild->getRoute();
+	if(eRoute == NO_ROUTE)
+	{
+		if(!pPlot->IsRoutePillaged() || pkBuild->isRepair())
+		{
+			eRoute = pPlot->getRouteType();
+		}
+	}
+
+	CvCity* pOwningCity = pPlot->getWorkingCity();
+
 	for(uint ui = 0; ui < NUM_YIELD_TYPES; ui++)
 	{
-		m_aiProjectedPlotYields[ui] = pPlot->getYieldWithBuild(eBuild, (YieldTypes)ui, false, m_pPlayer->GetID());
+		m_aiProjectedPlotYields[ui] = pPlot->getYieldWithBuild(eBuild, (YieldTypes)ui, false, ePlayer, pOwningCity, bIgnoreFeature, bIgnoreResource, eImprovement, eRoute);
 		m_aiProjectedPlotYields[ui] = max(m_aiProjectedPlotYields[ui], 0);
 
 		if(m_bLogging){

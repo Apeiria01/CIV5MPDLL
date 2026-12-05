@@ -1246,7 +1246,7 @@ void CvMilitaryAI::ShouldAttackBySea(PlayerTypes eEnemy, CvMilitaryTarget& targe
 /// Come up with a target priority looking at distance, strength, approaches (high score = more desirable target)
 int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOperationType)
 {
-	unsigned long int uliRtnValue = 1;  // Start with a high base number since divide into it later
+	unsigned long long uliRtnValue = 1;  // Start with a high base number since divide into it later
 
 	// Take into account distance to target (and use higher multipliers for land paths)
 	if(!target.m_bAttackBySea)
@@ -1358,13 +1358,15 @@ int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOper
 
 	if (target.m_pTargetCity->IsOriginalCapital())
 	{
-		uliRtnValue *= GC.getAI_MILITARY_CAPTURING_ORIGINAL_CAPITAL();
+		// Clamped: these are signed defines multiplied into an unsigned value, so a negative
+		// setting would otherwise wrap into a near-maximum score for every original capital
+		uliRtnValue *= (unsigned long long)max(0, GC.getAI_MILITARY_CAPTURING_ORIGINAL_CAPITAL());
 		uliRtnValue /= 100;
 	}
 
 	if (target.m_pTargetCity->getOriginalOwner() == m_pPlayer->GetID())
 	{
-		uliRtnValue *= GC.getAI_MILITARY_RECAPTURING_OWN_CITY();
+		uliRtnValue *= (unsigned long long)max(0, GC.getAI_MILITARY_RECAPTURING_OWN_CITY());
 		uliRtnValue /= 100;
 	}
 	
@@ -1377,7 +1379,8 @@ int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOper
 	uliRtnValue /= 1000;
 
 	// Economic value of target
-	unsigned long int iEconomicValue = 1 + (target.m_pTargetCity->getPopulation() / 3);
+	// Signed: a negative yield term must not wrap into a huge unsigned value below
+	int iEconomicValue = 1 + (target.m_pTargetCity->getPopulation() / 3);
 	// TODO: unhardcode this
 	// filter out all but the most productive
 	iEconomicValue += target.m_pTargetCity->getYieldRateTimes100(YIELD_FOOD, false) / 10;
@@ -1388,11 +1391,14 @@ int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOper
 	iEconomicValue += target.m_pTargetCity->getYieldRateTimes100(YIELD_FAITH, false) / 10;
 	iEconomicValue += target.m_pTargetCity->getYieldRateTimes100(YIELD_TOURISM, false) / 10;
 	iEconomicValue += target.m_pTargetCity->getYieldRateTimes100(YIELD_GOLDEN_AGE_POINTS, false) / 10;
-	uliRtnValue *= iEconomicValue;
+	iEconomicValue = max(1, iEconomicValue);
+	uliRtnValue *= (unsigned long long)iEconomicValue;
 
 	uliRtnValue /= 10;
 
-	return min(10000000, (int)uliRtnValue & 0x7fffffff);
+	// 64 bits up to here: the product passed 32 bits for large late-game cities, and masking the
+	// wrapped value produced an arbitrary (sometimes very small) score for the fattest target.
+	return (int)min((unsigned long long)10000000, uliRtnValue);
 }
 
 /// How open an approach do we have to this city if we want to attack it?
@@ -4153,7 +4159,7 @@ void CvMilitaryAI::LogStrategy(MilitaryAIStrategyTypes eStrategy, bool bValue)
 
 		// Strategy Info
 		CvMilitaryAIStrategyXMLEntry* pEntry = GC.getMilitaryAIStrategyInfo(eStrategy);
-		const char* szType = (pEntry != NULL)? pEntry->GetType() : NULL;
+		const char* szType = (pEntry != NULL)? pEntry->GetType() : "INVALID_STRATEGY";
 
 		strTemp.Format("%s, %d", szType, bValue);
 		strOutBuf = strBaseString + strTemp;

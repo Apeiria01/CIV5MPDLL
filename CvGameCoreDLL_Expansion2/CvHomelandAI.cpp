@@ -148,10 +148,6 @@ void CvHomelandAI::Update()
 	// Make sure we have a unit to handle
 	if(!m_CurrentTurnUnits.empty())
 	{
-		// Make sure the economic plots are up-to-date, it has a caching system in it.
-		CvEconomicAI* pEconomicAI = m_pPlayer->GetEconomicAI();
-		pEconomicAI->UpdatePlots();
-
 		// Start by establishing the priority order for moves this turn
 		EstablishHomelandPriorities();
 
@@ -2396,7 +2392,9 @@ void CvHomelandAI::ExecuteExplorerMoves()
 			}
 		}
 
-		if(pGoodyPlot && (pGoodyPlot->isGoody(m_pPlayer->getTeam()) || (pGoodyPlot->HasBarbarianCamp()) && !pGoodyPlot->isVisibleEnemyDefender(pUnit.pointer())))
+		// The cached plot list can be stale while a visible defender sits on the goody/camp,
+		// so re-check the defender here (the list builder filters those plots out).
+		if(pGoodyPlot && (pGoodyPlot->isGoody(m_pPlayer->getTeam()) || pGoodyPlot->HasBarbarianCamp()) && !pGoodyPlot->isVisibleEnemyDefender(pUnit.pointer()))
 		{
 			bool bCanFindPath = false;
 			if (pkStepPlot)	// Do we already have our first step point?

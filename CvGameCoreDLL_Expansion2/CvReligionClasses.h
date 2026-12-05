@@ -96,8 +96,12 @@ public:
 	int m_iTurnFounded;
 	bool m_bPantheon;
 	bool m_bEnhanced;
+	int m_iNumFirstConversions;
 	char m_szCustomName[128];
 	CvReligionBeliefs m_Beliefs;
+	// CSUA-purchased beliefs (e.g. Wittenberg). Kept separate so the normal enhance/reformation
+	// paths stay available; the religion engine treats these as extra beliefs.
+	std::vector<BeliefTypes> m_vExtraBeliefs;
 };
 
 FDataStream& operator>>(FDataStream&, CvReligion&);
@@ -183,6 +187,15 @@ public:
 	void EnhanceReligion(PlayerTypes ePlayer, ReligionTypes eReligion, BeliefTypes eBelief1, BeliefTypes eBelief2);
 #endif
 	void AddReformationBelief(PlayerTypes ePlayer, ReligionTypes eReligion, BeliefTypes eBelief1);
+	// CSUA: add a faith-purchased belief (e.g. Wittenberg) to a religion. Unlike the normal founding,
+	// enhancing and reforming paths, this may add an extra enhancer/reformation belief without
+	// consuming the religion's normal enhance/reform slot.
+	bool AddBeliefToReligion(PlayerTypes ePlayer, ReligionTypes eReligion, BeliefTypes eBelief);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// One-time diplomatic prestige for the player who picks a belief carrying a DiplomaticPrestige value.
+	// Called from every belief-picking path; NO_PLAYER means a silent copy (pantheon -> religion) and is ignored.
+	void ApplyBeliefDiplomaticPrestige(PlayerTypes ePlayer, BeliefTypes eBelief);
+#endif
 	void SetHolyCity(ReligionTypes eReligion, CvCity* pkHolyCity);
 	void SetFounder(ReligionTypes eReligion, PlayerTypes eFounder);
 	void UpdateAllCitiesThisReligion(ReligionTypes eReligion);
@@ -368,6 +381,9 @@ public:
 	ReligionTypes GetReligionInMostCities() const;
 	int GetCityStateMinimumInfluence(ReligionTypes eReligion) const;
 	int GetCityStateInfluenceModifier() const;
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	int GetCityStateFriendshipModifier() const;
+#endif
 	int GetSpyPressure() const;
 	int GetNumForeignCitiesFollowing() const;
 	int GetNumForeignFollowers(bool bAtPeace) const;
@@ -436,6 +452,14 @@ public:
 	{
 		SetReligiousPressureModifier(m_iReligiousPressureModifier + iNewValue);
 	}
+	ReligionTypes GetLastReligiousMajority() const
+	{
+		return m_eLastReligiousMajority;
+	};
+	void SetLastReligiousMajority(ReligionTypes eReligion)
+	{
+		m_eLastReligiousMajority = eReligion;
+	};
 	int GetTotalPressure();
 	int GetPressure(ReligionTypes eReligion);
 	int GetPressurePerTurn(ReligionTypes eReligion, int& iNumTradeRoutesInvolved);
@@ -489,6 +513,7 @@ private:
 	CvCity* m_pCity;
 	bool m_bHasPaidAdoptionBonus;
 	int m_iReligiousPressureModifier;
+	ReligionTypes m_eLastReligiousMajority;
 };
 
 FDataStream& operator>>(FDataStream&, CvCityReligions&);
@@ -591,6 +616,13 @@ public:
 
 private:
 	void DoFaithPurchases();
+	bool DoCityStateFaithBeliefPurchase();
+	// La Venta CS UA: buy an idle pantheon belief; bHighPriority only buys the first 3 purchases,
+	// otherwise only purchases beyond 3 (kept as the lowest-priority faith spend).
+	bool DoCityStateFaithPantheonPurchase(bool bHighPriority);
+	BeliefTypes ChooseCSUABelief(PlayerTypes ePlayer, ReligionTypes eReligion);
+	BeliefTypes ChooseCSUAPantheonBelief(ReligionTypes eReligion);
+	bool HasReclaimableHereticCities(ReligionTypes eReligion) const;
 	void BuyMissionary(ReligionTypes eReligion);
 	void BuyInquisitor(ReligionTypes eReligion);
 	void BuyGreatPerson(UnitTypes eUnit);

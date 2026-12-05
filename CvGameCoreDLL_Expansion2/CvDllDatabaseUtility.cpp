@@ -23,6 +23,7 @@
 #include "CvMilitaryAI.h"
 #include "CvCitySpecializationAI.h"
 #include "CvMinorCivAI.h"
+#include "CvCityStateUAClasses.h"
 #include "CvImprovementClasses.h"
 #include "CvDatabaseUtility.h"
 #include "CvGameTextMgr.h"
@@ -325,6 +326,9 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 	PrefetchCollection(GC.getHurryInfo(), "HurryInfos");
 	PrefetchCollection(GC.getMPOptionInfo(), "MultiplayerOptions");
 	PrefetchCollection(GC.getPlayerOptionInfo(), "PlayerOptions");
+	if (GC.GetGamePolicies() != NULL)
+		GC.GetGamePolicies()->ResetFreeBuildingClassCache();
+
 	PrefetchCollection(GC.getPolicyInfo(), "Policies");
 	PrefetchCollection(GC.getPolicyBranchInfo(), "PolicyBranchTypes");
 	PrefetchCollection(GC.getProcessInfo(), "Processes");
@@ -464,6 +468,18 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 			CvAssertMsg(false, DB.ErrorMessage());
 		}
 	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Must precede CityStateUAEffects: its CacheResults resolves SpecialCityType names to IDs via SQL join.
+	PrefetchCollection(GC.GetGameCityStateUASpecialCityTypes()->GetEntries(), "CityStateUAEffect_SpecialCityTypes");
+	PrefetchCollection(GC.GetGameCityStateUAEffects()->GetEffectEntries(), "CityStateUAEffects");
+	PrefetchCollection(GC.GetGameCityStateUAs()->GetUAEntries(), "CityStateUAs");
+
+	// Resolve each city-state's UAType to its CityStateUAs row index once, now that both the
+	// MinorCivilizations and CityStateUAs tables are loaded. Every CSUA query site then reads the
+	// CvMinorCivInfo cache instead of re-running a linear strcmp lookup.
+	GC.GetGameCityStateUAs()->ResolveMinorCivUAIndexes();
+#endif
 
 	ValidatePrefetchProcess();
 
@@ -645,7 +661,7 @@ bool CvDllDatabaseUtility::ValidateGameDatabase()
 
 
 #define ValidateCount(func) if(func() <= 0){bError = true, LogMsg("ERROR: %s <= 0", #func);}
-#define ValidateVectorSize(vec) ValidateCount(gc.##vec);
+#define ValidateVectorSize(vec) ValidateCount(gc.vec);
 bool CvDllDatabaseUtility::ValidatePrefetchProcess()
 {
 	bool bError = false;

@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
 #include "CvGameCoreDLLUtil.h"
+#include "CvAidPointActions.h"
 #include "CvPolicyAI.h"
 #include "CvFlavorManager.h"
 #include "CvPolicyClasses.h"
@@ -25,6 +26,10 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_iGridX(0),
 	m_iGridY(0),
 	m_iLevel(0),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige(0),
+	m_iMinorCivAlliesThresholdModifier(0),
+#endif
 	m_iPolicyCostModifier(0),
 	m_iCulturePerCity(0),
 	m_iCulturePerWonder(0),
@@ -60,6 +65,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_iExtraHappinessPerCity(0),
 	m_iUnhappinessMod(0),
 	m_iCityCountUnhappinessMod(0),
+	m_iCorruptionUnhappinessModifier(0),
 	m_iOccupiedPopulationUnhappinessMod(0),
 	m_iCapitalUnhappinessMod(0),
 	m_iFreeExperience(0),
@@ -166,11 +172,17 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_bNoOccupiedUnhappinessGarrisonedCity(false),
 	m_iMilitaryUnitGiftExtraInfluence(0),
 	m_iProtectedMinorPerTurnInfluence(0),
+	m_piAidPointCostModifiers(NULL),
+	m_iAidPointQuestReward(0),
+	m_iAidPointContestReward(0),
 	m_iAfraidMinorPerTurnInfluence(0),
 	m_iMinorBullyScoreModifier(0),
 	m_iMinorLocalBullyScoreModifier(0),
 	m_iMinorAllyBullyScoreModifier(0),
 	m_iMinorBullyInfluenceLossModifier(0),
+	m_iSameReligionMinorFriendshipMinimum(0),
+	m_iFoundedReligionMinorPerTurnInfluence(0),
+	m_iCityStateGiftUnitExperience(0),
 	m_iThemingBonusMultiplier(0),
 	m_iInternalTradeRouteYieldModifier(0),
 	m_iSharedReligionTourismModifier(0),
@@ -208,6 +220,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 #endif
 	m_bAlwaysWeLoveKindDayInGoldenAge(false),
 	m_bNoResistance(false),
+	m_bTechBoostFromCityWonderBuildings(false),
 	m_bUpgradeAllTerritory(false),
 	m_bNoTechForWonder(false),
 	m_bNoTechForProject(false),
@@ -217,9 +230,16 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_iOriginalCapitalCapturePolicy(0),
 	m_iOriginalCapitalCaptureGreatPerson(0),
 	m_iFreePopulation(0),
+	m_piGreatPersonPoints(nullptr),
 	m_iFreePopulationCapital(0),
 	m_iExtraSpies(0),
+	m_iSpyPoints(0),
 	m_iGreatScientistBeakerPolicyModifier(0),
+	m_iInstantTourismBombWhenFirstConquerMajorCapital(0),
+	m_iNaturalWonderFirstFinderPolicies(0),
+	m_iNaturalWonderFirstFinderTech(0),
+	m_iNaturalWonderSubsequentFinderPolicies(0),
+	m_iNaturalWonderSubsequentFinderTech(0),
 	m_iProductionBeakerMod(0),
 	m_bOneShot(false),
 	m_bIncludesOneShotFreeUnits(false),
@@ -232,6 +252,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_piCapitalYieldChange(NULL),
 	m_piCapitalYieldPerPopChange(NULL),
 	m_piYieldPerPopChange(NULL),
+	m_piYieldPerGlobalPop(NULL),
 	m_piCapitalYieldModifier(NULL),
 	m_piGreatWorkYieldChange(NULL),
 	m_piSpecialistExtraYield(NULL),
@@ -271,6 +292,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_piYieldModifierFromActiveSpies(NULL),
 	m_piYieldModifierPerArtifacts(NULL),
 	m_piGreatPersonOutputModifierPerGWs(NULL),
+	m_piImprovementHappinessWhenWorked(nullptr),
 	m_ppiBuildingClassYieldModifiers(NULL),
 	m_ppiBuildingClassYieldChanges(NULL),
 	m_piCityLoveKingDayYieldMod(NULL),
@@ -284,6 +306,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 /// Destructor
 CvPolicyEntry::~CvPolicyEntry(void)
 {
+	SAFE_DELETE_ARRAY(m_piAidPointCostModifiers);
 	SAFE_DELETE_ARRAY(m_piPrereqOrPolicies);
 	SAFE_DELETE_ARRAY(m_piPrereqAndPolicies);
 	SAFE_DELETE_ARRAY(m_piPolicyDisables);
@@ -293,10 +316,13 @@ CvPolicyEntry::~CvPolicyEntry(void)
 	SAFE_DELETE_ARRAY(m_piCapitalYieldChange);
 	SAFE_DELETE_ARRAY(m_piCapitalYieldPerPopChange);
 	SAFE_DELETE_ARRAY(m_piYieldPerPopChange);
+	SAFE_DELETE_ARRAY(m_piYieldPerGlobalPop);
 	SAFE_DELETE_ARRAY(m_piCapitalYieldModifier);
 	SAFE_DELETE_ARRAY(m_piGreatWorkYieldChange);
 	SAFE_DELETE_ARRAY(m_piSpecialistExtraYield);
 	SAFE_DELETE_ARRAY(m_piImprovementCultureChange);
+	SAFE_DELETE_ARRAY(m_piImprovementHappinessWhenWorked);
+	SAFE_DELETE_ARRAY(m_piGreatPersonPoints);
 	SAFE_DELETE_ARRAY(m_pabFreePromotion);
 	SAFE_DELETE_ARRAY(m_paiUnitCombatProductionModifiers);
 	SAFE_DELETE_ARRAY(m_paiUnitCombatFreeExperiences);
@@ -355,6 +381,10 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_iCultureCost = kResults.GetInt("CultureCost");
 	m_iGridX = kResults.GetInt("GridX");
 	m_iGridY = kResults.GetInt("GridY");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige = kResults.GetInt("DiplomaticPrestige");
+	m_iMinorCivAlliesThresholdModifier = kResults.GetInt("MinorCivAlliesThresholdModifier");
+#endif
 	m_iLevel = kResults.GetInt("Level");
 	m_iPolicyCostModifier = kResults.GetInt("PolicyCostModifier");
 	m_iCulturePerCity = kResults.GetInt("CulturePerCity");
@@ -391,6 +421,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_iExtraHappinessPerCity = kResults.GetInt("ExtraHappinessPerCity");
 	m_iUnhappinessMod = kResults.GetInt("UnhappinessMod");
 	m_iCityCountUnhappinessMod = kResults.GetInt("CityCountUnhappinessMod");
+	m_iCorruptionUnhappinessModifier = kResults.GetInt("CorruptionUnhappinessModifier");
 	m_iOccupiedPopulationUnhappinessMod = kResults.GetInt("OccupiedPopulationUnhappinessMod");
 	m_iCapitalUnhappinessMod = kResults.GetInt("CapitalUnhappinessMod");
 	m_iFreeExperience = kResults.GetInt("FreeExperience");
@@ -512,11 +543,16 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_bNoOccupiedUnhappinessGarrisonedCity = kResults.GetBool("NoOccupiedUnhappinessGarrisonedCity");
 	m_iMilitaryUnitGiftExtraInfluence = kResults.GetInt("MilitaryUnitGiftExtraInfluence");
 	m_iProtectedMinorPerTurnInfluence = kResults.GetInt("ProtectedMinorPerTurnInfluence");
+	m_iAidPointQuestReward = kResults.GetInt("AidPointQuestReward");
+	m_iAidPointContestReward = kResults.GetInt("AidPointContestReward");
 	m_iAfraidMinorPerTurnInfluence = kResults.GetInt("AfraidMinorPerTurnInfluence");
 	m_iMinorBullyScoreModifier = kResults.GetInt("MinorBullyScoreModifier");
 	m_iMinorLocalBullyScoreModifier = kResults.GetInt("MinorLocalBullyScoreModifier");
 	m_iMinorAllyBullyScoreModifier = kResults.GetInt("MinorAllyBullyScoreModifier");
 	m_iMinorBullyInfluenceLossModifier = kResults.GetInt("MinorBullyInfluenceLossModifier");
+	m_iSameReligionMinorFriendshipMinimum = kResults.GetInt("SameReligionMinorFriendshipMinimum");
+	m_iFoundedReligionMinorPerTurnInfluence = kResults.GetInt("FoundedReligionMinorPerTurnInfluence");
+	m_iCityStateGiftUnitExperience = kResults.GetInt("CityStateGiftUnitExperience");
 	m_iThemingBonusMultiplier = kResults.GetInt("ThemingBonusMultiplier");
 	m_iInternalTradeRouteYieldModifier = kResults.GetInt("InternalTradeRouteYieldModifier");
 	m_iSharedReligionTourismModifier = kResults.GetInt("SharedReligionTourismModifier");
@@ -541,6 +577,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 #endif
 	m_bAlwaysWeLoveKindDayInGoldenAge = kResults.GetInt("AlwaysWeLoveKindDayInGoldenAge");
 	m_bNoResistance = kResults.GetInt("NoResistance");
+	m_bTechBoostFromCityWonderBuildings = kResults.GetInt("TechBoostFromCityWonderBuildings");
 	m_bUpgradeAllTerritory = kResults.GetInt("UpgradeAllTerritory");
 	m_bNoTechForWonder = kResults.GetBool("NoTechForWonder");
 	m_bNoTechForProject = kResults.GetBool("NoTechForProject");
@@ -552,7 +589,13 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_iFreePopulation = kResults.GetInt("FreePopulation");
 	m_iFreePopulationCapital = kResults.GetInt("FreePopulationCapital");
 	m_iExtraSpies = kResults.GetInt("ExtraSpies");
+	m_iSpyPoints = kResults.GetInt("SpyPoints");
 	m_iGreatScientistBeakerPolicyModifier = kResults.GetInt("GreatScientistBeakerPolicyModifier");
+	m_iInstantTourismBombWhenFirstConquerMajorCapital = kResults.GetInt("InstantTourismBombWhenFirstConquerMajorCapital");
+	m_iNaturalWonderFirstFinderPolicies = kResults.GetInt("NaturalWonderFirstFinderPolicies");
+	m_iNaturalWonderFirstFinderTech = kResults.GetInt("NaturalWonderFirstFinderTech");
+	m_iNaturalWonderSubsequentFinderPolicies = kResults.GetInt("NaturalWonderSubsequentFinderPolicies");
+	m_iNaturalWonderSubsequentFinderTech = kResults.GetInt("NaturalWonderSubsequentFinderTech");
 	m_iProductionBeakerMod = kResults.GetInt("ProductionBeakerMod");
 	m_bOneShot = kResults.GetBool("OneShot");
 	m_bIncludesOneShotFreeUnits = kResults.GetBool("IncludesOneShotFreeUnits");
@@ -591,12 +634,15 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 	//Arrays
 	const char* szPolicyType = GetType();
+	//Policy_GreatPersonPoints
+	kUtility.PopulateArrayByValue(m_piGreatPersonPoints, "Specialists", "Policy_GreatPersonPoints", "SpecialistType", "PolicyType", szPolicyType, "Points");
 	kUtility.SetYields(m_piYieldModifier, "Policy_YieldModifiers", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piCityYieldChange, "Policy_CityYieldChanges", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piCoastalCityYieldChange, "Policy_CoastalCityYieldChanges", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piCapitalYieldChange, "Policy_CapitalYieldChanges", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piCapitalYieldPerPopChange, "Policy_CapitalYieldPerPopChanges", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piYieldPerPopChange, "Policy_YieldPerPopChanges", "PolicyType", szPolicyType);
+	kUtility.PopulateArrayByValue(m_piYieldPerGlobalPop, "Yields", "Policy_YieldPerGlobalPop", "YieldType", "PolicyType", szPolicyType, "YieldModifier");
 	kUtility.SetYields(m_piCapitalYieldModifier, "Policy_CapitalYieldModifiers", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piGreatWorkYieldChange, "Policy_GreatWorkYieldChanges", "PolicyType", szPolicyType);
 	kUtility.SetYields(m_piSpecialistExtraYield, "Policy_SpecialistExtraYields", "PolicyType", szPolicyType);
@@ -619,6 +665,29 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 	kUtility.PopulateArrayByValue(m_paiTourismOnUnitCreation, "UnitClasses", "Policy_TourismOnUnitCreation", "UnitClassType", "PolicyType", szPolicyType, "Tourism");
 
+	//Policy_AidPointCostModifiers
+	{
+		kUtility.InitializeArray(m_piAidPointCostModifiers, NUM_AID_POINT_ACTION_TYPES);
+		std::string strKey("Policy_AidPointCostModifiers");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select ActionType, Modifier from Policy_AidPointCostModifiers where PolicyType = ?");
+		}
+		if(pResults != NULL)
+		{
+			pResults->Bind(1, szPolicyType);
+			while(pResults->Step())
+			{
+				const char* szActionType = pResults->GetText(0);
+				const int iModifier = pResults->GetInt(1);
+				const AidPointActionTypes eAction = GetAidPointActionTypeFromString(szActionType);
+				if(eAction != NO_AID_POINT_ACTION)
+					m_piAidPointCostModifiers[eAction] = iModifier;
+			}
+			pResults->Reset();
+		}
+	}
 	//Policy Free Units
 	{
 		std::string strKey("Policy_FreeUnitClasses_MaxRow");
@@ -653,6 +722,83 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 		}
 
 		pResults->Reset();
+	}
+
+	//Policy Free BuildingClass (all cities)
+	{
+		m_vFreeBuildingClass.clear();
+		const char* szKey = "Policy_FreeBuildingClass";
+		Database::Results* pResults = kUtility.GetResults(szKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(szKey, "select BuildingClasses.ID as BuildingClassID, Count, IsRemovedWhenPolicyBlocked from Policy_FreeBuildingClass inner join BuildingClasses on BuildingClasses.Type = BuildingClassType where PolicyType = ?");
+		}
+
+		if (pResults != NULL)
+		{
+			pResults->Bind(1, szPolicyType);
+			while (pResults->Step())
+			{
+				PolicyFreeBuildingClassInfo info;
+				info.eBuildingClass = (BuildingClassTypes)pResults->GetInt(0);
+				info.iCount = pResults->GetInt(1);
+				info.bRemovedWhenBlocked = pResults->GetBool(2);
+				m_vFreeBuildingClass.push_back(info);
+			}
+			pResults->Reset();
+		}
+	}
+
+	//Policy Free BuildingClass (capital only)
+	{
+		m_vFreeBuildingClassCapital.clear();
+		const char* szKey = "Policy_FreeBuildingClassCapital";
+		Database::Results* pResults = kUtility.GetResults(szKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(szKey, "select BuildingClasses.ID as BuildingClassID, Count from Policy_FreeBuildingClassCapital inner join BuildingClasses on BuildingClasses.Type = BuildingClassType where PolicyType = ?");
+		}
+
+		if (pResults != NULL)
+		{
+			pResults->Bind(1, szPolicyType);
+			while (pResults->Step())
+			{
+				PolicyFreeBuildingClassInfo info;
+				info.eBuildingClass = (BuildingClassTypes)pResults->GetInt(0);
+				info.iCount = pResults->GetInt(1);
+				// The table has no IsRemovedWhenPolicyBlocked column; blocked branches remove it.
+				info.bRemovedWhenBlocked = true;
+				m_vFreeBuildingClassCapital.push_back(info);
+			}
+			pResults->Reset();
+		}
+	}
+
+	//Policy Free BuildingClass (cities originally owned by a city-state)
+	{
+		m_vFreeBuildingClassCityStates.clear();
+		const char* szKey = "Policy_FreeBuildingClassCityStates";
+		Database::Results* pResults = kUtility.GetResults(szKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(szKey, "select BuildingClasses.ID as BuildingClassID, Count from Policy_FreeBuildingClassCityStates inner join BuildingClasses on BuildingClasses.Type = BuildingClassType where PolicyType = ?");
+		}
+
+		if (pResults != NULL)
+		{
+			pResults->Bind(1, szPolicyType);
+			while (pResults->Step())
+			{
+				PolicyFreeBuildingClassInfo info;
+				info.eBuildingClass = (BuildingClassTypes)pResults->GetInt(0);
+				info.iCount = pResults->GetInt(1);
+				// Same as the capital table: no column, blocked branches remove it.
+				info.bRemovedWhenBlocked = true;
+				m_vFreeBuildingClassCityStates.push_back(info);
+			}
+			pResults->Reset();
+		}
 	}
 
 	//BuildingYieldModifiers
@@ -740,6 +886,34 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
 		}
+	}
+
+	//AdjacentImprovementYieldChanges
+	{
+		std::string strKey("Policy_AdjacentImprovementYieldChanges");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT Imp1.ID as ImprovementID, Imp2.ID as OtherImprovementID, "
+				"Yields.ID as YieldID, Yield "
+				"FROM Policy_AdjacentImprovementYieldChanges "
+				"INNER JOIN Improvements AS Imp1 ON ImprovementType = Imp1.Type "
+				"INNER JOIN Improvements AS Imp2 ON OtherImprovementType = Imp2.Type "
+				"INNER JOIN Yields ON YieldType = Yields.Type "
+				"WHERE PolicyType = ?");
+		}
+		pResults->Bind(1, szPolicyType);
+		while (pResults->Step())
+		{
+			AdjacentImprovementYieldChange change;
+			change.m_iImprovementType = pResults->GetInt(0);
+			change.m_iOtherImprovementType = pResults->GetInt(1);
+			change.m_iYieldType = pResults->GetInt(2);
+			change.m_iYield = pResults->GetInt(3);
+			m_vAdjacentImprovementYieldChanges.push_back(change);
+		}
+		pResults->Reset();
 	}
 
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
@@ -978,6 +1152,8 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	kUtility.PopulateArrayByValue(m_piGreatPersonOutputModifierPerGWs, "GreatPersons", "Policy_GreatPersonOutputModifierPerGWs", "GreatPersonType", "PolicyType", szPolicyType, "Modifier");
 	//ImprovementCultureChanges
 	kUtility.PopulateArrayByValue(m_piImprovementCultureChange, "Improvements", "Policy_ImprovementCultureChanges", "ImprovementType", "PolicyType", szPolicyType, "CultureChange");
+	//ImprovementHappinessWhenWorked
+	kUtility.PopulateArrayByValue(m_piImprovementHappinessWhenWorked, "Improvements", "Policy_ImprovementHappinessWhenWorked", "ImprovementType", "PolicyType", szPolicyType, "Happiness");
 
 	//OrPreReqs
 	{
@@ -1102,6 +1278,61 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 		pResults->Reset();
 	}
 
+	//MinorCivTraitFriendshipMinimum
+	{
+		m_viMinorCivTraitFriendshipMinimum.clear();
+		m_viMinorCivTraitFriendshipMinimum.resize(NUM_MINOR_CIV_TRAIT_TYPES, 0);
+
+		std::string sqlKey = "m_viMinorCivTraitFriendshipMinimum";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select MinorCivTraitType, Minimum from Policy_MinorCivTraitFriendshipMinimum where PolicyType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		pResults->Bind(1, szPolicyType, false);
+
+		while(pResults->Step())
+		{
+			const int iTrait = GC.getInfoTypeForString(pResults->GetText("MinorCivTraitType"));
+			const int iValue = pResults->GetInt("Minimum");
+
+			if (iTrait >= 0 && iTrait < NUM_MINOR_CIV_TRAIT_TYPES)
+				m_viMinorCivTraitFriendshipMinimum[iTrait] += iValue;
+		}
+
+		pResults->Reset();
+	}
+
+	//CityStateGiftUnitFreePromotions
+	{
+		m_CityStateGiftUnitFreePromotions.clear();
+
+		std::string sqlKey = "m_CityStateGiftUnitFreePromotions";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select UnitPromotions.ID, UnitCombatInfos.ID from Policy_CityStateGiftUnitFreePromotion, UnitPromotions, UnitCombatInfos where PolicyType = ? and PromotionType = UnitPromotions.Type and UnitCombatType = UnitCombatInfos.Type";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		pResults->Bind(1, szPolicyType, false);
+
+		while(pResults->Step())
+		{
+			const int iPromotionID = pResults->GetInt(0);
+			const int iUnitCombatID = pResults->GetInt(1);
+
+			m_CityStateGiftUnitFreePromotions.insert(std::pair<int, int>(iPromotionID, iUnitCombatID));
+		}
+
+		//Trim capacity
+		std::multimap<int, int>(m_CityStateGiftUnitFreePromotions).swap(m_CityStateGiftUnitFreePromotions);
+
+		pResults->Reset();
+	}
+
 	{
 		m_vCityWithWorldWonderYieldModifier.clear();
 		std::string sqlKey = "m_vCityWithWorldWonderYieldModifier";
@@ -1176,6 +1407,30 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	}
 
 	{
+		m_vYieldPercentPerCityFollowingReligion.clear();
+		std::string sqlKey = "m_vYieldPercentPerCityFollowingReligion";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select t2.ID, t1.Percent from Policy_YieldPercentPerCityFollowingReligion t1 left join Yields t2 on t1.YieldType = t2.Type where t1.PolicyType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		pResults->Bind(1, szPolicyType, false);
+
+		while(pResults->Step())
+		{
+			PolicyYieldInfo p;
+			p.eYield = (YieldTypes)pResults->GetInt(0);
+			p.iYield = pResults->GetInt(1);
+			p.ePolicy = (PolicyTypes)GetID();
+			m_vYieldPercentPerCityFollowingReligion.push_back(p);
+		}
+
+		pResults->Reset();
+	}
+
+	{
 		m_vHappinessYieldModifier.clear();
 		std::string sqlKey = "Policy - m_vHappinessYieldModifier";
 		Database::Results* pResults = kUtility.GetResults(sqlKey);
@@ -1228,6 +1483,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	}
 
 	m_iGlobalHappinessFromFaithPercent = kResults.GetInt("GlobalHappinessFromFaithPercent");
+	m_iLocalHappinessFromFaithPercent = kResults.GetInt("LocalHappinessFromFaithPercent");
 	m_iHappinessInWLTKDCities = kResults.GetInt("HappinessInWLTKDCities");
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF
@@ -1237,6 +1493,8 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	m_iCorruptionScoreModifier = kResults.GetInt("CorruptionScoreModifier");
+	m_iGoldenAgeCorruptionScoreReduction = kResults.GetInt("GoldenAgeCorruptionScoreReduction");
+	m_iLocalHappinessCorruptionScoreMod = kResults.GetInt("LocalHappinessCorruptionScoreMod");
 	m_bCorruptionLevelReduceByOne = kResults.GetBool("CorruptionLevelReduceByOne");
 #endif
 
@@ -1289,6 +1547,34 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 		pResults2->Reset();
 	}
 #endif
+
+	// Policy_EnableUnitPurchase: 
+	{
+		m_UnitPurchaseClasses.clear();
+
+		std::string sqlKey = "m_UnitPurchaseClasses";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL)
+		{
+			const char* szSQL = "select u.ID, p.CostModifier from Policy_EnableUnitPurchase p, UnitClasses u where p.PolicyType = ? and p.UnitClassType = u.Type;";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		pResults->Bind(1, szPolicyType, false);
+
+		while (pResults->Step())
+		{
+			const int UnitClassID = pResults->GetInt(0);
+			const int CostModifier = pResults->GetInt(1);
+
+			m_UnitPurchaseClasses.insert(std::pair<int, int>(UnitClassID, CostModifier));
+		}
+
+		// Trim capacity
+		std::multimap<int, int>(m_UnitPurchaseClasses).swap(m_UnitPurchaseClasses);
+
+		pResults->Reset();
+	}
 
 #ifdef MOD_API_TRADE_ROUTE_YIELD_RATE
 	if (MOD_API_TRADE_ROUTE_YIELD_RATE)
@@ -1380,6 +1666,24 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	kUtility.PopulateArrayByValue(m_piBuildSpeedModifier, "Builds", "Policy_BuildSpeedModifier", "BuildType", "PolicyType", szPolicyType, "Modifier");
 #endif
 
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldModifiers);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldChanges);
+#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiPlotYieldChanges);
+#endif
+#if defined(MOD_API_UNIFIED_YIELDS)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldFromUnimprovedFeature);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiUnimprovedFeatureYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChange);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiSpecialistYieldChanges);
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiGreatPersonExpendedYield);
+#endif
+
 	return true;
 }
 
@@ -1406,6 +1710,19 @@ int CvPolicyEntry::GetLevel() const
 {
 	return m_iLevel;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	/// Diplomatic prestige from this policy
+	int CvPolicyEntry::GetDiplomaticPrestige() const
+	{
+		return m_iDiplomaticPrestige;
+	}
+
+	int CvPolicyEntry::GetMinorCivAlliesThresholdModifier() const
+	{
+		return m_iMinorCivAlliesThresholdModifier;
+	}
+#endif
 
 /// Percentage change in cost of subsequent policy purchases
 int CvPolicyEntry::GetPolicyCostModifier() const
@@ -1615,6 +1932,11 @@ int CvPolicyEntry::GetUnhappinessMod() const
 int CvPolicyEntry::GetCityCountUnhappinessMod() const
 {
 	return m_iCityCountUnhappinessMod;
+}
+
+int CvPolicyEntry::GetCorruptionUnhappinessModifier() const
+{
+	return m_iCorruptionUnhappinessModifier;
 }
 
 ///  Occupied Population Unhappiness mod (-50 = 50% of normal Unhappiness)
@@ -2185,6 +2507,26 @@ int CvPolicyEntry::GetProtectedMinorPerTurnInfluence() const
 	return m_iProtectedMinorPerTurnInfluence;
 }
 
+/// Percent modifier applied to one aid-point action's cost (e.g. -20 = 20% cheaper)
+int CvPolicyEntry::GetAidPointCostModifier(AidPointActionTypes eAction) const
+{
+	if(m_piAidPointCostModifiers == NULL || eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return 0;
+	return m_piAidPointCostModifiers[eAction];
+}
+
+/// Aid points granted for completing any city-state quest
+int CvPolicyEntry::GetAidPointQuestReward() const
+{
+	return m_iAidPointQuestReward;
+}
+
+/// Aid points granted for winning a city-state contest
+int CvPolicyEntry::GetAidPointContestReward() const
+{
+	return m_iAidPointContestReward;
+}
+
 /// Influence boost with minor eligible for bullying
 int CvPolicyEntry::GetAfraidMinorPerTurnInfluence() const
 {
@@ -2212,6 +2554,32 @@ int CvPolicyEntry::GetMinorAllyBullyScoreModifier() const
 int CvPolicyEntry::GetMinorBullyInfluenceLossModifier() const
 {
 	return m_iMinorBullyInfluenceLossModifier;
+}
+
+/// Friendship anchor bonus against a city-state sharing the player's religion
+int CvPolicyEntry::GetSameReligionMinorFriendshipMinimum() const
+{
+	return m_iSameReligionMinorFriendshipMinimum;
+}
+
+/// Per-turn influence with a city-state following the player's founded religion
+int CvPolicyEntry::GetFoundedReligionMinorPerTurnInfluence() const
+{
+	return m_iFoundedReligionMinorPerTurnInfluence;
+}
+
+/// Extra experience for military units gifted by a city-state
+int CvPolicyEntry::GetCityStateGiftUnitExperience() const
+{
+	return m_iCityStateGiftUnitExperience;
+}
+
+/// Friendship anchor bonus against city-states of the given trait
+int CvPolicyEntry::GetMinorCivTraitFriendshipMinimum(int i) const
+{
+	CvAssertMsg(i < NUM_MINOR_CIV_TRAIT_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_viMinorCivTraitFriendshipMinimum[i];
 }
 
 /// Boost to museum theming
@@ -2415,6 +2783,10 @@ bool CvPolicyEntry::IsNoResistance() const
 {
 	return m_bNoResistance;
 }
+bool CvPolicyEntry::IsTechBoostFromCityWonderBuildings() const
+{
+	return m_bTechBoostFromCityWonderBuildings;
+}
 
 bool CvPolicyEntry::IsUpgradeAllTerritory() const
 {
@@ -2473,11 +2845,43 @@ int CvPolicyEntry::GetExtraSpies() const
 {
 	return m_iExtraSpies;
 }
+int CvPolicyEntry::GetSpyPoints() const
+{
+	return m_iSpyPoints;
+}
+int CvPolicyEntry::GetGreatPersonPoints(int i) const
+{
+	CvAssertMsg(i < GC.getNumSpecialistInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piGreatPersonPoints ? m_piGreatPersonPoints[i] : 0;
+}
 
 int CvPolicyEntry::GetGreatScientistBeakerPolicyModifier() const
 {
 	return m_iGreatScientistBeakerPolicyModifier;
 
+}
+int CvPolicyEntry::GetInstantTourismBombWhenFirstConquerMajorCapital() const
+{
+	return m_iInstantTourismBombWhenFirstConquerMajorCapital;
+}
+
+int CvPolicyEntry::GetNaturalWonderFirstFinderTech() const
+{
+	return m_iNaturalWonderFirstFinderTech;
+}
+int CvPolicyEntry::GetNaturalWonderFirstFinderPolicies() const
+{
+	return m_iNaturalWonderFirstFinderPolicies;
+}
+int CvPolicyEntry::GetNaturalWonderSubsequentFinderPolicies() const
+{
+	return m_iNaturalWonderSubsequentFinderPolicies;
+}
+
+int CvPolicyEntry::GetNaturalWonderSubsequentFinderTech() const
+{
+	return m_iNaturalWonderSubsequentFinderTech;
 }
 
 int CvPolicyEntry::GetProductionBeakerMod() const
@@ -2608,6 +3012,13 @@ int CvPolicyEntry::GetYieldPerPopChange(int i) const
 	return m_piYieldPerPopChange ? m_piYieldPerPopChange[i] : -1;
 }
 
+int CvPolicyEntry::GetYieldPerGlobalPop(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piYieldPerGlobalPop ? m_piYieldPerGlobalPop[i] : 0;
+}
+
 /// Array of yield changes in Capital (per pop)
 int* CvPolicyEntry::GetYieldPerPopChangeArray() const
 {
@@ -2691,6 +3102,11 @@ bool CvPolicyEntry::IsFreePromotionUnitCombat(const int promotionID, const int u
 	return false;
 }
 
+const std::multimap<int, int>& CvPolicyEntry::GetCityStateGiftUnitFreePromotions() const
+{
+	return m_CityStateGiftUnitFreePromotions;
+}
+
 #if defined(MOD_RELIGION_POLICY_BRANCH_FAITH_GP)
 bool CvPolicyEntry::HasFaithPurchaseUnitClasses() const
 {
@@ -2713,6 +3129,26 @@ bool CvPolicyEntry::IsFaithPurchaseUnitClass(const int eUnitClass, const int eCu
 	return false;
 }
 #endif
+
+bool CvPolicyEntry::HasUnitPurchaseClasses() const
+{
+	return (m_UnitPurchaseClasses.size() != 0);
+}
+
+bool CvPolicyEntry::IsUnitPurchaseClass(const int eUnitClass) const
+{
+	return (m_UnitPurchaseClasses.find(eUnitClass) != m_UnitPurchaseClasses.end());
+}
+
+int CvPolicyEntry::GetUnitPurchaseClassCostModifier(const int eUnitClass) const
+{
+	std::multimap<int, int>::const_iterator it = m_UnitPurchaseClasses.find(eUnitClass);
+	if (it != m_UnitPurchaseClasses.end())
+	{
+		return it->second;
+	}
+	return -1;
+}
 
 /// Free experience by unit type
 int CvPolicyEntry::GetUnitCombatFreeExperiences(int i) const
@@ -2998,6 +3434,12 @@ int CvPolicyEntry::GetImprovementCultureChanges(int i) const
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_piImprovementCultureChange[i];
 }
+int CvPolicyEntry::GetImprovementHappinessWhenWorked(int i) const
+{
+	CvAssertMsg(i < GC.getNumImprovementInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piImprovementHappinessWhenWorked ? m_piImprovementHappinessWhenWorked[i] : 0;
+}
 
 /// Free building in each city conquered
 BuildingTypes CvPolicyEntry::GetFreeBuildingOnConquest() const
@@ -3073,15 +3515,40 @@ std::vector<PolicyYieldInfo>& CvPolicyEntry::GetHappinessYieldModifier()
 	return m_vHappinessYieldModifier;
 }
 
+std::vector<PolicyYieldInfo>& CvPolicyEntry::GetYieldPercentPerCityFollowingReligion()
+{
+	return m_vYieldPercentPerCityFollowingReligion;
+}
+
 
 std::vector<PolicyResourceInfo>& CvPolicyEntry::GetCityResources()
 {
 	return m_vCityResources;
 }
 
+std::vector<PolicyFreeBuildingClassInfo>& CvPolicyEntry::GetFreeBuildingClassInfo()
+{
+	return m_vFreeBuildingClass;
+}
+
+std::vector<PolicyFreeBuildingClassInfo>& CvPolicyEntry::GetFreeBuildingClassCapitalInfo()
+{
+	return m_vFreeBuildingClassCapital;
+}
+
+std::vector<PolicyFreeBuildingClassInfo>& CvPolicyEntry::GetFreeBuildingClassCityStatesInfo()
+{
+	return m_vFreeBuildingClassCityStates;
+}
+
 int CvPolicyEntry::GetGlobalHappinessFromFaithPercent() const
 {
 	return m_iGlobalHappinessFromFaithPercent;
+}
+
+int CvPolicyEntry::GetLocalHappinessFromFaithPercent() const
+{
+	return m_iLocalHappinessFromFaithPercent;
 }
 
 int CvPolicyEntry::GetHappinessInWLTKDCities() const
@@ -3113,7 +3580,17 @@ bool CvPolicyEntry::GetCorruptionLevelReduceByOne() const
 
 bool CvPolicyEntry::IsInvolveCorruption() const
 {
-	return m_iCorruptionScoreModifier != 0 || m_bCorruptionLevelReduceByOne;
+	return m_iCorruptionScoreModifier != 0 || m_bCorruptionLevelReduceByOne || m_iGoldenAgeCorruptionScoreReduction != 0 || m_iLocalHappinessCorruptionScoreMod != 0;
+}
+
+int CvPolicyEntry::GetGoldenAgeCorruptionScoreReduction() const
+{
+	return m_iGoldenAgeCorruptionScoreReduction;
+}
+
+int CvPolicyEntry::GetLocalHappinessCorruptionScoreMod() const
+{
+	return m_iLocalHappinessCorruptionScoreMod;
 }
 
 int CvPolicyEntry::GetCorruptionLevelPolicyCostModifier(CorruptionLevelTypes level) const
@@ -3295,6 +3772,7 @@ bool CvPolicyBranchEntry::IsDelayWhenNoScience() const
 //=====================================
 /// Constructor
 CvPolicyXMLEntries::CvPolicyXMLEntries(void)
+	: m_bFreeBuildingClassCacheBuilt(false)
 {
 
 }
@@ -3327,11 +3805,123 @@ void CvPolicyXMLEntries::DeletePoliciesArray()
 	}
 
 	m_paPolicyEntries.clear();
+
+	ResetFreeBuildingClassCache();
+}
+
+/// Drop the Policy_FreeBuildingClass* lookup. Called when the policy array is rebuilt so a
+/// later query cannot keep pointing at entries that no longer exist.
+void CvPolicyXMLEntries::ResetFreeBuildingClassCache()
+{
+	m_bFreeBuildingClassCacheBuilt = false;
+	m_vPoliciesWithFreeBuildingClasses.clear();
+	m_vFreeBuildingClasses.clear();
+	m_vFreeBuildingClassesByPolicy.clear();
+}
+
+/// Append the classes named by one table to a per-policy list, skipping duplicates.
+void CvPolicyXMLEntries::AddFreeBuildingClasses(const std::vector<PolicyFreeBuildingClassInfo>& vRows, std::vector<BuildingClassTypes>& vClasses, bool& bHasRow)
+{
+	for (size_t i = 0; i < vRows.size(); i++)
+	{
+		const BuildingClassTypes eBuildingClass = vRows[i].eBuildingClass;
+
+		bool bKnown = false;
+		for (size_t j = 0; j < vClasses.size(); j++)
+		{
+			if (vClasses[j] == eBuildingClass)
+			{
+				bKnown = true;
+				break;
+			}
+		}
+
+		if (!bKnown)
+			vClasses.push_back(eBuildingClass);
+
+		bHasRow = true;
+	}
+}
+
+/// Build the Policy_FreeBuildingClass* lookup used by CvCity::UpdatePolicyFreeBuildings.
+/// Entries are cached by PrefetchGameData before play starts, so a lazy first build here is
+/// safe and the result stays valid until the policy array is deleted.
+void CvPolicyXMLEntries::EnsureFreeBuildingClassCache()
+{
+	if (m_bFreeBuildingClassCacheBuilt)
+		return;
+
+	// Nothing loaded yet: do not mark the cache as built, or an early call would pin an
+	// empty result for the rest of the game.
+	if (m_paPolicyEntries.empty())
+		return;
+
+	ResetFreeBuildingClassCache();
+	m_bFreeBuildingClassCacheBuilt = true;
+	m_vFreeBuildingClassesByPolicy.resize(m_paPolicyEntries.size());
+
+	for (size_t i = 0; i < m_paPolicyEntries.size(); i++)
+	{
+		CvPolicyEntry* pPolicy = m_paPolicyEntries[i];
+		if (pPolicy == NULL)
+			continue;
+
+		std::vector<BuildingClassTypes>& vPolicyClasses = m_vFreeBuildingClassesByPolicy[i];
+		bool bHasRow = false;
+
+		AddFreeBuildingClasses(pPolicy->GetFreeBuildingClassInfo(), vPolicyClasses, bHasRow);
+		AddFreeBuildingClasses(pPolicy->GetFreeBuildingClassCapitalInfo(), vPolicyClasses, bHasRow);
+		AddFreeBuildingClasses(pPolicy->GetFreeBuildingClassCityStatesInfo(), vPolicyClasses, bHasRow);
+
+		if (!bHasRow)
+			continue;
+
+		m_vPoliciesWithFreeBuildingClasses.push_back((PolicyTypes)i);
+
+		for (size_t j = 0; j < vPolicyClasses.size(); j++)
+		{
+			bool bKnown = false;
+			for (size_t k = 0; k < m_vFreeBuildingClasses.size(); k++)
+			{
+				if (m_vFreeBuildingClasses[k] == vPolicyClasses[j])
+				{
+					bKnown = true;
+					break;
+				}
+			}
+
+			if (!bKnown)
+				m_vFreeBuildingClasses.push_back(vPolicyClasses[j]);
+		}
+	}
+}
+
+const std::vector<PolicyTypes>& CvPolicyXMLEntries::GetPoliciesWithFreeBuildingClasses() const
+{
+	return m_vPoliciesWithFreeBuildingClasses;
+}
+
+const std::vector<BuildingClassTypes>& CvPolicyXMLEntries::GetFreeBuildingClasses() const
+{
+	return m_vFreeBuildingClasses;
+}
+
+const std::vector<BuildingClassTypes>& CvPolicyXMLEntries::GetFreeBuildingClassesForPolicy(PolicyTypes ePolicy) const
+{
+	static const std::vector<BuildingClassTypes> s_vEmpty;
+
+	if (ePolicy < 0 || ePolicy >= (int)m_vFreeBuildingClassesByPolicy.size())
+		return s_vEmpty;
+
+	return m_vFreeBuildingClassesByPolicy[ePolicy];
 }
 
 /// Get a specific entry
 CvPolicyEntry* CvPolicyXMLEntries::GetPolicyEntry(int index)
 {
+	if (index < 0 || index >= (int)m_paPolicyEntries.size())
+		return NULL;
+
 	return m_paPolicyEntries[index];
 }
 
@@ -3928,6 +4518,31 @@ int CvPlayerPolicies::GetImprovementCultureChange(ImprovementTypes eImprovement)
 		if(m_pabHasPolicy[i] && !IsPolicyBlocked((PolicyTypes)i))
 		{
 			rtnValue += m_pPolicies->GetPolicyEntry(i)->GetImprovementCultureChanges(eImprovement);
+		}
+	}
+
+	return rtnValue;
+}
+
+/// Get adjacent improvement yield change from policies
+int CvPlayerPolicies::GetAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield)
+{
+	int rtnValue = 0;
+
+	for (int i = 0; i < m_pPolicies->GetNumPolicies(); i++)
+	{
+		if (m_pabHasPolicy[i] && !IsPolicyBlocked((PolicyTypes)i))
+		{
+			const auto& vChanges = m_pPolicies->GetPolicyEntry(i)->GetAdjacentImprovementYieldChanges();
+			for (const auto& change : vChanges)
+			{
+				if ((int)change.m_iImprovementType == (int)eImprovement &&
+					(int)change.m_iOtherImprovementType == (int)eOtherImprovement &&
+					(int)change.m_iYieldType == (int)eYield)
+				{
+					rtnValue += change.m_iYield;
+				}
+			}
 		}
 	}
 
@@ -5635,4 +6250,4 @@ int CvPolicyEntry::GetGreatPersonOutputModifierPerGWs(int i) const
 	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_piGreatPersonOutputModifierPerGWs ? m_piGreatPersonOutputModifierPerGWs[i] : 0;
-}
+}

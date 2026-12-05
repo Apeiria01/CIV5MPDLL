@@ -18,6 +18,7 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaTeamTech.h"
+#include "CvCityStateUAClasses.h"
 
 /// Constructor
 CvTechEntry::CvTechEntry(void):
@@ -78,6 +79,9 @@ CvTechEntry::CvTechEntry(void):
 	m_piPrereqOrTechs(NULL),
 	m_piPrereqAndTechs(NULL),
 	m_pabFreePromotion(NULL)
+#if defined(MOD_ROG_CORE)
+	, m_ppiTechYieldChanges(NULL)
+#endif
 {
 }
 
@@ -90,6 +94,9 @@ CvTechEntry::~CvTechEntry(void)
 	SAFE_DELETE_ARRAY(m_piPrereqOrTechs);
 	SAFE_DELETE_ARRAY(m_piPrereqAndTechs);
 	SAFE_DELETE_ARRAY(m_pabFreePromotion);
+#if defined(MOD_ROG_CORE)
+	CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
+#endif
 }
 
 bool CvTechEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility)
@@ -250,6 +257,11 @@ bool CvTechEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 			m_ppiTechYieldChanges[SpecialistID][YieldID] = yield;
 		}
 	}
+#endif
+
+	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
+#if defined(MOD_ROG_CORE)
+	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechYieldChanges);
 #endif
 
 	return true;
@@ -1608,11 +1620,9 @@ long long CvPlayerTechs::GetResearchCost(TechTypes eTech) const
 	int iResearchMod = std::max(1, m_pPlayer->calculateResearchModifier(eTech));
 	iResearchCost = ((iResearchCost * 10000) / iResearchMod);
 
-	// Mod for City Count
-	int iMod = GC.getMap().getWorldInfo().GetNumCitiesTechCostMod();	// Default is 40, gets smaller on larger maps
-	iMod = iMod * m_pPlayer->GetMaxEffectiveCities(/*bIncludePuppets*/ true);
-	if (m_pPlayer->isGoldenAge())
-		iMod = iMod * (m_pPlayer->GetPlayerTraits()->GetGoldenAgeResearchCityCountCostModifier() + 100) / 100; // some UA may reduce the modifier from the city count.
+	// Mod for City Count (the "research threshold"). Shared with CvPlayer::GetResearchThresholdMod so the
+	// TopPanel tooltip breakdown always matches the real math.
+	int iMod = m_pPlayer->GetResearchThresholdMod();
 
 	iResearchCost = iResearchCost * (100 + iMod) / 100;
 
@@ -1703,6 +1713,11 @@ void CvPlayerTechs::AddFlavorAsStrategies(int iPropagatePercent)
 		}
 	}
 
+#if defined(SP_OUT_OF_PROCESS)
+	// A host-created player has no leader flavors until the host assigns the leader.
+	if(iBiggestFlavor == 0)
+		return;
+#endif
 	// Now populate the AI with the current flavor information
 #if defined(MOD_AI_SMART_V3)
 	int iDifficultyBonus = (200 - ((GC.getGame().getHandicapInfo().getAIGrowthPercent() + GC.getGame().getHandicapInfo().getAITrainPercent()) / 2));

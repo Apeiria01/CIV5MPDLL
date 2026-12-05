@@ -54,8 +54,16 @@ static void PrefetchRegion(const char* pHead, const uint uiSize)
 //	static int ms_iCacheLineSize;
 //};
 //static FPrefetchAutoCacheLineSizer g_kAutoCacheLine;
+#if defined(_M_ARM64)   // SP64 ARM64 build: no SSE; clang-cl's builtin, MSVC's intrinsic
+#if defined(__clang__)
+#define FPREFETCH( ptr ) __builtin_prefetch((const void*)(ptr));
+#else
+#define FPREFETCH( ptr ) __prefetch((const void*)(ptr));
+#endif
+#else
 #include <xmmintrin.h>
 #define FPREFETCH( ptr ) _mm_prefetch((const char*)ptr,  _MM_HINT_T0 );
+#endif
 #define FPREFETCH_2x( ptr ) FPREFETCH(ptr); FPREFETCH(ptr+64 /*FPrefetchAutoCacheLineSizer::ms_iCacheLineSize*/);
 #define PREFETCH_SIZE 64
 // Guess 64 byte cache, until linking problem is resolved.

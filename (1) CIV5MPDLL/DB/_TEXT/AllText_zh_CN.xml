@@ -2,7 +2,15 @@
 <GameData>
 	<!-- Espionage.xml -->
 	<Language_zh_CN>
-
+	    <Row Tag="TXT_KEY_CANNOT_PURCHASE_NO_CULTURE">
+			<Text>[ICON_CULTURE]文化不足！!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CULTURE_PURCHASE">
+			<Text>文化购买</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CULTURE_PURCHASE_UNIT">
+			<Text>用文化购买当前生产的单位</Text>
+		</Row>
 		<Row Tag="TXT_KEY_UNIT_PLAGUE_CHANCE">
 			<Text>[COLOR_CYAN]受到({1_Name})状态影响的几率[ENDCOLOR]</Text>
 		</Row>
@@ -15,6 +23,12 @@
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_SPY_EVICTED_FPRBIDDEN_YOU">
 			<Text>您的间谍{1_SpyRank}{2_SpyName}从{3_CityName}离开，因为这座城市不再支持行动。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED">
+			<Text>{1_SpyRank} {2_SpyName}在{3_CityName}策划政变失败，但成功脱身并返回避难所。{4_Adjective}仍是{3_CityName}的盟友。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED_S">
+			<Text>{1_CityName} - 政变失败（间谍幸存）</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NO_ACTION_BUILDING_EMPIRE_RESOURCE">
 			<Text>[NEWLINE]需要国內拥有{1_FeatureName:textkey}。</Text>
@@ -308,6 +322,22 @@
 
 	<!-- New Yield Modifier -->
 	<Language_zh_CN>
+	<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE">
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE">
+      <Text>穿透伤害：{1_Str} 对 {2_Str} 造成 {3_Num} 点伤害。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_DEATH">
+      <Text>穿透伤害：{1_Str} 击杀了 {2_Str}。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY">
+      <Text>你的 {1_Str} 穿透命中了 {2_Str}，造成 {3_Num} 点伤害。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY_DEATH">
+       <Text>你的 {1_Str} 穿透击杀了 {2_Str}。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_CITY_DAMAGE">
+       <Text>{1_Str} 的穿透攻击对 {2_Str} 造成了 {3_Num} 点伤害。</Text>
+</Row>
 		<Row Tag="TXT_KEY_PRODMOD_YIELD_NUM_GREAT_WORK">
 			<Text>[NEWLINE][ICON_BULLET]杰作修正: {1_Num}%</Text>
 		</Row>
@@ -411,6 +441,11 @@
 				[NEWLINE][ICON_BULLET]城市数量修正(政策): {1_Num}%
 			</Text>
 		</Row>
+		<Row Tag="TXT_KEY_PRODMOD_YIELD_POLICY_RELIGION_CITY_NUM">
+			<Text>
+				[NEWLINE][ICON_BULLET]每座信仰你的宗教的城市产出修正(政策): {1_Num}%
+			</Text>
+		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_ATTACKING_CITY_LOST_MOVEMENT">
 			<Text>你的{@1_name}攻击城市后失去了所有[ICON_MOVES]移动力！</Text>
 		</Row>
@@ -448,6 +483,30 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_GLOBAL_WAR_CASUTIES_CHANGES">
 			<Text>全球战争伤亡和攻占城市后的人口损失变化{1_NumModifier}%</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION">
+			<Text>受国际法保护的城邦：{1_List}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION_ENTRY">
+			<Text>{1_CivName}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY">
+			<Text>永久同盟的城邦：{1_List}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY_ENTRY">
+			<Text>{1_CivName}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WORLD_BANK">
+			<Text>世界银行：每{3_Turns}回合，所有文明获得相当于国库{1_Rate}%的[ICON_GOLD]金钱结息，每有一条国际商路额外+{2_RouteRate}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WHO">
+			<Text>世界卫生组织：市民[ICON_FOOD]食物消耗-{1_Food}%；没有卫生设施的城市仍可保留{2_Kept}%的余粮。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_GOLD">
+			<Text>国际海事组织：海洋国际商路[ICON_GOLD]金钱产出+{1_Gold}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER">
+			<Text>国际海事组织：城邦、蛮族和实力低于平均的文明无法劫掠海洋国际商路。</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>战争公约</Text>
 		</Row>
@@ -468,11 +527,44 @@
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING">
 			<Text>来自建筑: {1_score}</Text>
 		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_GLOBAL_CHANGE_FROM_BUILDING">
+			<Text>来自建筑的全局变化: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING_GLOBAL">
+			<Text>来自建筑(全局): {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FINDER_TECH">
+			<Text>因为你拥有的{1_Source}，{2_Order}发现{3_Feature}后，获得了{4_Num}项免费科技。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FINDER_POLICY">
+			<Text>因为你拥有的{1_Source}，{2_Order}发现{3_Feature}后，获得了{4_Num}项免费政策。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER">
+			<Text>自然奇观探索奖励</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SOURCE_TRAIT">
+			<Text>领袖特性</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SOURCE_POLICY">
+			<Text>政策</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FIRST">
+			<Text>首次</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SUBSEQUENT">
+			<Text></Text>
+		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RESOURCE">
 			<Text>来自资源: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_TRAIT">
 			<Text>來自领袖特性: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RELIGION">
+			<Text>来自宗教: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_LOCAL_HAPPINESS">
+			<Text>来自本地幸福度: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_SPY">
 			<Text>来自间谍: {1_score}%</Text>
@@ -579,6 +671,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_OTHER_YIELD">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自其他产出</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_ALLY_CS_UA">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自盟邦UA</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_TRADE_ROUTE">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自城市连接</Text>
@@ -827,9 +922,153 @@
 		<Row Tag="TXT_KEY_BELIEF_CUTTING_NONUS">
 			<Text>宗教信条为{1_CityName}带来了额外奖励: {2_BonusStr}。</Text>
 		</Row>
+		<Row Tag="TXT_KEY_SP_CONCERT_TOUR_GOLD">
+			<Text>大音乐家演唱会在{1_CityName}演出，为你带来+{2_Num}[ICON_GOLD]金币！</Text>
+		</Row>
 		<Row Tag="TXT_KEY_MPDLL_ERROR_VERSION">
 			<Text>[COLOR_NEGATIVE_TEXT]MPDLL出现错误，如果你使用的都是最新版本，请和管理员联系[COLOR_NEGATIVE_TEXT]</Text>
 		</Row>
-	</Language_zh_CN>
+		<Row Tag="TXT_KEY_POST_COMBAT_PROMOTION_NO_AVAILABLE">
+			<Text>[COLOR_NEGATIVE_TEXT]无法获得新的战后晋升，所有候选晋升已被获取。[ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_BELIEF_FIRST_CONVERSION_GOLDEN_AGE">
+			<Text>[COLOR_YELLOW]由于你采取的信条，一次[ICON_GOLDEN_AGE]黄金时代开启了！[ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_BELIEF_FIRST_CONVERSION_POPULATION">
+			<Text>[COLOR_YELLOW]由于你采取的信条，{1_CityName}获得了+1[ICON_CITIZEN]人口！[ENDCOLOR]</Text>
+		</Row>
+		<Replace Tag="TXT_KEY_FRIENDS_CSTATE_TT">
+			<Text>{1_CityStateName:textkey}是你的[COLOR_POSITIVE_TEXT]友邦[ENDCOLOR]。要升级为盟邦，你对城邦的影响力必须高于盟邦门槛{2_Num}，并且在所有达标文明中排名第一。</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MERCANTILE_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]商业型[ENDCOLOR]城邦会向你的帝国提供额外的[ICON_HAPPINESS_1]快乐，并提供其他办法无法获得的奢侈资源。
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET]奢侈品提供的[ICON_HAPPINESS_1]快乐总额增加5%
+				[NEWLINE][ICON_BULLET]每回合获得1%国库结息（单次利息上限=时代数×100×游戏速度修正）
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_RELIGIOUS_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]宗教型[ENDCOLOR]城邦会增加您的[ICON_PEACE]信仰，加速你选择新的信条来强化你的宗教或购买解锁的特殊建筑与单位
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET][ICON_PEACE]信仰购买价格下降5%
+				[NEWLINE][ICON_BULLET]盟友创立的宗教基础压力+10%
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MILITARISTIC_NO_UU_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]军事型[ENDCOLOR]城邦将向你提供高级军事单位。
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET]盟友的陆军单位每回合获得1经验
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_CULTURED_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]文化型[ENDCOLOR]城邦将向你提供[ICON_CULTURE]文化，允许你更快地推行社会政策。
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET]推行社会政策所需[ICON_CULTURE]文化降低2%
+				[NEWLINE][ICON_BULLET]接收国际移民所需阈值降低2%
+			 </Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MILITARISTIC_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]军事型[ENDCOLOR]城邦将向你提供高级军事单位。
+				[NEWLINE]
+				[NEWLINE]他们掌握[COLOR_POSITIVE_TEXT]{@1_UniqueUnitName}[ENDCOLOR]的秘密。如果你是他们的盟友，并已发现{@2_PrereqTech}，他们会赠送你此单位。
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET]盟友的陆军单位每回合获得1经验
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MARITIME_TT">
+			<Text>
+				友好的[COLOR_POSITIVE_TEXT]航海型[ENDCOLOR]城邦将向你的首都提供[ICON_FOOD]食物，以加速首都[ICON_CITIZEN]人口增长。
+				[NEWLINE]盟友加成：
+				[NEWLINE][ICON_BULLET]将为全国城市提供[ICON_FOOD]食物
+				[NEWLINE][ICON_BULLET]盟友的海上商路+1[ICON_GOLD]金钱（随时代增加）
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_DIPLO_STATUS_TT">
+			<Text>
+				{1_cityName}目前为{2_statusType}：{3_curNumber}/{4_maxNumber} [ICON_INFLUENCE]
+			</Text>
+		</Replace>
+		<Row Tag="TXT_KEY_NOTIFICATION_PERMANENT_ALLY_ESTABLISHED">
+			<Text>{1_Civ}与城邦{2_Civ}建立了永久盟友关系。该城邦不再发布新任务，已有任务已清空。赠送金币等提升影响力的方法将不再生效。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_PERMANENT_ALLY_ESTABLISHED">
+			<Text>与{2_Civ}建立永久同盟</Text>
+		</Row>
+
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_OVERLORD">
+			<Text>{2_Civ}现在成为了你的附庸，向你上缴科研、文化、信仰与金钱产出。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_OVERLORD">
+			<Text>附庸：{2_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_VASSAL">
+			<Text>你已成为{1_Civ}的附庸，需向其缴纳一定比例的产出。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_VASSAL">
+			<Text>臣服于{1_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_RELEASED_OVERLORD">
+			<Text>{2_Civ}不再是你的附庸。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_OVERLORD">
+			<Text>附庸脱离：{2_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_RELEASED_VASSAL">
+			<Text>你已脱离{1_Civ}的附庸关系。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_VASSAL">
+			<Text>脱离{1_Civ}附庸</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_DEAL_GOLD_TAX">
+			<Text>附庸 {1_Civ} 与 {2_Civ} 达成的交易为您带来了 {3_value}[ICON_GOLD] 金币附庸税。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GOLD_TAX">
+			<Text>附庸交易税 +{2_value}[ICON_GOLD]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_DEAL_GPT_TAX">
+			<Text>附庸 {1_Civ} 与 {2_Civ} 达成的交易为您每回合带来 {3_value}[ICON_GOLD] 金币附庸税。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GPT_TAX">
+			<Text>附庸交易税 +{2_value}[ICON_GOLD]/回合</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_BY_ENEMY">
+			<Text>你的{@1_UnitName}在执行空中游猎时被敌方{@2_EnUName}击落了！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_TO_ENEMY">
+			<Text>你的{@1_UnitName}在空中游猎中对敌方{@2_EnUName}造成了[COLOR_POSITIVE_TEXT]{3_Damage}[ENDCOLOR]点伤害！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_ENEMY_FIGHTER">
+			<Text>你的{@2_UnitName}击落了敌方正在进行空中游猎的{@1_EnUName}！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_ENEMY_AA">
+			<Text>你的{@1_UnitName}在此次空中游猎行动中消灭了敌方的{@2_EnUName}！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_AA_KILLED_BY_ENEMY">
+			<Text>你的{@2_UnitName}被敌方进行空中游猎的{@1_EnUName}所消灭！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_BY_ENEMY">
+			<Text>你的{@2_UnitName}受到敌方进行空中游猎的{@1_EnUName}造成的[COLOR_NEGATIVE_TEXT]{3_Damage}[ENDCOLOR]点伤害！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE">
+			<Text>新科技使全国的{1_OldBuildings}升级为[COLOR_POSITIVE_TEXT]{@2_NewBuilding}[ENDCOLOR]。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE_SUMMARY">
+			<Text>建筑升级：{1_OldBuildings} → {@2_NewBuilding}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_UPGRADE_LIST_SEPARATOR">
+			<Text>、</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE">
+			<Text>你研发了[ICON_RESEARCH][COLOR_RESEARCH_STORED]铁路技术[ENDCOLOR]，全世界的道路自动升级为[COLOR_POSITIVE_TEXT]铁路[ENDCOLOR]！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
+			<Text>铁路技术</Text>
+		</Row>
+</Language_zh_CN>
 
 </GameData>

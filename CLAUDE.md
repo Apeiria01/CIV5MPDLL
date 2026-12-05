@@ -182,6 +182,26 @@ For unit member variables, use sync archive:
 m_iValue("CvUnit::m_iValue", m_syncArchive)
 ```
 
+## Release Forms and Bit-Width Lines
+
+Two separate width lines build this repository; both have debug and release configurations, and both
+feed the two distribution forms (A: mods loaded from MODS; B: pseudo-DLC built with MultiPlayer
+ModsPack Maker-SP, merged database + manual InGame Lua mounting).
+
+- 32-bit is built from the `V11dev` branch only (`build-mpdll.cmd`, Release|Win32; Debug|Win32 for
+  the debug build).
+- 64-bit is built from `V11dev-x64` only (`build_x64.cmd release|debug`) and needs the **64-bit
+  plugin**: the 32-bit proxy `CvGameCore_Expansion2.dll`, `vpproxy.ini`, `shell_composite.*` and
+  `VP64\{server.exe, CvGameCore_Expansion2_x64.dll, CvGameDatabase_x64.dll, CvLocalization_x64.dll,
+  lua51_x64.dll, purity.tsv}`. Plugin and x64 DLL must use the same configuration (dbg with dbg, rel
+  with rel); `purity.tsv` must be regenerated for each new x64 DLL (a mismatch only drops the
+  pure-getter fast path, it does not crash).
+- The 32-bit build cannot work on `V11dev-x64` (FunctionsRef.h uses `std::index_sequence`, absent from
+  VS2013, and the link hits LNK2005 against CvGameCoreDLLUtilWin32.lib). That is expected, not a
+  regression: do not "fix" the branch for it.
+- "VP64" is only the plugin's internal name, not a distribution form and not tied to one deployment.
+- Details: `_review_tmp/vp64-sp-remote-handoff.md` section 1.1.
+
 ## Build Instructions
 
 ```bash
@@ -189,13 +209,24 @@ m_iValue("CvUnit::m_iValue", m_syncArchive)
 cd CIV5MPDLL
 update_commit_id.bat
 
-# Build with Visual Studio
+# 32-bit: Build with Visual Studio
 # Open: CvGameCoreDLL.vs2022.sln
 # Build: Release|Win32
 # Output: BuildOutput/VS2022_ReleaseWin32/CvGameCore_Expansion2.dll
+
+# 64-bit (the VP64 out-of-process game core; needs the x64 toolchain)
+# Build: Release|x64 / Debug|x64 in the same solution (NMake project CvGameCoreDLL_x64 -> build_x64.cmd)
+# Output: BuildOutput/VS2022_Releasex64/CvGameCore_Expansion2.dll  (deploy as VP64\CvGameCore_Expansion2_x64.dll)
+# Command line: build_x64.cmd release|debug ; toolchain path via VP64_TOOLCHAIN (default %TEMP%\vp64src1),
+# stubs via VP64_STUBS. First Debug|x64 use: build_x64.cmd deps-debug (debug stubs + CvGameDatabase/
+# CvLocalization + protobuf, ~10 s; VPDEBUG changes FAutoVariableBase, so a debug DLL must link debug stubs).
+# The x64 build is not reproducible (COFF timestamps) and the headless final-summary is per configuration
+# (release E68C5E9E..., debug BA95AA91...: stable per binary, different across configs): compare equivalence
+# within one configuration, use release for regressions.
 ```
 
-**Prerequisites**: VS2008 SP1 toolset + VS2013/2022 IDE
+**Prerequisites**: LLVM 19 and Python; the 32-bit builds use the vendored VC9/SDK 6.0A headers under
+`third_party/vc9-runtime` (no VS2008 install), x64 uses the SP64 toolchain; VS2022 is only needed for the IDE project.
 
 ## File Organization
 
