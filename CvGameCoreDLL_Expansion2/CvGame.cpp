@@ -8693,10 +8693,21 @@ UnitTypes CvGame::GetCompetitiveSpawnUnitType(PlayerTypes ePlayer, bool bInclude
 		if(!GET_PLAYER(ePlayer).canTrain(eLoopUnit, false, false, false, /*bIgnoreUniqueUnitStatus*/ true))
 			continue;
 
+		// Super Power V11: another city-state may already have reserved this (limited) unit class
+		// with an aid-point pick. A random natural gift would spend that reserved slot and make the
+		// pick fail on delivery, so skip the class here. Unlimited classes are unaffected.
+		if(GET_PLAYER(ePlayer).isUnitClassMaxedOut(eLoopUnitClass, GetPendingGiftUnitCountForClass(ePlayer, eLoopUnitClass)))
+			continue;
+
 		veUnitRankings.push_back(eLoopUnit, pkUnitInfo->GetPower());
 	}
 
 	// Choose from weighted unit types
+	// Super Power V11: no eligible gift (every candidate class is reserved by an aid-point pick):
+	// gift nothing this cycle instead of reading the uninitialized element of an empty vector.
+	if(veUnitRankings.size() == 0)
+		return NO_UNIT;
+
 	veUnitRankings.SortItems();
 	int iNumChoices = GC.getUNIT_SPAWN_NUM_CHOICES();
 	RandomNumberDelegate randFn = MakeDelegate(&GC.getGame(), &CvGame::getJonRandNum);
@@ -8925,11 +8936,19 @@ UnitTypes CvGame::GetCsGiftSpawnUnitType(PlayerTypes ePlayer, bool bIncludeShips
 		// Must be able to train this thing
 		if (!GET_PLAYER(ePlayer).canTrain(eLoopUnit, false, false, false, /*bIgnoreUniqueUnitStatus*/ true)) continue;
 
+		// Super Power V11: leave unit classes reserved by an aid-point gift pick at any city-state
+		// to that pick - see GetCompetitiveSpawnUnitType.
+		const UnitClassTypes eLoopUnitClass = (UnitClassTypes) pkUnitInfo->GetUnitClassType();
+		if (GET_PLAYER(ePlayer).isUnitClassMaxedOut(eLoopUnitClass, GetPendingGiftUnitCountForClass(ePlayer, eLoopUnitClass))) continue;
+
 		// CUSTOMLOG("CS Gift considering unit type %i", eLoopUnit);
 		veUnitRankings.push_back(eLoopUnit, pkUnitInfo->GetPower());
 	}
 
 	// Choose from weighted unit types
+	if(veUnitRankings.size() == 0)
+		return NO_UNIT;
+
 	veUnitRankings.SortItems();
 	int iNumChoices = GC.getUNIT_SPAWN_NUM_CHOICES();
 	RandomNumberDelegate randFn = MakeDelegate(&GC.getGame(), &CvGame::getJonRandNum);

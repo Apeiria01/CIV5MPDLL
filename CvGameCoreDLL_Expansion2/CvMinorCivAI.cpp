@@ -12004,9 +12004,13 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 						}
 					}
 					// Don't exceed the limit num of Unit
-					if(bUseUniqueUnit && GET_PLAYER(eMajor).isUnitClassMaxedOut((UnitClassTypes)pkUnitInfo->GetUnitClassType()))
+					// Super Power V11: also leave alone a class that an aid-point pick already reserved,
+					// otherwise that pick fails on delivery and wastes its aid points.
+					if(bUseUniqueUnit)
 					{
-						bUseUniqueUnit = false;
+						const UnitClassTypes eUniqueClass = (UnitClassTypes) pkUnitInfo->GetUnitClassType();
+						if(GET_PLAYER(eMajor).isUnitClassMaxedOut(eUniqueClass, GC.getGame().GetPendingGiftUnitCountForClass(eMajor, eUniqueClass)))
+							bUseUniqueUnit = false;
 					}
 				}
 			}
