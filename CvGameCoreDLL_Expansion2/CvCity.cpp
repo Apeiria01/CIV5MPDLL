@@ -13429,6 +13429,8 @@ int CvCity::GetClassDivideUnrest() const
 //	--------------------------------------------------------------------------------
 // Local unhappiness from citizens with no job to work (no plot, no specialist slot):
 // unemployed citizens x PERCENT / 100, kept in hundredths so the UI can show the fraction.
+// Civ5 seats idle citizens as the default (citizen) specialist, so that pool - not
+// GetNumUnassignedCitizens(), which the reallocation drains - is the unemployed count.
 int CvCity::GetUnemploymentUnrestTimes100() const
 {
 	const int iPercent = GD_INT_GET(UNEMPLOYMENT_UNREST_PERCENT);
@@ -13437,7 +13439,7 @@ int CvCity::GetUnemploymentUnrestTimes100() const
 		return 0;
 	}
 
-	const int iUnemployed = GetCityCitizens()->GetNumUnassignedCitizens();
+	const int iUnemployed = GetCityCitizens()->GetNumDefaultSpecialists();
 	if(iUnemployed <= 0)
 	{
 		return 0;
@@ -27190,7 +27192,6 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
 
 
