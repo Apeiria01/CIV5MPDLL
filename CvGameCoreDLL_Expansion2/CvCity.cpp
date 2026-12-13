@@ -13368,6 +13368,14 @@ int CvCity::GetNumSpecialists() const
 }
 
 //	--------------------------------------------------------------------------------
+// Citizens with no job to work: Civ5 seats them as the default (citizen) specialist, so that
+// pool is the unemployed count (the city screen's slacker list reads the same specialists).
+int CvCity::GetNumUnemployedCitizens() const
+{
+	return GetCityCitizens()->GetNumDefaultSpecialists();
+}
+
+//	--------------------------------------------------------------------------------
 // Percent charged for the class divide this turn: the per-era value times the owner's era
 // (1-based), capped by the number of eras in the game.
 int CvCity::GetClassDivideUnrestPercent() const
@@ -13393,7 +13401,8 @@ int CvCity::GetClassDivideUnrestPercent() const
 }
 
 //	--------------------------------------------------------------------------------
-// Local unhappiness from the gap between non-specialists and specialists:
+// Local unhappiness from the gap between non-specialists and real specialists (the unemployed
+// are seated as default citizen specialists and do not count here):
 // non-specialists x specialists / population x (percent per era x era) / 100, in hundredths.
 // A city made of a single class has none.
 int CvCity::GetClassDivideUnrestTimes100() const
@@ -13411,7 +13420,7 @@ int CvCity::GetClassDivideUnrestTimes100() const
 	}
 
 	const int iPopulation = getPopulation();
-	const int iSpecialists = GetNumSpecialists();
+	const int iSpecialists = GetNumSpecialists() - GetNumUnemployedCitizens();
 	if (iPopulation <= 0 || iSpecialists <= 0 || iSpecialists >= iPopulation)
 	{
 		return 0;
@@ -13439,7 +13448,7 @@ int CvCity::GetUnemploymentUnrestTimes100() const
 		return 0;
 	}
 
-	const int iUnemployed = GetCityCitizens()->GetNumDefaultSpecialists();
+	const int iUnemployed = GetNumUnemployedCitizens();
 	if(iUnemployed <= 0)
 	{
 		return 0;

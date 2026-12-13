@@ -764,6 +764,7 @@ public:
 	int GetUnemploymentUnrest() const;
 	int GetUnemploymentUnrestTimes100() const;
 	int GetNumSpecialists() const;
+	int GetNumUnemployedCitizens() const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;
 	void ChangeBaseHappinessFromBuildings(int iChange);
