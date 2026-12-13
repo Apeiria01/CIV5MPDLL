@@ -6,14 +6,14 @@ permissions:
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, SP64bit ]
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
-    branches: [ master ]
+    branches: [ master, SP64bit ]
   workflow_dispatch:
     inputs:
       build_debug:
-        description: 'Build Debug DLL'
+        description: 'Also build the Debug x64 game core'
         required: false
         default: 'false'
       build_43Civ:
@@ -58,11 +58,16 @@ jobs:
               - '(1) CIV5MPDLL/**'
               - '*.cpp'
               - '*.h'
+              - 'sp64/**'
+              - 'exe-tables/**'
+              - 'third_party/**'
             workflow:
               - '.github/workflows/**'
             dependencies:
               - '*.sln'
               - '*.vcxproj'
+              - '*.cmd'
+              - 'deps/**'
 
       - name: Changes Summary
         run: |
@@ -71,154 +76,62 @@ jobs:
           echo "- Workflow: ${{ steps.filter.outputs.workflow == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
           echo "- Dependencies: ${{ steps.filter.outputs.dependencies == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
 
-  setup:
+  build:
+    name: Build 32-bit + SP64 (x64)
     needs: detect-changes
     if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.dll-source == 'true' || needs.detect-changes.outputs.workflow == 'true' || needs.detect-changes.outputs.dependencies == 'true' }}
     runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      SP64_NO_PAUSE: '1'
+      PYTHONIOENCODING: utf-8
+      LLVM_VERSION: '19.1.7'
+      LLVM_DIR: 'C:\LLVM19'
     steps:
+      # release.ps1 edits the .civ5proj with LF anchors: keep the repository's LF line endings.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
 
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: |
-            ./SDK7
-            ./SDK7.1
-            ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
-          restore-keys: |
-            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
-            ${{ runner.os }}-sdks-
-
-      - name: Download Windows SDK 7.0 SP1 and 7.1
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          echo "Downloading SDKs..."
-          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk7.iso "https://web.archive.org/web/20161230154527/http://download.microsoft.com/download/2/E/9/2E911956-F90F-4BFB-8231-E292A7B6F287/GRMSDK_EN_DVD.iso"
-          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk71.iso "http://download.microsoft.com/download/F/1/0/F10113F5-B750-4969-A255-274341AC6BCE/GRMSDK_EN_DVD.iso"
-          7z x ./sdk7.iso -y -o"./SDK7"
-          7z x ./sdk71.iso -y -o"./SDK7.1"
-          echo "SDKs downloaded and extracted."
-
-      - name: Download file from Google Drive
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          pip install gdown
-          mkdir GreatQingyin2013
-          FILE_ID="1uVelHLXEIwkmRkg3E7jMB2zR5jrFF3Zg"
-          gdown "https://drive.google.com/uc?id=${FILE_ID}" -O "./GreatQingyin2013/GreatQingyin12.0.zip"
-
-  build-msvc:
-    needs: [detect-changes, setup]
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.dll-source == 'true' || needs.detect-changes.outputs.workflow == 'true' || needs.detect-changes.outputs.dependencies == 'true' }}
-    runs-on: windows-2022
-    steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           lfs: true
 
-      - uses: actions/cache@v4
-        id: cache
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: |
-            ./SDK7
-            ./SDK7.1
-            ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
-          restore-keys: |
-            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
-            ${{ runner.os }}-sdks-
+          python-version: '3.12'
 
-      - name: Debug print workspace tree
+      # The SP64 toolchain is pinned to clang-cl 19.1.7 (sp64/tools/x64-dll/build.py); the runner's own
+      # LLVM is a different version, so install 19.1.7 beside it and point SP64_LLVM_BIN at it.
+      - name: Cache LLVM
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\LLVM19
+          key: ${{ runner.os }}-llvm-${{ env.LLVM_VERSION }}-win64
+
+      - name: Install LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          Write-Output "=== Workspace root ==="
-          Get-Location
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.exe"
+          curl.exe -L --fail --retry 3 --retry-delay 5 -o llvm.exe $url
+          Start-Process -FilePath .\llvm.exe -ArgumentList '/S', "/D=$env:LLVM_DIR" -Wait
+          Remove-Item llvm.exe
 
-          Write-Output "=== Workspace tree (depth 3) ==="
-          Get-ChildItem -Recurse -Depth 3 -Force | ForEach-Object {
-            $_.FullName
-          }
-      
-      - name: Great Qingyin 12.0 will help us make MPDLL great again.
-        run: |
-          mkdir "./.github/dependencies"
-          $src = "./GreatQingyin2013"
-          $dst = "./.github/dependencies/GreatQingyin12.0"
-          New-Item -ItemType Directory -Force -Path $dst | Out-Null
-          Write-Output "Extracting GreatQingyin2013 to $dst"
-          7z x "$src/GreatQingyin12.0.zip" -y -o"$dst" -p"mpdll"
-      
-      - name: Install SDKs
-        run: |
-          echo "Installing SDKs..."
-          Start-Process -FilePath ".\SDK7\Setup\WinSDK\WinSDK_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\WinSDKBuild\WinSDKBuild_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\WinSDKInterop\WinSDKInterop_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\WinSDKTools\WinSDKTools_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\WinSDKWin32Tools\WinSDKWin32Tools_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\vc_stdx86\vc_stdx86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\vc_stdamd64\vc_stdamd64.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\winsdk_intellidocs\winsdk_intellidocs.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7\Setup\WinSDKNetFxTools\WinSDK_nfxtoolsm_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDK\WinSDK_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDKBuild\WinSDKBuild_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDKInterop\WinSDKInterop_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDKTools\WinSDKTools_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDKWin32Tools\WinSDKWin32Tools_x86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\vc_stdx86\vc_stdx86.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\vc_stdamd64\vc_stdamd64.msi" -ArgumentList "/qn" -Wait
-          Start-Process -FilePath ".\SDK7.1\Setup\WinSDKNetFxTools\WinSDK_nfxtoolsm_x86.msi" -ArgumentList "/qn" -Wait
-          echo "SDKs installation complete."
-
-      - name: Copy DLLs to v90 folders # Bypass Microsoft.Cpp.Win32.Targets(57,5): error MSB6006: "CL.exe" exited with code -1073741515.
-        run: |
-          echo "Copying DLLs to v90 folders..."
-          cp "C:\Program Files (x86)\Microsoft Visual Studio 9.0\Common7\IDE\msobj80.dll" "C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\bin"
-          cp "C:\Program Files (x86)\Microsoft Visual Studio 9.0\Common7\IDE\mspdb80.dll" "C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\bin"
-          cp "C:\Program Files (x86)\Microsoft Visual Studio 9.0\Common7\IDE\mspdbcore.dll" "C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\bin"
-          cp "C:\Program Files (x86)\Microsoft Visual Studio 9.0\Common7\IDE\mspdbsrv.exe" "C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\bin"
-          echo "DLLs copied to v90 folders."
-
-      - name: Set Registry Keys # Bypass Microsoft.Cpp.Win32.Targets(57,5): error : Required file "" is missing.
-        run: |
-          # PowerShell script to set registry key
-          $regPath32 = "HKLM:\SOFTWARE\Wow6432Node\Microsoft\Microsoft SDKs\Windows"
-          # Path to installed SDK
-          $newInstallFolder = "C:\Program Files (x86)\Microsoft SDKs\Windows\v7.1" # 7.1 is required to bypass error. 7.0 doesn't work.
-          Set-ItemProperty -Path $regPath32 -Name "CurrentInstallFolder" -Value $newInstallFolder
-          Write-Output "Registry key set successfully."
-
-      - name: Copy all SDK library files to source directory # TODO fix PATH
-        run: |
-          $SDKLib = "C:\Program Files (x86)\Microsoft SDKs\Windows\v7.1\Lib"
-          $SourceLib = Join-Path $env:GITHUB_WORKSPACE "CvGameCoreDLL_Expansion2"
-          Write-Output "SDKLib path: $SDKLib"
-          Write-Output "SourceLib path: $SourceLib"
-          
-          if (Test-Path $SDKLib) {
-            Copy-Item -Path "$SDKLib\*" -Destination $SourceLib -Recurse -Force
-            Write-Output "All SDK library files copied successfully."
-          } else {
-            Write-Output "SDK library path not found: $SDKLib"
-          }
+      - name: Check LLVM
         shell: pwsh
-
-      - name: Modify PropsFile
-        shell: cmd
         run: |
-          set SDKVersion=7.1
-          set MPDLLExecutablePath=$(SolutionDir).github\dependencies\GreatQingyin12.0\Common7\IDE;$(SolutionDir).github\dependencies\GreatQingyin12.0\VC\bin;$(ExecutablePath);
-          set MPDLLIncludePath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Include;C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\include;
-          set MPDLLLibraryPath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Lib;C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\lib;
-          powershell -Command "(gc MPDLLCompile.props) -replace '<ExecutablePath>.*</ExecutablePath>', '<ExecutablePath>%MPDLLExecutablePath%</ExecutablePath>' | Out-File MPDLLCompile.props -Encoding UTF8"
-          powershell -Command "(gc MPDLLCompile.props) -replace '<IncludePath>.*</IncludePath>', '<IncludePath>%MPDLLIncludePath%</IncludePath>' | Out-File MPDLLCompile.props -Encoding UTF8"
-          powershell -Command "(gc MPDLLCompile.props) -replace '<LibraryPath>.*</LibraryPath>', '<LibraryPath>%MPDLLLibraryPath%</LibraryPath>' | Out-File MPDLLCompile.props -Encoding UTF8"
-          echo "Modify MPDLLCompile.props ..."
-          type MPDLLCompile.props
-      
+          $bin = Join-Path $env:LLVM_DIR 'bin'
+          foreach ($t in 'clang-cl.exe','lld-link.exe','llvm-mt.exe','llvm-lib.exe','llvm-readobj.exe','llvm-nm.exe') {
+            if (-not (Test-Path (Join-Path $bin $t))) { Write-Error "missing $bin\$t"; exit 1 }
+          }
+          & (Join-Path $bin 'clang-cl.exe') --version
+          "SP64_LLVM_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # tools\build32_clang.py (the 32-bit DLL) reads VP64_LLVM_BIN
+          "VP64_LLVM_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Modify Civ number
         if: ${{ inputs.build_43Civ == 'true' }}
         shell: cmd
@@ -228,297 +141,100 @@ jobs:
           echo "Modify CustomModsGlobal.h ..."
           type %CivNumDefineFile%
 
-      - name: Setup Visual Studio environment and build msvc debug
-        if: ${{ inputs.build_debug == 'true' }}
+      # build_sp64.cmd: stubs from deps\, server.exe, the 32-bit proxy, shell_composite, the x64 game core
+      # (build_x64.cmd release), purity.tsv and the plugin kit in BuildTemp\vp64-kit.
+      - name: Build SP64 kit (release)
         shell: cmd
-        run: |
-          set SDKVersion=7.1
-          echo SDKVersion is set to: %SDKVersion%
-          
-          set IncludePath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Include;C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\include
-          echo IncludePath is set to: %IncludePath%
-          
-          set SDKLib=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Lib
-          echo SDKLib is set to: %SDKLib%
-          set SDKLibPath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Lib
-          echo SDKLibPath is set to: %SDKLibPath%
-          
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars32.bat"
-          set INCLUDE=%IncludePath%;%INCLUDE%
-          set LIB=%SDKLib%;%LIB%
-          set LIBPATH=%SDKLibPath%;%LIBPATH%
-          
-          REM Display LIB for verification
-          echo LIB is set to: %LIB%
-          REM Display LIBPATH for verification
-          echo LIBPATH is set to: %LIBPATH%
-          
-          REM Try MSBuild first (with automatic GitHub problem matchers)
-          echo "Attempting MSBuild with automatic problem detection..."
-          msbuild CvGameCoreDLL.vs2022.sln /p:Configuration=Debug /p:Platform=Win32 /v:normal /flp:logfile=msvc_debug_msbuild.log;verbosity=normal /clp:ErrorsOnly
-          if %ERRORLEVEL% EQU 0 (
-            echo "MSBuild succeeded! Using MSBuild output."
-            type msvc_debug_msbuild.log
-          ) else (
-            echo "MSBuild failed, falling back to devenv..."
-            devenv CvGameCoreDLL.vs2022.sln /build Debug /out msvc_debug_build.log
-            type msvc_debug_build.log
-          )
+        run: call build_sp64.cmd
 
-      - name: Setup Visual Studio environment and build msvc release
-        shell: cmd
-        run: |
-          set SDKVersion=7.1
-          echo SDKVersion is set to: %SDKVersion%
-          
-          set IncludePath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Include;C:\Program Files (x86)\Microsoft Visual Studio 9.0\VC\include
-          echo IncludePath is set to: %IncludePath%
-          
-          set SDKLib=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Lib
-          echo SDKLib is set to: %SDKLib%
-          set SDKLibPath=C:\Program Files (x86)\Microsoft SDKs\Windows\v%SDKVersion%\Lib
-          echo SDKLibPath is set to: %SDKLibPath%
-          
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars32.bat"
-          set INCLUDE=%IncludePath%;%INCLUDE%
-          set LIB=%SDKLib%;%LIB%
-          set LIBPATH=%SDKLibPath%;%LIBPATH%
-          
-          REM Display LIB for verification
-          echo LIB is set to: %LIB%
-          REM Display LIBPATH for verification
-          echo LIBPATH is set to: %LIBPATH%
-          
-          REM Try MSBuild first (with automatic GitHub problem matchers)
-          echo "Attempting MSBuild with automatic problem detection..."
-          msbuild CvGameCoreDLL.vs2022.sln /p:Configuration=Release /p:Platform=Win32 /v:normal /flp:logfile=msvc_release_msbuild.log;verbosity=normal /clp:ErrorsOnly
-          if %ERRORLEVEL% EQU 0 (
-            echo "MSBuild succeeded! Using MSBuild output."
-            type msvc_release_msbuild.log
-          ) else (
-            echo "MSBuild failed, falling back to devenv..."
-            devenv CvGameCoreDLL.vs2022.sln /build Release /out msvc_release_build.log
-            type msvc_release_build.log
-          )
-
-      - name: Analyze build warnings and errors
+      # release.ps1 -SkipX64: takes the x64 core and the kit built above, builds the 32-bit DLL
+      # (tools\build32_clang.py, clang-cl -m32 + vendored VC9 headers + open FireWorks stubs) as
+      # DLL\CvGameCore_Expansion2_x86.openfires.dll, copies the kit into (1) CIV5MPDLL\DLL, checks both
+      # DLLs' ABI (32-bit: MSVCR90 only) and packs the mod with tools\civ5-mod-builder.exe.
+      - name: Build 32-bit DLL and pack mod
         shell: pwsh
         run: |
-          echo "Analyzing build logs for warnings and errors..."
-          echo "Note: MSBuild output should have automatic GitHub problem matchers"
-          
-          # Function to parse Visual Studio build log and create GitHub annotations
-          function Parse-BuildLog {
-            param($LogFile, $BuildType)
-            
-            if (Test-Path $LogFile) {
-              $content = Get-Content $LogFile
-              $warnings = @()
-              $errors = @()
-              
-              echo "[$BuildType] Processing $($content.Count) lines from $LogFile"
-              
-              foreach ($line in $content) {
-                # Match Visual Studio warning pattern: filename(line): warning C####: message [project]
-                # Example: CvDiplomacyAI.cpp(2666): warning C4100: 'bHideAssert' : unreferenced formal parameter [D:\a\Community-Patch-DLL\Community-Patch-DLL\CvGameCoreDLL_Expansion2\VoxPopuli.vcxproj]
-                if ($line -match '([^(]+)\((\d+)\):\s*warning\s+([^:]+):\s*(.+?)\s*\[') {
-                  $file = $matches[1].Trim() -replace '.*[/\\]', ''  # Get just filename
-                  $lineNum = $matches[2]
-                  $code = $matches[3]
-                  $message = $matches[4].Trim()
-                  
-                  $warnings += @{
-                    File = $file
-                    Line = $lineNum
-                    Code = $code
-                    Message = $message
-                    FullLine = $line
-                  }
-                  
-                  # Create GitHub annotation - use Write-Host to ensure output
-                  Write-Host "::warning file=$file,line=$lineNum::[$BuildType] $code - $message"
-                }
-                
-                # Match Visual Studio error pattern: filename(line): error C####: message [project]
-                elseif ($line -match '([^(]+)\((\d+)\):\s*error\s+([^:]+):\s*(.+?)\s*\[') {
-                  $file = $matches[1].Trim() -replace '.*[/\\]', ''
-                  $lineNum = $matches[2]
-                  $code = $matches[3]
-                  $message = $matches[4].Trim()
-                  
-                  $errors += @{
-                    File = $file
-                    Line = $lineNum
-                    Code = $code
-                    Message = $message
-                    FullLine = $line
-                  }
-                  
-                  # Create GitHub annotation - use Write-Host to ensure output
-                  Write-Host "::error file=$file,line=$lineNum::[$BuildType] $code - $message"
-                }
-                
-                # Alternative pattern without column info: filename(line,col): warning C####: message
-                elseif ($line -match '([^(]+)\((\d+),(\d+)\):\s*warning\s+([^:]+):\s*(.+)') {
-                  $file = $matches[1].Trim() -replace '.*[/\\]', ''
-                  $lineNum = $matches[2]
-                  $col = $matches[3]
-                  $code = $matches[4]
-                  $message = $matches[5].Trim()
-                  
-                  $warnings += @{
-                    File = $file
-                    Line = $lineNum
-                    Column = $col
-                    Code = $code
-                    Message = $message
-                    FullLine = $line
-                  }
-                  
-                  Write-Host "::warning file=$file,line=$lineNum,col=$col::[$BuildType] $code - $message"
-                }
-                
-                # Alternative error pattern with column info
-                elseif ($line -match '([^(]+)\((\d+),(\d+)\):\s*error\s+([^:]+):\s*(.+)') {
-                  $file = $matches[1].Trim() -replace '.*[/\\]', ''
-                  $lineNum = $matches[2]
-                  $col = $matches[3]
-                  $code = $matches[4]
-                  $message = $matches[5].Trim()
-                  
-                  $errors += @{
-                    File = $file
-                    Line = $lineNum
-                    Column = $col
-                    Code = $code
-                    Message = $message
-                    FullLine = $line
-                  }
-                  
-                  Write-Host "::error file=$file,line=$lineNum,col=$col::[$BuildType] $code - $message"
-                }
-                
-                # Also catch general warning/error lines without file location
-                elseif ($line -match 'warning|Warning' -and $line -notmatch '\(.*\):' -and $line -match 'warning\s+[A-Z]+\d+') {
-                  Write-Host "::warning::[$BuildType] $line"
-                }
-                elseif ($line -match 'error|Error' -and $line -notmatch '\(.*\):' -and $line -match 'error\s+[A-Z]+\d+') {
-                  Write-Host "::error::[$BuildType] $line"
-                }
-              }
-              
-              echo "[$BuildType] Found $($warnings.Count) warnings and $($errors.Count) errors"
-              return @{ Warnings = $warnings; Errors = $errors }
-            } else {
-              echo "Build log not found: $LogFile"
-              return @{ Warnings = @(); Errors = @() }
-            }
-          }
-          
-          # Parse both build logs (try MSBuild logs first, fallback to devenv logs)
-          $debugLogFile = if (Test-Path "msvc_debug_msbuild.log") { "msvc_debug_msbuild.log" } else { "msvc_debug_build.log" }
-          $releaseLogFile = if (Test-Path "msvc_release_msbuild.log") { "msvc_release_msbuild.log" } else { "msvc_release_build.log" }
-          
-          echo "Using debug log: $debugLogFile"
-          echo "Using release log: $releaseLogFile"
-          
-          # Show sample lines from logs for debugging
-          if (Test-Path $debugLogFile) {
-            echo "Sample lines from $debugLogFile (first 10 lines with 'warning' or 'error'):"
-            Get-Content $debugLogFile | Where-Object { $_ -match 'warning|error' } | Select-Object -First 10 | ForEach-Object { echo "  $_" }
-          }
-          
-          if (Test-Path $releaseLogFile) {
-            echo "Sample lines from $releaseLogFile (first 10 lines with 'warning' or 'error'):"
-            Get-Content $releaseLogFile | Where-Object { $_ -match 'warning|error' } | Select-Object -First 10 | ForEach-Object { echo "  $_" }
-          }
-          
-          $debugResults = Parse-BuildLog $debugLogFile "MSVC Debug"
-          $releaseResults = Parse-BuildLog $releaseLogFile "MSVC Release"
-          
-          # Output summary
-          $totalWarnings = $debugResults.Warnings.Count + $releaseResults.Warnings.Count
-          $totalErrors = $debugResults.Errors.Count + $releaseResults.Errors.Count
-          
-          echo "MSVC Build Analysis Complete:"
-          echo "- Total Warnings: $totalWarnings"
-          echo "- Total Errors: $totalErrors"
-          echo "- Debug Warnings: $($debugResults.Warnings.Count)"
-          echo "- Debug Errors: $($debugResults.Errors.Count)"
-          echo "- Release Warnings: $($releaseResults.Warnings.Count)"
-          echo "- Release Errors: $($releaseResults.Errors.Count)"
-          
-          # Fail the build if there are errors
-          if ($totalErrors -gt 0) {
-            Write-Error "Build failed with $totalErrors error(s). Check annotations above for details."
-            exit 1
-          }
-
-      - name: Copy built Release DLL into mod source directory
-        shell: pwsh
-        run: |
-          # DLL dir is not tracked by git, so create it and drop the freshly built DLL in.
-          New-Item -ItemType Directory -Force -Path "(1) CIV5MPDLL/DLL" | Out-Null
-          Copy-Item "BuildOutput/VS2022_ReleaseWin32/CvGameCore_Expansion2.dll" "(1) CIV5MPDLL/DLL/CvGameCore_Expansion2.dll" -Force
-          Write-Output "DLL copied into mod source."
-
-      - name: Set up civ5-mod-builder
-        shell: pwsh
-        run: |
-          git clone --depth 1 https://github.com/qiuhuiming/vscode-civ5-mod-builder.git ./civ5-mod-builder
-          cd ./civ5-mod-builder
-          npm install --no-audit --no-fund
-          npx tsc -p ./
-          Write-Output "civ5-mod-builder ready."
-
-      - name: Build release mod folder
-        shell: pwsh
-        run: |
-          # Workaround: upstream civ5-mod-builder's mkdir call is missing await, so the modinfo
-          # write races the directory creation and fails with ENOENT. Pre-create the mod output
-          # dir first (name/version read dynamically from the project file) to bypass the race.
+          # Workaround: civ5-mod-builder's mkdir call is missing await, so the modinfo write races the
+          # directory creation and fails with ENOENT. Pre-create the mod output folder (name/version
+          # read from the project file) to bypass the race.
           $proj = Get-Content "(1) CIV5MPDLL/(1) CIV5MPDLL.civ5proj" -Raw
           $modName = [regex]::Match($proj, '<Name>(.*?)</Name>').Groups[1].Value
           $modVer  = [regex]::Match($proj, '<ModVersion>(.*?)</ModVersion>').Groups[1].Value
-          New-Item -ItemType Directory -Force -Path (Join-Path "./mod_output" "$modName (v $modVer)") | Out-Null
-          node ./civ5-mod-builder/out/cli/index.js --from "(1) CIV5MPDLL/(1) CIV5MPDLL.civ5proj" --to "./mod_output"
-          Get-ChildItem "./mod_output" -Directory | ForEach-Object { Write-Output "Built mod: $($_.FullName)" }
+          New-Item -ItemType Directory -Force -Path (Join-Path "$env:GITHUB_WORKSPACE\mod_output" "$modName (v $modVer)") | Out-Null
+          ./release.ps1 -SkipX64 -Pack -Stamp -Jobs $env:NUMBER_OF_PROCESSORS -Out32 "$env:GITHUB_WORKSPACE\BuildOutput\x86-release" -ModsDir "$env:GITHUB_WORKSPACE\mod_output"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Rename mod folder with short SHA and package zip
+      - name: Package mod zip
         id: package_mod
         shell: pwsh
         run: |
-          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
           $modFolder = Get-ChildItem "./mod_output" -Directory | Select-Object -First 1
           if (-not $modFolder) { Write-Error "No mod folder found in mod_output"; exit 1 }
-          $newName = "$($modFolder.Name)-$shortSha"
-          Rename-Item $modFolder.FullName (Join-Path $modFolder.Parent.FullName $newName)
-          Write-Output "Renamed mod folder to $newName"
-          $zipPath = Join-Path (Get-Location) "$newName.zip"
-          Compress-Archive -Path (Join-Path $modFolder.Parent.FullName $newName) -DestinationPath $zipPath -CompressionLevel Optimal
+          foreach ($f in 'CvGameCore_Expansion2.dll','CvGameCore_Expansion2_x86.openfires.dll','sp64proxy.ini','SP64/server.exe','SP64/CvGameCore_Expansion2_x64.dll') {
+            if (-not (Test-Path (Join-Path $modFolder.FullName "DLL/$f"))) { Write-Error "packed mod is missing DLL/$f"; exit 1 }
+          }
+          Get-Content (Join-Path $modFolder.FullName 'DLL/sp64proxy.ini')
+          $zipPath = Join-Path (Get-Location) "$($modFolder.Name).zip"
+          Compress-Archive -Path $modFolder.FullName -DestinationPath $zipPath -CompressionLevel Optimal
           Write-Output "Packed $zipPath"
           # Spaces are risky in GitHub artifact names, so expose a space-free variant.
-          "MOD_NAME=$newName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "ARTIFACT_NAME=$($newName -replace ' ', '-')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "ARTIFACT_NAME=$($modFolder.Name -replace '[ ()]', '-')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Upload release mod zip artifact
+      - name: Build x64 game core (debug)
+        if: ${{ inputs.build_debug == 'true' }}
+        shell: cmd
+        run: |
+          set "SP64_TOOLCHAIN=%GITHUB_WORKSPACE%\sp64"
+          set "SP64_PROTOBUF_LIB=%GITHUB_WORKSPACE%\BuildTemp\vp64build-rel\stubs\libprotobuf-lite-x64.lib"
+          call build_x64.cmd deps-debug || exit /b 1
+          call build_x64.cmd debug
+
+      - name: Check kit
+        shell: pwsh
+        run: |
+          $kit = 'BuildTemp/vp64-kit'
+          $need = 'CvGameCore_Expansion2.dll','sp64helper.exe','shell_composite.dll','shell_composite.ini','shell_composite.sha256','sp64proxy.ini',
+                  'SP64/server.exe','SP64/CvGameCore_Expansion2_x64.dll','SP64/CvGameDatabase_x64.dll','SP64/CvLocalization_x64.dll','SP64/lua51_x64.dll','SP64/purity.tsv'
+          $missing = $need | Where-Object { -not (Test-Path (Join-Path $kit $_)) }
+          if ($missing) { $missing | ForEach-Object { Write-Host "::error::kit is missing $_" }; exit 1 }
+          Get-ChildItem $kit -Recurse -File | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.FullName.Substring((Resolve-Path $kit).Path.Length + 1) }
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          "KIT_NAME=SP64-kit-$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload mod zip
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package_mod.outputs.ARTIFACT_NAME }}
           path: '*.zip'
           if-no-files-found: error
 
-      - name: Create msvc debug artifact
+      - name: Upload 32-bit game core (release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MPDLL_x86_Release
+          path: |
+            BuildOutput/x86-release/CvGameCore_Expansion2.dll
+            BuildOutput/x86-release/CvGameCore_Expansion2.pdb
+          if-no-files-found: error
+
+      - name: Upload SP64 kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KIT_NAME }}
+          path: BuildTemp/vp64-kit
+          if-no-files-found: error
+
+      - name: Upload x64 game core (release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MPDLL_x64_Release
+          path: BuildOutput/VS2022_Releasex64
+          if-no-files-found: error
+
+      - name: Upload x64 game core (debug)
         if: ${{ inputs.build_debug == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: MPDLL_MSVC_Debug
-          path: 'BuildOutput/VS2022_DebugWin32'
-
-      - name: Create msvc release artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: MPDLL_MSVC_Release
-          path: 'BuildOutput/VS2022_ReleaseWin32'
-
-
+          name: MPDLL_x64_Debug
+          path: BuildOutput/VS2022_Debugx64
+          if-no-files-found: error
