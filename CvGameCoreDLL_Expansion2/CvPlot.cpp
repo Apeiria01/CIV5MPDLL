@@ -8188,6 +8188,11 @@ void CvPlot::setImprovementType(ImprovementTypes eNewValue, PlayerTypes eBuilder
 		{
 			setLayoutDirty(true);
 		}
+#if defined(SP64_RENDER_EVENTS)
+		// Ticket 0792 follow-up: tell the out-of-process renderer, which cannot see the layout flag, so a removed
+		// improvement's landmark (an ancient ruin) leaves the server's model store at once.
+		SP64_RENDER_EVENT(SP64_RENDER_EVENT_IMPROVEMENT_CHANGED, GetPlotIndex(), eNewValue, eOldImprovement, 0, 0);
+#endif
 	}
 
 	if (eOldImprovement != eNewValue )
@@ -10251,6 +10256,27 @@ void CvPlot::changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+static uint VisibilityHashEntry(int iPlotIndex, int iKind, int iValue)
+{
+	if (iValue == 0)
+		return 0;
+
+	uint uiHash = static_cast<uint>(iPlotIndex * 3 + iKind) ^ (static_cast<uint>(iValue) * 0x9E3779B1u);
+	uiHash ^= uiHash >> 16;
+	uiHash *= 0x85EBCA6Bu;
+	uiHash ^= uiHash >> 13;
+	uiHash *= 0xC2B2AE35u;
+	uiHash ^= uiHash >> 16;
+	return uiHash;
+}
+
+uint CvPlot::GetVisibilityHash(TeamTypes eTeam) const
+{
+	const int iPlotIndex = getY() * GC.getMap().getGridWidth() + getX();
+	return VisibilityHashEntry(iPlotIndex, 0, m_aiVisibilityCount[eTeam])
+		+ VisibilityHashEntry(iPlotIndex, 1, m_bfRevealed.GetBit(eTeam) ? 1 : 0);
+}
+
 #if defined(MOD_API_EXTENSIONS)
 PlotVisibilityChangeResult CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes eSeeInvisible, bool bInformExplorationTracking, bool bAlwaysSeeInvisible, CvUnit* pUnit)
 #else
@@ -10268,11 +10294,14 @@ PlotVisibilityChangeResult CvPlot::changeVisibilityCount(TeamTypes eTeam, int iC
 	if(iChange != 0)
 	{
 		bOldVisible = isVisible(eTeam);
+		uint uiOldHash = GetVisibilityHash(eTeam);
 
 		m_aiVisibilityCount[eTeam] += iChange;
 		CvAssertFmt(m_aiVisibilityCount[eTeam]>=0, "Changing plot X:%d, Y:%d to a negative visibility", getX(), getY());
 		if (m_aiVisibilityCount[eTeam] < 0)
 			m_aiVisibilityCount[eTeam] = 0;
+
+		GET_TEAM(eTeam).ChangeVisibilityHash(GetVisibilityHash(eTeam) - uiOldHash);
 
 		if(eSeeInvisible != NO_INVISIBLE)
 		{
@@ -10772,7 +10801,9 @@ bool CvPlot::setRevealed(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly, Tea
 	if(isRevealed(eTeam) != bNewValue)
 	{
 
+		uint uiOldHash = GetVisibilityHash(eTeam);
 		m_bfRevealed.ToggleBit(eTeam);
+		GET_TEAM(eTeam).ChangeVisibilityHash(GetVisibilityHash(eTeam) - uiOldHash);
 
 		// The map-wide recon counts cached by the economic AI are stale for every player on this team
 		for(int iDirtyPlayerLoop = 0; iDirtyPlayerLoop < MAX_PLAYERS; iDirtyPlayerLoop++)

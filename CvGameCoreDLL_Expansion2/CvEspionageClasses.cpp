@@ -178,8 +178,9 @@ void CvPlayerEspionage::Init(CvPlayer* pPlayer)
 	Reset();
 	m_pPlayer = pPlayer;
 
-	// catching empty players, minor civs, and barbarians
-	if(m_pPlayer->getCivilizationType() == NO_CIVILIZATION || !m_pPlayer->getCivilizationInfo().isPlayable())
+	// catching empty players, minor civs, and barbarians by slot, not by Playable: an AI-only
+	// civilization (Playable = 0) is a major too and needs its espionage manager
+	if(m_pPlayer->getCivilizationType() == NO_CIVILIZATION || m_pPlayer->GetID() >= MAX_MAJOR_CIVS)
 	{
 		return;
 	}

@@ -40,7 +40,7 @@ static_assert(SrvRenderEvents::kVersionExpected == 2 && SrvRenderEvents::kVersio
 namespace
 {
 volatile LONG64 s_received = 0, s_badKind = 0, s_unknownKind = 0, s_activity = 0, s_carrier = 0, s_setup = 0,
-                s_plotChanged = 0;
+                s_plotChanged = 0, s_improvementChanged = 0;
 volatile LONG s_turn = -1;      // the game turn of the events (SetTurn / TurnDone); -1 unknown
 volatile LONG s_sends = 0;      // Apply's decision
 // TurnDone (direct mode's turn loop thread only)
@@ -69,6 +69,8 @@ extern "C" __declspec(dllexport) void __cdecl VP64RenderEvent(int iKind, int iPl
 		InterlockedIncrement64(&s_carrier);
 	else if(iKind == SrvFeed::kPlotChanged)
 		InterlockedIncrement64(&s_plotChanged);
+	else if(iKind == SrvFeed::kImprovementChanged)
+		InterlockedIncrement64(&s_improvementChanged);
 	else
 		InterlockedIncrement64(&s_unknownKind);
 	SrvFeed::Event e = {};
@@ -84,6 +86,8 @@ extern "C" __declspec(dllexport) void __cdecl VP64RenderEvent(int iKind, int iPl
 	// only the feed's dirty-list lock; never calls the DLL)
 	if(iKind == SrvFeed::kPlotChanged)
 		SrvRemoteFeed::OnPlotChangedMessage(iPlot);
+	else if(iKind == SrvFeed::kImprovementChanged && iA0 < 0)
+		SrvRemoteFeed::OnImprovementRemovedMessage(iPlot);
 }
 
 namespace SrvRenderEvents
@@ -100,6 +104,7 @@ Counters GetCounters()
 	c.carrier = (uint64_t)s_carrier;
 	c.setup = (uint64_t)s_setup;
 	c.plotChanged = (uint64_t)s_plotChanged;
+	c.improvementChanged = (uint64_t)s_improvementChanged;
 	return c;
 }
 
@@ -112,6 +117,7 @@ void ResetCounters()
 	InterlockedExchange64(&s_carrier, 0);
 	InterlockedExchange64(&s_setup, 0);
 	InterlockedExchange64(&s_plotChanged, 0);
+	InterlockedExchange64(&s_improvementChanged, 0);
 	s_lastActivity = s_lastCarrier = s_lastSetup = s_lastReceived = s_lastPlotChanged = 0;
 }
 

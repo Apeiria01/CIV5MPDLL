@@ -74,7 +74,16 @@ public:
 			      "model bits stay 0 and the EXE draws its cities and landmarks");
 		}
 		if(m_layer)
+		{
 			m_layer->setDrawAll(o.drawAll);
+			m_layer->setPaletteOwn(o.paletteOwn);   // ticket 5234
+		}
+		if(o.any() && !o.paletteOwn && !m_palRowsSaid)   // ticket 5234
+		{
+			m_palRowsSaid = true;
+			RNote("LOUD: models: render_models_palette_buffer=rows - TEST ONLY: the skinned draws' palette view is made per "
+			      "draw call on the frame's DYNAMIC row block (the build before ticket 5234)");
+		}
 		// ticket 0709
 		bool envSet = false;
 		m_keep = KeepOptionsOf(o, envSet);
@@ -107,6 +116,7 @@ public:
 		if(m_layer)
 		{
 			m_layer->setDrawAll(m_opt.drawAll);
+			m_layer->setPaletteOwn(m_opt.paletteOwn);   // ticket 5234
 			m_layer->setKeep(m_keep);   // ticket 0709
 		}
 	}
@@ -470,6 +480,14 @@ public:
 			            (unsigned long long)(g.keptBytes / 1024), (unsigned long long)(g.keptBytesMax / 1024),
 			            (unsigned long long)g.returned, (unsigned long long)g.keptEvicted);
 		}
+		// ticket 5234 (fork #52): the skinned palette's route and its checks (both passes)
+		if(strlen(out) + 1 < n)
+		{
+			const size_t u = strlen(out);
+			_snprintf_s(out + u, n - u, _TRUNCATE, " pal buf=%s nonfinite=%lld zero=%lld views=%lld",
+			            m_opt.paletteOwn ? "own" : "rows", (long long)m_c.palNonFinite, (long long)m_c.palZeroBones,
+			            (long long)m_c.palViewsMade);
+		}
 	}
 	ModelsCounters counters() const override
 	{
@@ -770,6 +788,7 @@ private:
 				return;
 			}
 			m_layer->setDrawAll(m_opt.drawAll);
+			m_layer->setPaletteOwn(m_opt.paletteOwn);   // ticket 5234
 			m_layer->setKeep(m_keep);   // ticket 0709
 		}
 		if(!m_layer || m_openStarted || m_dbPath.empty())
@@ -949,6 +968,9 @@ private:
 		m_c.unknownDraws += st.unknownDraws;
 		m_c.envMissing += st.envMissing;
 		m_c.envUnknown = st.envUnknown;
+		m_c.palNonFinite += st.palNonFinite;   // ticket 5234
+		m_c.palZeroBones += st.palZeroBones;
+		m_c.palViewsMade += st.palViewsMade;
 		if(pass == 0)   // ticket 0709
 		{
 			m_c.keepEntries = st.keepEntries;
@@ -1069,6 +1091,7 @@ private:
 	uint32_t m_publishedBits = 0, m_ackedBits = 0;
 	bool m_setAcked = false;
 	bool m_ownSaid = false;
+	bool m_palRowsSaid = false;   // ticket 5234: the TEST ONLY route's line, once
 	bool m_failed = false;
 	std::string m_failWhy;
 	std::shared_ptr<const std::vector<uint8_t>> m_fileImage;

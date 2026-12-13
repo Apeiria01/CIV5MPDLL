@@ -359,16 +359,13 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_iFoodModifierPerHappyLuxuryCap(0)
 	, m_iResearchAgreementBreakBonusPercent(0)
 	, m_iEnemyCityNoHealBesiegeCount(0)
-	, m_ppiBuildingClassYieldModifiers(NULL)
 	, m_piSpecialistPointRate(nullptr)
 	, m_piGreatPersonOneShotModifier(nullptr)
 	, m_piSpyGarrisonYieldModifiers(nullptr)
 	, m_iSpyKillGainSpyProgress(0)
 	, m_iSpyKillGainSpyPoints(0)
-	, m_ppiResourceYieldModifiers(NULL)
 	, m_iCoastalCityGrowthThresholdModifier(0)
 	, m_iDiplomaticPrestigePerCity(0)
-	, m_ppiImprovementYieldModifiers(NULL)
 	, m_piImprovementHappiness(nullptr)
 	, m_piBuildingClassHappiness(nullptr)
 	, m_iLocalHappinessCapModifier(0)
@@ -416,7 +413,6 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 CvCityStateUAEffectEntry::~CvCityStateUAEffectEntry(void)
 {
 	SAFE_DELETE_ARRAY(m_piGreatPersonPoints);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldModifiers);
 	SAFE_DELETE_ARRAY(m_piSpecialistPointRate);
 
 	SAFE_DELETE_ARRAY(m_piGreatPersonOneShotModifier);
@@ -426,8 +422,6 @@ CvCityStateUAEffectEntry::~CvCityStateUAEffectEntry(void)
 	SAFE_DELETE_ARRAY(m_piPolicyYieldModifiers);
 	SAFE_DELETE_ARRAY(m_piCapitalYieldModifierPerFollowingCity);
 	SAFE_DELETE_ARRAY(m_piHolyCityYieldModifierPerFollowingCity);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiResourceYieldModifiers);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldModifiers);
 	SAFE_DELETE_ARRAY(m_piImprovementHappiness);
 	SAFE_DELETE_ARRAY(m_piBuildingClassHappiness);
 	SAFE_DELETE_ARRAY(m_piTradeRouteGoldPerSurplusResource);
@@ -604,7 +598,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldMod = pResults->GetInt(2);
 
-			m_ppiResourceYieldModifiers[iResourceID][iYieldID] = iYieldMod;
+			m_ppiResourceYieldModifiers.Set(iResourceID, iYieldID, iYieldMod);
 			m_bHasResourceYieldModifiers = true;
 		}
 	}
@@ -627,7 +621,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldMod = pResults->GetInt(2);
 
-			m_ppiImprovementYieldModifiers[iImprovementID][iYieldID] = iYieldMod;
+			m_ppiImprovementYieldModifiers.Set(iImprovementID, iYieldID, iYieldMod);
 			m_bHasImprovementYieldModifiers = true;
 		}
 	}
@@ -693,7 +687,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldMod = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldModifiers[BuildingClassID][iYieldID] = iYieldMod;
+			m_ppiBuildingClassYieldModifiers.Set(BuildingClassID, iYieldID, iYieldMod);
 			m_bHasBuildingClassYieldModifiers = true;
 		}
 	}
@@ -1330,10 +1324,6 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 		}
 	}
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldModifiers);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldModifiers);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldModifiers);
 
 	return true;
 }

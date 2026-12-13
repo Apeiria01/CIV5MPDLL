@@ -14,6 +14,7 @@
 //!
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "CvGameCoreDLLPCH.h"
+#include "cvStopWatch.h"
 #include "CvLuaSupport.h"
 #include "CvLuaCity.h"
 #include "CvLuaGame.h"
@@ -644,6 +645,9 @@ int CvLuaGame::lCanHandleActions(lua_State* L)
 	// read before the result table is pushed: with two arguments that table would be index 3
 	const bool bList = lua_gettop(L) >= 3 && lua_istable(L, 3);
 
+	// Profile (hotfunc-perf.csv): the batch action test is a UI hotspot; log the action count with its time.
+	AI_PERF_FORMAT("hotfunc-perf.csv", ("CanHandleActions actions %d list %d", iNumActions, bList ? 1 : 0));
+
 	lua_createtable(L, 0, 0);
 	const int iResult = lua_gettop(L);
 	if(bList)
@@ -1064,6 +1068,8 @@ int CvLuaGame::lGetGameTurnYear(lua_State* L)
 int CvLuaGame::lGetTurnString(lua_State* L)
 {
 	CvGame& game = GC.getGame();
+	// Profile (hotfunc-perf.csv): the UI asks for the date string often; setDateStr is the cost.
+	AI_PERF_FORMAT("hotfunc-perf.csv", ("GetTurnString turn %d", game.getGameTurn()));
 	CvString strString;
 	CvGameTextMgr::setDateStr(strString,
 		game.getGameTurn(),

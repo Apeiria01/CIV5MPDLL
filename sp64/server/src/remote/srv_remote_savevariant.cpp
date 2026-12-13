@@ -331,6 +331,23 @@ bool ServerHook_ICvGame2_Read(ICvGame2* self, vpipc::Reader& args, vpipc::Writer
 		}
 		SrvSaveMods::BeginLoad(file.c_str(), bHash ? reinterpret_cast<const unsigned char*>(head.data()) + 4 : NULL, version,
 		                       head);
+		// vp64 patch (2026-12-10): a save whose body gave fewer bytes than a body's own header begins with has no game
+		// data at all: the file is a header and a pregame section only (a save whose game section the write never
+		// produced, or a setup save). Reading on was the load crash of run 20261210-110708: ScanSave said "the body is
+		// shorter than its header" (saved<=0), the code below still called Read, the DLL's first read of that empty
+		// stream threw (FMemoryStream::ReadIt) and the server died with 0xE06D7363, taking the game with it. Refuse it
+		// here, with the reason, before the DLL reads a byte (D118: the game must not go on after such a save).
+		if(head.size() < kVersionOff + 4)
+		{
+			const std::string whyNoBody =
+			    "save-corrupt: the save has no game data: its body gave " + std::to_string((unsigned)head.size()) +
+			    " bytes, fewer than the " + std::to_string((unsigned)(kVersionOff + 4)) + " a save's body begins with "
+			    "(a whole save's body is megabytes; a file this short holds a header and a pregame section only, its "
+			    "game section never written): " + why + ". Save file: '" +
+			    (file.empty() ? std::string("(no file name: the pregame's loadFileName is empty)") : file) +
+			    "'. Refused before the DLL read the body (ticket 0354's path).";
+			SrvRemote::ReportAndExit(6, whyNoBody.c_str());
+		}
 	}
 	if(saved <= 0)
 		SrvRemote::Report("save variant: \"%s\": count unknown (%s); the DLL reads the save unchecked (ticket 0354)",

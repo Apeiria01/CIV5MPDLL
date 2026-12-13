@@ -33,7 +33,12 @@ Steps (each logged to <out>/build-proxy.log; summary in <out>/build-proxy.json):
 5b. helper  proxy/helper/sp64helper.cpp + proxy_cfgini.cpp (issue 3520: config.ini on/off/status, the failure popup;
             D119, D125) -> <out>/bin/sp64helper.exe: x86,
             static CRT, GUI subsystem, imports only kernel32, user32, gdi32 and shell32 (checked; no network, D120).
-            Shipped beside the DLL. Tests: proxy/tools/test_sp64helper.py.
+            Shipped beside the DLL. Plan A of the 360 false-positive plan (2026-12-10): the resources of
+            proxy/helper/sp64helper.rc — a version info block, the manifest as resource id 1 (asInvoker, supportedOS) and
+            the icon as id 1 — are compiled by the Windows SDK's rc.exe into one .res that the link takes, and the three
+            are checked in the EXE after the link. The .rc holds the helper's own version and no build-time value, so an
+            unchanged helper keeps its bytes, its SHA-256 and its cloud reputation (plan B).
+            Tests: proxy/tests/test_helper_build.py.
 6. check    imports (MSVCR90, MSVCP90, KERNEL32, lua51_Win32, CvGameDatabaseWin32Final Release (issue 2504) and
             system DLLs only), exports (DllGetGameContext only), the
             manifest resource (type 24, id 2).
@@ -445,12 +450,48 @@ def check_dll(dll):
 HELPER_SRCS = [HERE / 'helper' / 'sp64helper.cpp', HERE / 'helper' / 'proxy_cfgini.cpp']   # D125: the config.ini routine
 HELPER_NAME = 'sp64helper.exe'
 HELPER_IMPORTS = {'kernel32.dll', 'user32.dll', 'gdi32.dll', 'shell32.dll'}   # no network library (D120)
+# Plan A of the 360 false-positive plan (2026-12-10): the helper stops being a "three-nothing" binary. One .rc carries the
+# version info block, the application manifest (id 1, asInvoker + supportedOS) and the icon (id 1, 16..256 px); rc.exe
+# writes one .res that the link takes. Nothing in it is generated, so the .res and the EXE repeat across builds (plan B).
+HELPER_RC = HERE / 'helper' / 'sp64helper.rc'
 
 
-def build_helper(env, obj, bin_, opt, repro, config):
+def helper_version():
+    """The helper's own resource version, read from HELPER_RC's FILEVERSION line ("1,0,0,0" -> "1.0.0.0"), for the facts.
+    Bump it only when sp64helper.exe itself changes (plan A.3), so an unchanged helper keeps its bytes and reputation."""
+    m = re.search(r'^\s*FILEVERSION\s+([\d,\s]+)$', HELPER_RC.read_text(encoding='utf-8', errors='replace'), re.M)
+    return m.group(1).replace(', ', '.').replace(',', '.') if m else ''
+
+
+def check_helper_resources(exe):
+    """Plan A: the helper's resource tree carries a version info block, the icon group plus its bitmaps and the application
+    manifest (type 24, id 1). Returns facts; raises BuildError naming what is missing."""
+    res = readobj('--coff-resources', exe)
+    facts = {
+        'version_info': bool(re.search(r'Type: (kRT_)?VERSIONINFO \(ID 16\)', res)),
+        'icon': bool(re.search(r'Type: (kRT_)?GROUP_ICON \(ID 14\)', res)) and
+        bool(re.search(r'Type: (kRT_)?ICON \(ID 3\)', res)),
+        'manifest': bool(re.search(r'Type: (kRT_)?MANIFEST \(ID 24\)[\s\S]{0,600}?Name: \(ID 1\)', res)),
+    }
+    log('check resources %s: %s' % ('ok' if all(facts.values()) else 'FAIL',
+                                    ', '.join('%s %s' % (k.replace('_', ' '), 'yes' if v else 'MISSING')
+                                              for k, v in facts.items())))
+    if not all(facts.values()):
+        raise BuildError('helper resources: %s missing from %s (the .res did not reach the link)\n%s'
+                         % (', '.join(k for k, v in facts.items() if not v), exe, res[-1500:]))
+    return facts
+
+
+def build_helper(env, obj, bin_, opt, repro, config, jobs):
     """Step 5b (issue 3520): proxy/helper/sp64helper.cpp + proxy_cfgini.cpp -> <out>/bin/sp64helper.exe. x86, static CRT (VC9 libcmt: no
     runtime the player must have), a GUI EXE without a console whose entry is main (the wide entries pull two CRT start-up
-    objects with VC9 libcmt and lld). Checked: imports only HELPER_IMPORTS. Returns facts for build-proxy.json."""
+    objects with VC9 libcmt and lld). The resources of proxy/helper/sp64helper.rc come in as one .res (plan A of the 360
+    false-positive plan). Checked: imports only HELPER_IMPORTS, and the version info, the icon and the manifest resource.
+    Returns facts for build-proxy.json.
+
+    The two objects are compiled through compile_all like every other x86 TU: it writes the object's own S_OBJNAME
+    relative to <out>/obj, so the EXE does not carry the build folder's name (plan B: an unchanged helper keeps its
+    SHA-256 across folders; an absolute /Fo path, as this step used to pass, made every build differ)."""
     t = time.perf_counter()
     hobj = obj / 'helper'
     hobj.mkdir(parents=True, exist_ok=True)
@@ -460,17 +501,27 @@ def build_helper(env, obj, bin_, opt, repro, config):
         if p.exists():
             p.unlink()
     flags = tc.ARCH_ARGS['x86'] + ['/MT', '/EHsc', '/Zc:wchar_t', '-Wno-everything'] + opt + ['/Z7'] + repro +         ['/I' + str(HERE / 'helper'), '/I' + str(HERE / 'src')] +         stl_setting_args(obj)   # ticket 0609
-    for src, o in zip(HELPER_SRCS, objs):
-        rc, out = run([tc.CLANG, '/c'] + flags + [str(src), '/Fo' + str(o)], env, cwd=str(hobj))
-        if rc or not o.exists():
-            LOG.append(out)
-            raise BuildError('helper compile %s: %s' % (src.name, out[-2000:]))
+    compile_all(jobs, env, [(src, o, flags) for src, o in zip(HELPER_SRCS, objs)], 'helper')
     stl = check_stl_objects(objs, HELPER_NAME)   # ticket 0609
+    # Plan A: the resources of sp64helper.rc, compiled by the SDK's rc.exe. A .rc that includes nothing needs no include
+    # path, so this step depends on no SDK or VC9 include folder, only on the tool.
+    res = hobj / 'sp64helper.res'
+    if res.exists():
+        res.unlink()
+    try:
+        rc_tool = tc.find_rc()
+    except RuntimeError as e:
+        raise BuildError('helper resources: %s' % e)
+    rc, out = run([rc_tool, '/nologo', '/fo' + str(res), str(HELPER_RC)], env, cwd=str(HELPER_RC.parent))
+    if rc or not res.exists():
+        LOG.append(out)
+        raise BuildError('helper resources: rc.exe %s: %s' % (HELPER_RC.name, out[-2000:]))
+    log('[helper] rc %s -> %s, %d bytes' % (HELPER_RC.name, res, res.stat().st_size))
     lp = lambda q: x64build.link_path(q, obj)
     largs = [tc.LLD_LINK, '/nologo', '/MACHINE:X86', '/OUT:' + lp(exe), '/DEBUG', '/PDB:' + lp(bin_ / 'sp64helper.pdb'),
              '/DYNAMICBASE', '/NXCOMPAT', '/SUBSYSTEM:WINDOWS', '/ENTRY:mainCRTStartup', '/MANIFEST:NO'] + \
         x64build.REPRO_LINK + (['/OPT:REF', '/OPT:ICF'] if config == 'release' else []) + \
-        [lp(o) for o in objs] + ['kernel32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib']
+        [lp(o) for o in objs] + [lp(res)] + ['kernel32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib']
     started = time.time()
     rc, out = run(largs, env, cwd=str(obj))
     if out:
@@ -485,8 +536,10 @@ def build_helper(env, obj, bin_, opt, repro, config):
                                                        ', '.join(dlls), ('; NOT ALLOWED: ' + ', '.join(bad)) if bad else ''))
     if bad or not dlls:
         raise BuildError('helper imports not allowed: %s' % ', '.join(bad or ['(none read)']))
+    facts = check_helper_resources(exe)   # plan A
     info = linkcheck.artifact_info(exe)
-    return {'exe': str(exe), 'sha256': info['sha256'], 'size': info['size'], 'imports': dlls, 'stl': stl}
+    return {'exe': str(exe), 'sha256': info['sha256'], 'size': info['size'], 'imports': dlls, 'stl': stl,
+            'resources': facts, 'file_version': helper_version()}
 
 
 def main():
@@ -659,7 +712,7 @@ def main():
         log('[manifest] embedded as resource id 2 with %s (Microsoft.VC90.CRT %s)' % (mt, dep.group(1) if dep else '?'))
 
         # 5b. helper (issue 3520): the error popup sp64helper.exe, shipped beside the DLL
-        helper = build_helper(env, obj, bin_, opt, repro, a.config)
+        helper = build_helper(env, obj, bin_, opt, repro, a.config, a.jobs)
         summary['helper'] = helper
 
         # 6. check

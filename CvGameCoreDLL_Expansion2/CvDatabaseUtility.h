@@ -15,6 +15,8 @@
 #pragma once
 #ifndef CVDATABASEUTILITY_H
 
+class Lazy2DArray;
+
 class CvDatabaseUtility
 {
 public:
@@ -35,7 +37,7 @@ public:
 	void InitializeArray(int*& pArray, const size_t count, int iDefault = 0);
 	void InitializeArray(bool*& pArray, const size_t count, bool bDefault = false);
 	void InitializeArray(float*& pArray, const size_t count, float fDefault = 0.0f);
-	void Initialize2DArray(int**& ppArray, const size_t iCount1, const size_t iCount2, int iDefault = 0);
+	static void Initialize2DArray(int**& ppArray, const size_t iCount1, const size_t iCount2, int iDefault = 0);
 
 	//!Allocates an array to Count(szTableName) and zero's memory.
 	template<typename T>
@@ -44,16 +46,9 @@ void InitializeArray(T*& pArray, const char* szTableName, T defaultValue = (T)0)
 	bool Initialize2DArray(int**& pArray, const char* szTable1Name, const char* szTable2Name, int iDefault = 0);
 	static void SafeDelete2DArray(int**& pArray);
 
-	//! Call at the end of CacheResults, once every value of a table made by Initialize2DArray has been written.
-	//! If every value is 0, the table's own block is freed and ppArray points at one shared, all-zero block of the
-	//! same shape instead. Most entries have no rows in most yield tables, and the dense copies of those empty
-	//! tables take a lot of the 32-bit address space when a large mod set is loaded.
-	//! Reads are unchanged: the shared block has the same layout (row pointers, then the rows), so ppArray[i] and
-	//! ppArray[i][j] read the same values as before. The shared block is never written: its pages are read-only,
-	//! so a write through ppArray faults at once instead of changing the values of every entry that shares it.
-	//! Anything derived from these tables (including the int* GetXxxArray() getters) must therefore stay read-only.
-	//! SafeDelete2DArray recognizes the shared block, releases one reference and clears the pointer.
-	static void Share2DArrayIfZero(int**& ppArray);
+	//! Points the table at the shared zero table of its shape; see Lazy2DArray (CvInfos.h)
+	void Initialize2DArray(Lazy2DArray& kArray, const char* szTable1Name, const char* szTable2Name);
+	void Initialize2DArray(Lazy2DArray& kArray, size_t iCount1, size_t iCount2);
 
 
 	//!Allocates an array to Count(szTypeTableName) and initializes to false.
@@ -123,8 +118,6 @@ void InitializeArray(T*& pArray, const char* szTableName, T defaultValue = (T)0)
 	const char* GetErrorMessage() const;
 
 private:
-	static bool ReleaseShared2DArray(const int* const* ppArray);
-	static bool IsShared2DArray(const int* const* ppArray);
 
 	typedef stdext::hash_map<std::string, Database::Results*> ResultsMap;
 	ResultsMap m_storedResults;

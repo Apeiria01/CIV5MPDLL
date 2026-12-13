@@ -123,33 +123,16 @@ CvBeliefEntry::CvBeliefEntry() :
 	m_piCuttingInstantYield(NULL),
 #endif
 	m_piResourceQuantityModifiers(NULL),
-	m_ppiImprovementYieldChanges(NULL),
-	m_ppiImprovementAdjacentCityYieldChanges(NULL),
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_paiBuildingClassHappiness(NULL),
 	m_paiBuildingClassTourism(NULL),
-	m_ppaiFeatureYieldChange(NULL),
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiCityYieldFromUnimprovedFeature(NULL),
-	m_ppiUnimprovedFeatureYieldChanges(NULL),
-#endif
-	m_ppaiResourceYieldChange(NULL),
-	m_ppaiTerrainYieldChange(NULL),
-	m_ppaiTerrainYieldChangeAdditive(NULL),
-	m_ppaiTerrainCityYieldChanges(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiTradeRouteYieldChange(NULL),
-	m_ppiSpecialistYieldChange(NULL),
-	m_ppiGreatPersonExpendedYield(NULL),
 	m_piGoldenAgeGreatPersonRateModifier(NULL),
 	m_piCapitalYieldChange(NULL),
 	m_piCoastalCityYieldChange(NULL),
+	m_piRiverCityYieldChange(NULL),
 	m_piGreatWorkYieldChange(NULL),
 	m_piYieldFromKills(NULL),
 	m_piYieldFromBarbarianKills(NULL),
-#endif
-#if defined(MOD_RELIGION_PLOT_YIELDS)
-	m_ppiPlotYieldChange(NULL),
 #endif
 	m_piExtraFlavorValue(NULL),
 	m_piCivilizationFlavorValue(NULL),
@@ -204,6 +187,7 @@ CvBeliefEntry::~CvBeliefEntry()
 	SAFE_DELETE_ARRAY(m_piGoldenAgeGreatPersonRateModifier);
 	SAFE_DELETE_ARRAY(m_piCapitalYieldChange);
 	SAFE_DELETE_ARRAY(m_piCoastalCityYieldChange);
+	SAFE_DELETE_ARRAY(m_piRiverCityYieldChange);
 	SAFE_DELETE_ARRAY(m_piGreatWorkYieldChange);
 	SAFE_DELETE_ARRAY(m_piYieldFromKills);
 	SAFE_DELETE_ARRAY(m_piYieldFromBarbarianKills);
@@ -222,26 +206,8 @@ CvBeliefEntry::~CvBeliefEntry()
 	SAFE_DELETE_ARRAY(m_pbFaithPurchaseUnitEraEnabled);
     SAFE_DELETE_ARRAY(m_pbBuildingClassEnabled);
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementAdjacentCityYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldChange);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldFromUnimprovedFeature);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiUnimprovedFeatureYieldChanges);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChangeAdditive);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainCityYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiSpecialistYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiGreatPersonExpendedYield);
-#endif
 #if defined(MOD_RELIGION_PLOT_YIELDS)
 	if (MOD_RELIGION_PLOT_YIELDS) {
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiPlotYieldChange);
 	}
 #endif
 }
@@ -795,6 +761,11 @@ int CvBeliefEntry::GetCoastalCityYieldChange(int i) const
 	return m_piCoastalCityYieldChange ? m_piCoastalCityYieldChange[i] : 0;
 }
 
+int CvBeliefEntry::GetRiverCityYieldChange(int i) const
+{
+	return m_piRiverCityYieldChange ? m_piRiverCityYieldChange[i] : 0;
+}
+
 int CvBeliefEntry::GetGreatWorkYieldChange(int i) const
 {
 	return m_piGreatWorkYieldChange ? m_piGreatWorkYieldChange[i] : 0;
@@ -1251,7 +1222,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
 	}
 	//AdjacentImprovementYieldChanges
@@ -1300,7 +1271,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementAdjacentCityYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementAdjacentCityYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1323,7 +1294,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 
@@ -1346,7 +1317,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldChange[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldChange.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1370,7 +1341,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldFromUnimprovedFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldFromUnimprovedFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1393,7 +1364,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiUnimprovedFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiUnimprovedFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 #endif
@@ -1417,7 +1388,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldChange[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldChange.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -1440,7 +1411,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChange[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChange.Set(TerrainID, YieldID, yield);
 		}
 	}
 	//TerrainYieldChangesAdditive
@@ -1462,7 +1433,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChangeAdditive[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChangeAdditive.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1485,7 +1456,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainCityYieldChanges[TerrainID][YieldID] = yield;
+			m_ppaiTerrainCityYieldChanges.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -1509,7 +1480,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChange[DomainID][YieldID] = yield;
+			m_ppiTradeRouteYieldChange.Set(DomainID, YieldID, yield);
 		}
 	}
 	
@@ -1532,7 +1503,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiSpecialistYieldChange[SpecialistID][YieldID] = yield;
+			m_ppiSpecialistYieldChange.Set(SpecialistID, YieldID, yield);
 		}
 	}
 	
@@ -1555,13 +1526,14 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiGreatPersonExpendedYield[GreatPersonID][YieldID] = yield;
+			m_ppiGreatPersonExpendedYield.Set(GreatPersonID, YieldID, yield);
 		}
 	}
 	
 	kUtility.PopulateArrayByValue(m_piGoldenAgeGreatPersonRateModifier, "GreatPersons", "Belief_GoldenAgeGreatPersonRateModifier", "GreatPersonType", "BeliefType", szBeliefType, "Modifier");
 	kUtility.SetYields(m_piCapitalYieldChange, "Belief_CapitalYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piCoastalCityYieldChange, "Belief_CoastalCityYieldChanges", "BeliefType", szBeliefType);
+	kUtility.SetYields(m_piRiverCityYieldChange, "Belief_RiverCityYieldChange", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piGreatWorkYieldChange, "Belief_GreatWorkYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piYieldFromKills, "Belief_YieldFromKills", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piYieldFromBarbarianKills, "Belief_YieldFromBarbarianKills", "BeliefType", szBeliefType);
@@ -1588,32 +1560,11 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiPlotYieldChange[PlotID][YieldID] = yield;
+			m_ppiPlotYieldChange.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementAdjacentCityYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiFeatureYieldChange);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldFromUnimprovedFeature);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiUnimprovedFeatureYieldChanges);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiTerrainYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiTerrainYieldChangeAdditive);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiTerrainCityYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiSpecialistYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiGreatPersonExpendedYield);
-#endif
-#if defined(MOD_RELIGION_PLOT_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiPlotYieldChange);
-#endif
 
 	return true;
 }
@@ -1824,6 +1775,27 @@ void CvReligionBeliefs::Reset()
 	}
 }
 
+//------------------------------------------------------------------------------
+// A religion's improvement yield tables are rows-by-yields; AddBelief adds into every row.
+// Rebuild a table that a save brought back without its rows, so a missing row is never written
+// through (that write crashed a loaded game on its next turn).
+//------------------------------------------------------------------------------
+static void EnsureReligionYieldTableShape(std::vector<std::vector<int> >& table, int iRows)
+{
+	if ((int)table.size() != iRows)
+	{
+		table.resize(iRows);
+	}
+
+	for (int i = 0; i < (int)table.size(); i++)
+	{
+		if ((int)table[i].size() != NUM_YIELD_TYPES)
+		{
+			table[i].resize(NUM_YIELD_TYPES, 0);
+		}
+	}
+}
+
 /// Store off data on bonuses from beliefs
 void CvReligionBeliefs::AddBelief(BeliefTypes eBelief, PlayerTypes ePlayer)
 {
@@ -1902,7 +1874,11 @@ void CvReligionBeliefs::AddBelief(BeliefTypes eBelief, PlayerTypes ePlayer)
 	m_iCityExtraMissionarySpreads += belief->GetCityExtraMissionarySpreads();
 	m_bAllowYieldPerBirth = m_bAllowYieldPerBirth || belief->AllowYieldPerBirth();
 #endif
-	for (int iImprovement = 0; iImprovement < GC.getNumImprovementInfos(); iImprovement++)
+	// Rebuild the yield tables first: a save can bring them back without their rows.
+	const int iNumImprovements = GC.getNumImprovementInfos();
+	EnsureReligionYieldTableShape(m_vImprovementYieldChanges, iNumImprovements);
+	EnsureReligionYieldTableShape(m_vImprovementAdjacentCityYieldChanges, iNumImprovements);
+	for (int iImprovement = 0; iImprovement < iNumImprovements; iImprovement++)
 	{
 		for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
 		{
@@ -2600,6 +2576,23 @@ int CvReligionBeliefs::GetCoastalCityYieldChange(int iPopulation, YieldTypes eYi
 	return rtnValue;
 }
 
+int CvReligionBeliefs::GetRiverCityYieldChange(int iPopulation, YieldTypes eYield) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		CvBeliefEntry* pBeliefEntry = pBeliefs->GetEntry(*i);
+		if(iPopulation >= pBeliefEntry->GetMinPopulation())
+		{
+			rtnValue += pBeliefEntry->GetRiverCityYieldChange(eYield);
+		}
+	}
+
+	return rtnValue;
+}
+
 int CvReligionBeliefs::GetGreatWorkYieldChange(int iPopulation, YieldTypes eYield) const
 {
 	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
@@ -3036,6 +3029,8 @@ void CvReligionBeliefs::Read(FDataStream& kStream)
 #endif
 	kStream >> m_vImprovementYieldChanges;
 	kStream >> m_vImprovementAdjacentCityYieldChanges;
+	EnsureReligionYieldTableShape(m_vImprovementYieldChanges, GC.getNumImprovementInfos());
+	EnsureReligionYieldTableShape(m_vImprovementAdjacentCityYieldChanges, GC.getNumImprovementInfos());
 
 	kStream >> m_eObsoleteEra;
 	kStream >> m_eResourceRevealed;

@@ -733,8 +733,35 @@ public:
 	void DoCreatePuppet();
 	void DoAnnex();
 
+	// Sources that add to a city's local happiness, in display order
+	enum LocalHappinessSource
+	{
+		LH_SOURCE_BUILDINGS = 0,
+		LH_SOURCE_GARRISON,
+		LH_SOURCE_BELIEFS_CITY,
+		LH_SOURCE_BELIEFS_BUILDING,
+		LH_SOURCE_POLICY_RELIGION,
+		LH_SOURCE_POLICY_BUILDING,
+		LH_SOURCE_POLICY_IMPROVEMENT,
+		LH_SOURCE_CITYSTATE_BUILDING,
+		LH_SOURCE_CITYSTATE_IMPROVEMENT,
+		LH_SOURCE_WLTKD,
+		LH_SOURCE_FAITH,
+		LH_SOURCE_COUNT
+	};
+
 	int GetLocalHappiness() const;
+	void GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const;
+	int GetLocalHappinessCap() const;
 	int CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) const;
+	int GetReligiousUnrest() const;
+	int GetReligiousUnrestTimes100() const;
+	int GetNumMinorityReligionFollowers() const;
+	int GetNumMinorityReligions() const;
+	int GetClassDivideUnrest() const;
+	int GetClassDivideUnrestTimes100() const;
+	int GetClassDivideUnrestPercent() const;
+	int GetNumSpecialists() const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;
 	void ChangeBaseHappinessFromBuildings(int iChange);

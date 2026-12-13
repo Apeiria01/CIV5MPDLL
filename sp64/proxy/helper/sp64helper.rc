@@ -1,0 +1,52 @@
+// sp64helper.exe resources: version information, the application manifest and the icon (plan A of the 360
+// false-positive plan, 2026-12-10). proxy/build_proxy.py step 5b compiles this file with the Windows SDK's rc.exe and
+// links the one .res into the EXE; nothing in it is generated at build time, so its bytes repeat across builds.
+//
+// Deliberately no #include: rc.exe then needs no include path of any SDK or of the vendored VC9 tree (its own include
+// defaults reach neither), so the same .res comes out of every machine. The macros of <winver.h> and <winuser.h> are
+// spelled out with their names in the comments below.
+//
+// The resource version is the helper's OWN, independent of the mod's version (plan A.3): bump it only when
+// sp64helper.exe itself changes, so an unchanged helper keeps its bytes, its SHA-256 and its cloud reputation.
+
+// LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+LANGUAGE 0x09, 0x01
+
+// Id 1: the group Explorer, the taskbar and the GUI window (sp64helper.cpp, LoadIconW) take. The .ico carries
+// 16, 24, 32, 48, 64, 128 and 256 pixels; the 256 frame is PNG-encoded (Vista and later read that form).
+1 ICON "sp64helper.ico"
+
+// RT_MANIFEST (24), id 1: asInvoker plus the supportedOS list. The helper needs no elevation, and with the static VC9
+// CRT it has no side-by-side dependency, so the link keeps /MANIFEST:NO and this file is the only manifest resource.
+1 24 "sp64helper.manifest"
+
+// VS_VERSION_INFO (1)
+1 VERSIONINFO
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x00040004L          // VOS_NT_WINDOWS32
+ FILETYPE 0x00000001L        // VFT_APP
+ FILESUBTYPE 0x00000000L     // VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"    // 0x0409 English (United States), 1200 Unicode
+        BEGIN
+            VALUE "CompanyName", "Super Power"
+            VALUE "FileDescription", "CIV5MPDLL 64-bit patch helper"
+            VALUE "FileVersion", "1.1.0.0"
+            VALUE "InternalName", "sp64helper"
+            VALUE "LegalCopyright", "Super Power project; built for the Civilization V modding terms"
+            VALUE "OriginalFilename", "sp64helper.exe"
+            VALUE "ProductName", "Super Power 64-bit patch"
+            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "Comments", "Opens, closes and reports the state of the Super Power 64-bit patch. Imports kernel32, user32, gdi32 and shell32 only; no network; writes only inside the game folder."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

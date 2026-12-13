@@ -98,7 +98,9 @@ bool LogSync(unsigned long ms);
 //   pid: <the server's process id> ticket 0744: the proxy takes a record of this pid also when the server then died by an
 //                                  exception code before its exit (K31: a render end, then an access violation)
 //   code: <token>                  render-models, render-units, render-fog, ..., server-error, server-exception, database,
-//                                  engine-exception, save-mod-mismatch (srv_remote_savemods.h), exit-<n>
+//                                  engine-exception, save-mod-mismatch (srv_remote_savemods.h), save-corrupt (a save with no
+//                                  game data, refused before the DLL read it), dll-exception (the DLL threw inside a served
+//                                  call), exit-<n>
 //   summary: <the player's words>  one sentence on what stopped and that the game ended
 //   reason: <why as the server logged it>
 struct FatalRecord

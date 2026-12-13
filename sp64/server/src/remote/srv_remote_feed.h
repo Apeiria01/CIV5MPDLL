@@ -32,6 +32,11 @@ void OnBorder(ICvPlot1* pPlot);                                 // ICvUserInterf
 // the plot-message path in the per-update line. Makes no DLL call; returns at once while the feed is off or for a plot
 // index below 0.
 void OnPlotChangedMessage(int iPlot);
+// Ticket 0792 follow-up: the DLL's render message kind 1003 with a[0] < 0 (a plot's improvement removed). Records
+// the plot for the models scene, which evicts that plot's landmark instances at once (no R3 exact-box wait).
+void OnImprovementRemovedMessage(int iPlot);
+// The plots recorded since the last call (emptied). Called by the models scene's draw on the render thread.
+std::vector<int> TakeImprovementRemoved();
 // The snapshot / refresh point: the first call after a load (no table, another grid, the turn not the previous + 1)
 // takes a snapshot; a turn change re-reads every plot (the refresh rule for changes no notification carries); any
 // other call re-reads the plots the notifications named since the previous call.

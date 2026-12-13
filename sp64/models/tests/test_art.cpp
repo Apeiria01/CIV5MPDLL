@@ -110,6 +110,16 @@ void test_fxsxml() {
     CHECK_EQ(a.anim_graphs.size(), (size_t)1);
     CHECK_EQ(a.state_machines.size(), (size_t)1);
     CHECK(a.unknown.size() == 1 && a.unknown["Novel"] == 1);   // tolerated and counted
+    {   // ec="" names no event code at all (World Power's golem.fxsxml, 2026-12-12): an empty list, not a bad
+        // one, as the EXE's parser takes it
+        const char* empty_ec = "<Asset><Mesh file=\"x.gr2\"/><Animation file=\"y.gr2\" ec=\"\"/></Asset>";
+        FxsAsset ea;
+        Error ee;
+        CHECK(parse_fxsxml(empty_ec, std::strlen(empty_ec), ea, &ee));
+        CHECK(ea.animations.size() == 1);
+        CHECK(ea.animations[0].ec.empty() && ea.animations[0].ec_text.empty());
+        CHECK(ea.animations[0].file == std::string("y.gr2"));
+    }
     // negatives
     const char* bad[] = {
         "<Assets><Mesh file=\"x.gr2\"/></Assets>",                              // wrong root

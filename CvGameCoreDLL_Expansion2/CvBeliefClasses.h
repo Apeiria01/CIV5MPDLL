@@ -136,6 +136,7 @@ public:
 	int GetGoldenAgeGreatPersonRateModifier(int i) const;
 	int GetCapitalYieldChange(int i) const;
 	int GetCoastalCityYieldChange(int i) const;
+	int GetRiverCityYieldChange(int i) const;
 	int GetGreatWorkYieldChange(int i) const;
 	int GetYieldFromKills(YieldTypes eYield) const;
 	int GetYieldFromBarbarianKills(YieldTypes eYield) const;
@@ -302,33 +303,34 @@ protected:
 	int* m_piCuttingInstantYield;
 #endif
 	int* m_piResourceQuantityModifiers;
-	int** m_ppiImprovementYieldChanges;
-	int** m_ppiImprovementAdjacentCityYieldChanges;
-	int** m_ppiBuildingClassYieldChanges;
+	Lazy2DArray m_ppiImprovementYieldChanges;
+	Lazy2DArray m_ppiImprovementAdjacentCityYieldChanges;
+	Lazy2DArray m_ppiBuildingClassYieldChanges;
 	int* m_paiBuildingClassHappiness;
 	int* m_paiBuildingClassTourism;
-	int** m_ppaiFeatureYieldChange;
+	Lazy2DArray m_ppaiFeatureYieldChange;
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiCityYieldFromUnimprovedFeature;
-	int** m_ppiUnimprovedFeatureYieldChanges;
+	Lazy2DArray m_ppiCityYieldFromUnimprovedFeature;
+	Lazy2DArray m_ppiUnimprovedFeatureYieldChanges;
 #endif
-	int** m_ppaiResourceYieldChange;
-	int** m_ppaiTerrainYieldChange;
-	int** m_ppaiTerrainYieldChangeAdditive;
-	int** m_ppaiTerrainCityYieldChanges;
+	Lazy2DArray m_ppaiResourceYieldChange;
+	Lazy2DArray m_ppaiTerrainYieldChange;
+	Lazy2DArray m_ppaiTerrainYieldChangeAdditive;
+	Lazy2DArray m_ppaiTerrainCityYieldChanges;
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiTradeRouteYieldChange;
-	int** m_ppiSpecialistYieldChange;
-	int** m_ppiGreatPersonExpendedYield;
+	Lazy2DArray m_ppiTradeRouteYieldChange;
+	Lazy2DArray m_ppiSpecialistYieldChange;
+	Lazy2DArray m_ppiGreatPersonExpendedYield;
 	int* m_piGoldenAgeGreatPersonRateModifier;
 	int* m_piCapitalYieldChange;
 	int* m_piCoastalCityYieldChange;
+	int* m_piRiverCityYieldChange;
 	int* m_piGreatWorkYieldChange;
 	int* m_piYieldFromKills;
 	int* m_piYieldFromBarbarianKills;
 #endif
 #if defined(MOD_RELIGION_PLOT_YIELDS)
-	int** m_ppiPlotYieldChange;
+	Lazy2DArray m_ppiPlotYieldChange;
 #endif
 	int* m_piExtraFlavorValue;
 	int* m_piCivilizationFlavorValue;
@@ -639,6 +641,7 @@ public:
 	int GetGoldenAgeGreatPersonRateModifier(GreatPersonTypes eGreatPerson) const;
 	int GetCapitalYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetCoastalCityYieldChange(int iPopulation, YieldTypes eYield) const;
+	int GetRiverCityYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetGreatWorkYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetYieldFromBarbarianKills(YieldTypes eYield) const;
 	int GetYieldFromKills(YieldTypes eYield) const;

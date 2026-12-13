@@ -21,6 +21,36 @@
 extern "C" unsigned int _ftoui3(const float x);
 extern "C" double _ltod3(const __int64 x);
 
+// The game saves through a stream that compresses every write it is given on its own, and the game core
+// writes one field (a few bytes) at a time, so a save spends most of its time on the compressor's per-call
+// work. CvBufferedWriteStream collects the writes of one save section and passes them on in larger blocks.
+// The bytes written are the same, in the same order. Write-only: the read functions are not used.
+class CvBufferedWriteStream : public FDataStream
+{
+public:
+	explicit CvBufferedWriteStream(FDataStream& kTarget);
+	virtual ~CvBufferedWriteStream();
+
+	virtual unsigned int WriteIt(unsigned int byteCount, const void* buffer);
+	virtual void Flush();
+
+	virtual unsigned int ReadIt(unsigned int byteCount, void* buffer);
+	virtual void Skip(unsigned int deltaByteCount);
+	virtual void Rewind();
+	virtual bool AtEnd() const;
+	virtual void FastFwd();
+	// The FireWorks library's own version cannot be linked into the DLL.
+	virtual void RaiseException(std::exception& kException) const;
+
+private:
+	CvBufferedWriteStream(const CvBufferedWriteStream&);
+	CvBufferedWriteStream& operator=(const CvBufferedWriteStream&);
+
+	FDataStream& m_kTarget;
+	char* m_pBuffer;
+	unsigned int m_uiUsed;
+};
+
 inline int range(int iNum, int iLow, int iHigh)
 {
 	CvAssertMsg(iHigh >= iLow, "High should be higher than low");

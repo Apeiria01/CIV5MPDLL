@@ -37,6 +37,7 @@ struct Counters
 	uint64_t setup;        // kind 1000 with a[3] == a[2], or 1001, sent at a unit's setup for display: not separable for
 	                       // 1001, so this counts 1000's setup sends only
 	uint64_t plotChanged;  // kind 1002 (ticket 0656): each also handed to SrvRemoteFeed::OnPlotChangedMessage
+	uint64_t improvementChanged;  // kind 1003: each also handed to SrvRemoteFeed::OnImprovementRemovedMessage
 };
 Counters GetCounters();
 void ResetCounters();   // tests only

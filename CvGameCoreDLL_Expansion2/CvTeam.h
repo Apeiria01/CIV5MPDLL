@@ -108,6 +108,9 @@ public:
 	bool isObserver() const;
 	bool isBarbarian() const;
 	bool isMinorCiv() const;
+	uint GetVisibilityHash() const;
+	void SetVisibilityHash(uint uiHash);
+	void ChangeVisibilityHash(uint uiChange);
 #if defined(MOD_API_EXTENSIONS)
 	bool isMajorCiv() const;
 #endif
@@ -479,6 +482,7 @@ protected:
 	static CvTeam* m_aTeams;
 
 	int m_iNumMembers;
+	uint m_uiVisibilityHash;
 	int m_iAliveCount;
 	int m_iEverAliveCount;
 	int m_iNumCities;

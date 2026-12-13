@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 
 #include "c5models/art.h"
@@ -323,6 +324,79 @@ Status makeBuffer(ID3D11Device* dev, const void* data, size_t bytes, UINT bind, 
 
 }  // namespace
 
+// ---- ticket 5234: the skinned palette's check and views ----
+namespace {
+constexpr size_t kPaletteViewsMax = 4096;   // views kept on the palette buffer; past it they are all released at a pass
+}  // namespace
+
+void ModelRenderer::releasePaletteViews() {
+    for (auto& kv : palViews_) rel(kv.second);
+    palViews_.clear();
+}
+
+ID3D11ShaderResourceView* ModelRenderer::paletteView(uint32_t firstRow, uint32_t rows, DrawReport& rep, bool count) {
+    const uint64_t k = (static_cast<uint64_t>(firstRow) << 32) | rows;
+    const auto it = palViews_.find(k);
+    if (it != palViews_.end()) return it->second;
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd = {};
+    vd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    vd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    vd.Buffer.FirstElement = firstRow;
+    vd.Buffer.NumElements = rows;
+    ID3D11ShaderResourceView* v = nullptr;
+    if (!palBuf_ || FAILED(dev_->CreateShaderResourceView(palBuf_, &vd, &v))) return nullptr;
+    palViews_.emplace(k, v);
+    if (count) ++rep.paletteViewsMade;
+    return v;
+}
+
+PaletteCheck checkPaletteBlock(const Float4* rows96, uint32_t boneMask) {
+    PaletteCheck c;
+    if (!rows96) return c;
+    for (uint32_t b = 0; b < 32; ++b) {
+        if (!(boneMask & (1u << b))) continue;
+        bool finite = true, zero = true;
+        for (uint32_t r = 0; r < 3; ++r) {
+            const Float4& v = rows96[b * 3 + r];
+            const float e[4] = {v.x, v.y, v.z, v.w};
+            for (float x : e) {
+                if (!std::isfinite(x)) finite = false;
+                if (x != 0.0f) zero = false;
+            }
+        }
+        if (!finite)
+            ++c.nonFiniteBones;
+        else if (zero)
+            ++c.zeroBones;
+    }
+    return c;
+}
+
+uint32_t skinnedBoneMask(const uint8_t* skinnedVertices, size_t vertexBytes, const uint8_t* indices, size_t indexBytes,
+                         uint32_t indexSize, const MeshKey& key) {
+    if (!skinnedVertices || !indices || (indexSize != 2 && indexSize != 4)) return 0;
+    const size_t vertices = vertexBytes / 28, count = indexBytes / indexSize;
+    uint32_t mask = 0;
+    for (uint32_t k = 0; k < key.indexCount; ++k) {
+        const size_t at = static_cast<size_t>(key.firstIndex) + k;
+        if (at >= count) break;
+        uint32_t ix = 0;
+        if (indexSize == 2) {
+            uint16_t s;
+            std::memcpy(&s, indices + at * 2, 2);
+            ix = s;
+        } else {
+            std::memcpy(&ix, indices + at * 4, 4);
+        }
+        const int64_t v = static_cast<int64_t>(ix) + key.baseVertex;
+        if (v < 0 || static_cast<size_t>(v) >= vertices) continue;
+        const uint8_t* p = skinnedVertices + static_cast<size_t>(v) * 28;
+        for (int j = 0; j < 4; ++j)
+            if (p[8 + j] != 0 && p[12 + j] < 32) mask |= 1u << p[12 + j];   // weight above 0, bone inside the 96 rows
+    }
+    return mask;
+}
+
 Status ModelRenderer::init(ID3D11Device* dev, BuildingPrograms& programs, ModelLibrary& lib,
                            const gamefs::GameFiles& files) {
     release();
@@ -403,6 +477,10 @@ void ModelRenderer::release() {
     fileGpu_.clear();
     rel(rowsBuf_);
     rowsCap_ = 0;
+    releasePaletteViews();   // ticket 5234
+    rel(palBuf_);
+    palCap_ = 0;
+    palReady_ = false;
     for (auto& c : constBufs_) rel(c);
     constBufs_.clear();
     constBytes_.clear();
@@ -439,6 +517,13 @@ Status ModelRenderer::fileBuffers(uint32_t file, FileGpu** out) {
             return s;
         }
         gpuBytes_ += b->indices.size() + b->vertices.size() + b->skinnedVertices.size();
+        // ticket 5234: per part the bones its vertices weight (the palette check before a skinned draw)
+        const ModelFile& mf = lib_->files()[file];
+        g.boneMask.assign(mf.layout.parts.size(), 0u);
+        for (size_t p = 0; p < mf.layout.parts.size(); ++p)
+            if (mf.layout.parts[p].skinned)
+                g.boneMask[p] = skinnedBoneMask(b->skinnedVertices.data(), b->skinnedVertices.size(), b->indices.data(),
+                                                b->indices.size(), mf.layout.indexBytes, mf.layout.parts[p].key);
         // ticket 0581: nothing reads the CPU copy after the upload (city-renderer.md 12.10); a device made again re-reads it
         lib_->release(file);
     }
@@ -620,6 +705,38 @@ Status ModelRenderer::uploadFrame(ID3D11DeviceContext* ctx, const ModelScene& sc
         C5R_TRY(write(rowsBuf_, scene.rows.data(), bytes));
         curRows_ = rowsBuf_;
     }
+    // ticket 5234: the skinned rows into the palette's own buffer (same row indices), never renamed: UpdateSubresource
+    // over the skinned records' range only. A buffer that grows is made anew and its views go with it.
+    palReady_ = false;
+    if (palMode_ == PaletteBuffer::Own && !scene.rows.empty()) {
+        size_t lo = SIZE_MAX, hi = 0;
+        for (const DrawItem& it : scene.items) {
+            if (it.material != Material::Skinned || it.instanceCount == 0) continue;
+            lo = std::min(lo, static_cast<size_t>(it.instRow));
+            hi = std::max(hi, static_cast<size_t>(it.instRow) +
+                                  static_cast<size_t>(it.instanceCount) * SP64SHELL_MODELTAP_PALETTE_ROWS);
+        }
+        hi = std::min(hi, scene.rows.size());
+        if (lo < hi) {
+            const size_t bytes = scene.rows.size() * sizeof(Float4);
+            if (bytes > palCap_) {
+                releasePaletteViews();
+                rel(palBuf_);
+                palCap_ = 0;
+                size_t cap = (bytes + bytes / 2 + 0xFFFF) & ~static_cast<size_t>(0xFFFF);   // as the row block's
+                if (cap > 0x7FFFFFFFu) cap = bytes;
+                C5R_TRY(makeBuffer(dev_, nullptr, cap, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, &palBuf_));
+                palCap_ = cap;
+            }
+            D3D11_BOX box = {};
+            box.left = static_cast<UINT>(lo * sizeof(Float4));
+            box.right = static_cast<UINT>(hi * sizeof(Float4));
+            box.bottom = box.back = 1;
+            ctx->UpdateSubresource(palBuf_, 0, &box, scene.rows.data() + lo, 0, 0);
+            palReady_ = true;
+            if (palViews_.size() > kPaletteViewsMax) releasePaletteViews();   // bound the cache (ranges move with the map)
+        }
+    }
     if (constBufs_.size() < scene.consts.size()) {
         constBufs_.resize(scene.consts.size(), nullptr);
         constBytes_.resize(scene.consts.size(), 0);
@@ -748,6 +865,35 @@ Status ModelRenderer::drawItems(ID3D11DeviceContext* ctx, const ModelScene& scen
         } else if (m == Material::Skinned) {
             // t27: the instances' palettes (96 rows each, ids 0 .. n-1); split when they exceed the EXE's 16,384 rows
             const uint32_t perCall = 16384u / SP64SHELL_MODELTAP_PALETTE_ROWS;
+            // ticket 5234: the rows checked first (both passes alike; counted in the colour pass): a used bone with a
+            // non-finite value draws nothing right, so the item is not drawn; an all-zero bone is drawn as the EXE would
+            if (static_cast<size_t>(it.instRow) + static_cast<size_t>(it.instanceCount) * SP64SHELL_MODELTAP_PALETTE_ROWS >
+                scene.rows.size()) {
+                skip("palette rows outside the row block");
+                continue;
+            }
+            const uint32_t mask = it.part < g->boneMask.size() ? g->boneMask[it.part] : 0u;
+            uint32_t nonFinite = 0, zero = 0;
+            for (uint32_t k = 0; k < it.instanceCount; ++k) {
+                const PaletteCheck pc =
+                    checkPaletteBlock(&scene.rows[it.instRow + static_cast<size_t>(k) * SP64SHELL_MODELTAP_PALETTE_ROWS], mask);
+                nonFinite += pc.nonFiniteBones != 0;
+                zero += pc.zeroBones != 0;
+            }
+            if (!ids && (nonFinite || zero)) {
+                rep.paletteNonFinite += nonFinite;
+                rep.paletteZeroBones += zero;
+                if (rep.paletteBadFile < 0) rep.paletteBadFile = static_cast<int32_t>(it.file);
+            }
+            if (nonFinite) {
+                skip("palette rows not finite");
+                continue;
+            }
+            const bool own = palMode_ == PaletteBuffer::Own;
+            if (own && !palReady_) {
+                skip("no palette buffer");
+                continue;
+            }
             ID3D11Buffer* vbs[2] = {vb0, ids_};
             const UINT strides[2] = {stride0, 4};
             const UINT offs[2] = {0, 0};
@@ -755,21 +901,27 @@ Status ModelRenderer::drawItems(ID3D11DeviceContext* ctx, const ModelScene& scen
             if (it.instanceCount > perCall && !ids) ++rep.paletteSplits;
             for (uint32_t first = 0; first < it.instanceCount; first += perCall) {
                 const uint32_t n = std::min(perCall, it.instanceCount - first);
-                D3D11_SHADER_RESOURCE_VIEW_DESC vd = {};
-                vd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-                vd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-                vd.Buffer.FirstElement = it.instRow + first * SP64SHELL_MODELTAP_PALETTE_ROWS;
-                vd.Buffer.NumElements = n * SP64SHELL_MODELTAP_PALETTE_ROWS;
+                const uint32_t firstRow = it.instRow + first * SP64SHELL_MODELTAP_PALETTE_ROWS;
                 ID3D11ShaderResourceView* pal = nullptr;
-                if (FAILED(dev_->CreateShaderResourceView(rows, &vd, &pal)))
-                    return Status::fail(Err::Device, "the palette view");
+                if (own) {
+                    pal = paletteView(firstRow, n * SP64SHELL_MODELTAP_PALETTE_ROWS, rep, !ids);
+                    if (!pal) return Status::fail(Err::Device, "the palette view");
+                } else {   // PaletteBuffer::Rows (TEST ONLY): the build before 5234, a view per call on the row block
+                    D3D11_SHADER_RESOURCE_VIEW_DESC vd = {};
+                    vd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+                    vd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+                    vd.Buffer.FirstElement = firstRow;
+                    vd.Buffer.NumElements = n * SP64SHELL_MODELTAP_PALETTE_ROWS;
+                    if (FAILED(dev_->CreateShaderResourceView(rows, &vd, &pal)))
+                        return Status::fail(Err::Device, "the palette view");
+                }
                 ctx->VSSetShaderResources(27, 1, &pal);
                 ctx->PSSetShaderResources(27, 1, &pal);
                 ctx->DrawIndexedInstanced(ic, n, si, bv, 0);
                 ID3D11ShaderResourceView* none = nullptr;
                 ctx->VSSetShaderResources(27, 1, &none);
                 ctx->PSSetShaderResources(27, 1, &none);
-                pal->Release();
+                if (!own) pal->Release();
                 calls += 6;
             }
         } else {

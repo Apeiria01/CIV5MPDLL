@@ -839,6 +839,14 @@
     <!-- See also: "Civilization - Morindim" -->
     <Row Class="3" Name="EVENTS_CAN_MOVE_INTO" Value="0" DbUpdates="1"/>
 
+    <!-- Vanilla (base game) Lua GameEvents raised from core code on every call with no listener check (v169) -->
+    <!-- Each raise costs several cross-process IPC round-trips with an out-of-process script system (SP64 remote mode) -->
+    <!--   GameEvents.CanDeclareWar.Add(function(iTeam, iAgainstTeam) return true end) -->
+    <!--   GameEvents.GetFounderBenefitsReligion.Add(function(iPlayer) return iReligion end) -->
+    <!-- WARNING: leave at 1 if any third-party mod registers these events, setting to 0 skips the raise entirely -->
+    <Row Class="3" Name="EVENTS_VANILLA_CAN_DECLARE_WAR" Value="1"/>
+    <Row Class="3" Name="EVENTS_VANILLA_FOUNDER_BENEFITS" Value="1"/>
+
     <!-- Most API enhancements cannot be turned on or off, those entries (*) are just here to get their entries into the CustomMod.log file -->
     <!-- Enables the Plot Based Damage API (replaces fixed damage from mountains) (v19) -->
     <!-- Take care when enabling this and adding terrain based damage for ice as you will probably want to give submarines the IgnoreTerrainDamage promotion -->
@@ -1209,6 +1217,9 @@
     <Row Class="6" Name="SP_SPECIALIST_AI_BY_TYPE" Value="0"/>
     <!-- Citizen reallocation plans the whole assignment and applies only the differences -->
     <Row Class="6" Name="SP_CITIZEN_REALLOC_PLANNED" Value="0"/>
+    <!-- SP_NEW_AI_CITIZEN_VALUE: the AI values each Yield from Yields.DefaultValue and keeps the share
+         Yields.ValueChangeWhenUnhappyMod asks for while unhappy, instead of the AI_CITIZEN_VALUE_* Defines -->
+    <Row Class="6" Name="SP_NEW_AI_CITIZEN_VALUE" Value="0"/>
     <Row Class="6" Name="SP_CITIZEN_REALLOC_AUDIT" Value="0"/>
     <Row Class="6" Name="LUXURY_ERA_DECAY" Value="0"/>
 

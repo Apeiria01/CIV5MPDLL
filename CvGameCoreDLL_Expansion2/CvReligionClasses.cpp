@@ -2161,19 +2161,26 @@ ReligionTypes CvGameReligions::GetFounderBenefitsReligion(PlayerTypes ePlayer) c
 {
 	ReligionTypes eReligion;
 
-	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
-	if(pkScriptSystem)
-	{
-		CvLuaArgsHandle args;
-		args->Push(ePlayer);
-
-		int iValue = 0;
-		if (LuaSupport::CallAccumulator(pkScriptSystem, "GetFounderBenefitsReligion", args.get(), iValue))
+#if defined(MOD_EVENTS_VANILLA_FOUNDER_BENEFITS)
+	// Vanilla Lua GameEvent accumulator, raised on every call with no listener check, which is
+	// expensive with an out-of-process script system.  If the option is 0, skip the raise; with
+	// no listener CallAccumulator returns false and the default path below is used anyway.
+	if (MOD_EVENTS_VANILLA_FOUNDER_BENEFITS) {
+		ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
+		if(pkScriptSystem)
 		{
-			eReligion = (ReligionTypes)iValue;
-			return eReligion;
+			CvLuaArgsHandle args;
+			args->Push(ePlayer);
+
+			int iValue = 0;
+			if (LuaSupport::CallAccumulator(pkScriptSystem, "GetFounderBenefitsReligion", args.get(), iValue))
+			{
+				eReligion = (ReligionTypes)iValue;
+				return eReligion;
+			}
 		}
 	}
+#endif
 
 	eReligion = GetReligionCreatedByPlayer(ePlayer);
 
@@ -6667,6 +6674,8 @@ void CvReligionAI::BuyInquisitor(ReligionTypes eReligion)
 #else
 	UnitTypes eInquisitor = (UnitTypes)GC.getInfoTypeForString("UNIT_INQUISITOR");
 #endif
+	if (eInquisitor == NO_UNIT)
+		return;
 	CvCity *pCapital = kPlayer.getCapitalCity();
 	if (pCapital)
 	{
@@ -7715,6 +7724,8 @@ bool CvReligionAI::HaveNearbyConversionTarget(ReligionTypes eReligion, bool bCan
 #else
 	UnitTypes eMissionary = (UnitTypes)GC.getInfoTypeForString("UNIT_MISSIONARY");
 #endif
+	if (eMissionary == NO_UNIT)
+		return false;
 	int iMissionaryMoves = GC.getUnitInfo(eMissionary)->GetMoves();
 
 	CvCity* pCapital = m_pPlayer->getCapitalCity();

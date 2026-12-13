@@ -547,10 +547,29 @@ void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpi
 		}
 	} servedScope = {SrvRemote::GenChangeEnter(method)};  // issue 2801: no canonical object while the DLL rebuilds
 	bool bKnown;
-	if((method >> 16) == vpw::kRtTypeProxyToServer)
-		bKnown = HandleRt(method, args, ret, ch) || HandleLuaRt(method, args, ret, ch);
-	else
-		bKnown = DispatchGenerated(method, args, ret, ch);
+	// vp64 patch (2026-12-10): the mirror of the proxy's issue-9036 catch. The game's DLL runs in this process, and a
+	// throw out of it (a save's read past the end of its stream, a failed check) used to unwind through this function
+	// into the channel thread and end the process as 0xE06D7363, with no report and no message: run 20261210-110708
+	// died exactly so, reading a save whose body was empty (the player saw the game crash on a load). A deliberate end
+	// with the reason instead (exit 6, FatalWords' dll-exception; the save's own case is refused earlier, before the
+	// DLL reads, as save-corrupt), which the proxy turns into its D119 report and the popup (D118: no game goes on).
+	try
+	{
+		if((method >> 16) == vpw::kRtTypeProxyToServer)
+			bKnown = HandleRt(method, args, ret, ch) || HandleLuaRt(method, args, ret, ch);
+		else
+			bKnown = DispatchGenerated(method, args, ret, ch);
+	}
+	catch(const std::exception& kExc)
+	{
+		SrvRemote::ReportAndExit(6, (std::string("dll-exception: the game's DLL threw a C++ exception in ") +
+		                             MethodKey(method) + " (" + kExc.what() + ")").c_str());
+	}
+	catch(...)
+	{
+		SrvRemote::ReportAndExit(6, (std::string("dll-exception: the game's DLL threw a C++ exception in ") +
+		                             MethodKey(method)).c_str());
+	}
 	if(!bKnown)
 	{
 		const long n = InterlockedIncrement(&s_lUnknownMethods);
@@ -1002,6 +1021,23 @@ void StreamOutRet(vpipc::Writer& ret, FDataStream& s)
 			FMemoryStream* m = t_streamOut[i];
 			t_streamOut.erase(t_streamOut.begin() + i);
 			const unsigned int n = m->GetEOF();
+			// vp64 patch (2026-12-10): a save's body leaves the DLL through this call (ICvGame1::Write and the
+			// section writes below it). Zero bytes from a Write means the game is writing a save whose body is
+			// empty, and that file cannot be loaded later (run 20261210-110708: the load that died read a
+			// 16276-byte save, its 1589-byte header and 14687 bytes after it, with no body bytes at all). Say it
+			// at the save.
+			if(n == 0)
+			{
+				const std::string served = SrvRemote::ServedCallsText();
+				if(served.find("Write") != std::string::npos)
+				{
+					const long k = InterlockedIncrement(&s_lStreamProblems);
+					if(ShouldLog(k))
+						SrvLog("remote: LOUD: %s returned an empty stream (0 bytes): the save the game is writing gets a "
+						       "header and a pregame section but no game data, and cannot be loaded afterwards",
+						       served.c_str());
+				}
+			}
 			std::string buf(n, '\0');
 			m->Rewind();
 			if(n)

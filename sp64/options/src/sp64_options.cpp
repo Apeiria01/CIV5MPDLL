@@ -322,14 +322,16 @@ const Def kDefs[kCount] = {
 	 "  0 = off: as the game does it.",
 	 kCatBugfix, NULL,
 	 "Trackpad and smooth wheel zoom per notch"},
-	// id 38 (ticket 0747, D255 G5/G5b; research/07 options-file.md 10.4): the disk the patch's logs keep; default 10, the
-	// proxy's keep_runs before the key (proxy/src/proxy_rt.cpp EffectiveKeepRuns), now also the compositor's kept logs
-	{"Logs", "KeepRuns", kTypeInt, 10, 1, 100,
+	// id 38 (ticket 0747, D255 G5/G5b; research/07 options-file.md 10.4): the disk the patch's logs keep; default 3 since
+	// 2026-12-11 (10 before: a crashed run's folder carries a dump and a database copy, so ten of them could hold several
+	// hundred MB), the proxy's keep_runs before the key (proxy/src/proxy_rt.cpp EffectiveKeepRuns), now also the
+	// compositor's kept logs
+	{"Logs", "KeepRuns", kTypeInt, 3, 1, 100,
 	 "How many of the patch's diagnostic logs are kept in the game's Logs folder: the run\n"
 	 "folders in Logs\\SP64\\run (one for each start of the patch's server, about 33 MB an hour\n"
 	 "of play) and the compositor's older logs (shell_composite.<date>.log, about 25 MB an\n"
 	 "hour). The oldest go first; saves, this file and error reports are never deleted.\n"
-	 "  1 to 100 = keep that many of each (default 10); the newest is always kept.",
+	 "  1 to 100 = keep that many of each (default 3); the newest is always kept.",
 	 kCatNone, NULL, "How many diagnostic logs are kept"},
 	// id 39 (ticket 0784, D268, D255): the landship's tread effect while the server draws the units; default 1 (D268)
 	{"Renderer", "HideTreadEffect", kTypeInt, 1, 0, 1,
@@ -447,7 +449,7 @@ const char kExtrasComment[] =
 	"; gameplay changes are off until you switch them on. Every extra is described in OPTIONS.md.\r\n";
 
 const char kHeader[] =
-	"; SP64Options.ini - options of the Vox Populi 64-bit patch.\r\n"
+	"; SP64Options.ini - options of the Super Power 64-bit patch.\r\n"
 	";\r\n"
 	"; Edit this file with any text editor (Notepad is fine) while the game is closed;\r\n"
 	"; the patch reads it when the game starts.\r\n"

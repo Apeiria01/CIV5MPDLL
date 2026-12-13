@@ -182,7 +182,7 @@ private:
 	CvString m_strSoundMP;
 
 #if defined(MOD_ROG_CORE)
-	int** m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
 #endif
 
 	// Arrays

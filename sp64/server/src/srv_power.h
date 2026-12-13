@@ -11,6 +11,9 @@
 // SrvPowerOptOut() sets, for the whole process, ProcessPowerThrottling with ControlMask = EXECUTION_SPEED |
 // IGNORE_TIMER_RESOLUTION and StateMask = 0 ("this process decides these itself: never throttle them"), and for the
 // calling thread ThreadPowerThrottling EXECUTION_SPEED with StateMask = 0, then reads the process state back.
+// A kernel that rejects IGNORE_TIMER_RESOLUTION (ERROR_INVALID_PARAMETER, error 87, on Set and Get alike) gets the
+// process part retried once with EXECUTION_SPEED alone. SrvPowerOptOutThread() is the thread part alone, for
+// threads created after start-up (their ThreadPowerThrottling state starts default however the process is set).
 #pragma once
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -66,6 +69,28 @@ inline bool SrvPowerQueryThread(unsigned long* pControl, unsigned long* pState, 
 	return true;
 }
 
+// Applies the thread-level execution-speed opt-out to the calling thread alone (bug 0118). For threads created after
+// start-up, e.g. remote mode's service threads: the process masks do not change a new thread's own
+// ThreadPowerThrottling state, so each thread opts itself out. Returns true when set; *pdwError (if not NULL)
+// receives GetLastError(), or 0 on success.
+inline bool SrvPowerOptOutThread(unsigned long* pdwError)
+{
+	THREAD_POWER_THROTTLING_STATE ts;
+	ZeroMemory(&ts, sizeof(ts));
+	ts.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+	ts.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+	ts.StateMask = 0;
+	if(!SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &ts, sizeof(ts)))
+	{
+		if(pdwError)
+			*pdwError = GetLastError();
+		return false;
+	}
+	if(pdwError)
+		*pdwError = 0;
+	return true;
+}
+
 // Applies the opt-out to the current process and the calling thread. Returns true when the process part was applied;
 // szOut (if not NULL) receives one line for the log: what was set and what reads back, or which call failed and why.
 inline bool SrvPowerOptOut(char* szOut, size_t nOut)
@@ -75,24 +100,31 @@ inline bool SrvPowerOptOut(char* szOut, size_t nOut)
 	ps.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
 	ps.ControlMask = SRV_POWER_CONTROL;
 	ps.StateMask = SRV_POWER_STATE;
-	const BOOL bProc = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &ps, sizeof(ps));
-	const DWORD dwProcErr = bProc ? 0 : GetLastError();
+	BOOL bProc = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &ps, sizeof(ps));
+	DWORD dwProcErr = bProc ? 0 : GetLastError();
+	unsigned uProcMask = SRV_POWER_CONTROL;
+	// Bug 0118 follow-up (2026-12): kernels before Windows 11's reject IGNORE_TIMER_RESOLUTION in the masks with
+	// ERROR_INVALID_PARAMETER (error 87 on Set and Get alike, seen on the workstation): retry once with
+	// EXECUTION_SPEED alone, so the speed part of the opt-out still applies on those kernels.
+	if(!bProc && dwProcErr == ERROR_INVALID_PARAMETER)
+	{
+		ps.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+		bProc = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &ps, sizeof(ps));
+		dwProcErr = bProc ? 0 : GetLastError();
+		uProcMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+	}
 
-	THREAD_POWER_THROTTLING_STATE ts;
-	ZeroMemory(&ts, sizeof(ts));
-	ts.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
-	ts.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
-	ts.StateMask = 0;
-	const BOOL bThread = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &ts, sizeof(ts));
-	const DWORD dwThreadErr = bThread ? 0 : GetLastError();
+	DWORD dwThreadErr = 0;
+	const bool bThread = SrvPowerOptOutThread(&dwThreadErr);
 
 	unsigned long c = 0, s = 0, e = 0;
 	const bool bQuery = SrvPowerQuery(GetCurrentProcess(), &c, &s, &e);
 	if(szOut && nOut)
 	{
-		char szProc[48], szThread[48], szBack[96];
+		char szProc[96], szThread[48], szBack[96];
 		if(bProc)
-			sprintf_s(szProc, sizeof(szProc), "set");
+			sprintf_s(szProc, sizeof(szProc), uProcMask == SRV_POWER_CONTROL ? "set" :
+			             "set (execution speed only: this kernel refused IGNORE_TIMER_RESOLUTION)");
 		else
 			sprintf_s(szProc, sizeof(szProc), "FAILED (error %lu)", dwProcErr);
 		if(bThread)
@@ -106,7 +138,7 @@ inline bool SrvPowerOptOut(char* szOut, size_t nOut)
 		sprintf_s(szOut, nOut,
 		          "power throttling opt-out (bug 0118): process control 0x%X state 0x%X %s, main thread execution "
 		          "speed %s; %s",
-		          (unsigned)SRV_POWER_CONTROL, (unsigned)SRV_POWER_STATE, szProc, szThread, szBack);
+		          uProcMask, (unsigned)SRV_POWER_STATE, szProc, szThread, szBack);
 	}
 	return bProc != FALSE;
 }

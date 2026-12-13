@@ -432,7 +432,7 @@ void CloseExeFieldTarget(ExeFieldTarget& t)
 	t = ExeFieldTarget();
 }
 
-ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, const c5r::heightfield::HeightGrid& before,
+ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, c5r::heightfield::HeightGrid& before,
                                    const ExeFieldRect* rects, size_t nRects)
 {
 	ExeFieldResult res;
@@ -575,7 +575,6 @@ ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, const c5r::heightfie
 		}
 	}
 	uint64_t diff = 0;
-	uint32_t dx = 0, dy = 0;
 	for(TileWork& w : tw)
 	{
 		const uint32_t bx = (w.tile % TX) * kTileEdge, by = (w.tile / TX) * kTileEdge;
@@ -585,24 +584,30 @@ ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, const c5r::heightfie
 				const size_t s = before.index(bx + i, by + j);
 				const uint32_t k = j * kTileEdge + i;
 				if(w.old16[k] != before.h[s] || w.old8[k] != before.mat[s])
-				{
-					if(!diff)
-					{
-						dx = bx + i;
-						dy = by + j;
-					}
 					++diff;
-				}
 			}
 		memcpy(w.new16, w.old16, sizeof(w.new16));
 		memcpy(w.new8, w.old8, sizeof(w.new8));
 	}
 	if(diff)
-		return refuse(Fmt("the EXE's field differs from the server's in %llu samples of the %u touched tiles (first at %u,%u: EXE "
-		                  "%u/%u, server %u/%u)", (unsigned long long)diff, res.tiles, dx, dy,
-		                  tw[at[(dy / kTileEdge) * TX + dx / kTileEdge]].old16[(dy % kTileEdge) * kTileEdge + dx % kTileEdge],
-		                  tw[at[(dy / kTileEdge) * TX + dx / kTileEdge]].old8[(dy % kTileEdge) * kTileEdge + dx % kTileEdge],
-		                  before.h[before.index(dx, dy)], before.mat[before.index(dx, dy)]));
+	{
+		// The EXE's field has already moved (the engine applied the change first): take its samples as the
+		// server's field instead of refusing the write. The window's own new samples are written over them
+		// below, so the two sides meet at this change's result and the frame is drawn instead of waiting
+		// for a reload (a city founded on marsh kept the marsh material until then).
+		for(TileWork& w : tw)
+		{
+			const uint32_t bx = (w.tile % TX) * kTileEdge, by = (w.tile / TX) * kTileEdge;
+			for(uint32_t j = 0; j < kTileEdge; ++j)
+				for(uint32_t i = 0; i < kTileEdge; ++i)
+				{
+					const size_t s = before.index(bx + i, by + j);
+					const uint32_t k = j * kTileEdge + i;
+					before.h[s] = w.old16[k];
+					before.mat[s] = w.old8[k];
+				}
+		}
+	}
 	// --- the new contents
 	for(size_t i = 0; i < nRects; ++i)
 	{

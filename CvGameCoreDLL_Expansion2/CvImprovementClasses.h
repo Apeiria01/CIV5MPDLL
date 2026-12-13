@@ -416,27 +416,27 @@ protected:
 	bool* m_pbImprovementMakesValid;
 
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	int** m_ppiAdjacentImprovementYieldChanges;
+	Lazy2DArray m_ppiAdjacentImprovementYieldChanges;
 #endif
 
 	int m_iAdjacentTerrainYieldChangesCount;
 	int m_iAdjacentResourceYieldChangesCount;
 	int m_iAdjacentFeatureYieldChangesCount;
-	int** m_ppiAdjacentTerrainYieldChanges;
-	int** m_ppiAdjacentResourceYieldChanges;
-	int** m_ppiAdjacentFeatureYieldChanges;
+	Lazy2DArray m_ppiAdjacentTerrainYieldChanges;
+	Lazy2DArray m_ppiAdjacentResourceYieldChanges;
+	Lazy2DArray m_ppiAdjacentFeatureYieldChanges;
 #if defined(MOD_ROG_CORE)
-	int** m_ppiFeatureYieldChanges;
+	Lazy2DArray m_ppiFeatureYieldChanges;
 #endif
-	int** m_ppiTerrainYieldChanges;
+	Lazy2DArray m_ppiTerrainYieldChanges;
 
-	int** m_ppiTechYieldChanges;
-	int** m_ppiTechNoFreshWaterYieldChanges;
-	int** m_ppiTechFreshWaterYieldChanges;
-	int** m_ppiRouteYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechNoFreshWaterYieldChanges;
+	Lazy2DArray m_ppiTechFreshWaterYieldChanges;
+	Lazy2DArray m_ppiRouteYieldChanges;
 
 #if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	int** m_ppiTradeRouteYieldChanges;
+	Lazy2DArray m_ppiTradeRouteYieldChanges;
 #endif
 
 #ifdef MOD_IMPROVEMENTS_UPGRADE

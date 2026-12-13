@@ -186,6 +186,38 @@ bool decode_d4n(const Curve& c, DecodedCurve& o, AnimError* err) {
     return true;
 }
 
+// formats 6, 7: any dimension, every component quantised with its own scale and offset (LSLib DaK16uC16u.cs and
+// DaK8uC8u.cs): KnotsControls holds n knots and then n x components control words, one value per knot and
+// component as word * ControlScaleOffsets[j] + ControlScaleOffsets[components + j]. The game's CivBE clips reach
+// this as scale/shear curves of nine components (the Ranged_Marine units of 2026-12-12).
+bool decode_da(const Curve& c, DecodedCurve& o, AnimError* err) {
+    const bool k16 = c.format == 6;
+    const auto* tr = scalar(c, "OneOverKnotScaleTrunc", 1);
+    const auto* invf = tr ? nullptr : scalar(c, "OneOverKnotScale", 1);   // a producer without the truncated form
+    const CurveArray* so = array(c, "ControlScaleOffsets", MemberType::Real32);
+    const CurveArray* kc = array(c, "KnotsControls", k16 ? MemberType::UInt16 : MemberType::UInt8);
+    if ((!tr && !invf) || !so || !kc)
+        return fail(err, AnimErr::MissingMember, c.format_name + ": scalars or KnotsControls");
+    if (so->count == 0 || so->count % 2)
+        return fail(err, AnimErr::ArrayMismatch, c.format_name + ": ControlScaleOffsets length");
+    const size_t comps = so->count / 2;
+    if (comps != o.dim) return fail(err, AnimErr::DimensionMismatch, c.format_name + ": dimension");
+    if (kc->count == 0 || kc->count % (comps + 1))
+        return fail(err, AnimErr::ArrayMismatch, c.format_name + ": KnotsControls length");
+    const size_t n = kc->count / (comps + 1);
+    const float inv = tr ? trunc_to_float((uint32_t)(*tr)[0]) : (*invf)[0];
+    if (!(inv > 0) || !std::isfinite(inv)) return fail(err, AnimErr::NonFinite, c.format_name + ": knot scale");
+    o.knots.resize(n);
+    o.controls.resize(n * comps);
+    for (size_t i = 0; i < n; ++i) {
+        o.knots[i] = (float)element(*kc, i) / inv;
+        for (size_t j = 0; j < comps; ++j)
+            o.controls[i * comps + j] =
+                (float)element(*kc, n + i * comps + j) * real(*so, j) + real(*so, comps + j);
+    }
+    return true;
+}
+
 }  // namespace
 
 namespace {
@@ -238,6 +270,10 @@ bool decode_impl(const Curve& c, CurveSlot slot, DecodedCurve& o, AnimError* err
         o.controls = *v;
         break;
     }
+    case 6:
+    case 7:   // DaK16uC16u / DaK8uC8u: the dimension is the ControlScaleOffsets pair count (decode_da checks it)
+        ok = decode_da(c, o, err);
+        break;
     case 8:
     case 9:
         if (dim != 4) return fail(err, AnimErr::DimensionMismatch, c.format_name + ": dimension");

@@ -156,8 +156,8 @@ void test_negative_curves() {
         CHECK(d.knots.size() == 4 && d.controls.size() == 16);
         CHECK(c5m::decode_curve(k32_curve({0, 0, 0.5, 1}), c5m::CurveSlot::Position, d, nullptr));
     }
-    // unknown / unsupported formats: 0, 6, 7, 12-16, 19
-    for (uint32_t f : {0u, 6u, 7u, 12u, 13u, 14u, 15u, 16u, 19u}) {
+    // unknown / unsupported formats: 0, 12-16, 19
+    for (uint32_t f : {0u, 12u, 13u, 14u, 15u, 16u, 19u}) {
         c5m::Curve c = d4n_curve();
         c.format = f;
         expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::UnsupportedFormat);
@@ -208,6 +208,81 @@ void test_negative_curves() {
         c5m::Curve c = d4n_curve();
         c.degree = 4;
         expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::BadDegree);
+    }
+}
+
+// formats 6 and 7 (DaK16uC16u / DaK8uC8u): KnotsControls holds n knots and then n x components control words, and
+// value = word * ControlScaleOffsets[j] + ControlScaleOffsets[components + j] (LSLib DaK16uC16u.cs and
+// DaK8uC8u.cs). The game's CivBE clips (World Power's Ranged_Marine units, 2026-12-12) carry the nine-component
+// scale/shear form; a four-component orientation and a nine-component scale/shear are built here.
+c5m::Curve da_curve(uint32_t format, size_t comps, std::vector<double> knots, std::vector<double> words) {
+    c5m::Curve c;
+    c.present = true;
+    c.format = format;
+    c.degree = 2;
+    c.format_name = format == 6 ? "DaK16uC16u" : "DaK8uC8u";
+    c.scalars.push_back({"OneOverKnotScaleTrunc", {17536.0f}});   // the high half of 1024.0f
+    std::vector<double> so;                                        // scales, then offsets
+    for (size_t j = 0; j < comps; ++j) so.push_back((double)(j + 1));
+    for (size_t j = 0; j < comps; ++j) so.push_back((double)(j ? 10.0 * (double)j : 0.0));
+    std::vector<double> kc = knots;
+    for (double v : words) kc.push_back(v);
+    c.arrays.push_back(ref::make_array("ControlScaleOffsets", c5m::MemberType::Real32, so));
+    c.arrays.push_back(ref::make_array("KnotsControls", format == 6 ? c5m::MemberType::UInt16 : c5m::MemberType::UInt8,
+                                       kc));
+    return c;
+}
+
+void test_da_curves() {
+    // a four-component curve in the orientation slot: 3 knots, one control word per component
+    c5m::DecodedCurve d;
+    c5m::Curve q = da_curve(7, 4, {0, 128, 255}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
+    CHECK(c5m::decode_curve(q, c5m::CurveSlot::Orientation, d, nullptr));
+    CHECK(d.dim == 4 && d.knots.size() == 3 && d.controls.size() == 12);
+    CHECK(near(d.knots[1], 128.0f / 1024.0f, 0.0f, 1e-7f) && near(d.knots[2], 255.0f / 1024.0f, 0.0f, 1e-7f));
+    const float want[12] = {1, 14, 29, 46, 5, 22, 41, 62, 9, 30, 53, 78};
+    for (int i = 0; i < 12; ++i) CHECK(near(d.controls[(size_t)i], want[i], 0.0f, 1e-4f));
+    // the nine-component scale/shear form the CivBE clips really carry: 230 words = 23 knots x (9 + 1)
+    std::vector<double> knots23, words207;
+    for (int i = 0; i < 23; ++i) knots23.push_back(i * 10.0);
+    for (int i = 0; i < 23 * 9; ++i) words207.push_back(i % 256);
+    c5m::Curve s = da_curve(7, 9, knots23, words207);
+    CHECK(c5m::decode_curve(s, c5m::CurveSlot::ScaleShear, d, nullptr));
+    CHECK(d.dim == 9 && d.knots.size() == 23 && d.controls.size() == 207);
+    CHECK(near(d.controls[9 * 5 + 8], (float)((45 + 8) % 256) * 9.0f + 80.0f, 0.0f, 1e-3f));
+    // format 6: the same layout with 16-bit words
+    c5m::Curve k = da_curve(6, 4, {0, 65535}, {1, 2, 3, 4, 5, 6, 7, 8});
+    CHECK(c5m::decode_curve(k, c5m::CurveSlot::Orientation, d, nullptr));
+    CHECK(d.knots.size() == 2 && d.controls.size() == 8);
+    CHECK(near(d.knots[1], 65535.0f / 1024.0f, 0.0f, 0.1f) && near(d.controls[4], 5.0f, 0.0f, 1e-4f));
+    // a producer that stores the knot scale as a float instead of the truncated form (the 8/9 layout)
+    c5m::Curve f = da_curve(7, 4, {0, 128}, {1, 2, 3, 4, 5, 6, 7, 8});
+    f.scalars[0].first = "OneOverKnotScale";
+    f.scalars[0].second[0] = 1024.0f;
+    CHECK(c5m::decode_curve(f, c5m::CurveSlot::Orientation, d, nullptr));
+    CHECK(near(d.knots[1], 0.125f, 0.0f, 1e-7f));
+    // negatives: a component count that is not the slot's, an odd scale/offset list, words that are not
+    // (components + 1) per knot, the knot scale missing, and the wrong word element type
+    expect_fail(da_curve(7, 3, {0, 1}, {1, 2, 3, 4, 5, 6}), c5m::CurveSlot::Orientation,
+                c5m::AnimErr::DimensionMismatch);
+    {
+        c5m::Curve c = da_curve(7, 4, {0}, {1, 2, 3, 4});
+        c.arrays[0] = ref::make_array("ControlScaleOffsets", c5m::MemberType::Real32, {1, 2, 3, 4, 5, 6, 7});
+        expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::ArrayMismatch);
+    }
+    {
+        c5m::Curve c = da_curve(7, 4, {0, 1}, {1, 2, 3, 4, 5, 6, 7});   // 9 words: not 2 x 5
+        expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::ArrayMismatch);
+    }
+    {
+        c5m::Curve c = da_curve(7, 4, {0}, {1, 2, 3, 4});
+        c.scalars.clear();
+        expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::MissingMember);
+    }
+    {
+        c5m::Curve c = da_curve(7, 4, {0}, {1, 2, 3, 4});
+        c.arrays[1] = ref::make_array("KnotsControls", c5m::MemberType::UInt16, {0, 1, 2, 3, 4});
+        expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::MissingMember);
     }
 }
 
@@ -367,6 +442,7 @@ int main() {
     test_curves_equal_reference();
     test_pose_equal_reference();
     test_negative_curves();
+    test_da_curves();
     test_negative_pose();
     test_clip_time();
     test_all_groups();

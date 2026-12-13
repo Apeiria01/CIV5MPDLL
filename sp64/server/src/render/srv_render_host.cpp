@@ -2734,6 +2734,16 @@ bool ParseHostConfig(const std::function<std::string(const char*)>& get, const s
 			return bad("render_models_geom_keep_mb", v, "0..4096");
 		g_models.geomKeepMb = (uint32_t)n;
 	}
+	// ticket 5234 (fork #52): the skinned draws' palette route, own (default: a buffer of its own, never renamed, views
+	// kept) or rows (TEST ONLY: a view per draw call on the frame's DYNAMIC row block, the build before 5234). Not a
+	// renderer input of a scene bundle (rule A): both routes give the GPU the same rows (render/tests landmarks
+	// skinned_palette_routes_same_pixels), as render_prevent_driver_threading changes how, not what, is drawn.
+	if(!(v = get("render_models_palette_buffer")).empty())
+	{
+		if(v != "own" && v != "rows")
+			return bad("render_models_palette_buffer", v, "own or rows");
+		g_models.paletteOwn = v == "own";
+	}
 	if(g_models.any() && !srvmodels::MakeModelsScene())
 		return bad(g_models.cities ? "render_cities" : "render_landmarks", "1",
 		           "this program does not link the model module (server/src/render/landmarks/)");

@@ -66,6 +66,7 @@ public:
 	int GetMaxTeamBuildingProductionModifier() const;
 	int GetMaxPlayerBuildingProductionModifier() const;
 	int GetCityUnhappinessModifier() const;
+	int GetLocalHappinessCapModifier() const;
 	int GetPopulationUnhappinessModifier() const;
 	int GetCityStateBonusModifier() const;
 	int GetCityStateFriendshipModifier() const;
@@ -387,6 +388,7 @@ protected:
 	int m_iMaxTeamBuildingProductionModifier;
 	int m_iMaxPlayerBuildingProductionModifier;
 	int m_iCityUnhappinessModifier;
+	int m_iLocalHappinessCapModifier;
 	int m_iPopulationUnhappinessModifier;
 	int m_iCityStateBonusModifier;
 	int m_iCityStateFriendshipModifier;
@@ -582,35 +584,35 @@ protected:
 	int* m_piBuildCostChange;
 	int* m_piMovesChangeUnitCombats;
 	int* m_piMaintenanceModifierUnitCombats;
-	int** m_ppiImprovementYieldChanges;
+	Lazy2DArray m_ppiImprovementYieldChanges;
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	int** m_ppiPlotYieldChanges;
+	Lazy2DArray m_ppiPlotYieldChanges;
 #endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiBuildingClassYieldChanges;
+	Lazy2DArray m_ppiBuildingClassYieldChanges;
 	int* m_piCapitalYieldChanges;
 	int* m_piCityYieldChanges;
 	int* m_piCoastalCityYieldChanges;
 	int* m_piGreatWorkYieldChanges;
-	int** m_ppiFeatureYieldChanges;
-	int** m_ppiResourceYieldChanges;
-	int** m_ppiTerrainYieldChanges;
+	Lazy2DArray m_ppiFeatureYieldChanges;
+	Lazy2DArray m_ppiResourceYieldChanges;
+	Lazy2DArray m_ppiTerrainYieldChanges;
 	int* m_piYieldFromKills;
 	int* m_piYieldFromBarbarianKills;
 	int* m_piYieldChangeTradeRoute;
 	int* m_piYieldChangeWorldWonder;
 	int* m_piRiverPlotYieldChanges;
-	int** m_ppiTradeRouteYieldChange;
+	Lazy2DArray m_ppiTradeRouteYieldChange;
 #endif
-	int** m_ppiSpecialistYieldChanges;
+	Lazy2DArray m_ppiSpecialistYieldChanges;
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiGreatPersonExpendedYield;
+	Lazy2DArray m_ppiGreatPersonExpendedYield;
 	int* m_piGoldenAgeGreatPersonRateModifier;
-	int** m_ppiCityYieldFromUnimprovedFeature;
+	Lazy2DArray m_ppiCityYieldFromUnimprovedFeature;
 #endif
-	int** m_ppiUnimprovedFeatureYieldChanges;
-	int** m_ppiCityYieldModifierFromAdjacentFeature;
-	int** m_ppiCityYieldPerAdjacentFeature;
+	Lazy2DArray m_ppiUnimprovedFeatureYieldChanges;
+	Lazy2DArray m_ppiCityYieldModifierFromAdjacentFeature;
+	Lazy2DArray m_ppiCityYieldPerAdjacentFeature;
 
 	std::multimap<int, int> m_FreePromotionUnitCombats;
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)

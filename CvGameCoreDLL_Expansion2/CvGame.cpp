@@ -1616,6 +1616,8 @@ void CvGame::assignStartingPlots()
 void CvGame::update()
 {
 	m_iCacheStamp++; // bug 0116: see GetCacheStamp
+	if (GC.getMap().IsVisibilityHashesDirty())
+		GC.getMap().RecomputeVisibilityHashes();
 	if(IsWaitingForBlockingInput())
 	{
 		if(!GC.GetEngineUserInterface()->isDiploActive())

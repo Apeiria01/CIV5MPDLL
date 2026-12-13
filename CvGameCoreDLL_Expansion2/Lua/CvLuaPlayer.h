@@ -485,6 +485,8 @@ protected:
 
 	static int lCreateGreatGeneral(lua_State* L);
 	static int lGetGreatPeopleCreated(lua_State* L);
+	static int lGetNumGreatPeopleBorn(lua_State* L);
+	static int lGetBornGreatPersonCount(lua_State* L);
 	static int lGetGreatGeneralsCreated(lua_State* L);
 	static int lGetGreatPeopleThresholdModifier(lua_State* L);
 	static int lGetGreatGeneralsThresholdModifier(lua_State* L);

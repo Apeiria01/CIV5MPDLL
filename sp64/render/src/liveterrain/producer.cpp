@@ -584,6 +584,18 @@ Status Producer::change(const PlotTable& after, ChangeResult& out, const Options
     C5R_TRY(d.buildCells(after, nf, nc, opt.neutralUnknownWonders));   // ticket 0613: the neutral base for unknown wonders
     std::vector<int> changedCells;
     for (size_t i = 0; i < nf.size(); ++i) if (nf[i] != d.flags[i] || nc[i] != d.cont[i]) changedCells.push_back(int(i));
+    // A feature change re-cuts the material of its cells (isMarsh, the trees) without moving a pattern
+    // bit, so the flags above stay equal: take those cells from the plot table too, or a city founded
+    // on marsh keeps the marsh material until a reload rebuilds the field.
+    for (int y = 0; y < after.h; ++y) for (int x = 0; x < after.w; ++x) {
+        const size_t pi = size_t(y) * after.w + x;
+        if (pi >= after.plots.size() || pi >= d.plots.plots.size()) continue;
+        if (after.plots[pi].base.feature == d.plots.plots[pi].base.feature &&
+            after.plots[pi].base.featureType == d.plots.plots[pi].base.featureType) continue;
+        int cx, cy; d.plotToCell(x, y, cx, cy);
+        if (cx < 0 || cx >= d.gw || cy < 0 || cy >= d.gh) continue;
+        changedCells.push_back(int(size_t(cx) * d.gh + cy));
+    }
     for (int y = 0; y < after.h; ++y) for (int x = 0; x < after.w; ++x) {
         int cx, cy; d.plotToCell(x, y, cx, cy);
         const size_t ci = size_t(cx) * d.gh + cy;
@@ -936,7 +948,10 @@ Status Producer::change(const PlotTable& after, ChangeResult& out, const Options
         const uint8_t m = curM[fk];
         const int py = gy - 2;
         const bool water = cellClass(w.flags[size_t(gx) * w.gh + gy]) != 0 || py < 0 || py >= after.h || m == 37;
-        const bool marsh = !water && (after.plots[size_t(py) * after.w + gx].isMarsh() || !w.lib->makesMaterial(m));
+        // Only the plot's own feature marks it marsh: the material byte alone (makesMaterial) also
+        // matched the old marsh material, so a plot whose marsh was just removed stayed protected
+        // and kept its old material (the EXE's field moved on, the server's did not).
+        const bool marsh = !water && after.plots[size_t(py) * after.w + gx].isMarsh();
         if (water && opt.protectWater && !regionMode) { prot[k] = 1; if (!why.empty()) why[k] = 4; continue; }
         if (marsh && opt.protectMarsh) { prot[k] = 1; if (!why.empty()) why[k] = 3; continue; }
         if (water && out.reason == WaitReason::None && !regionMode) { out.reason = WaitReason::Water; out.reasonText = "water, margin or material 37 at sample " + num(w.wrapX(int(wx0) + c)) + "," + num(wy0 + r); }

@@ -34,6 +34,7 @@ CvTraitEntry::CvTraitEntry() :
 	m_iMaxTeamBuildingProductionModifier(0),
 	m_iMaxPlayerBuildingProductionModifier(0),
 	m_iCityUnhappinessModifier(0),
+	m_iLocalHappinessCapModifier(0),
 	m_iPopulationUnhappinessModifier(0),
 	m_iCityStateBonusModifier(0),
 	m_iCityStateFriendshipModifier(0),
@@ -224,35 +225,20 @@ CvTraitEntry::CvTraitEntry() :
 	m_piStrategicResourceQuantityModifier(NULL),
 	m_piResourceQuantityModifiers(NULL),
 	m_piBuildCostChange(NULL),
-	m_ppiImprovementYieldChanges(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	m_ppiPlotYieldChanges(NULL),
-#endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_piCapitalYieldChanges(NULL),
 	m_piCityYieldChanges(NULL),
 	m_piCoastalCityYieldChanges(NULL),
 	m_piGreatWorkYieldChanges(NULL),
-	m_ppiFeatureYieldChanges(NULL),
-	m_ppiResourceYieldChanges(NULL),
-	m_ppiTerrainYieldChanges(NULL),
 	m_piYieldFromKills(NULL),
 	m_piYieldFromBarbarianKills(NULL),
 	m_piYieldChangeTradeRoute(NULL),
 	m_piYieldChangeWorldWonder(NULL),
 	m_piRiverPlotYieldChanges(NULL),
-	m_ppiTradeRouteYieldChange(NULL),
 #endif
-	m_ppiSpecialistYieldChanges(NULL),
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiGreatPersonExpendedYield(NULL),
-	m_piGoldenAgeGreatPersonRateModifier(NULL),
-	m_ppiCityYieldFromUnimprovedFeature(NULL),
+	m_piGoldenAgeGreatPersonRateModifier(NULL)
 #endif
-	m_ppiUnimprovedFeatureYieldChanges(NULL),
-	m_ppiCityYieldModifierFromAdjacentFeature(NULL),
-	m_ppiCityYieldPerAdjacentFeature(NULL)
 {
 }
 
@@ -289,25 +275,6 @@ CvTraitEntry::~CvTraitEntry()
 #endif
 	SAFE_DELETE_ARRAY(m_piBuildingClassFaithCost);
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiPlotYieldChanges);
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiResourceYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChange);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiSpecialistYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiGreatPersonExpendedYield);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldFromUnimprovedFeature);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiUnimprovedFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldModifierFromAdjacentFeature);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldPerAdjacentFeature);
 }
 
 /// Accessor:: Modifier to experience needed for new level
@@ -385,6 +352,12 @@ int CvTraitEntry::GetMaxPlayerBuildingProductionModifier() const
 int CvTraitEntry::GetCityUnhappinessModifier() const
 {
 	return m_iCityUnhappinessModifier;
+}
+
+/// Local happiness cap modifier (-50 = -50% cap, 100 = +100% cap)
+int CvTraitEntry::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
 }
 
 /// Accessor:: Unhappiness change based on overall population
@@ -1833,6 +1806,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iMaxTeamBuildingProductionModifier	= kResults.GetInt("MaxTeamBuildingProductionModifier");
 	m_iMaxPlayerBuildingProductionModifier	= kResults.GetInt("MaxPlayerBuildingProductionModifier");
 	m_iCityUnhappinessModifier           	= kResults.GetInt("CityUnhappinessModifier");
+	m_iLocalHappinessCapModifier         	= kResults.GetInt("LocalHappinessCapModifier");
 	m_iPopulationUnhappinessModifier    	= kResults.GetInt("PopulationUnhappinessModifier");
 	m_iCityStateBonusModifier               = kResults.GetInt("CityStateBonusModifier");
 	m_iCityStateFriendshipModifier          = kResults.GetInt("CityStateFriendshipModifier");
@@ -2282,7 +2256,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
 	}
 	//AdjacentImprovementYieldChanges
@@ -2334,7 +2308,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiPlotYieldChanges[PlotID][YieldID] = yield;
+			m_ppiPlotYieldChanges.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
@@ -2360,7 +2334,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][YieldID] = yield;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, YieldID, yield);
 		}
 	}
 
@@ -2389,7 +2363,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 	
@@ -2413,7 +2387,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiResourceYieldChanges[ResourceID][YieldID] = yield;
+			m_ppiResourceYieldChanges.Set(ResourceID, YieldID, yield);
 		}
 	}
 	
@@ -2437,7 +2411,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChanges[TerrainID][YieldID] = yield;
+			m_ppiTerrainYieldChanges.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -2466,7 +2440,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChange[DomainID][YieldID] = yield;
+			m_ppiTradeRouteYieldChange.Set(DomainID, YieldID, yield);
 		}
 	}
 #endif
@@ -2490,7 +2464,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiSpecialistYieldChanges[SpecialistID][YieldID] = yield;
+			m_ppiSpecialistYieldChanges.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -2514,7 +2488,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiGreatPersonExpendedYield[GreatPersonID][YieldID] = yield;
+			m_ppiGreatPersonExpendedYield.Set(GreatPersonID, YieldID, yield);
 		}
 	}
 
@@ -2539,7 +2513,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldFromUnimprovedFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldFromUnimprovedFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 #endif
@@ -2563,7 +2537,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiUnimprovedFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiUnimprovedFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -2586,7 +2560,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldModifierFromAdjacentFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldModifierFromAdjacentFeature.Set(FeatureID, YieldID, yield);
 			m_iNumCityAdjacentFeatureModifier++;
 		}
 	}
@@ -2610,7 +2584,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int maxValue = pResults->GetInt(2);
 
-			m_ppiCityYieldPerAdjacentFeature[FeatureID][YieldID] = maxValue;
+			m_ppiCityYieldPerAdjacentFeature.Set(FeatureID, YieldID, maxValue);
 			m_iNumCityYieldPerAdjacentFeature++;
 		}
 	}
@@ -2817,26 +2791,6 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_bWLKDCityNoResearchCost = kResults.GetBool("WLKDCityNoResearchCost");
 	m_bGoodyUnitUpgradeFirst = kResults.GetBool("GoodyUnitUpgradeFirst");
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiPlotYieldChanges);
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChange);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiSpecialistYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiGreatPersonExpendedYield);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldFromUnimprovedFeature);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiUnimprovedFeatureYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldModifierFromAdjacentFeature);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldPerAdjacentFeature);
 
 	return true;
 }
@@ -3524,6 +3478,11 @@ void CvPlayerTraits::InitPlayerTraits()
 	if (m_iMinorCivAlliesThresholdModifier != 0 && m_pPlayer)
 		m_pPlayer->ChangeMinorCivAlliesThresholdModifier(m_iMinorCivAlliesThresholdModifier);
 #endif
+
+	// Rebuild the player-level local-happiness cap modifier (policies + buildings + traits) after
+	// a trait (re)cache. Recompute is a set, not an add, so repeated reset/init cycles stay correct.
+	if (m_pPlayer)
+		m_pPlayer->RecomputeLocalHappinessCapModifier();
 }
 
 /// Deallocate memory created in initialize

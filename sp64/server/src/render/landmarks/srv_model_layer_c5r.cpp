@@ -709,6 +709,29 @@ public:
 			st->unknownDraws = pass == 0 ? m_scene.unknownDraws : 0;
 			st->problems = (uint32_t)rep.problems.size();
 			st->envUnknown = m_inputs.counts().unknown;
+			st->palNonFinite = rep.paletteNonFinite;   // ticket 5234
+			st->palZeroBones = rep.paletteZeroBones;
+			st->palViewsMade = rep.paletteViewsMade;
+			st->palBadFile = rep.paletteBadFile;
+		}
+		if(rep.paletteNonFinite || rep.paletteZeroBones)
+		{
+			// ticket 5234 (fork #52): a skinned record whose used bones are not finite (not drawn) or all zero (drawn as the
+			// EXE would: its vertices weighted to such a bone land at the world origin); at most every 10 s
+			m_palBad += rep.paletteNonFinite + rep.paletteZeroBones;
+			const int64_t now = Qpc();
+			if(m_palBadQpc == 0 || QpcToMs(now - m_palBadQpc) >= 10000.0)
+			{
+				m_palBadQpc = now;
+				const std::string file = rep.paletteBadFile >= 0 && (size_t)rep.paletteBadFile < m_lib.files().size()
+				                             ? m_lib.files()[(size_t)rep.paletteBadFile].gr2
+				                             : std::string("?");
+				RNote("LOUD: models: the %s pass's tap frame %llu holds skinned instances whose palette rows are not "
+				      "finite (%u, not drawn) or all zero for a used bone (%u, drawn), the first in %s (%llu so far; ticket "
+				      "5234, at most every 10 s)",
+				      pass ? "reflection" : "scene", (unsigned long long)m_scene.frameSeq, rep.paletteNonFinite,
+				      rep.paletteZeroBones, file.c_str(), (unsigned long long)m_palBad);
+			}
 		}
 		return s;
 	}
@@ -739,6 +762,10 @@ public:
 		m_tap = KeepTap();
 	}
 	void setDrawAll(bool all) override { m_drawAll = all; }
+	void setPaletteOwn(bool own) override   // ticket 5234
+	{
+		m_renderer.setPaletteBuffer(own ? PaletteBuffer::Own : PaletteBuffer::Rows);
+	}
 	void setKeep(const KeepOptions& o) override   // ticket 0709; 0789: the reflection pass's store only with the store's rules
 	{
 		m_keepOpt = o;
@@ -1437,6 +1464,8 @@ private:
 	};
 	R5CpuTotals m_r5Cpu;
 	bool m_r5CpuOldRule = false;
+	uint64_t m_palBad = 0;      // ticket 5234: skinned instances with a bad used bone, so far
+	int64_t m_palBadQpc = 0;    // the last LOUD line of them
 	R5CpuHoles m_r5Left;
 	// ticket 0808: RoadLayout's bridges (the placer of srv_extras.h, published by the roads producer)
 	std::unordered_set<uint64_t> m_bridgeVbs;   // vertex buffers drawn with the bridge's texture (any pass)

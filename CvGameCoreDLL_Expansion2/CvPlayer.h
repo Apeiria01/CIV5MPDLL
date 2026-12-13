@@ -601,6 +601,13 @@ public:
 
 	int GetCityCountUnhappinessMod() const;
 	void ChangeCityCountUnhappinessMod(int iChange);
+
+	// Global percent modifier applied to every owned city's local-happiness cap:
+	// cap = population * (100 + this) / 100. Aggregates policies, buildings and traits.
+	int GetLocalHappinessCapModifier() const;
+	void ChangeLocalHappinessCapModifier(int iChange);
+	void RecomputeLocalHappinessCapModifier();
+
 	int GetCorruptionUnhappinessModifier() const;
 	void ChangeCorruptionUnhappinessModifier(int iChange);
 
@@ -2420,6 +2427,7 @@ public:
 	virtual int GetNumUnitsNeededToBeBuilt() = 0;
 	const FAutoArchive& getSyncArchive() const;
 	FAutoArchive& getSyncArchive();
+	void SetTeamVisibilityHash(int iHash);
 	void disconnected();
 	void reconnected();
 	bool hasBusyUnitUpdatesRemaining() const;
@@ -2735,6 +2743,7 @@ protected:
 	FAutoVariable<LeaderHeadTypes, CvPlayer> m_ePersonalityType;
 
 	FAutoVariable<int, CvPlayer> m_iStartingX;
+	FAutoVariable<int, CvPlayer> m_iTeamVisibilityHash;
 	FAutoVariable<int, CvPlayer> m_iStartingY;
 	FAutoVariable<int, CvPlayer> m_iTotalPopulation;
 	FAutoVariable<int, CvPlayer> m_iTotalLand;
@@ -2759,6 +2768,7 @@ protected:
 	FAutoVariable<int, CvPlayer> m_iUnhappinessFromUnitsMod;
 	FAutoVariable<int, CvPlayer> m_iUnhappinessMod;
 	FAutoVariable<int, CvPlayer> m_iCityCountUnhappinessMod;
+	FAutoVariable<int, CvPlayer> m_iLocalHappinessCapModifier;
 	FAutoVariable<int, CvPlayer> m_iCorruptionUnhappinessModifier;
 	FAutoVariable<int, CvPlayer> m_iOccupiedPopulationUnhappinessMod;
 	FAutoVariable<int, CvPlayer> m_iCapitalUnhappinessMod;

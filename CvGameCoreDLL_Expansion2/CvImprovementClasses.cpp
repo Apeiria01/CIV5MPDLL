@@ -190,29 +190,12 @@ CvImprovementEntry::CvImprovementEntry(void):
 	m_bFeatureNeeded(false),
 	m_pbFeaturesNeeded(NULL),
 	m_pbImprovementMakesValid(NULL),
-#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	m_ppiAdjacentImprovementYieldChanges(NULL),
-#endif
 
 	m_iAdjacentTerrainYieldChangesCount(0),
 	m_iAdjacentResourceYieldChangesCount(0),
 	m_iAdjacentFeatureYieldChangesCount(0),
-	m_ppiAdjacentTerrainYieldChanges(NULL),
-	m_ppiAdjacentResourceYieldChanges(NULL),
-	m_ppiAdjacentFeatureYieldChanges(NULL),
-#if defined(MOD_ROG_CORE)
-	m_ppiFeatureYieldChanges(NULL),
-#endif
-	m_ppiTerrainYieldChanges(NULL),
 
-	m_ppiTechYieldChanges(NULL),
-	m_ppiTechNoFreshWaterYieldChanges(NULL),
-	m_ppiTechFreshWaterYieldChanges(NULL),
-	m_ppiRouteYieldChanges(NULL),
 
-#if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	m_ppiTradeRouteYieldChanges(NULL),
-#endif
 
 	m_paImprovementResource(NULL)
 {
@@ -244,34 +227,7 @@ CvImprovementEntry::~CvImprovementEntry(void)
 	SAFE_DELETE_ARRAY(m_iCreateFeatureOnlyList);
 #endif
 
-#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	if (m_ppiAdjacentImprovementYieldChanges != nullptr) {
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentImprovementYieldChanges);
-	}
-#endif
 
-	if (m_ppiAdjacentResourceYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentResourceYieldChanges);
-	}
-	if (m_ppiAdjacentTerrainYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentTerrainYieldChanges);
-	}
-	if (m_ppiAdjacentFeatureYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentFeatureYieldChanges);
-	}
-#if defined(MOD_ROG_CORE)
-	if (m_ppiFeatureYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChanges);
-	}
-#endif
-	if (m_ppiTerrainYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChanges);
-	}
 
 
 	if(m_paImprovementResource != NULL)
@@ -279,32 +235,10 @@ CvImprovementEntry::~CvImprovementEntry(void)
 		SAFE_DELETE_ARRAY(m_paImprovementResource); // XXX make sure this isn't leaking memory...
 	}
 
-	if(m_ppiTechYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
-	}
 
-	if(m_ppiTechNoFreshWaterYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechNoFreshWaterYieldChanges);
-	}
 
-	if(m_ppiTechFreshWaterYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechFreshWaterYieldChanges);
-	}
 
-	if(m_ppiRouteYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiRouteYieldChanges);
-	}
 
-#if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	if(m_ppiTradeRouteYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChanges);
-	}
-#endif
 
 }
 
@@ -690,7 +624,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 				const int yield = pResults->GetInt(2);
 
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][yield_idx] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, yield_idx, yield);
 			}
 			pResults->Reset();
 
@@ -712,7 +646,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 				const int yield = pResults->GetInt(2);
 
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][yield_idx] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, yield_idx, yield);
 			}
 			pResults->Reset();
 
@@ -729,7 +663,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 				const int improvement_idx = pResults->GetInt(0);
 				CvAssert(improvement_idx > -1);
 				const int yield = pResults->GetInt(1);
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][YIELD_CULTURE] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, YIELD_CULTURE, yield);
 			}
 			pResults->Reset();
 		}
@@ -801,7 +735,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentResourceYieldChanges[resource_idx][yield_idx] = yield;
+			m_ppiAdjacentResourceYieldChanges.Set(resource_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -840,7 +774,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentTerrainYieldChanges[terrain_idx][yield_idx] += yield;
+			m_ppiAdjacentTerrainYieldChanges.Add(terrain_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -861,7 +795,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int terrain_idx = TERRAIN_MOUNTAIN;
 
-			m_ppiAdjacentTerrainYieldChanges[terrain_idx][yield_idx] += yield;
+			m_ppiAdjacentTerrainYieldChanges.Add(terrain_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -912,7 +846,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentFeatureYieldChanges[feature_idx][yield_idx] = yield;
+			m_ppiAdjacentFeatureYieldChanges.Set(feature_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -955,7 +889,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChanges[feature_idx][yield_idx] = yield;
+			m_ppiFeatureYieldChanges.Set(feature_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -986,7 +920,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChanges[terrain_idx][yield_idx] = yield;
+			m_ppiTerrainYieldChanges.Set(terrain_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1015,7 +949,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 	}
 
@@ -1042,7 +976,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechNoFreshWaterYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechNoFreshWaterYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1072,7 +1006,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechFreshWaterYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechFreshWaterYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1103,7 +1037,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiRouteYieldChanges[route_idx][yield_idx] = yield;
+			m_ppiRouteYieldChanges.Set(route_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1135,7 +1069,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChanges[domain_idx][yield_idx] = yield;
+			m_ppiTradeRouteYieldChanges.Set(domain_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1143,24 +1077,6 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 	}
 #endif
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiAdjacentImprovementYieldChanges);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiAdjacentResourceYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiAdjacentTerrainYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiAdjacentFeatureYieldChanges);
-#if defined(MOD_ROG_CORE)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChanges);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechNoFreshWaterYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTechFreshWaterYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiRouteYieldChanges);
-#if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChanges);
-#endif
 
 	return true;
 }

@@ -387,6 +387,16 @@ protected:
 	static int lGetHappinessFromBuildings(lua_State* L);
 	static int lGetHappiness(lua_State* L);
 	static int lGetLocalHappiness(lua_State* L);
+	static int lGetLocalHappinessCap(lua_State* L);
+	static int lGetLocalHappinessSources(lua_State* L);
+	static int lGetReligiousUnrest(lua_State* L);
+	static int lGetReligiousUnrestTimes100(lua_State* L);
+	static int lGetNumMinorityReligionFollowers(lua_State* L);
+	static int lGetNumMinorityReligions(lua_State* L);
+	static int lGetClassDivideUnrest(lua_State* L);
+	static int lGetClassDivideUnrestTimes100(lua_State* L);
+	static int lGetClassDivideUnrestPercent(lua_State* L);
+	static int lGetNumSpecialists(lua_State* L);
 
 	static int lIsNeverLost(lua_State* L);
 	static int lSetNeverLost(lua_State* L);

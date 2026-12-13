@@ -134,6 +134,8 @@ enum Kind : uint16_t
 	                             // terrain. One change may send two for one plot (the setters call each other on a
 	                             // water/land flip). The export also marks the plot dirty (SrvRemoteFeed::OnPlotChangedMessage),
 	                             // so the next LeaveUpdate re-reads it; not a unit kind
+	kImprovementChanged = 1003,  // ticket 0792 follow-up: a plot's improvement changed (a[0] = new, a[1] = old;
+	                             // new == -1 = removed): the models scene evicts that plot's landmark instances
 	kExtrasLast = 1999,
 };
 

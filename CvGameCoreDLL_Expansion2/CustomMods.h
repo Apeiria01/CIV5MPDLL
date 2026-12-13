@@ -33,7 +33,7 @@
  ****************************************************************************/
 #define MOD_DLL_GUID {0xcf7d28a8, 0x1684, 0x4420, { 0xaf, 0x45, 0x11, 0x7, 0xc, 0xb, 0x8c, 0x4a }} // {CF7D28A8-1684-4420-AF45-11070C0B8C4A}
 #define MOD_DLL_NAME "CIV5 MPDLL"
-#define MOD_DLL_VERSION_NUMBER ((uint) 169)
+#define MOD_DLL_VERSION_NUMBER ((uint) 170)
 #define MOD_DLL_VERSION_STATUS ""			// a (alpha), b (beta) or blank (released)
 #define MOD_DLL_CUSTOM_BUILD_NAME ""
 
@@ -723,6 +723,15 @@
 //   GameEvents.TradeRouteMove.Add(function(iX, iY, iUnit, iOwner, iOriginalPlayer, iOriginalCity, iDestPlayer, iDestCity) end)
 #define MOD_EVENTS_TRADE_ROUTE_MOVE                 (gCustomMods.isEVENTS_TRADE_ROUTE_MOVE())
 
+// Vanilla (base game) Lua GameEvents raised from core code on every call, with no check for
+// registered listeners.  Raising these is expensive with an out-of-process script system
+// (SP64 remote mode), so they can be switched off for builds that do not use them.
+// Leave at 1 if any third-party mod registers these events.
+//   GameEvents.CanDeclareWar.Add(function(iTeam, iAgainstTeam) return true end)
+#define MOD_EVENTS_VANILLA_CAN_DECLARE_WAR          (gCustomMods.isEVENTS_VANILLA_CAN_DECLARE_WAR())
+//   GameEvents.GetFounderBenefitsReligion.Add(function(iPlayer) return iReligion end)
+#define MOD_EVENTS_VANILLA_FOUNDER_BENEFITS          (gCustomMods.isEVENTS_VANILLA_FOUNDER_BENEFITS())
+
 // Minor bug fixes (missing catch-all else clauses, etc) (v30 onwards)
 #define MOD_BUGFIX_MINOR 							(true)
 // Minor bug fixes in the Lua API (v86 onwards)
@@ -996,6 +1005,7 @@
 #define MOD_SP_SPECIALIST_AI_BY_TYPE gCustomMods.isSP_SPECIALIST_AI_BY_TYPE()
 // Citizen reallocation plans the whole assignment first and applies only the changes.
 #define MOD_SP_CITIZEN_REALLOC_PLANNED gCustomMods.isSP_CITIZEN_REALLOC_PLANNED()
+#define MOD_SP_NEW_AI_CITIZEN_VALUE gCustomMods.isSP_NEW_AI_CITIZEN_VALUE()
 // Logs a warning when the planned citizen reallocation leaves citizens without a job. Off by
 // default: the check only exists to catch a divergence in the planned path during testing.
 #define MOD_SP_CITIZEN_REALLOC_AUDIT gCustomMods.isSP_CITIZEN_REALLOC_AUDIT()
@@ -1713,6 +1723,8 @@ public:
 	MOD_OPT_DECL(EVENTS_BATTLES_DAMAGE);
 	MOD_OPT_DECL(EVENTS_BATTLES_CUSTOM_DAMAGE);
 	MOD_OPT_DECL(EVENTS_TRADE_ROUTE_MOVE);
+	MOD_OPT_DECL(EVENTS_VANILLA_CAN_DECLARE_WAR);
+	MOD_OPT_DECL(EVENTS_VANILLA_FOUNDER_BENEFITS);
 	
 	MOD_OPT_DECL(API_RELIGION_EXTENSIONS);
 	MOD_OPT_DECL(API_PLAYER_LOGS);
@@ -1858,6 +1870,7 @@ public:
 	MOD_OPT_DECL(SP_CITYSTATE_BASIC);
 	MOD_OPT_DECL(SP_SPECIALIST_AI_BY_TYPE);
 	MOD_OPT_DECL(SP_CITIZEN_REALLOC_PLANNED);
+	MOD_OPT_DECL(SP_NEW_AI_CITIZEN_VALUE);
 	MOD_OPT_DECL(SP_CITIZEN_REALLOC_AUDIT);
 	MOD_OPT_DECL(SP_BUILDING_CLASS_COUNT_ALL_TYPES);
 	MOD_OPT_DECL(LUXURY_ERA_DECAY);

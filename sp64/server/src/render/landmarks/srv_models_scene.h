@@ -92,6 +92,10 @@ struct ModelsOptions
 	// are kept by the server up to this many MB (srv_model_geom.h, kGeomKeepBytesDefault); past it the oldest is released
 	// (counted, LOUD once). server.cfg render_models_geom_keep_mb (0..4096); 0 = released when they leave the section.
 	uint32_t geomKeepMb = 256;
+	// Ticket 5234 (fork #52, the one-frame flicker on AMD): the skinned draws' palette (VS / PS t27) from a buffer of its
+	// own, written once per pass and never renamed, with views kept (true, the default); false = render_models_palette_
+	// buffer=rows (TEST ONLY): a new view per draw call on the frame's DYNAMIC row block, the build before 5234.
+	bool paletteOwn = true;
 	bool any() const { return cities || landmarks; }
 };
 
@@ -605,6 +609,10 @@ struct LayerDrawStats
 	// ticket 0652: constants drawn through a wrap copy (k = -1 / +1), and those that fit no copy (drawn nothing this frame)
 	uint32_t wrapConsts = 0, unfitConsts = 0;
 	uint32_t envUnknown = 0;   // t2-t4 identities no install cube holds (total so far)
+	// ticket 5234: the pass's skinned instances with a used bone not finite (not drawn) or all zero (drawn), the
+	// palette views made, the first such instance's file (-1 none)
+	uint32_t palNonFinite = 0, palZeroBones = 0, palViewsMade = 0;
+	int32_t palBadFile = -1;
 	// ticket 0709: the scene pass's kept instances (CulledKeep), the candidates looked at, the sightings remembered
 	uint32_t keptInst = 0, keepCandidates = 0, keepEntries = 0;
 	// ticket 0789 (this pass): the kept by rule (KeepStats), the camera still (P = C), the tap drawn was cut, the R5
@@ -680,6 +688,8 @@ public:
 	virtual void clearScene() = 0;   // a load begins: the old frame's items go
 	// Which records accept() keeps for drawing: false = only VPMTAP_DRAW_DROPPED ones (the product), true = all (tests).
 	virtual void setDrawAll(bool all) = 0;
+	// Ticket 5234: the skinned palette's route (ModelsOptions::paletteOwn); a layer without skinned draws ignores it.
+	virtual void setPaletteOwn(bool own) { (void)own; }
 	// Ticket 0709: the keep of the instances the EXE culled at the drawn tap's camera (CulledKeep); a layer without it
 	// ignores it.
 	virtual void setKeep(const KeepOptions& o) { (void)o; }
@@ -730,6 +740,10 @@ struct ModelsCounters
 	int64_t camFrames = 0, shiftExactN = 0, shiftOlderN = 0;
 	double shiftExactMaxPx = 0, shiftOlderSumPx = 0, shiftOlderMaxPx = 0;
 	uint32_t envUnknown = 0;
+	// ticket 5234: the skinned palette's route (own / rows) and its checks, both passes: instances not drawn (a used bone
+	// not finite), drawn with an all-zero used bone, palette views made
+	bool palOwn = true;
+	int64_t palNonFinite = 0, palZeroBones = 0, palViewsMade = 0;
 	// ticket 0709: scene passes that drew kept instances, the instances, the most in one pass, the sightings remembered
 	int64_t keepFrames = 0, keepInst = 0;
 	uint32_t keepMax = 0, keepEntries = 0;

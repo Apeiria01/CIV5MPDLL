@@ -37,6 +37,7 @@ namespace SrvRemote { void SrvLuaDiagReport(); }	// vp64 diagnostic (temporary),
 #include "../srv_hidden_embark.h"     // ticket 0573: [Performance] HiddenEmbarks into the DLL
 #include "../srv_defer_ai_diplomacy.h"   // ticket 0787: [Extras] DeferAIDiplomacy into the DLL
 #include "../feed/srv_render_events.h"   // ticket 4932: the DLL's render messages (export VP64RenderEvent)
+#include "../srv_power.h"                // bug 0118: the service threads' own power-throttling opt-out
 
 // srv_remote_db.cpp / srv_remote_lua.cpp (issue 2504)
 void SrvDbInstall(HMODULE hDll);
@@ -133,6 +134,16 @@ namespace
 	DWORD WINAPI ServiceThread(void* pv)
 	{
 		const uint32_t uChannel = (uint32_t)(uintptr_t)pv;
+		// Bug 0118: the start-up opt-out covered the main thread; this thread's own ThreadPowerThrottling state starts
+		// default, so it opts itself out before the first serve() (the thread-level mask alone; the process part is
+		// already set, and on a pre-Windows 11 kernel it will have fallen back to EXECUTION_SPEED only).
+		unsigned long dwPowerErr = 0;
+		if(SrvPowerOptOutThread(&dwPowerErr))
+			SrvLog("remote: service thread %lu (channel %u) opted out of power throttling (bug 0118)",
+			       GetCurrentThreadId(), uChannel);
+		else
+			SrvLog("remote: service thread %lu (channel %u) power opt-out FAILED (error %lu; bug 0118)",
+			       GetCurrentThreadId(), uChannel, dwPowerErr);
 		SrvRemote::BindThread(uChannel);
 		vpipc::Channel& ch = SrvRemote::Ep()->channel(uChannel);
 		ch.set_handlers(&SrvRemote::OnCall, &SrvRemote::OnPost, NULL);

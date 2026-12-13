@@ -2,6 +2,7 @@
 // (research/05-graphics-composition/live-terrain.md section 8.1; render/include/c5r/liveterrain/producer.h). Ticket 4907.
 // Written 2026-11-18 by w5-4907 for this repository (GPL-3.0-or-later).
 #include "srv_liveterrain.h"
+#include "srv_render_common.h"
 #include "c5r/liveterrain/producer.h"
 #include <mutex>
 

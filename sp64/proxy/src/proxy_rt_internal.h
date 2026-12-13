@@ -21,6 +21,14 @@ void LogFlush();
 // Ticket 0691 (D242): the composite reports the server HUNG (no frame for lockstep_hung_ms): the failure route of a server
 // that failed in a game (report + helper once, a D33 session ends). Any thread; reached through ProxyShell::g_serverHung.
 void ServerHung(const char* reason);
+// Ticket 5367 (K68, fork #68; D118, D223), ported from VP64 0.1b8: the EXE asked a DLL object for its sync archive
+// (ICvCity1/ICvPlayer1/ICvPlot1/ICvUnit1::GetSyncArchive, proxy_sync_archive.cpp), which it does only when another
+// machine of a network game sent an out-of-sync check: a machine that is not on the 64-bit path (the 64-bit path
+// sends none). The proxy has no archive the EXE's compare could read (it indexes the archive's variable list with
+// the peer's indexes, unchecked), so the game ends here: one sp64proxy.log line naming the interface (key) and the
+// object (what, h), the error report with the player's reason (stage multiplayer, code mixed-lobby), sp64helper
+// failed, then the end (exit code 3). Never returns; a second caller on another thread waits for the end.
+__declspec(noreturn) void MixedLobbyStop(const char* key, const char* what, vpipc::Handle h);
 // Seconds since the proxy's clock started (boot).
 double Now();
 

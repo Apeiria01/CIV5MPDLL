@@ -163,9 +163,10 @@ issue 2606's rule: with `pack=1` the manifest's `x64_dll.file`, else `<x64_dir>/
 exists, else `<x64_dir>/CvGameCore_Expansion2.dll`); `run_root` `<x64_dir>/run` (in an installed game
 `<user>\Logs\SP64\run`: the mods form from the MODS folder's parent, issue 0148; the modpack form, under `Assets\DLC`,
 from the game's config.ini folder, issue 2606, MC #3454; research proxy-design 14);
-`keep_runs` 10 (ticket 0747: a test switch; `[Logs] KeepRuns` set in `SP64Options.ini` wins over it, and the number in
-force also goes to the compositor as `SP64SHELL_KEEP_LOGS`; after a clean server exit the proxy deletes the server's
-database copies in `<run>\db`); `log` `<run folder>/sp64proxy.log`; `game_dir` the EXE's folder; `loc_db` the game's own
+`keep_runs` 3 (ticket 0747: a test switch; `[Logs] KeepRuns` in `SP64Options.ini` wins over it, 10 before 2026-12-11;
+the number in force also goes to the compositor as `SP64SHELL_KEEP_LOGS`; after a clean server exit the proxy deletes the
+server's database copies in `<run>\db`); `log` `<run folder>/sp64proxy.log`; `game_dir` the EXE's folder; `loc_db` the
+game's own
 `Documents\My Games\Sid Meier's Civilization 5\cache\Localization-Merged.db` when it exists, else none (bug 0123; `none`
 or an empty value = the server runs without localization); `server_allow` "" (the server's
 `unexpected_allow`); `dll_logs` 0; `db` "" (explicit override; else the proxy finds the engine's database itself,

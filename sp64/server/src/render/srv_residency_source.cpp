@@ -909,7 +909,12 @@ bool ResidencySource::onFieldRegion(ID3D11Device* dev, const c5r::heightfield::H
 static bool BakeRelevantChange(const SrvFeed::PlotRecord& a, const SrvFeed::PlotRecord& b)
 {
 	const bool getters = (a.known & 1) != 0, layout = (a.known & 2) != 0;
-	if(getters && (a.terrain != b.terrain || a.plotType != b.plotType || a.feature != b.feature || (a.flags & 0x9) != (b.flags & 0x9)))
+	// A feature is pushed by GameplayFeatureChanged (kFFeature) rather than gated by a getter read
+	// (known bit 0): a city's centre plot never takes one, so the bake skipped it and a city founded
+	// on marsh kept the marsh model until the next load rebuilt the table.
+	if(a.feature != b.feature)
+		return true;
+	if(getters && (a.terrain != b.terrain || a.plotType != b.plotType || (a.flags & 0x9) != (b.flags & 0x9)))
 		return true;
 	if(layout && (a.route != b.route || a.resource != b.resource || a.improvement != b.improvement ||
 	              a.improvementState != b.improvementState || a.routeState != b.routeState || (a.flags & 0x6) != (b.flags & 0x6)))

@@ -89,10 +89,35 @@ struct EnvInput {
     ID3D11ShaderResourceView* frame[5] = {};   // t5 .. t9
 };
 
+// Ticket 5234 (fork #52, the one-frame flicker on AMD): the buffer the skinned draws' VS / PS t27 palette view is made on.
+// Own (the default): a buffer of its own (DEFAULT usage, shader resource only), written once per pass by
+// UpdateSubresource over the skinned rows' range and never renamed; its views are made once per (first row, count) and
+// kept for the buffer's life. Rows (TEST ONLY, server.cfg render_models_palette_buffer=rows): the build before 5234, a
+// new view per draw call on the frame's DYNAMIC row block, which WRITE_DISCARD renames at every pass. The rows the GPU
+// reads are the same in both (the same scene.rows, the same indices).
+enum class PaletteBuffer : uint8_t { Own = 0, Rows = 1 };
+
+// Ticket 5234: the check of a skinned instance's palette rows before its draw. boneMask: bit b set when the part's
+// vertices weight bone b (rows 3b .. 3b + 2 of the instance's 96). Out: the used bones whose 3 x 4 holds a non-finite
+// value, and those whose 12 values are all zero (a vertex weighted to such a bone lands at the world origin).
+struct PaletteCheck {
+    uint32_t nonFiniteBones = 0, zeroBones = 0;
+};
+PaletteCheck checkPaletteBlock(const Float4* rows96, uint32_t boneMask);
+// The bones a skinned part's vertices weight (Skinned28: BLENDWEIGHT R8G8B8A8_UNORM at 8, BLENDINDICES R8G8B8A8_UINT at
+// 12), from its index range; indices of 32 and above are not in the mask (outside the instance's 96 rows).
+uint32_t skinnedBoneMask(const uint8_t* skinnedVertices, size_t vertexBytes, const uint8_t* indices, size_t indexBytes,
+                         uint32_t indexSize, const MeshKey& key);
+
 struct DrawReport {
     uint32_t items = 0, drawn = 0, skipped = 0;   // skipped: another target, no programs, buffers or textures
     uint32_t envMissing = 0, textureMissing = 0, bufferFailed = 0;
     uint32_t paletteSplits = 0;                   // skinned draws split into several calls (t27 holds 16,384 rows)
+    // Ticket 5234 (the colour pass): skinned instances with a used bone whose rows are not finite (the item is not
+    // drawn: no picture is right with them) or all zero (drawn, as the EXE would), the first such item's file, the
+    // palette views made in this pass (Own: only for a range not seen since the buffer was made).
+    uint32_t paletteNonFinite = 0, paletteZeroBones = 0, paletteViewsMade = 0;
+    int32_t paletteBadFile = -1;
     std::vector<std::string> problems;            // the first 32
     // Ticket 4884: the CPU cost of the colour pass (QPC, ms; the id pass not counted): the frame's row and constant
     // buffers on the device (upload) and the item loop's state, binds and draws (items), and the context calls the
@@ -129,11 +154,22 @@ public:
     // not in the install or not creatable.
     bool prepareTextures(const std::string& t0, const std::string& t1);
     void release();
+    // Ticket 5234: the palette route of the skinned draws (default Own; Rows is the TEST ONLY old path).
+    void setPaletteBuffer(PaletteBuffer p) { palMode_ = p; }
+    PaletteBuffer paletteBuffer() const { return palMode_; }
+    // Ticket 5234: the palette views held now (Own; an indication for the tests and the log).
+    size_t paletteViews() const { return palViews_.size(); }
     // Texture uploads and GPU buffers made so far (an indication).
     uint32_t textures() const { return static_cast<uint32_t>(textures_.size()); }
     uint64_t gpuBytes() const { return gpuBytes_; }
 private:
-    struct FileGpu { ID3D11Buffer* vb = nullptr; ID3D11Buffer* skinVb = nullptr; ID3D11Buffer* ib = nullptr; bool failed = false; };
+    struct FileGpu {
+        ID3D11Buffer* vb = nullptr;
+        ID3D11Buffer* skinVb = nullptr;
+        ID3D11Buffer* ib = nullptr;
+        bool failed = false;
+        std::vector<uint32_t> boneMask;   // ticket 5234: per part, the bones its vertices weight (0 for a rigid part)
+    };
     struct Tex { ID3D11Resource* res = nullptr; ID3D11ShaderResourceView* srv = nullptr; };
     Status fileBuffers(uint32_t file, FileGpu** out);
     ID3D11ShaderResourceView* texture(const std::string& name);
@@ -173,6 +209,14 @@ private:
     ID3D11Buffer* curRows_ = nullptr;          // the pass's row block (null: the scene has no rows)
     std::vector<ID3D11Buffer*> constBufs_;     // by the scene's constant index
     std::vector<uint32_t> constBytes_;
+    // ticket 5234: the skinned palette's own buffer (PaletteBuffer::Own) and its views by (first row << 32 | rows)
+    PaletteBuffer palMode_ = PaletteBuffer::Own;
+    ID3D11Buffer* palBuf_ = nullptr;
+    size_t palCap_ = 0;
+    bool palReady_ = false;                    // this pass's skinned rows are in palBuf_
+    std::map<uint64_t, ID3D11ShaderResourceView*> palViews_;
+    void releasePaletteViews();
+    ID3D11ShaderResourceView* paletteView(uint32_t firstRow, uint32_t rows, DrawReport& rep, bool count);
     // ticket 4884: per file the buffers, per file and part the t0 / t1 views (texture() looked up once per part, not
     // per draw: a name's view never changes once made, a failed one stays null as texture() keeps it)
     std::vector<FileGpu*> fileGpu_;

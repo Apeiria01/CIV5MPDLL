@@ -116,6 +116,9 @@ public:
 
 	void erasePlots();
 	void setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly = false);
+	void RecomputeVisibilityHashes();
+	void SetVisibilityHashesDirty();
+	bool IsVisibilityHashesDirty() const;
 	void setAllPlotTypes(PlotTypes ePlotType);
 
 	void doTurn();
@@ -323,6 +326,7 @@ protected:
 	int m_iGridSize; // not serialized as it is always w*h
 	int m_iLandPlots;
 	int m_iOwnedPlots;
+	bool m_bVisibilityHashesDirty;
 	int m_iTopLatitude;
 	int m_iBottomLatitude;
 	int m_iNumNaturalWonders;

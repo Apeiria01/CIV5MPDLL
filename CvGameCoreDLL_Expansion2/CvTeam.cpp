@@ -87,6 +87,7 @@ CvTeam* CvTeam::Provide(TeamTypes team) {
 CvTeam::CvTeam()
 {
 	m_abCanLaunch = NULL;
+	m_uiVisibilityHash = 0;
 	m_abVictoryAchieved = NULL;
 	m_abSmallAwardAchieved = NULL;
 
@@ -143,11 +144,33 @@ void CvTeam::init(TeamTypes eID)
 
 
 //	--------------------------------------------------------------------------------
+uint CvTeam::GetVisibilityHash() const
+{
+	return m_uiVisibilityHash;
+}
+
+void CvTeam::SetVisibilityHash(uint uiHash)
+{
+	m_uiVisibilityHash = uiHash;
+	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+	{
+		if (GET_PLAYER((PlayerTypes)iI).getTeam() == GetID())
+			GET_PLAYER((PlayerTypes)iI).SetTeamVisibilityHash(static_cast<int>(uiHash));
+	}
+}
+
+void CvTeam::ChangeVisibilityHash(uint uiChange)
+{
+	if (uiChange != 0)
+		SetVisibilityHash(m_uiVisibilityHash + uiChange);
+}
+
 void CvTeam::uninit()
 {
 
 	//Free the batch-allocated memory
 	m_BatchData.Free();
+	m_uiVisibilityHash = 0;
 
 	//Set the ptrs to null
 	m_abCanLaunch = NULL;
@@ -1112,27 +1135,34 @@ bool CvTeam::canDeclareWar(TeamTypes eTeam) const
 	}
 #endif
 
-	// First, obtain the Lua script system.
-	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
-	if(pkScriptSystem)
-	{
-		// Construct and push in some event arguments.
-		CvLuaArgsHandle args(2);
-		args->Push(GetID());
-		args->Push(eTeam);
-
-		// Attempt to execute the game events.
-		// Will return false if there are no registered listeners.
-		bool bResult = false;
-		if(LuaSupport::CallTestAll(pkScriptSystem, "CanDeclareWar", args.get(), bResult))
+#if defined(MOD_EVENTS_VANILLA_CAN_DECLARE_WAR)
+	// Vanilla Lua GameEvent, raised on every call with no listener check, which is expensive
+	// with an out-of-process script system.  If the option is 0, skip the raise; with no
+	// listener CallTestAll returns false and this block is skipped anyway, so behaviour is unchanged.
+	if (MOD_EVENTS_VANILLA_CAN_DECLARE_WAR) {
+		// First, obtain the Lua script system.
+		ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
+		if(pkScriptSystem)
 		{
-			// Check the result.
-			if(bResult == false)
+			// Construct and push in some event arguments.
+			CvLuaArgsHandle args(2);
+			args->Push(GetID());
+			args->Push(eTeam);
+
+			// Attempt to execute the game events.
+			// Will return false if there are no registered listeners.
+			bool bResult = false;
+			if(LuaSupport::CallTestAll(pkScriptSystem, "CanDeclareWar", args.get(), bResult))
 			{
-				return false;
+				// Check the result.
+				if(bResult == false)
+				{
+					return false;
+				}
 			}
 		}
 	}
+#endif
 
 
 

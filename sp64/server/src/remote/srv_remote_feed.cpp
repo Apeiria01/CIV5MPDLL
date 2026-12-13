@@ -90,7 +90,9 @@ namespace
 	// changed plot besides the notifications. At every LeaveUpdate that is not a snapshot or a turn change the next
 	// s_rollK plots of the grid (round robin, the cursor kept across calls, wrapping at the plot count, reset by a
 	// snapshot) are read through ReadPlot + UpdatePlot(kFGetterAll) exactly as a dirty plot is, so a plot-type or terrain
-	// change no notification named (equal yields, or no area: 11.7) reaches the table within ceil(W * H / K) Updates.
+	// change no notification named (equal yields, or no area: 11.7) reaches the table within ceil(W * H / K) Updates,
+	// except while the M4 backoff below has paused the reads after a fruitless sweep (then within the turn: a turn
+	// change re-reads every plot).
 	// K from server.cfg feed_rolling_plots (default kRollDefault; 0 off, for comparisons), read again at each snapshot.
 	// Log (all plain, never per plot): one line per LeaveUpdate where the rolling refresh or the plot-state path (MC #9712,
 	// below) found any change ("feed: plots found changed at turn T: by the plot-state path N (x,y: ...), by the rolling
@@ -101,6 +103,12 @@ namespace
 	const int kRollMax = 1 << 20;
 	int s_rollK = -1;                           // plots per LeaveUpdate (-1 not read yet)
 	uint32_t s_rollCursor = 0;                  // the next plot index of the round robin
+	// M4 backoff (2026-12): the rolling reads almost never find anything (6 plots in 110,059 passes, 92.6% of the
+	// plot-read time): after ceil(W * H / K) consecutive passes with nothing found (one full sweep) the reads pause
+	// for the rest of the turn. Any found plot (dirty or rolling), a snapshot or a turn change starts them again; a
+	// turn change re-reads every plot anyway, so nothing stays missed for longer than one turn.
+	int s_rollFruitless = 0;                    // consecutive rolling passes that found nothing (toward one sweep)
+	bool s_rollPaused = false;                  // a sweep found nothing: the rolling reads wait for a change
 	volatile LONG64 s_nRollReads = 0, s_nRollFound = 0, s_nRollPasses = 0, s_nRollGridSkips = 0, s_qwRollTicks = 0;
 	// the totals at the previous turn change (passes, reads, found, ticks) and the longest pass since: the cost line once
 	// per turn change that had passes
@@ -494,7 +502,7 @@ namespace
 		}
 		ReleaseSRWLockExclusive(&s_lock);
 		// the rolling refresh runs between turns only (a snapshot or a turn change reads every plot anyway)
-		const bool bRoll = !bSnapshot && !bFull && s_rollK > 0 && s_w > 0 && s_h > 0;
+		const bool bRoll = !bSnapshot && !bFull && s_rollK > 0 && s_w > 0 && s_h > 0 && !s_rollPaused;
 		if(!bSnapshot && !bFull && dirty.empty() && !bRoll)
 			return false;
 		ICvMap1* pMap = pCtx->GetMap();
@@ -533,6 +541,9 @@ namespace
 		SrvFeed::PlotRecord v;
 		if(bSnapshot || bFull)
 		{
+			// M4 backoff: a snapshot or a turn change re-reads every plot: the rolling reads start again
+			s_rollFruitless = 0;
+			s_rollPaused = false;
 			if(bSnapshot)
 				SrvFeed::BeginSnapshot(w, h);
 			// ticket 0529: the load refresh's own counts (the per-field totals before it)
@@ -641,6 +652,8 @@ namespace
 				const bool bOld = s_relayOn && SrvFeed::GetPlot(idx, old);
 				if(SrvFeed::UpdatePlot(idx, SrvFeed::kFGetterAll, v))
 				{
+					s_rollFruitless = 0;   // M4 backoff: a found change restarts the rolling reads
+					s_rollPaused = false;
 					if(bOld && WantsRelay(old, v))
 						s_relayPlots.push_back(idx);
 					InterlockedIncrement64(&s_nRefreshDirtyChanged);
@@ -696,6 +709,8 @@ namespace
 					const bool bOld = s_relayOn && SrvFeed::GetPlot(idx, old);
 					if(SrvFeed::UpdatePlot(idx, SrvFeed::kFGetterAll, v))
 					{
+						s_rollFruitless = 0;   // M4 backoff: as a dirty plot found above
+						s_rollPaused = false;
 						if(bOld && WantsRelay(old, v))
 							s_relayPlots.push_back(idx);
 						if(nFound < 4)
@@ -712,6 +727,13 @@ namespace
 				InterlockedExchangeAdd64(&s_qwRollTicks, r1.QuadPart - r0.QuadPart);
 				if(nFound)
 					InterlockedExchangeAdd64(&s_nRollFound, nFound);
+				else if(++s_rollFruitless >= (int)((n + k - 1) / k))
+				{
+					// M4 backoff: a full sweep (ceil(W * H / K) passes) found nothing: the reads pause until a
+					// plot changes again (the counters above keep their meaning: only real passes are counted)
+					s_rollFruitless = 0;
+					s_rollPaused = true;
+				}
 			}
 			// one plain line per LeaveUpdate that found any change by either path, with the path per plot (MC #9712 (iii))
 			if(nFound || nStateFound || nMsgFound)
@@ -1150,6 +1172,37 @@ void OnPlotChangedMessage(int iPlot)
 	{
 		NoteException("the DLL's plot message (kind 1002)");
 	}
+}
+
+// Ticket 0792 follow-up: the improvement-removed message (kind 1003 with a[0] < 0). Records the plot for the
+// models scene, which evicts that plot's landmark instances at once; also marks it dirty so the getters refresh.
+static std::vector<int> s_improvementRemoved;
+static SRWLOCK s_improvementLock = SRWLOCK_INIT;
+void OnImprovementRemovedMessage(int iPlot)
+{
+	if(iPlot < 0)
+		return;
+	try
+	{
+		InterlockedIncrement64(&s_nMsgMarks);
+		MarkDirtyByMessage((int32_t)iPlot);
+		AcquireSRWLockExclusive(&s_improvementLock);
+		s_improvementRemoved.push_back(iPlot);
+		ReleaseSRWLockExclusive(&s_improvementLock);
+	}
+	catch(...)
+	{
+		NoteException("the DLL's improvement message (kind 1003)");
+	}
+}
+
+std::vector<int> TakeImprovementRemoved()
+{
+	std::vector<int> out;
+	AcquireSRWLockExclusive(&s_improvementLock);
+	out.swap(s_improvementRemoved);
+	ReleaseSRWLockExclusive(&s_improvementLock);
+	return out;
 }
 
 void OnBorder(ICvPlot1* pPlot)

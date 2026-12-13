@@ -10,6 +10,7 @@
 //	PURPOSE: Game map class
 
 #include "CvGameCoreDLLPCH.h"
+#include "cvStopWatch.h"
 #include "CvMap.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
@@ -466,6 +467,7 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 	m_iGridSize = m_iGridHeight * m_iGridWidth;
 	m_iLandPlots = 0;
 	m_iOwnedPlots = 0;
+	m_bVisibilityHashesDirty = true;
 	m_iNumNaturalWonders = 0;
 
 	if(pInitInfo)
@@ -585,6 +587,34 @@ void CvMap::setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly)
 		plotByIndexUnchecked(iI)->setRevealed(eTeam, bNewValue, bTerrainOnly);
 #endif
 	}
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvMap::RecomputeVisibilityHashes()
+{
+	std::vector<uint> vuiHashes(MAX_TEAMS, 0);
+	for (int iI = 0; iI < numPlots(); iI++)
+	{
+		const CvPlot* pPlot = plotByIndexUnchecked(iI);
+		for (int iTeam = 0; iTeam < MAX_TEAMS; iTeam++)
+			vuiHashes[iTeam] += pPlot->GetVisibilityHash((TeamTypes)iTeam);
+	}
+
+	for (int iTeam = 0; iTeam < MAX_TEAMS; iTeam++)
+		GET_TEAM((TeamTypes)iTeam).SetVisibilityHash(vuiHashes[iTeam]);
+
+	m_bVisibilityHashesDirty = false;
+}
+
+void CvMap::SetVisibilityHashesDirty()
+{
+	m_bVisibilityHashesDirty = true;
+}
+
+bool CvMap::IsVisibilityHashesDirty() const
+{
+	return m_bVisibilityHashesDirty;
 }
 
 
@@ -1352,16 +1382,26 @@ void CvMap::recalculateAreas()
 	int iI;
 
 	int iNumPlots = numPlots();
-	for(iI = 0; iI < iNumPlots; iI++)
 	{
-		plotByIndexUnchecked(iI)->setArea(FFreeList::INVALID_INDEX);
+		// Profile (hotfunc-perf.csv): a full area rebuild is one of the UI-side hotspots; split its phases.
+		AI_PERF_FORMAT("hotfunc-perf.csv", ("RecalculateAreas clear %d plots", iNumPlots));
+		for(iI = 0; iI < iNumPlots; iI++)
+		{
+			plotByIndexUnchecked(iI)->setArea(FFreeList::INVALID_INDEX);
+		}
 	}
 
 	m_areas.RemoveAll();
 
-	calculateAreas();
+	{
+		AI_PERF_FORMAT("hotfunc-perf.csv", ("RecalculateAreas calculateAreas %d plots", iNumPlots));
+		calculateAreas();
+	}
 
-	recalculateLandmasses();
+	{
+		AI_PERF_FORMAT("hotfunc-perf.csv", ("RecalculateAreas recalculateLandmasses %d plots", iNumPlots));
+		recalculateLandmasses();
+	}
 }
 
 

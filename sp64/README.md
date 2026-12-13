@@ -143,3 +143,20 @@ build_sp64.cmd
 - 32 位闭源库版本也已在无 VS2008/VS2013 的环境下链接成功：`tools/build32_clang.py --src .`（`--linker` 默认 `auto`，闭源库用 VS2022 的 link.exe /LTCG；`comsuppw.lib` 已 vendored，`tools/x86/msvc2013_math_helpers.cpp` 提供闭源对象要的 `__ftol3`），产物 `BuildTemp\build32-final\CvGameCore_Expansion2.dll` 9,320,960 字节；
 - 32 位测试/研究工具（proxy 测试、`run_ab`、`save-width-census`、exebuild 测试、`cleanbuild`）同步改为 vendored 环境；
 - 已知限制：这些测试的 ASan 部分在本机初始化即失败（`interception_win.cpp:172`，与本次改动无关）；`--no-fireworks-lib` 的 open 替换路线（openfires）还需要补 FLua/PlayerVoteTypes 桩才能链接，属另一项工作。
+
+## 反误报：sp64helper.exe 补元数据 + 可复现（2026-12-10）
+
+`Downloads\360误报与分发方案.md` 的 P0 两项（方案 A、B）已落地在 `fast` 分支，方案 E 的发布侧记录一并补齐；方案 C（代码签名）与 D（去掉独立 exe）未做。
+
+| 项 | 内容 |
+|---|---|
+| A 资源 | 新增 `proxy/helper/sp64helper.rc` + `.manifest` + `.ico`（项目图标，16/24/32/48/64/128/256，256 帧 PNG 编码）：VERSIONINFO（`CompanyName` Super Power、`OriginalName` sp64helper.exe、helper 独立版本 1.0.0.0）、`RT_MANIFEST` id 1（asInvoker + Win7~11 supportedOS）、`GROUP_ICON` id 1（Explorer 文件图标、任务栏与 helper 窗口图标，`LoadIconW(hInstance, 1)`，取不到回落 `IDI_APPLICATION`） |
+| 构建 | `build_proxy.py` 5b 步用 `toolchain.find_rc()`（`SP64_RC` 可指定）编译 `.rc` 成 `.res` 并链入，链接后校验三种资源（`check_helper_resources`），结果进 `build-proxy.json` 的 `helper.resources` / `helper.file_version` |
+| `.rc` 不 include | `rc.exe` 自身没有默认 include 目录，vendored 的 SDK 6.0A 头又要 `sal.h`，所以常量按名字写死、不进头文件：这一步只依赖一个工具，`.res` 在任一台机器上字节一致 |
+| B 可复现 | 此前 5b 步自己起循环、用绝对 `/Fo` 编译两个 obj，构建目录名经 CodeView `S_OBJNAME` 进了 EXE，两次构建哈希必然不同；改为走 `compile_all`（`S_OBJNAME` 相对 `<out>/obj`，issue 0115 的既有机制）后，不同目录两次构建 `sp64helper.exe` 完全一致 |
+| 验收 | `python -I sp64/proxy/tests/test_helper_build.py`：静态规则（.rc 不 include、.ico 尺寸与 32bpp、manifest asInvoker/supportedOS、构建接线）+ 两次构建哈希一致 + 三个导入 DLL；失败即失败 |
+| 实测 | 655,872 字节（原 472,064，+184 KB 资源），sha256 `5d214ecaa61078544b337ba319bec9f73d91f1c54da227790c7dbe2867d19300`（两个不同输出目录一致），导入仍只有 `kernel32/user32/gdi32/shell32` |
+| E 分发 | `release.ps1` 末尾打印 helper 的 sha256（原来只有 32/64 位 DLL）；玩家侧「把 `...\MODS\(1) CIV5MPDLL (v 69)\DLL\` 加进 360 信任区」、申诉模板、图标再生步骤写在 `proxy/helper/README.md` |
+
+helper 版本号从此独立于模组版本：只有在 helper 本体真改动时才递增 `sp64helper.rc` 的 `FILEVERSION`，否则不重编、哈希与云信誉保持不变。
+

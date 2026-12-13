@@ -41,6 +41,7 @@ public:
 	// Same value with the city's excess food (yield rate - consumption, times 100) hoisted by
 	// the caller; a search over several candidates reads it once instead of once per candidate.
 	int GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iExcessFoodTimes100);
+	int GetPlotValueNew(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iExcessFoodTimes100);
 
 	// Are this City's Citizens automated? (always true for AI civs)
 	bool IsAutomated() const;
@@ -66,6 +67,7 @@ public:
 	int GetMaxSpecialistSlotsInBuildingsForType(SpecialistTypes eSpecialist);
 	int GetSpecialistValue(SpecialistTypes eSpecialist);
 	int GetSpecialistValue(SpecialistTypes eSpecialist, int iExcessFoodTimes100);
+	int GetSpecialistValueNew(SpecialistTypes eSpecialist, int iExcessFoodTimes100);
 	bool IsBetterThanDefaultSpecialist(SpecialistTypes eSpecialist);
 
 	// Citizen Assignment

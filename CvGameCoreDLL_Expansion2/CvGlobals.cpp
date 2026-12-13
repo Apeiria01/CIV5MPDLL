@@ -1893,6 +1893,12 @@ CvGlobals::CvGlobals() :
 	m_iINTERNAL_TRADE_ROUTE_PRODUCTION_BONUS_BASE_FROM_ORIGIN(0),
 	m_iINTERNAL_TRADE_ROUTE_PRODUCTION_BONUS_MOD_FROM_ORIGIN(0),
 
+	// Local unhappiness from a city's foreign-religion followers (0 = mechanic off)
+	GD_INT_INIT(RELIGIOUS_UNREST_PERCENT, 0),
+
+	// Local unhappiness from the non-specialist / specialist class divide (0 = mechanic off)
+	GD_INT_INIT(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA, 0),
+
 #if defined(MOD_PROMOTIONS_DEEP_WATER_EMBARKATION)
 	GD_INT_INIT(PROMOTION_DEEPWATER_EMBARKATION, -1),
 	GD_INT_INIT(PROMOTION_DEFENSIVE_DEEPWATER_EMBARKATION, -1),
@@ -2052,9 +2058,17 @@ CvGlobals::~CvGlobals()
 /************************************************************************************************/
 
 static char s_szCrashLogDir[MAX_PATH] = "";
-static bool s_bMiniDumpDisabledByUser = false;
+static int s_iMiniDumpMode = -1;   // -1 not read yet; 0 off; 1 modules and thread stacks; 2 the whole process memory
 static bool s_bCrashOptOutsRead = false;
 
+// How much of the process a crash dump holds (2026-12-11). MiniDumpWithFullMemory wrote the whole address space: in the
+// 64-bit server, which holds several GB of tiles, decals and the inflated save body, one such dump reached 8 GB in the
+// player's Documents folder on C: (run 20261210-110708). The thread stacks identify a crash just as well, so the small
+// dump is the default now and the whole-memory one has to be asked for.
+static const int kDumpOff = 0, kDumpSmall = 1, kDumpFull = 2;
+
+static int MiniDumpMode();
+static int ClampDumpMode(int iValue);
 static bool IsMiniDumpDisabledByUser();
 
 static const char* GetCrashLogDir()
@@ -2208,7 +2222,9 @@ static void AppendMinidumpResult(const char* szDumpPath, bool bWritten, DWORD dw
 
 	if(bWritten && szDumpPath != NULL && szDumpPath[0] != '\0')
 	{
-		fprintf(pLog, "Minidump: %s\n", szDumpPath);
+		// Say which kind it is: a "small" one holds no buffers, so a report must not promise them (2026-12-11).
+		fprintf(pLog, "Minidump: %s (%s)\n", szDumpPath,
+			MiniDumpMode() == kDumpFull ? "the whole process memory" : "modules and thread stacks");
 	}
 	else if(IsMiniDumpDisabledByUser())
 	{
@@ -2232,6 +2248,10 @@ static void ReadCrashOptOuts()
 	}
 	s_bCrashOptOutsRead = true;
 
+	// The value is a level, not a switch: 0 none, 1 the small dump, 2 the whole process memory (the old behaviour).
+	// "Off" is sticky: once a source says 0, a later source cannot turn dumps back on.
+	int iMode = kDumpSmall;
+
 	// 1) Marker file in the crash folder (applies to the whole installation).
 	CreateDirectoryA(GetCrashLogDir(), NULL);
 
@@ -2239,14 +2259,18 @@ static void ReadCrashOptOuts()
 	if(_snprintf_s(szMarker, _countof(szMarker), _TRUNCATE, "%s\\nodumps.please", GetCrashLogDir()) >= 0 &&
 		GetFileAttributesA(szMarker) != INVALID_FILE_ATTRIBUTES)
 	{
-		s_bMiniDumpDisabledByUser = true;
+		iMode = kDumpOff;
 	}
 
 	// 2) Environment variable, for scripted and automated runs.
 	const char* szEnv = getenv("CIV5MPDLL_CRASH_MINIDUMPS");
-	if(szEnv != NULL && szEnv[0] != '\0' && atoi(szEnv) == 0)
+	if(szEnv != NULL && szEnv[0] != '\0')
 	{
-		s_bMiniDumpDisabledByUser = true;
+		const int iWant = ClampDumpMode(atoi(szEnv));
+		if(iWant == kDumpOff || iMode != kDumpOff)
+		{
+			iMode = iWant;
+		}
 	}
 
 	// 3) The user's config.ini, so one installation can differ per profile.
@@ -2272,19 +2296,41 @@ static void ReadCrashOptOuts()
 				strGameFolder.erase(uiSlash);
 				strGameFolder += L"\\config.ini";
 
-				if(GetFileAttributesW(strGameFolder.c_str()) != INVALID_FILE_ATTRIBUTES &&
-					GetPrivateProfileIntW(L"CIV5MPDLL", L"CrashMiniDumps", 1, strGameFolder.c_str()) == 0)
+				if(GetFileAttributesW(strGameFolder.c_str()) != INVALID_FILE_ATTRIBUTES)
 				{
-					s_bMiniDumpDisabledByUser = true;
+					const int iWant = ClampDumpMode(
+						GetPrivateProfileIntW(L"CIV5MPDLL", L"CrashMiniDumps", kDumpSmall, strGameFolder.c_str()));
+					if(iWant == kDumpOff || iMode != kDumpOff)
+					{
+						iMode = iWant;
+					}
 				}
 			}
 		}
 	}
+
+	s_iMiniDumpMode = iMode;
+}
+
+// The mode in force. The opt-outs are read once, at init, so the filter only reads an int.
+static int MiniDumpMode()
+{
+	return s_iMiniDumpMode < 0 ? kDumpSmall : s_iMiniDumpMode;
+}
+
+// 0 off, 1 modules and thread stacks, 2 the whole process memory; above 2 counts as 2.
+static int ClampDumpMode(int iValue)
+{
+	if(iValue <= kDumpOff)
+	{
+		return kDumpOff;
+	}
+	return iValue == kDumpSmall ? kDumpSmall : kDumpFull;
 }
 
 static bool IsMiniDumpDisabledByUser()
 {
-	return s_bMiniDumpDisabledByUser;
+	return MiniDumpMode() == kDumpOff;
 }
 
 bool CreateMiniDump(EXCEPTION_POINTERS *pep, char* szDumpPath, size_t cchDumpPath)
@@ -2324,12 +2370,21 @@ bool CreateMiniDump(EXCEPTION_POINTERS *pep, char* szDumpPath, size_t cchDumpPat
 	// We write the dump on the crashing thread itself, so MiniDumpWriteDump pushes
 	// a few extra frames onto the faulting stack.  To still be able to unwind the
 	// REAL load-game (deserialization) call chain afterwards we must:
-	//   1) keep the full stack (MiniDumpWithFullMemory), not just a small slice,
-	//   2) record every thread's raw stack + register context
-	//      (MiniDumpWithProcessThreadData),
+	//   1) keep every thread's whole stack, not just the top of it
+	//      (MiniDumpWithProcessThreadData: MiniDumpNormal alone keeps only a slice,
+	//      and the faulting stack already has dbghelp's own frames above the real
+	//      call chain),
+	//   2) record every thread's register context (MiniDumpWithThreadInfo),
 	//   3) keep the original crashing CONTEXT (this is already captured into the
 	//      exception stream because mdei.ExceptionPointers = pep points at it).
-	MINIDUMP_TYPE mdt       = (MINIDUMP_TYPE)(MiniDumpNormal | MiniDumpWithFullMemory | MiniDumpWithProcessThreadData);
+	// The whole address space (MiniDumpWithFullMemory) is only for the mode that asks
+	// for it: on the 64-bit server it made an 8 GB file (2026-12-11).
+	MINIDUMP_TYPE mdt = (MINIDUMP_TYPE)(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData |
+		MiniDumpWithUnloadedModules);
+	if(MiniDumpMode() == kDumpFull)
+	{
+		mdt = (MINIDUMP_TYPE)(mdt | MiniDumpWithFullMemory);
+	}
 
 	MINIDUMP_USER_STREAM userStream;
 	userStream.Type = CommentStreamA;
@@ -2356,7 +2411,7 @@ bool CreateMiniDump(EXCEPTION_POINTERS *pep, char* szDumpPath, size_t cchDumpPat
 
 LONG WINAPI CustomFilter(EXCEPTION_POINTERS *ExceptionInfo)
 {
-	// Write the readable report first. MiniDumpWithFullMemory is the step most likely to fault
+	// Write the readable report first. The dump is the step most likely to fault
 	// again (dbghelp walks a stack that is already damaged), and it must not take the only
 	// readable artefact with it.
 	AppendToCrashesLog(ExceptionInfo);
@@ -2387,7 +2442,8 @@ void CvGlobals::init()
 	/* Enable our custom exception that will write the minidump for us. */
 	ReadCrashOptOuts();
 	SetUnhandledExceptionFilter(CustomFilter);
-	CUSTOMLOG("MiniDump exception handler installed");
+	CUSTOMLOG("MiniDump exception handler installed (%s)",
+		MiniDumpMode() == kDumpFull ? "the whole process memory" : (MiniDumpMode() == kDumpSmall ? "modules and thread stacks" : "off"));
 #endif
 
 	//
@@ -2735,6 +2791,7 @@ void CvGlobals::uninit()
 
 	SAFE_DELETE(m_pImprovements); // player uses the improvement count in deallocating.
 	SAFE_DELETE(m_pTechs);        // improvements uses tech to deallocate. arrghh!
+	Lazy2DArray::FreeZeroTables(); // every database entry is gone now
 
 	SAFE_DELETE(m_map);
 	SAFE_DELETE(m_game);
@@ -7101,6 +7158,9 @@ void CvGlobals::cacheGlobals()
 	GD_INT_CACHE(CORRUPTION_SCORE_COASTAL_BONUS);
 #endif
 
+	GD_INT_CACHE(RELIGIOUS_UNREST_PERCENT);
+	GD_INT_CACHE(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
+
 	// Great person rows are loaded after this and the previous generation may still be in the
 	// tables, so only drop them here; they rebuild lazily from the freshly loaded rows on the
 	// first query (see CvGreatPersonInfo.cpp).
@@ -7287,7 +7347,14 @@ int CvGlobals::getInfoTypeForString(const char* szType, bool hideAssert) const
 		return -1;
 
 
-	InfosMap::const_iterator it = m_infosMap.find(szType);
+	// find() takes a std::string key, so find(szType) builds a temporary std::string on every call: a heap
+	// allocation and its free for every key longer than the STL inline buffer ("UNITCOMBAT_RECON" from
+	// CvUnit::visibilityRange, on every call). The key is copied into a buffer of this thread instead, which
+	// keeps its capacity, so once it has grown to the longest key no allocation happens. Per thread, so two
+	// threads never share it; the same key, the same find, the same result.
+	static thread_local std::string s_strInfoKey;
+	s_strInfoKey.assign(szType);
+	InfosMap::const_iterator it = m_infosMap.find(s_strInfoKey);
 	if(it!=m_infosMap.end())
 	{
 		return it->second;

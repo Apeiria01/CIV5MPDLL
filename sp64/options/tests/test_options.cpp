@@ -1307,16 +1307,16 @@ void TestD255Options()
 	CHECK(strcmp(TextDefinition(kWindowTitlePrefix).title, "Show [SP64] in the window title") == 0);
 }
 
-// Ticket 0747 (D255 G5/G5b): [Logs] KeepRuns, id 38, 1..100, default 10 (the proxy's keep_runs before the key): every value
-// in range read without a warning, 0, 101, -1 and text give the default with one warning; its own [Logs] block in the
-// default file after [Performance] RenderFrameJobs and before [Shell]; its help's one value line covers 1..100 (the
-// installer page's one button with a number box).
+// Ticket 0747 (D255 G5/G5b): [Logs] KeepRuns, id 38, 1..100, default 3 (10 before 2026-12-11, the proxy's keep_runs before
+// the key): every value in range read without a warning, 0, 101, -1 and text give the default with one warning; its own
+// [Logs] block in the default file after [Performance] RenderFrameJobs and before [Shell]; its help's one value line covers
+// 1..100 (the installer page's one button with a number box).
 void TestKeepRuns()
 {
 	Options o;
-	CHECK(kKeepRuns == 38 && kCount == 46 && o.KeepRuns() == 10 && o.fromFile[kKeepRuns] == 0);
+	CHECK(kKeepRuns == 38 && kCount == 46 && o.KeepRuns() == 3 && o.fromFile[kKeepRuns] == 0);
 	const Def& d = Definition(kKeepRuns);
-	CHECK(strcmp(d.section, "Logs") == 0 && strcmp(d.key, "KeepRuns") == 0 && d.defaultValue == 10 && d.minValue == 1 &&
+	CHECK(strcmp(d.section, "Logs") == 0 && strcmp(d.key, "KeepRuns") == 0 && d.defaultValue == 3 && d.minValue == 1 &&
 	      d.maxValue == 100 && d.category == kCatNone && d.needsKey == NULL && d.title && strlen(d.title) <= 45 &&
 	      d.testOnly == 0 && d.valueCategory == NULL);
 	CHECK(FindKey("keepruns", 8) == kKeepRuns && FindKey("KeepRun", 7) == kCount);
@@ -1340,7 +1340,7 @@ void TestKeepRuns()
 		Options g;
 		Sink sb;
 		const unsigned n = P(text, g, sb);
-		const bool ok = n == 1 && g.KeepRuns() == 10 && g.fromFile[kKeepRuns] == 0;
+		const bool ok = n == 1 && g.KeepRuns() == 3 && g.fromFile[kKeepRuns] == 0;
 		if (!ok) printf("  KeepRuns bad value '%s': %u warnings, value %d: %s", bad[b], n, g.KeepRuns(), sb.text);
 		CHECK(ok);
 	}
@@ -1348,26 +1348,26 @@ void TestKeepRuns()
 		Options g;
 		Sink sb;
 		CHECK(P("[Logs]\nKeepRuns = 0\n", g, sb) == 1 &&
-		      sb.Has("line 2: KeepRuns = 0: not a whole number from 1 to 100; the default 10 is used"));
+		      sb.Has("line 2: KeepRuns = 0: not a whole number from 1 to 100; the default 3 is used"));
 	}
 	{
 		Options g;
-		Sink sb;   // outside its home section: honoured with a warning (the file's rule)
-		CHECK(P("[Proxy]\nKeepRuns = 3\n", g, sb) == 1 && g.KeepRuns() == 3);
+		Sink sb;   // outside its home section: honoured with a warning (the file's rule); 5 is not the default
+		CHECK(P("[Proxy]\nKeepRuns = 5\n", g, sb) == 1 && g.KeepRuns() == 5);
 	}
 	static char buf[32768];
 	const size_t n = DefaultFileText(buf, sizeof(buf));
 	const char* fj = strstr(buf, "\r\n; RenderFrameJobs = -1\r\n");
 	const char* logs = strstr(buf, "\r\n[Logs]\r\n");
-	const char* kr = strstr(buf, "\r\n; KeepRuns = 10\r\n");
+	const char* kr = strstr(buf, "\r\n; KeepRuns = 3\r\n");
 	const char* sh = strstr(buf, "\r\n[Shell]\r\n");
 	CHECK(n < sizeof(buf) && fj && logs && kr && sh && fj < logs && logs < kr && kr < sh);
 	CHECK(logs && strstr(logs + 1, "\r\n[Logs]\r\n") == NULL);   // one [Logs] block
-	CHECK(strstr(buf, "\r\n;   1 to 100 = keep that many of each (default 10); the newest is always kept.\r\n; KeepRuns = 10\r\n"));
+	CHECK(strstr(buf, "\r\n;   1 to 100 = keep that many of each (default 3); the newest is always kept.\r\n; KeepRuns = 3\r\n"));
 	CHECK(strstr(buf, "Logs\\SP64\\run") != NULL);
 	Options back;
 	Sink s4;
-	CHECK(Parse(buf, n, back, Collect, &s4) == 0 && back.KeepRuns() == 10 && back.fromFile[kKeepRuns] == 0);
+	CHECK(Parse(buf, n, back, Collect, &s4) == 0 && back.KeepRuns() == 3 && back.fromFile[kKeepRuns] == 0);
 }
 
 // Ticket 0784 (D268, D255): [Renderer] HideTreadEffect, id 39, 0 to 1, default 1; in the [Renderer] block of the default
@@ -1414,7 +1414,7 @@ void TestHideTreadEffect()
 	// the default file writes the whole-number options by id, a section line where the section changes: id 39 comes after
 	// [Logs] KeepRuns (38), in a [Renderer] block of its own before the text options' [Shell]
 	const char* ht = strstr(buf, "\r\n; HideTreadEffect = 1\r\n");
-	const char* kr = strstr(buf, "\r\n; KeepRuns = 10\r\n");
+	const char* kr = strstr(buf, "\r\n; KeepRuns = 3\r\n");
 	const char* sh = strstr(buf, "\r\n[Shell]\r\n");
 	const char* sec = NULL;
 	for (const char* p = strstr(buf, "\r\n["); p && ht && p < ht; p = strstr(p + 1, "\r\n[")) sec = p;

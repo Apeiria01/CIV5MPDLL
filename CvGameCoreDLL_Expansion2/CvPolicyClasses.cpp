@@ -65,6 +65,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_iExtraHappinessPerCity(0),
 	m_iUnhappinessMod(0),
 	m_iCityCountUnhappinessMod(0),
+	m_iLocalHappinessCapModifier(0),
 	m_iCorruptionUnhappinessModifier(0),
 	m_iOccupiedPopulationUnhappinessMod(0),
 	m_iCapitalUnhappinessMod(0),
@@ -265,19 +266,7 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_paiTourismOnUnitCreation(NULL),
 	m_paiHurryModifier(NULL),
 	m_pabSpecialistValid(NULL),
-	m_ppiImprovementYieldChanges(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	m_ppiPlotYieldChanges(NULL),
-#endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiFeatureYieldChanges(NULL),
-	m_ppiCityYieldFromUnimprovedFeature(NULL),
-	m_ppiUnimprovedFeatureYieldChanges(NULL),
-	m_ppiResourceYieldChanges(NULL),
-	m_ppiTerrainYieldChanges(NULL),
-	m_ppiTradeRouteYieldChange(NULL),
-	m_ppiSpecialistYieldChanges(NULL),
-	m_ppiGreatPersonExpendedYield(NULL),
 	m_piGoldenAgeGreatPersonRateModifier(NULL),
 	m_piYieldFromKills(NULL),
 	m_piYieldFromBarbarianKills(NULL),
@@ -293,8 +282,6 @@ CvPolicyEntry::CvPolicyEntry(void):
 	m_piYieldModifierPerArtifacts(NULL),
 	m_piGreatPersonOutputModifierPerGWs(NULL),
 	m_piImprovementHappinessWhenWorked(nullptr),
-	m_ppiBuildingClassYieldModifiers(NULL),
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_piCityLoveKingDayYieldMod(NULL),
 	m_piFlavorValue(NULL),
 	m_eFreeBuildingOnConquest(NO_BUILDING),
@@ -335,19 +322,7 @@ CvPolicyEntry::~CvPolicyEntry(void)
 	SAFE_DELETE_ARRAY(m_paiHurryModifier);
 	SAFE_DELETE_ARRAY(m_pabSpecialistValid);
 	SAFE_DELETE_ARRAY(m_piCityLoveKingDayYieldMod);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiPlotYieldChanges);
-#endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldFromUnimprovedFeature);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiUnimprovedFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiResourceYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiSpecialistYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiGreatPersonExpendedYield);
 	SAFE_DELETE_ARRAY(m_piGoldenAgeGreatPersonRateModifier);
 	SAFE_DELETE_ARRAY(m_piYieldFromKills);
 	SAFE_DELETE_ARRAY(m_piYieldFromBarbarianKills);
@@ -362,8 +337,6 @@ CvPolicyEntry::~CvPolicyEntry(void)
 	SAFE_DELETE_ARRAY(m_piYieldModifierFromActiveSpies);
 	SAFE_DELETE_ARRAY(m_piYieldModifierPerArtifacts);
 	SAFE_DELETE_ARRAY(m_piGreatPersonOutputModifierPerGWs);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldModifiers);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
 	SAFE_DELETE_ARRAY(m_piFlavorValue);
 	SAFE_DELETE_ARRAY(m_pFreeUnitClasses);
 #if defined(MOD_POLICY_NEW_EFFECT_FOR_SP)
@@ -421,6 +394,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_iExtraHappinessPerCity = kResults.GetInt("ExtraHappinessPerCity");
 	m_iUnhappinessMod = kResults.GetInt("UnhappinessMod");
 	m_iCityCountUnhappinessMod = kResults.GetInt("CityCountUnhappinessMod");
+	m_iLocalHappinessCapModifier = kResults.GetInt("LocalHappinessCapModifier");
 	m_iCorruptionUnhappinessModifier = kResults.GetInt("CorruptionUnhappinessModifier");
 	m_iOccupiedPopulationUnhappinessMod = kResults.GetInt("OccupiedPopulationUnhappinessMod");
 	m_iCapitalUnhappinessMod = kResults.GetInt("CapitalUnhappinessMod");
@@ -820,7 +794,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldMod = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldModifiers[BuildingClassID][iYieldID] = iYieldMod;
+			m_ppiBuildingClassYieldModifiers.Set(BuildingClassID, iYieldID, iYieldMod);
 		}
 	}
 
@@ -843,7 +817,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] += iYieldChange;
+			m_ppiBuildingClassYieldChanges.Add(BuildingClassID, iYieldID, iYieldChange);
 		}
 
 		strKey = "Policy_BuildingClassCultureChanges";
@@ -861,7 +835,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int iYieldID = YIELD_CULTURE;
 			const int iYieldChange = pResults->GetInt(1);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] += iYieldChange;
+			m_ppiBuildingClassYieldChanges.Add(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 
@@ -884,7 +858,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -937,7 +911,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiPlotYieldChanges[PlotID][YieldID] = yield;
+			m_ppiPlotYieldChanges.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
@@ -963,7 +937,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 	
@@ -987,7 +961,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldFromUnimprovedFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldFromUnimprovedFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 	
@@ -1011,7 +985,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiUnimprovedFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiUnimprovedFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 	
@@ -1035,7 +1009,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiResourceYieldChanges[ResourceID][YieldID] = yield;
+			m_ppiResourceYieldChanges.Set(ResourceID, YieldID, yield);
 		}
 	}
 	
@@ -1059,7 +1033,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChanges[TerrainID][YieldID] = yield;
+			m_ppiTerrainYieldChanges.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -1083,7 +1057,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChange[DomainID][YieldID] = yield;
+			m_ppiTradeRouteYieldChange.Set(DomainID, YieldID, yield);
 		}
 	}
 	
@@ -1107,7 +1081,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiSpecialistYieldChanges[SpecialistID][YieldID] = yield;
+			m_ppiSpecialistYieldChanges.Set(SpecialistID, YieldID, yield);
 		}
 	}
 	
@@ -1131,7 +1105,7 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiGreatPersonExpendedYield[GreatPersonID][YieldID] = yield;
+			m_ppiGreatPersonExpendedYield.Set(GreatPersonID, YieldID, yield);
 		}
 	}
 	
@@ -1666,23 +1640,6 @@ bool CvPolicyEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	kUtility.PopulateArrayByValue(m_piBuildSpeedModifier, "Builds", "Policy_BuildSpeedModifier", "BuildType", "PolicyType", szPolicyType, "Modifier");
 #endif
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldModifiers);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiImprovementYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiPlotYieldChanges);
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiCityYieldFromUnimprovedFeature);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiUnimprovedFeatureYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiResourceYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTradeRouteYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiSpecialistYieldChanges);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiGreatPersonExpendedYield);
-#endif
 
 	return true;
 }
@@ -1932,6 +1889,12 @@ int CvPolicyEntry::GetUnhappinessMod() const
 int CvPolicyEntry::GetCityCountUnhappinessMod() const
 {
 	return m_iCityCountUnhappinessMod;
+}
+
+///  Local happiness cap modifier (-50 = -50% cap, 100 = +100% cap)
+int CvPolicyEntry::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
 }
 
 int CvPolicyEntry::GetCorruptionUnhappinessModifier() const

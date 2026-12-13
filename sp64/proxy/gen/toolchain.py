@@ -218,6 +218,33 @@ def find_mt():
         return found
     raise RuntimeError('no mt.exe found: install a Windows 10/11 SDK or set SP64_MT (llvm-mt cannot embed a manifest '
                        'resource); the VS 2008 / SDK 6.0A copy is no longer used')
+
+
+def find_rc():
+    """The Windows SDK's rc.exe (10 or 11; SP64_RC names one): the resource compiler of the helper's .rc step (plan A of
+    the 360 false-positive plan). An x86-or-x64 tool both write the same arch-neutral .res. A .rc that includes nothing
+    needs no include path, so no SDK or vendored VC9 include folder has to be found."""
+    p = os.environ.get('SP64_RC')
+    if p:
+        if os.path.isfile(p):
+            return p
+        raise RuntimeError('SP64_RC %s: no such file' % p)
+    import shutil
+    for base in (r'C:\Program Files (x86)\Windows Kits\10\bin', r'C:\Program Files\Windows Kits\10\bin',
+                 r'C:\Program Files (x86)\Windows Kits\11\bin', r'C:\Program Files\Windows Kits\11\bin',
+                 r'C:\Program Files (x86)\Windows Kits\12\bin', r'C:\Program Files\Windows Kits\12\bin'):
+        if not os.path.isdir(base):
+            continue
+        for ver in sorted((d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))), reverse=True):
+            for arch in ('x86', 'x64'):
+                cand = os.path.join(base, ver, arch, 'rc.exe')
+                if os.path.isfile(cand):
+                    return cand
+    found = shutil.which('rc.exe')
+    if found:
+        return found
+    raise RuntimeError('no rc.exe found: install a Windows 10/11 SDK or set SP64_RC (the helper .rc step, plan A of the '
+                       '360 false-positive plan); the SDK\'s rc.exe is what the server and x64-dll builds use')
 INCLUDES = ['CvGameCoreDLL_Expansion2', r'CvWorldBuilderMap\include', r'CvGameCoreDLLUtil\include',
     r'ThirdPartyLibs\protobuf25\include',
             r'CvLocalization\include', r'CvGameDatabase\include', r'FirePlace\include',

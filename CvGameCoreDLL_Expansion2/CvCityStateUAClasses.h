@@ -679,7 +679,7 @@ private:
 	std::vector<InternationalLandTradeRouteYieldEntry> m_vInternationalLandTradeRouteYieldPerEra;
 	int m_iResearchAgreementBreakBonusPercent;
 	// Prague / Yerevan
-	int** m_ppiBuildingClassYieldModifiers;
+	Lazy2DArray m_ppiBuildingClassYieldModifiers;
 	// Brussels
 	int* m_piSpecialistPointRate;
 	std::vector<GreatWorkGreatPersonPointsEntry> m_vGreatWorkGreatPersonPoints;
@@ -702,11 +702,11 @@ private:
 	int m_iSpyKillGainSpyProgress;
 	int m_iSpyKillGainSpyPoints;
 	// Melbourne
-	int** m_ppiResourceYieldModifiers;
+	Lazy2DArray m_ppiResourceYieldModifiers;
 	// Antananarivo
 	int m_iCoastalCityGrowthThresholdModifier;
 	int m_iDiplomaticPrestigePerCity;
-	int** m_ppiImprovementYieldModifiers;
+	Lazy2DArray m_ppiImprovementYieldModifiers;
 	// Zanzibar
 	int* m_piImprovementHappiness;
 	// Ragusa

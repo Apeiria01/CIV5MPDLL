@@ -520,6 +520,11 @@ int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag)
 /// getYieldRateTimes100(YIELD_FOOD, false) - foodConsumption() * 100, hoisted by the caller.
 int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iExcessFoodTimes100)
 {
+	if(MOD_SP_NEW_AI_CITIZEN_VALUE)
+	{
+		return GetPlotValueNew(pPlot, bUseAllowGrowthFlag, iExcessFoodTimes100);
+	}
+
 	int iValue = 0;
 
 	// Yield Values
@@ -615,6 +620,81 @@ int CvCityCitizens::GetPlotValue(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iE
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	iValue += iHealthYieldValue;
 #endif
+	return iValue;
+}
+
+/// SP_NEW_AI_CITIZEN_VALUE: the same plot value, but each Yield's weight comes from its own row
+/// (Yields.DefaultValue) and, while unhappy, keeps the share Yields.ValueChangeWhenUnhappyMod asks
+/// for instead of dropping food to nothing. Yields the classic Defines never named (Disease, Crime,
+/// ...) take part through the same row.
+int CvCityCitizens::GetPlotValueNew(CvPlot* pPlot, bool bUseAllowGrowthFlag, int iExcessFoodTimes100)
+{
+	int aiYieldValue[NUM_YIELD_TYPES] = {0};
+
+	const bool bAvoidGrowth = bUseAllowGrowthFlag && IsAvoidGrowth();
+	const CityAIFocusTypes eFocus = GetFocusType();
+
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		const YieldTypes eYield = (YieldTypes) iYield;
+		CvYieldInfo* pYieldInfo = GC.getYieldInfo(eYield);
+		if(pYieldInfo == NULL)
+		{
+			continue;
+		}
+
+		int iValue = pYieldInfo->GetDefaultValue() * pPlot->getYield(eYield);
+		if(bAvoidGrowth)
+		{
+			iValue = iValue * (100 + pYieldInfo->GetValueChangeWhenUnhappyMod()) / 100;
+		}
+		aiYieldValue[iYield] = iValue;
+	}
+
+	// City Focus
+	if(eFocus == CITY_AI_FOCUS_TYPE_FOOD)
+		aiYieldValue[YIELD_FOOD] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_PRODUCTION)
+		aiYieldValue[YIELD_PRODUCTION] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_GOLD)
+		aiYieldValue[YIELD_GOLD] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_SCIENCE)
+		aiYieldValue[YIELD_SCIENCE] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_CULTURE)
+		aiYieldValue[YIELD_CULTURE] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_FAITH)
+		aiYieldValue[YIELD_FAITH] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_GOLD_GROWTH)
+	{
+		aiYieldValue[YIELD_FOOD] *= 2;
+		aiYieldValue[YIELD_GOLD] *= 2;
+	}
+	else if(eFocus == CITY_AI_FOCUS_TYPE_PROD_GROWTH)
+	{
+		aiYieldValue[YIELD_FOOD] *= 2;
+		aiYieldValue[YIELD_PRODUCTION] *= 2;
+	}
+
+	// While growing, keep the classic surplus-food adjustments
+	if(!bAvoidGrowth && bUseAllowGrowthFlag && eFocus != CITY_AI_FOCUS_TYPE_FOOD)
+	{
+		if(iExcessFoodTimes100 < 200)
+			aiYieldValue[YIELD_FOOD] *= 8;
+		else
+			aiYieldValue[YIELD_FOOD] /= 2;
+	}
+
+	if(!bAvoidGrowth && (eFocus == NO_CITY_AI_FOCUS_TYPE || eFocus == CITY_AI_FOCUS_TYPE_PROD_GROWTH || eFocus == CITY_AI_FOCUS_TYPE_GOLD_GROWTH) && m_pCity->getPopulation() < 5)
+	{
+		aiYieldValue[YIELD_FOOD] *= 4;
+	}
+
+	int iValue = 0;
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		iValue += aiYieldValue[iYield];
+	}
+
 	return iValue;
 }
 
@@ -1282,6 +1362,10 @@ int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist)
 /// getYieldRateTimes100(YIELD_FOOD, false) - foodConsumption() * 100, hoisted by the caller.
 int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist, int iExcessFoodTimes100)
 {
+	if(MOD_SP_NEW_AI_CITIZEN_VALUE)
+	{
+		return GetSpecialistValueNew(eSpecialist, iExcessFoodTimes100);
+	}
 
 	CvSpecialistInfo* pSpecialistInfo = GC.getSpecialistInfo(eSpecialist);
 	if (pSpecialistInfo == NULL)
@@ -1413,6 +1497,85 @@ int CvCityCitizens::GetSpecialistValue(SpecialistTypes eSpecialist, int iExcessF
 	iValue += iGPPYieldValue;
 	iValue += iHappinessYieldValue;
 	iValue += iResourceValue;
+
+	return iValue;
+}
+
+/// SP_NEW_AI_CITIZEN_VALUE: the same specialist value from the Yields table (DefaultValue, and
+/// ValueChangeWhenUnhappyMod while unhappy); great people points and the half-specialist bonuses
+/// keep their classic weights.
+int CvCityCitizens::GetSpecialistValueNew(SpecialistTypes eSpecialist, int iExcessFoodTimes100)
+{
+	CvSpecialistInfo* pSpecialistInfo = GC.getSpecialistInfo(eSpecialist);
+	if(pSpecialistInfo == NULL)
+	{
+		CvAssert(pSpecialistInfo);
+		return 0;
+	}
+
+	CvPlayer* pPlayer = m_pCity->GetPlayer();
+	const bool bAvoidGrowth = IsAvoidGrowth();
+	const CityAIFocusTypes eFocus = GetFocusType();
+	const int iFoodConsumptionBonus = (pPlayer->isHalfSpecialistFood()) ? 1 : 0;
+
+	int aiYieldValue[NUM_YIELD_TYPES] = {0};
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		const YieldTypes eYield = (YieldTypes) iYield;
+		CvYieldInfo* pYieldInfo = GC.getYieldInfo(eYield);
+		if(pYieldInfo == NULL)
+		{
+			continue;
+		}
+
+		int iAmount = pPlayer->specialistYield(eSpecialist, eYield);
+		if(eYield == YIELD_FOOD)
+		{
+			iAmount += iFoodConsumptionBonus;
+		}
+
+		int iValue = pYieldInfo->GetDefaultValue() * iAmount;
+		if(bAvoidGrowth)
+		{
+			iValue = iValue * (100 + pYieldInfo->GetValueChangeWhenUnhappyMod()) / 100;
+		}
+		aiYieldValue[iYield] = iValue;
+	}
+
+	// City Focus
+	if(eFocus == CITY_AI_FOCUS_TYPE_FOOD)
+		aiYieldValue[YIELD_FOOD] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_PRODUCTION)
+		aiYieldValue[YIELD_PRODUCTION] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_GOLD)
+		aiYieldValue[YIELD_GOLD] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_SCIENCE)
+		aiYieldValue[YIELD_SCIENCE] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_CULTURE)
+		aiYieldValue[YIELD_CULTURE] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_FAITH)
+		aiYieldValue[YIELD_FAITH] *= 3;
+	else if(eFocus == CITY_AI_FOCUS_TYPE_GOLD_GROWTH)
+	{
+		aiYieldValue[YIELD_FOOD] *= 2;
+		aiYieldValue[YIELD_GOLD] *= 2;
+	}
+	else if(eFocus == CITY_AI_FOCUS_TYPE_PROD_GROWTH)
+	{
+		aiYieldValue[YIELD_FOOD] *= 2;
+		aiYieldValue[YIELD_PRODUCTION] *= 2;
+	}
+
+	int iValue = 0;
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		iValue += aiYieldValue[iYield];
+	}
+
+	// Great people points and the half-specialist unhappiness bonus keep their classic weight
+	iValue += pSpecialistInfo->getGreatPeopleRateChange() * 3;
+	int iHappinessYieldValue = (pPlayer->isHalfSpecialistUnhappiness()) ? 5 : 0;
+	iValue += pPlayer->IsEmpireUnhappy() ? iHappinessYieldValue * 2 : iHappinessYieldValue;
 
 	return iValue;
 }
@@ -2048,6 +2211,74 @@ void CvCityCitizens::DoReallocateCitizensPlanned()
 
 	int iNumPlannedSlackers = 0;
 
+	// ---- 2b. Pull every non-forced citizen back into the pool ----
+	// The plan is then seated from the citizens the city really has: the seat count it used to
+	// compute up front (population minus forced) can differ by one when a city-center citizen or
+	// a stale forced-default marker is in play, which left citizens unemployed next to empty
+	// planned plots. Valuing each plot and specialist stays once per city (the expensive part).
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
+	{
+		if(iPlotLoop == CITY_HOME_PLOT)
+		{
+			continue;
+		}
+
+		CvPlot* pPlot = GetCityPlotFromIndex(iPlotLoop);
+		if(pPlot != NULL && IsWorkingPlot(pPlot))
+		{
+			SetWorkingPlot(pPlot, false);
+		}
+	}
+
+	for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
+	{
+		if(iSpecialistLoop == (int) eDefaultSpecialist)
+		{
+			continue;
+		}
+
+		const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
+		int iToRemove = GetSpecialistCount(eSpecialist) - aiForcedSpecialists[iSpecialistLoop];
+		if(iToRemove <= 0)
+		{
+			continue;
+		}
+
+		const std::vector<BuildingTypes>& aOwnedBuildings = pBuildings->GetOwnedBuildings();
+		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size() && iToRemove > 0; iBuildingLoop++)
+		{
+			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(pkBuildingInfo == NULL || (SpecialistTypes) pkBuildingInfo->GetSpecialistType() != eSpecialist)
+			{
+				continue;
+			}
+
+			int iRemovable = GetNumSpecialistsInBuilding(eBuilding) - GetNumForcedSpecialistsInBuilding(eBuilding);
+			while(iRemovable > 0 && iToRemove > 0)
+			{
+				DoRemoveSpecialistFromBuilding(eBuilding, /*bForced*/ false);
+				iRemovable--;
+				iToRemove--;
+			}
+		}
+
+		while(iToRemove > 0 && DoRemoveSpecialist(eSpecialist, /*bForced*/ false))
+		{
+			iToRemove--;
+		}
+	}
+
+	const int iNumUnforcedDefault = GetNumDefaultSpecialists() - GetNumForcedDefaultSpecialists();
+	if(iNumUnforcedDefault > 0)
+	{
+		ChangeNumDefaultSpecialists(-iNumUnforcedDefault);
+	}
+
+	// What the city really has to hand out; the plan seats exactly this many citizens.
+	iCitizensToPlace = GetNumUnassignedCitizens();
+
+
 	// ---- 2. Greedy plan, decision order identical to DoAddBestCitizenFromUnassigned() ----
 	for(int iCitizen = 0; iCitizen < iCitizensToPlace; iCitizen++)
 	{
@@ -2119,79 +2350,10 @@ void CvCityCitizens::DoReallocateCitizensPlanned()
 		}
 	}
 
-	// ---- 3. Apply only the differences ----
-	// Removals first, so the unassigned pool holds exactly the citizens handed out below.
+	// ---- 3. Seat the plan ----
 	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
 	{
-		if(iPlotLoop == CITY_HOME_PLOT)
-		{
-			continue;
-		}
-
-		CvPlot* pPlot = GetCityPlotFromIndex(iPlotLoop);
-		if(pPlot == NULL || !IsWorkingPlot(pPlot))
-		{
-			continue;
-		}
-
 		if(!abPlotPlanned[iPlotLoop])
-		{
-			SetWorkingPlot(pPlot, false);
-		}
-	}
-
-	for(int iSpecialistLoop = 0; iSpecialistLoop < iNumSpecialistTypes; iSpecialistLoop++)
-	{
-		if(iSpecialistLoop == (int) eDefaultSpecialist)
-		{
-			continue;
-		}
-
-		const SpecialistTypes eSpecialist = (SpecialistTypes) iSpecialistLoop;
-		const int iTarget = aiForcedSpecialists[iSpecialistLoop] + aiSpecialistPlanned[iSpecialistLoop];
-		int iToRemove = GetSpecialistCount(eSpecialist) - iTarget;
-		if(iToRemove <= 0)
-		{
-			continue;
-		}
-
-		const std::vector<BuildingTypes>& aOwnedBuildings = pBuildings->GetOwnedBuildings();
-		for(size_t iBuildingLoop = 0; iBuildingLoop < aOwnedBuildings.size() && iToRemove > 0; iBuildingLoop++)
-		{
-			const BuildingTypes eBuilding = aOwnedBuildings[iBuildingLoop];
-			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
-			if(pkBuildingInfo == NULL || (SpecialistTypes) pkBuildingInfo->GetSpecialistType() != eSpecialist)
-			{
-				continue;
-			}
-
-			// Only the non-forced ones may go, exactly like DoReallocateCitizens()
-			int iRemovable = GetNumSpecialistsInBuilding(eBuilding) - GetNumForcedSpecialistsInBuilding(eBuilding);
-			while(iRemovable > 0 && iToRemove > 0)
-			{
-				DoRemoveSpecialistFromBuilding(eBuilding, /*bForced*/ false);
-				iRemovable--;
-				iToRemove--;
-			}
-		}
-
-		// Anything left sits in the City pool without a building (slots from policies/Lua)
-		while(iToRemove > 0 && DoRemoveSpecialist(eSpecialist, /*bForced*/ false))
-		{
-			iToRemove--;
-		}
-	}
-
-	const int iTargetDefaultSpecialists = GetNumForcedDefaultSpecialists() + iNumPlannedSlackers;
-	if(GetNumDefaultSpecialists() > iTargetDefaultSpecialists)
-	{
-		ChangeNumDefaultSpecialists(iTargetDefaultSpecialists - GetNumDefaultSpecialists());
-	}
-
-	// Additions
-	for(int iPlotLoop = 0; iPlotLoop < iNumPlotIndices; iPlotLoop++)
-	{
-		if(!abPlotPlanned[iPlotLoop] || IsWorkingPlot(apPlots[iPlotLoop]))
 		{
 			continue;
 		}
@@ -2214,9 +2376,11 @@ void CvCityCitizens::DoReallocateCitizensPlanned()
 		}
 	}
 
-	if(GetNumDefaultSpecialists() < iTargetDefaultSpecialists)
+	// What the plan did not seat stays unemployed, and this is the count the city actually has.
+	const int iLeftUnassigned = GetNumUnassignedCitizens();
+	if(iLeftUnassigned > 0)
 	{
-		ChangeNumDefaultSpecialists(iTargetDefaultSpecialists - GetNumDefaultSpecialists());
+		ChangeNumDefaultSpecialists(iLeftUnassigned);
 	}
 
 	CvAssertMsg(GetNumUnassignedCitizens() == 0, "Planned reallocation left citizens without a job");

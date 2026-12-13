@@ -8894,11 +8894,25 @@ void CvCity::processSpecialist(SpecialistTypes eSpecialist, int iChange)
 #endif
 
 	UpdateAllNonPlotYields();
+
+	// A specialist change moves the class-divide unrest, which no other code publishes:
+	// refresh the human player's happiness right away so the top panel matches the banner.
+	// AI cities refresh on their usual triggers; doTurn() covers the player once per turn.
+	if (GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA) > 0)
+	{
+		CvPlayer& kOwner = GET_PLAYER(getOwner());
+		if (kOwner.isHuman())
+		{
+			kOwner.DoUpdateHappiness();
+		}
+	}
 }
 
 //	--------------------------------------------------------------------------------
 void CvCity::initFreeUnit(CvPlayer& owningPlayer, UnitTypes eUnit, int iCount, bool bToCivType)
 {
+	if (eUnit == NO_UNIT)
+		return;
 	int iFreeUnitLoop = 0;
 	CvUnit* pFreeUnit = NULL;
 	CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eUnit);
@@ -8963,8 +8977,9 @@ void CvCity::initFreeUnit(CvPlayer& owningPlayer, UnitTypes eUnit, int iCount, b
 				if(!bToCivType && !pFreeUnit->jumpToNearestValidPlot())
 				{
 					pFreeUnit->kill(false);
+					pFreeUnit = NULL;
 				}
-				if(pFreeUnit->IsCombatUnit())
+				if(pFreeUnit && pFreeUnit->IsCombatUnit())
 				{
 					addProductionExperience(pFreeUnit);
 				}
@@ -9051,6 +9066,9 @@ void CvCity::UpdateReligion(ReligionTypes eNewMajority)
 				if (isCoastal()) {
 					iReligionYieldChange += pReligion->m_Beliefs.GetCoastalCityYieldChange(getPopulation(), eYield);
 				}
+				if (plot()->isRiver()) {
+					iReligionYieldChange += pReligion->m_Beliefs.GetRiverCityYieldChange(getPopulation(), eYield);
+				}
 #endif
 				if(eTerrain != NO_TERRAIN)
 				{
@@ -9067,6 +9085,9 @@ void CvCity::UpdateReligion(ReligionTypes eNewMajority)
 						}
 						if (isCoastal()) {
 							iReligionYieldChange += pSecondaryPantheon->GetCoastalCityYieldChange(eYield);
+						}
+						if (plot()->isRiver()) {
+							iReligionYieldChange += pSecondaryPantheon->GetRiverCityYieldChange(eYield);
 						}
 #endif
 					}
@@ -12928,23 +12949,32 @@ int CvCity::CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) co
 }
 
 //	--------------------------------------------------------------------------------
-int CvCity::GetLocalHappiness() const
+// Fills the per-source breakdown of a city's local happiness. The population cap and the
+// religious unrest are applied by GetLocalHappiness() only, so the entries sum to the gross
+// value the city produces.
+void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 {
 	CvPlayer& kPlayer = GET_PLAYER(m_eOwner);
 
-	int iLocalHappiness = GetBaseHappinessFromBuildings();
+	for(int iSource = 0; iSource < LH_SOURCE_COUNT; iSource++)
+	{
+		paiSources[iSource] = 0;
+	}
+
+	paiSources[LH_SOURCE_BUILDINGS] = GetBaseHappinessFromBuildings();
 
 	int iHappinessPerGarrison = kPlayer.GetHappinessPerGarrisonedUnit();
 	if(iHappinessPerGarrison > 0)
 	{
 		if(GetGarrisonedUnit() != NULL)
 		{
-			iLocalHappiness++;
+			paiSources[LH_SOURCE_GARRISON] = 1;
 		}
 	}
 
-	// Follower beliefs
-	int iHappinessFromReligion = 0;
+	// Follower beliefs: direct per-city happiness vs building-class happiness
+	int iBeliefCityHappiness = 0;
+	int iBeliefBuildingHappiness = 0;
 	CvGameReligions* pReligions = GC.getGame().GetGameReligions();
 
 	ReligionTypes eMajority = GetCityReligions()->GetReligiousMajority();
@@ -12956,17 +12986,17 @@ int CvCity::GetLocalHappiness() const
 		const CvReligion* pReligion = pReligions->GetReligion(eMajority, kPlayer.GetID());
 		if(pReligion)
 		{
-			iHappinessFromReligion += pReligion->m_Beliefs.GetHappinessPerCity(getPopulation());
+			iBeliefCityHappiness += pReligion->m_Beliefs.GetHappinessPerCity(getPopulation());
 			if (eSecondaryPantheon != NO_BELIEF && getPopulation() >= GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetMinPopulation())
 			{
-				iHappinessFromReligion += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetHappinessPerCity();
+				iBeliefCityHappiness += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetHappinessPerCity();
 			}
 			if(plot()->isRiver())
 			{
-				iHappinessFromReligion += pReligion->m_Beliefs.GetRiverHappiness();
+				iBeliefCityHappiness += pReligion->m_Beliefs.GetRiverHappiness();
 				if (eSecondaryPantheon != NO_BELIEF)
 				{
-					iHappinessFromReligion += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetRiverHappiness();
+					iBeliefCityHappiness += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetRiverHappiness();
 				}
 			}
 
@@ -13002,18 +13032,19 @@ int CvCity::GetLocalHappiness() const
 				if(iNumBuildingClass > 0)
 				{
 #if defined(MOD_BUGFIX_MINOR)
-					iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers) * iNumBuildingClass;
+					iBeliefBuildingHappiness += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers) * iNumBuildingClass;
 #else
-					iHappinessFromReligion += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers);
+					iBeliefBuildingHappiness += pReligion->m_Beliefs.GetBuildingClassHappiness(eBuildingClass, iFollowers);
 #endif
 				}
 			}
 		}
-		iLocalHappiness += iHappinessFromReligion;
+		paiSources[LH_SOURCE_BELIEFS_CITY] = iBeliefCityHappiness;
+		paiSources[LH_SOURCE_BELIEFS_BUILDING] = iBeliefBuildingHappiness;
 	}
 
 	// Policy Num Religion Mods
-	iLocalHappiness += kPlayer.getPolicyModifiers(POLICYMOD_HAPPINESS_PER_RELIGION_IN_CITY) * GetCityReligions()->GetNumReligionsWithFollowers();
+	paiSources[LH_SOURCE_POLICY_RELIGION] = kPlayer.getPolicyModifiers(POLICYMOD_HAPPINESS_PER_RELIGION_IN_CITY) * GetCityReligions()->GetNumReligionsWithFollowers();
 
 	// Policy Building Mods
 	// The original loop visited every building class in the game for every owned policy.
@@ -13161,14 +13192,14 @@ int CvCity::GetLocalHappiness() const
 		}
 	}
 
-	iLocalHappiness += iSpecialPolicyBuildingHappiness;
+	paiSources[LH_SOURCE_POLICY_BUILDING] = iSpecialPolicyBuildingHappiness;
 	// Policy_ImprovementHappinessWhenWorked
 	for (int iImp = 0; iImp < GC.getNumImprovementInfos(); iImp++)
 	{
 		int iImpHappy = kPlayer.getImprovementHappinessFromPolicies((ImprovementTypes)iImp);
 		if (iImpHappy != 0)
 		{
-			iLocalHappiness += iImpHappy * const_cast<CvCity*>(this)->GetNumImprovementWorked((ImprovementTypes)iImp);
+			paiSources[LH_SOURCE_POLICY_IMPROVEMENT] += iImpHappy * const_cast<CvCity*>(this)->GetNumImprovementWorked((ImprovementTypes)iImp);
 		}
 	}
 
@@ -13182,7 +13213,7 @@ int CvCity::GetLocalHappiness() const
 			int iImpHappy = pCityStateUA->GetImprovementHappiness((ImprovementTypes)iImp);
 			if (iImpHappy != 0)
 			{
-				iLocalHappiness += iImpHappy * const_cast<CvCity*>(this)->GetNumImprovementWorked((ImprovementTypes)iImp);
+				paiSources[LH_SOURCE_CITYSTATE_IMPROVEMENT] += iImpHappy * const_cast<CvCity*>(this)->GetNumImprovementWorked((ImprovementTypes)iImp);
 			}
 		}
 	}
@@ -13206,7 +13237,7 @@ int CvCity::GetLocalHappiness() const
 					iNumClass = GetNumBuildingClass((BuildingClassTypes)iBC);
 				}
 
-				iLocalHappiness += iBCHappy * iNumClass;
+				paiSources[LH_SOURCE_CITYSTATE_BUILDING] += iBCHappy * iNumClass;
 			}
 		}
 	}
@@ -13214,42 +13245,212 @@ int CvCity::GetLocalHappiness() const
 
 	if (GetWeLoveTheKingDayCounter() > 0)
 	{
-		iLocalHappiness += kPlayer.GetHappinessInWLTKDCities();
+		paiSources[LH_SOURCE_WLTKD] = kPlayer.GetHappinessInWLTKDCities();
 	}
 
 	// Local happiness from faith (counts toward the population cap; unconverted faith only)
-	iLocalHappiness += CalculateLocalHappinessFromFaith(iLocalHappiness);
-
-	int iLocalHappinessCap = getPopulation();
-
-	// India has unique way to compute local happiness cap
-	if(kPlayer.GetPlayerTraits()->GetCityUnhappinessModifier() != 0)
+	int iLocalHappiness = 0;
+	for (int iSource = 0; iSource < LH_SOURCE_FAITH; iSource++)
 	{
-		// 0.67 per population, rounded up
-		iLocalHappinessCap = (iLocalHappinessCap * 20) + 15;
-		iLocalHappinessCap /= 30;
+		iLocalHappiness += paiSources[iSource];
+	}
+	paiSources[LH_SOURCE_FAITH] = CalculateLocalHappinessFromFaith(iLocalHappiness);
+}
+
+//	--------------------------------------------------------------------------------
+int CvCity::GetLocalHappiness() const
+{
+	int aiSources[LH_SOURCE_COUNT];
+	GetLocalHappinessSources(aiSources);
+
+	int iLocalHappiness = 0;
+	for (int iSource = 0; iSource < LH_SOURCE_COUNT; iSource++)
+	{
+		iLocalHappiness += aiSources[iSource];
 	}
 
+	int iLocalHappinessCap = GetLocalHappinessCap();
+	if (iLocalHappinessCap < iLocalHappiness)
+	{
+		iLocalHappiness = iLocalHappinessCap;
+	}
+
+	// Local unrest only eats into this city's own local happiness
+	iLocalHappiness -= GetReligiousUnrest();
+	iLocalHappiness -= GetClassDivideUnrest();
+	if (iLocalHappiness < 0)
+	{
+		iLocalHappiness = 0;
+	}
+
+	return iLocalHappiness;
+}
+
+//	--------------------------------------------------------------------------------
+// Followers and number of religions in the city that do not belong to its majority religion.
+// Both are zero when the city has no majority religion.
+namespace
+{
+void GetMinorityReligionStatus(const CvCity* pkCity, int& iFollowers, int& iReligions)
+{
+	iFollowers = 0;
+	iReligions = 0;
+
+	CvCityReligions* pkCityReligions = pkCity->GetCityReligions();
+	const ReligionTypes eMajority = pkCityReligions->GetReligiousMajority();
+	if (eMajority <= RELIGION_PANTHEON)
+	{
+		return;
+	}
+
+	for (int iReligion = RELIGION_PANTHEON + 1; iReligion < GC.getNumReligionInfos(); iReligion++)
+	{
+		const ReligionTypes eReligion = (ReligionTypes)iReligion;
+		if (eReligion == eMajority)
+		{
+			continue;
+		}
+
+		const int iFollowerCount = pkCityReligions->GetNumFollowers(eReligion);
+		if (iFollowerCount > 0)
+		{
+			iFollowers += iFollowerCount;
+			iReligions++;
+		}
+	}
+}
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness caused by having several religions in the city:
+// followers of the non-majority religions x number of those religions x PERCENT / 100.
+// Kept in hundredths so the UI can show the fraction the integer path floors away.
+int CvCity::GetReligiousUnrestTimes100() const
+{
+	const int iPercent = GD_INT_GET(RELIGIOUS_UNREST_PERCENT);
+	if (iPercent <= 0 || GC.getGame().isOption(GAMEOPTION_NO_RELIGION))
+	{
+		return 0;
+	}
+
+	int iFollowers = 0;
+	int iReligions = 0;
+	GetMinorityReligionStatus(this, iFollowers, iReligions);
+
+	return iFollowers * iReligions * iPercent;
+}
+
+int CvCity::GetReligiousUnrest() const
+{
+	return GetReligiousUnrestTimes100() / 100;
+}
+
+int CvCity::GetNumMinorityReligionFollowers() const
+{
+	int iFollowers = 0;
+	int iReligions = 0;
+	GetMinorityReligionStatus(this, iFollowers, iReligions);
+	return iFollowers;
+}
+
+int CvCity::GetNumMinorityReligions() const
+{
+	int iFollowers = 0;
+	int iReligions = 0;
+	GetMinorityReligionStatus(this, iFollowers, iReligions);
+	return iReligions;
+}
+
+int CvCity::GetNumSpecialists() const
+{
+	return GetCityCitizens()->GetTotalSpecialistCount();
+}
+
+//	--------------------------------------------------------------------------------
+// Percent charged for the class divide this turn: the per-era value times the owner's era
+// (1-based), capped by the number of eras in the game.
+int CvCity::GetClassDivideUnrestPercent() const
+{
+	const int iPercentPerEra = GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
+	if (iPercentPerEra <= 0)
+	{
+		return 0;
+	}
+
+	const CvPlayer& kPlayer = GET_PLAYER(m_eOwner);
+	int iEraMultiplier = (int)kPlayer.GetCurrentEra() + 1;
+	if (iEraMultiplier < 1)
+	{
+		iEraMultiplier = 1;
+	}
+	if (iEraMultiplier > GC.getNumEraInfos())
+	{
+		iEraMultiplier = GC.getNumEraInfos();
+	}
+
+	return iPercentPerEra * iEraMultiplier;
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness from the gap between non-specialists and specialists:
+// non-specialists x specialists / population x (percent per era x era) / 100, in hundredths.
+// A city made of a single class has none.
+int CvCity::GetClassDivideUnrestTimes100() const
+{
+	const int iPercent = GetClassDivideUnrestPercent();
+	if (iPercent <= 0)
+	{
+		return 0;
+	}
+
+	// Puppets cannot manage their own specialists, so they never pay this
+	if (IsPuppet())
+	{
+		return 0;
+	}
+
+	const int iPopulation = getPopulation();
+	const int iSpecialists = GetNumSpecialists();
+	if (iPopulation <= 0 || iSpecialists <= 0 || iSpecialists >= iPopulation)
+	{
+		return 0;
+	}
+
+	const int iNonSpecialists = iPopulation - iSpecialists;
+	return iNonSpecialists * iSpecialists * iPercent / iPopulation;
+}
+
+int CvCity::GetClassDivideUnrest() const
+{
+	return GetClassDivideUnrestTimes100() / 100;
+}
+
+//	--------------------------------------------------------------------------------
+int CvCity::GetLocalHappinessCap() const
+{
+	CvPlayer& kPlayer = GET_PLAYER(m_eOwner);
+	int iLocalHappinessCap = getPopulation();
+
+	// Global percent modifier from policies, buildings and traits (player-level accumulator)
+	int iMod = kPlayer.GetLocalHappinessCapModifier();
+
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-	// CityState UA (Ragusa): percent modifier on the city's local-happiness cap
+	// Percent modifier on the city's local-happiness cap (CityState UA, e.g. Ragusa)
+	CvPlayerCityStateUA* pCityStateUA = kPlayer.GetPlayerCityStateUA();
 	if (pCityStateUA)
 	{
-		int iCapMod = pCityStateUA->GetLocalHappinessCapModifier();
-		if (iCapMod != 0)
-		{
-			iLocalHappinessCap = iLocalHappinessCap * (100 + iCapMod) / 100;
-		}
+		iMod += pCityStateUA->GetLocalHappinessCapModifier();
 	}
 #endif
 
-	if(iLocalHappinessCap < iLocalHappiness)
+	// Local happiness cap = population * (1 + percent)
+	iLocalHappinessCap = iLocalHappinessCap * (100 + iMod) / 100;
+	if (iLocalHappinessCap < 0)
 	{
-		return iLocalHappinessCap;
+		iLocalHappinessCap = 0;
 	}
-	else
-	{
-		return iLocalHappiness;
-	}
+
+	return iLocalHappinessCap;
 }
 
 //	--------------------------------------------------------------------------------

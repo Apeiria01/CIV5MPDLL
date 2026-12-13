@@ -368,7 +368,7 @@ private:
 
 namespace CultureHelpers
 {
-	GreatWorkType GetArtifact(CvPlot *pPlot);
+	GreatWorkType GetArtifact(CvPlot *pPlot, int iExtraSeed = 0);
 	GreatWorkClass GetGreatWorkClass(GreatWorkType eGreatWork);
 	CvString GetGreatWorkName(GreatWorkType eGreatWorkType);
 	GreatWorkSlotType GetGreatWorkSlot(GreatWorkType eType);

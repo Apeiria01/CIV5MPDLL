@@ -322,21 +322,21 @@
 
 	<!-- New Yield Modifier -->
 	<Language_zh_CN>
-		<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE">
-      		<Text>穿透伤害：{1_Str} 对 {2_Str} 造成 {3_Num} 点伤害。</Text>
-		</Row>
-		<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_DEATH">
-			<Text>穿透伤害：{1_Str} 击杀了 {2_Str}。</Text>
-		</Row>
-		<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY">
-			<Text>你的 {1_Str} 穿透命中了 {2_Str}，造成 {3_Num} 点伤害。</Text>
-		</Row>
-		<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY_DEATH">
-			<Text>你的 {1_Str} 穿透击杀了 {2_Str}。</Text>
-		</Row>
-		<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_CITY_DAMAGE">
-			<Text>{1_Str} 的穿透攻击对 {2_Str} 造成了 {3_Num} 点伤害。</Text>
-		</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE">
+      <Text>穿透伤害：{1_Str} 对 {2_Str} 造成 {3_Num} 点伤害。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_DEATH">
+      <Text>穿透伤害：{1_Str} 击杀了 {2_Str}。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY">
+      <Text>你的 {1_Str} 穿透命中了 {2_Str}，造成 {3_Num} 点伤害。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY_DEATH">
+       <Text>你的 {1_Str} 穿透击杀了 {2_Str}。</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_CITY_DAMAGE">
+       <Text>{1_Str} 的穿透攻击对 {2_Str} 造成了 {3_Num} 点伤害。</Text>
+</Row>
 		<Row Tag="TXT_KEY_PRODMOD_YIELD_NUM_GREAT_WORK">
 			<Text>[NEWLINE][ICON_BULLET]杰作修正: {1_Num}%</Text>
 		</Row>
@@ -1068,5 +1068,6 @@
 		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
 			<Text>铁路技术</Text>
 		</Row>
-	</Language_zh_CN>
+</Language_zh_CN>
+
 </GameData>

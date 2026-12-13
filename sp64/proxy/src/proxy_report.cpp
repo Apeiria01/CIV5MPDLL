@@ -511,14 +511,9 @@ bool Root(std::wstring* out)
 	if (!ProxySession::ConfigIniPath(&cfg)) return false;
 	const size_t cut = cfg.find_last_of(L"\\/");
 	if (cut == std::wstring::npos) return false;
-	std::wstring fresh = cfg.substr(0, cut) + L"\\SP64\\reports";
-	// 旧部署的报告在 VP64\reports：新目录不存在但旧目录存在时读旧。
-	if (GetFileAttributesW(fresh.c_str()) == INVALID_FILE_ATTRIBUTES)
-	{
-		const std::wstring legacy = cfg.substr(0, cut) + L"\\VP64\\reports";
-		if (GetFileAttributesW(legacy.c_str()) != INVALID_FILE_ATTRIBUTES) fresh = legacy;
-	}
-	*out = fresh;
+	// 2026-12-11: always the patch's own folder. A machine that still holds the old deployment's VP64\reports (the
+	// name before SP64) used to get every new report there instead.
+	*out = cfg.substr(0, cut) + L"\\SP64\\reports";
 	return true;
 }
 
@@ -703,7 +698,7 @@ bool Write(const Input& in, const std::wstring& root, std::wstring* dir, std::ve
 
 	// report.txt
 	std::string r;
-	r += "VP64 错误报告（Super Power 64 位补丁；决策 D119，issue 3521）\n";
+	r += "Super Power 64 位补丁 错误报告（决策 D119，issue 3521）\n";
 	r += Fmt("written %04u-%02u-%02u %02u:%02u:%02u (local time)\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
 	         t.wSecond);
 	r += "folder: " + ProxySession::Utf8(d) + "\n";

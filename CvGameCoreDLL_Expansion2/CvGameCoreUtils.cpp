@@ -28,6 +28,92 @@
 #include <emmintrin.h>
 #endif
 
+// 64 KB: the compressor gets most of its speed-up by then, and one buffer of this size per save section is
+// small next to the game's memory use.
+static const unsigned int BUFFERED_WRITE_STREAM_SIZE = 64 * 1024;
+
+CvBufferedWriteStream::CvBufferedWriteStream(FDataStream& kTarget) :
+	m_kTarget(kTarget),
+	m_pBuffer(FNEW(char[BUFFERED_WRITE_STREAM_SIZE], c_eCiv5GameplayDLL, 0)),
+	m_uiUsed(0)
+{
+	SetDesiredEndianNess(kTarget.GetDesiredEndianNess());
+}
+
+CvBufferedWriteStream::~CvBufferedWriteStream()
+{
+	// Callers flush at the end of their section; bytes still here belong to a section that returned
+	// early or unwound. Write them out anyway (a byte the caller wrote must not go missing) and never let
+	// the target's WriteIt escape this destructor: a throw while unwinding terminates the process.
+#if defined(_CPPUNWIND)
+	try
+	{
+		Flush();
+	}
+	catch(...)
+	{
+	}
+#else
+	Flush();
+#endif
+	SAFE_DELETE_ARRAY(m_pBuffer);
+}
+
+unsigned int CvBufferedWriteStream::WriteIt(unsigned int byteCount, const void* buffer)
+{
+	if(m_uiUsed + byteCount > BUFFERED_WRITE_STREAM_SIZE)
+	{
+		Flush();
+		if(byteCount >= BUFFERED_WRITE_STREAM_SIZE)
+			return m_kTarget.WriteIt(byteCount, buffer);
+	}
+
+	memcpy(m_pBuffer + m_uiUsed, buffer, byteCount);
+	m_uiUsed += byteCount;
+	return byteCount;
+}
+
+void CvBufferedWriteStream::Flush()
+{
+	if(m_uiUsed > 0)
+	{
+		m_kTarget.WriteIt(m_uiUsed, m_pBuffer);
+		m_uiUsed = 0;
+	}
+}
+
+unsigned int CvBufferedWriteStream::ReadIt(unsigned int, void*)
+{
+	CvAssertMsg(false, "CvBufferedWriteStream is write-only");
+	return 0;
+}
+
+void CvBufferedWriteStream::Skip(unsigned int)
+{
+	CvAssertMsg(false, "CvBufferedWriteStream is write-only");
+}
+
+void CvBufferedWriteStream::Rewind()
+{
+	CvAssertMsg(false, "CvBufferedWriteStream is write-only");
+}
+
+bool CvBufferedWriteStream::AtEnd() const
+{
+	return true;
+}
+
+void CvBufferedWriteStream::FastFwd()
+{
+	CvAssertMsg(false, "CvBufferedWriteStream is write-only");
+}
+
+void CvBufferedWriteStream::RaiseException(std::exception& kException) const
+{
+	throw kException;
+}
+
+
 int RING_PLOTS[6] = { RING0_PLOTS,RING1_PLOTS,RING2_PLOTS,RING3_PLOTS,RING4_PLOTS,RING5_PLOTS };
 
 extern "C" unsigned int _ftoui3(const float x) {

@@ -39,11 +39,11 @@ exit /b 2
 if "%SP64_TOOLCHAIN%"=="" if exist "%REPO%\sp64\tools\x64-dll\build.py" set "SP64_TOOLCHAIN=%REPO%\sp64"
 if "%SP64_TOOLCHAIN%"=="" set "SP64_TOOLCHAIN=%TEMP%\vp64src1"
 if /i "%CFG%"=="release" (
-  if "%SP64_STUBS%"=="" if exist "%REPO%\BuildTemp\vp64build-rel\stubs" set "SP64_STUBS=%REPO%\BuildTemp\vp64build-rel\stubs"
-  if "%SP64_STUBS%"=="" set "SP64_STUBS=%TEMP%\vp64build-rel\stubs"
+  if not defined SP64_STUBS if exist "%REPO%\BuildTemp\vp64build-rel\stubs" set "SP64_STUBS=%REPO%\BuildTemp\vp64build-rel\stubs"
+  if not defined SP64_STUBS set "SP64_STUBS=%TEMP%\vp64build-rel\stubs"
   set "OUTDIR=%REPO%\BuildOutput\VS2022_Releasex64"
 ) else (
-  if "%SP64_STUBS%"=="" set "SP64_STUBS=%TEMP%\vp64build-dbg\stubs"
+  if not defined SP64_STUBS set "SP64_STUBS=%TEMP%\vp64build-dbg\stubs"
   set "OUTDIR=%REPO%\BuildOutput\VS2022_Debugx64"
 )
 if "%SP64_X64_TMP%"=="" set "SP64_X64_TMP=%TEMP%\mpdll-x64-%CFG%-vs"

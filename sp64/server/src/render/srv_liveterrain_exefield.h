@@ -141,13 +141,13 @@ struct ExeFieldResult
 //   before: the server's field as it is before this window (the scene's HeightGrid; heights and materials).
 //   Written -> apply the window to the server's field and draw it; anything else -> the change waits for the reload
 //   (log `line`, do not apply).
-ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, const c5r::heightfield::HeightGrid& before,
+ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, c5r::heightfield::HeightGrid& before,
                                    const ExeFieldRect* rects, size_t nRects);
 
 // Convenience for any rectangle type with x0, y0, w, h and std::vector heights / materials (8.1's WindowRect, 4907's
 // Rect).
 template<class R>
-ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, const c5r::heightfield::HeightGrid& before,
+ExeFieldResult WriteExeFieldWindow(const ExeFieldTarget& t, c5r::heightfield::HeightGrid& before,
                                    const std::vector<R>& window)
 {
 	std::vector<ExeFieldRect> v(window.size());

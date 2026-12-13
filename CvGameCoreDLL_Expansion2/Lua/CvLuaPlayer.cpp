@@ -650,6 +650,8 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 
 	Method(CreateGreatGeneral);
 	Method(GetGreatPeopleCreated);
+	Method(GetNumGreatPeopleBorn);
+	Method(GetBornGreatPersonCount);
 	Method(GetGreatGeneralsCreated);
 	Method(GetGreatPeopleThresholdModifier);
 	Method(GetGreatGeneralsThresholdModifier);
@@ -6599,6 +6601,24 @@ int CvLuaPlayer::lCreateGreatGeneral(lua_State* L)
 int CvLuaPlayer::lGetGreatPeopleCreated(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvPlayerAI::getGreatPeopleCreated);
+}
+//------------------------------------------------------------------------------
+//int GetNumGreatPeopleBorn();
+// Lifetime great people born, every class and every source (production, purchase, free unit, city-state gift),
+// i.e. the counter the Zurich/Bratislava city-state UA reads.
+int CvLuaPlayer::lGetNumGreatPeopleBorn(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvPlayerAI::GetNumGreatPeopleBorn);
+}
+//------------------------------------------------------------------------------
+//int GetBornGreatPersonCount(GreatPersonTypes eGP);
+// Births of one great person type (GreatPersons table index), the per-type counter of the Zurich/Bratislava UA.
+int CvLuaPlayer::lGetBornGreatPersonCount(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const int iGP = lua_tointeger(L, 2);
+	lua_pushinteger(L, pkPlayer->GetBornGreatPersonCount(iGP));
+	return 1;
 }
 //------------------------------------------------------------------------------
 //int getGreatGeneralsCreated();

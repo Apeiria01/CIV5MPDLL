@@ -30,7 +30,7 @@ namespace c5m {
 
 enum class AnimErr {
     None = 0,
-    UnsupportedFormat,    // a curve format the sampler does not decode (0, 6, 7, 12-16, or unknown)
+    UnsupportedFormat,    // a curve format the sampler does not decode (0, 12-16, or unknown)
     BadDegree,            // degree above 3
     MissingMember,        // a scalar or array the format needs is absent or has the wrong element type / size
     ArrayMismatch,        // array length does not fit the format (not a multiple of 4 / 2, controls not n x dim)

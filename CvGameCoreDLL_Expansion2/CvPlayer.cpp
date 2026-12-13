@@ -93,6 +93,8 @@ void SyncPlayer()
 {
 	if(GC.getGame().isNetworkMultiPlayer())
 	{
+		if (GC.getMap().IsVisibilityHashesDirty())
+			GC.getMap().RecomputeVisibilityHashes();
 		PlayerTypes eAuthoritativePlayerID = GC.getGame().getActivePlayer();
 		CvPlayer& authoritativePlayer = GET_PLAYER(eAuthoritativePlayerID);
 		const FAutoArchive& archive = authoritativePlayer.getSyncArchive();
@@ -168,6 +170,7 @@ CvPlayerAI* CvPlayer::Provide(PlayerTypes player) {
 CvPlayer::CvPlayer() :
 	m_syncArchive(*this)
 	, m_iStartingX("CvPlayer::m_iStartingX", m_syncArchive)
+	, m_iTeamVisibilityHash("CvPlayer::m_iTeamVisibilityHash", m_syncArchive)
 	, m_iStartingY("CvPlayer::m_iStartingY", m_syncArchive)
 	, m_iTotalPopulation("CvPlayer::m_iTotalPopulation", m_syncArchive, true)
 	, m_iTotalLand("CvPlayer::m_iTotalLand", m_syncArchive)
@@ -190,6 +193,7 @@ CvPlayer::CvPlayer() :
 	, m_iUnhappinessFromUnitsMod("CvPlayer::m_iUnhappinessFromUnitsMod", m_syncArchive)
 	, m_iUnhappinessMod("CvPlayer::m_iUnhappinessMod", m_syncArchive)
 	, m_iCityCountUnhappinessMod("CvPlayer::m_iCityCountUnhappinessMod", m_syncArchive)
+	, m_iLocalHappinessCapModifier("CvPlayer::m_iLocalHappinessCapModifier", m_syncArchive)
 	, m_iCorruptionUnhappinessModifier("CvPlayer::m_iCorruptionUnhappinessModifier", m_syncArchive)
 	, m_iOccupiedPopulationUnhappinessMod("CvPlayer::m_iOccupiedPopulationUnhappinessMod", m_syncArchive)
 	, m_iCapitalUnhappinessMod("CvPlayer::m_iCapitalUnhappinessMod", m_syncArchive)
@@ -1047,6 +1051,7 @@ void CvPlayer::uninit()
 	m_iUnhappinessFromUnitsMod = 0;
 	m_iUnhappinessMod = 0;
 	m_iCityCountUnhappinessMod = 0;
+	m_iLocalHappinessCapModifier = 0;
 	m_iCorruptionUnhappinessModifier = 0;
 	m_iOccupiedPopulationUnhappinessMod = 0;
 	m_iCapitalUnhappinessMod = 0;
@@ -1448,6 +1453,8 @@ void CvPlayer::uninit()
 void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 {
 	m_syncArchive.reset();
+	m_iTeamVisibilityHash = 0;
+	GC.getMap().SetVisibilityHashesDirty();
 	//--------------------------------
 	// Uninit class
 	uninit();
@@ -5527,6 +5534,13 @@ void CvPlayer::doTurn()
 	CvAssertMsg(isAlive(), "isAlive is expected to be true");
 
 	doUpdateCacheOnTurn();
+
+	// Class-divide unrest depends on specialist counts, which change without publishing a
+	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
+	if (isHuman() && GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA) > 0)
+	{
+		DoUpdateHappiness();
+	}
 
 #if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
 	// World Bank resolution: the treasury pays interest every N turns (10 by default),
@@ -10781,6 +10795,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 	// City Count Unhappiness Mod
 	ChangeCityCountUnhappinessMod(pBuildingInfo->GetCityCountUnhappinessMod() * iChange);
+	ChangeLocalHappinessCapModifier(pBuildingInfo->GetLocalHappinessCapModifier() * iChange);
 	ChangeCorruptionUnhappinessModifier(pBuildingInfo->GetCorruptionUnhappinessModifier() * iChange);
 
 	// Hurries
@@ -15266,6 +15281,71 @@ void CvPlayer::ChangeCityCountUnhappinessMod(int iChange)
 	{
 		m_iCityCountUnhappinessMod += iChange;
 	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Local happiness cap modifier (-50 = -50% cap, 100 = +100% cap), applied to every city
+int CvPlayer::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeLocalHappinessCapModifier(int iChange)
+{
+	if(iChange != 0)
+	{
+		m_iLocalHappinessCapModifier += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Rebuild the local happiness cap modifier from the current policies, buildings and traits.
+/// Used after a trait (re)cache; policy/building changes update the value incrementally.
+void CvPlayer::RecomputeLocalHappinessCapModifier()
+{
+	int iMod = 0;
+
+	for(int iPolicy = 0; iPolicy < GC.getNumPolicyInfos(); iPolicy++)
+	{
+		const PolicyTypes ePolicy = (PolicyTypes)iPolicy;
+		if(HasPolicy(ePolicy))
+		{
+			const CvPolicyEntry* pPolicyInfo = GC.getPolicyInfo(ePolicy);
+			if(pPolicyInfo)
+			{
+				iMod += pPolicyInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	for(int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); iBuilding++)
+	{
+		const BuildingTypes eBuilding = (BuildingTypes)iBuilding;
+		const int iCount = getNumBuildings(eBuilding);
+		if(iCount != 0)
+		{
+			const CvBuildingEntry* pBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(pBuildingInfo)
+			{
+				iMod += iCount * pBuildingInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	for(int iTrait = 0; iTrait < GC.getNumTraitInfos(); iTrait++)
+	{
+		if(GetPlayerTraits()->HasTrait((TraitTypes)iTrait))
+		{
+			const CvTraitEntry* pTraitInfo = GC.getTraitInfo((TraitTypes)iTrait);
+			if(pTraitInfo)
+			{
+				iMod += pTraitInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	m_iLocalHappinessCapModifier = iMod;
 }
 
 //	--------------------------------------------------------------------------------
@@ -23920,6 +24000,8 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(getTeam()).changeNumCities(getNumCities());
 	GET_TEAM(getTeam()).changeTotalPopulation(getTotalPopulation());
 	GET_TEAM(getTeam()).changeTotalLand(getTotalLand());
+
+	SetTeamVisibilityHash(static_cast<int>(GET_TEAM(getTeam()).GetVisibilityHash()));
 }
 
 
@@ -25216,11 +25298,14 @@ void CvPlayer::DoIncomingUnits()
 						if(pNewUnit->getDomainType() != DOMAIN_AIR)
 						{
 							if (!pNewUnit->jumpToNearestValidPlot())
+							{
 								pNewUnit->kill(false);
+								pNewUnit = NULL;
+							}
 						}
 
 						// Gift from a major to a city-state
-						if (isMinorCiv() && !GET_PLAYER(eLoopPlayer).isMinorCiv())
+						if (pNewUnit && isMinorCiv() && !GET_PLAYER(eLoopPlayer).isMinorCiv())
 						{
 							GetMinorCivAI()->DoUnitGiftFromMajor(eLoopPlayer, pNewUnit, /*bDistanceGift*/ true);
 						}
@@ -29891,6 +29976,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeUnhappinessFromUnitsMod(pPolicy->GetUnhappinessFromUnitsMod() * iChange);
 	ChangeUnhappinessMod(pPolicy->GetUnhappinessMod() * iChange);
 	ChangeCityCountUnhappinessMod(pPolicy->GetCityCountUnhappinessMod() * iChange);
+	ChangeLocalHappinessCapModifier(pPolicy->GetLocalHappinessCapModifier() * iChange);
 	ChangeCorruptionUnhappinessModifier(pPolicy->GetCorruptionUnhappinessModifier() * iChange);
 	ChangeOccupiedPopulationUnhappinessMod(pPolicy->GetOccupiedPopulationUnhappinessMod() * iChange);
 	ChangeCapitalUnhappinessMod(pPolicy->GetCapitalUnhappinessMod() * iChange);
@@ -32032,6 +32118,13 @@ void CvPlayer::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS, false);
 #endif
 
+	// Local happiness cap modifier (policy + building + trait percent), version-gated tail.
+	MOD_SERIALIZE_READ(170, kStream, m_iLocalHappinessCapModifier, 0);
+
+	// Rebuild the cache from the loaded state: saves written before this feature (and any change
+	// path that bypasses the incremental updates) must still see the policy/building/trait percent.
+	RecomputeLocalHappinessCapModifier();
+
 	// City-state gift unit free promotions are a derived cache rebuilt from the adopted policies
 	// (kept in sync by CvPlayer::processPolicies), so they are not serialized. Rebuilding on load
 	// also makes the effect work for saves written before the feature existed, instead of leaving
@@ -32844,6 +32937,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
 #endif
+	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
 }
 
 //	--------------------------------------------------------------------------------
@@ -36575,6 +36669,11 @@ bool CvPlayer::IsEverConqueredBy(PlayerTypes ePlayer)
 }
 
 //	------------------------------------------------------------------------------------------------
+void CvPlayer::SetTeamVisibilityHash(int iHash)
+{
+	m_iTeamVisibilityHash = iHash;
+}
+
 const FAutoArchive& CvPlayer::getSyncArchive() const
 {
 	return m_syncArchive;

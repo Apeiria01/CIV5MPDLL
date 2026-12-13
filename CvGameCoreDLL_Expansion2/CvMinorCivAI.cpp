@@ -2620,13 +2620,14 @@ bool CvMinorCivQuest::DoFinishQuest()
 	{
 		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
 		CvCity* pTargetCity = pPlot ? pPlot->getPlotCity() : NULL;
-		const char* strCityName = pTargetCity ? pTargetCity->getName() : "";
+		// getName() returns a CvString by value: keep it alive until the arguments are copied
+		CvString strCityName = pTargetCity ? pTargetCity->getName() : CvString("");
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
-		strMessage << strCityName;
+		strMessage << strCityName.c_str();
 		strMessage << pMinor->getName();
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
-		strSummary << strCityName;
+		strSummary << strCityName.c_str();
 		strSummary << pMinor->getName();
 	}
 	// Research a Tech
@@ -12144,7 +12145,11 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 #endif
 			}
 			else
+			{
 				pNewUnit->kill(false);	// Could not find a spot!
+				pNewUnit = NULL;
+			}
+			if (pNewUnit)
 			    pNewUnit->setOriginCity(pSpawnCity ? pSpawnCity->GetID() : -1);
 		}
 	}

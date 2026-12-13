@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "srv_render_common.h"
 #include <bcrypt.h>
 #include "srv_liveterrain.h"
 #include <stdarg.h>
@@ -104,7 +105,10 @@ bool FieldRelevantChange(const SrvFeed::PlotRecord& a, const SrvFeed::PlotRecord
 		return true;
 	if((a.flags & kFlagNaturalWonder) != (b.flags & kFlagNaturalWonder))
 		return true;
-	if((a.flags & kFlagNaturalWonder) && a.feature != b.feature)
+	// Any feature change matters: the field carries the feature's material (isMarsh, the trees), not
+	// only a natural wonder's. Plain features gated out here, so a city founded on marsh kept the
+	// marsh material until a reload rebuilt the field.
+	if(a.feature != b.feature)
 		return true;
 	// the window rule (RiverEdge) and the river keep depend on the edges (ticket 0631); the any-edge flag only where a
 	// record has no edges (the old rule of PlotTableFromFeed)

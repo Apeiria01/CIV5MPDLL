@@ -27,6 +27,38 @@
 class CvDatabaseUtility;
 
 //------------------------------------------------------------------------------
+// A [rows][columns] int table of a database entry, filled by CacheResults and read like int**
+// (table[i][j]). Most of these tables stay all zero, so CvDatabaseUtility::Initialize2DArray points
+// a table at a zero table shared by every table of its shape; the first non-zero Set gives it its
+// own copy (laid out as by Initialize2DArray), which the destructor frees.
+// Defined in CvDatabaseUtility.cpp.
+//------------------------------------------------------------------------------
+class Lazy2DArray
+{
+public:
+	Lazy2DArray() : m_ppArray(NULL), m_ppOwnArray(NULL), m_iCount1(0), m_iCount2(0) {}
+	~Lazy2DArray();
+
+	void Init(size_t iCount1, size_t iCount2);
+	void Set(int i, int j, int iValue);
+	void Add(int i, int j, int iValue);
+	operator const int* const*() const { return m_ppArray; }
+
+	//! Frees the shared zero tables; call once no table is read any more
+	static void FreeZeroTables();
+
+private:
+	// Not copyable: each table frees its own copy (declared, never defined)
+	Lazy2DArray(const Lazy2DArray&);
+	Lazy2DArray& operator=(const Lazy2DArray&);
+
+	const int* const* m_ppArray;
+	int** m_ppOwnArray; // NULL while m_ppArray is the shared zero table
+	size_t m_iCount1;
+	size_t m_iCount2;
+};
+
+//------------------------------------------------------------------------------
 // CvBaseInfo: New basic info adapter for game data.
 //------------------------------------------------------------------------------
 class CvBaseInfo
@@ -1688,7 +1720,7 @@ protected:
 #if defined(MOD_API_UNIFIED_YIELDS)
 	int* m_piCoastalLandYieldChange;
 	int* m_piFreshWaterChange;
-	int** m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
 #endif
 	int* m_pi3DAudioScriptFootstepIndex;
 	bool* m_pbTerrain;
@@ -1725,6 +1757,8 @@ public:
 	int getGoldenAgeYieldThreshold() const;
 	int getGoldenAgeYieldMod() const;
 	int getAIWeightPercent() const;
+	int GetDefaultValue() const;
+	int GetValueChangeWhenUnhappyMod() const;
 	int getGreakWorkYieldMod() const;
 
 	LuaFormulaTypes GetExcessHappinessModifierFormula() const;
@@ -1747,6 +1781,8 @@ protected:
 	int m_iGoldenAgeYieldThreshold;
 	int m_iGoldenAgeYieldMod;
 	int m_iAIWeightPercent;
+	int m_iDefaultValue;
+	int m_iValueChangeWhenUnhappyMod;
 
 #ifdef MOD_BALANCE_CORE
 	int m_iGreakWorkYieldMod;
@@ -1830,7 +1866,7 @@ protected:
 #if defined(MOD_API_UNIFIED_YIELDS)
 	int* m_piCoastalLandYieldChange;
 	int* m_piFreshWaterChange;
-	int** m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
 #endif
 	int* m_pi3DAudioScriptFootstepIndex;
 

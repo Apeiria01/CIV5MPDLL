@@ -74,6 +74,7 @@ public:
 	int GetExtraHappinessPerCity() const;
 	int GetUnhappinessMod() const;
 	int GetCityCountUnhappinessMod() const;
+	int GetLocalHappinessCapModifier() const;
 	int GetCorruptionUnhappinessModifier() const;
 	int GetOccupiedPopulationUnhappinessMod() const;
 	int GetCapitalUnhappinessMod() const;
@@ -454,6 +455,7 @@ private:
 	int m_iExtraHappinessPerCity;
 	int m_iUnhappinessMod;
 	int m_iCityCountUnhappinessMod;
+	int m_iLocalHappinessCapModifier;
 	int m_iCorruptionUnhappinessModifier;
 	int m_iOccupiedPopulationUnhappinessMod;
 	int m_iCapitalUnhappinessMod;
@@ -676,19 +678,19 @@ private:
 	int* m_piCityLoveKingDayYieldMod;
 //	bool* m_pabHurry;
 	bool* m_pabSpecialistValid;
-	int** m_ppiImprovementYieldChanges;
+	Lazy2DArray m_ppiImprovementYieldChanges;
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	int** m_ppiPlotYieldChanges;
+	Lazy2DArray m_ppiPlotYieldChanges;
 #endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiFeatureYieldChanges;
-	int** m_ppiCityYieldFromUnimprovedFeature;
-	int** m_ppiUnimprovedFeatureYieldChanges;
-	int** m_ppiResourceYieldChanges;
-	int** m_ppiTerrainYieldChanges;
-	int** m_ppiTradeRouteYieldChange;
-	int** m_ppiSpecialistYieldChanges;
-	int** m_ppiGreatPersonExpendedYield;
+	Lazy2DArray m_ppiFeatureYieldChanges;
+	Lazy2DArray m_ppiCityYieldFromUnimprovedFeature;
+	Lazy2DArray m_ppiUnimprovedFeatureYieldChanges;
+	Lazy2DArray m_ppiResourceYieldChanges;
+	Lazy2DArray m_ppiTerrainYieldChanges;
+	Lazy2DArray m_ppiTradeRouteYieldChange;
+	Lazy2DArray m_ppiSpecialistYieldChanges;
+	Lazy2DArray m_ppiGreatPersonExpendedYield;
 	int* m_piGoldenAgeGreatPersonRateModifier;
 	int* m_piYieldFromKills;
 	int* m_piYieldFromBarbarianKills;
@@ -703,8 +705,8 @@ private:
 	int* m_piYieldModifierFromActiveSpies;
 	int* m_piYieldModifierPerArtifacts;
 	int* m_piGreatPersonOutputModifierPerGWs;
-	int** m_ppiBuildingClassYieldModifiers;
-	int** m_ppiBuildingClassYieldChanges;
+	Lazy2DArray m_ppiBuildingClassYieldModifiers;
+	Lazy2DArray m_ppiBuildingClassYieldChanges;
 	int* m_piFlavorValue;
 
 #ifdef MOD_GLOBAL_WAR_CASUALTIES

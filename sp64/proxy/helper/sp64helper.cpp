@@ -14,7 +14,7 @@
 //
 // report  (ticket 0861) the diagnostic report on demand, for a problem that is not a failure (a wrong picture, a
 //         stutter): the error report's kind of folder, made by the player after the game. Written to
-//         <folder of config.ini>\VP64\reports\<yyyymmdd-hhmmss>-diagnostic[-n]\ (the error reports' root, a name of
+//         <folder of config.ini>\SP64\reports\<yyyymmdd-hhmmss>-diagnostic[-n]\ (the error reports' root, a name of
 //         its own) and the same files in one stored zip beside it, <that folder>.zip. It holds report.txt (the switch's
 //         state as status reads it, the run folders, the system lines of proxy_report.cpp SystemText without the EXE's
 //         own process, what was attached and what not, the server's *.dmp named but never copied) and copies of
@@ -33,6 +33,9 @@
 //         EnableVisualAdditions = 1 (on) or 0 (off) in SP64Options.ini, the player's choice: no side file, and on/off
 //         above never touch it. status prints the value the patch's parser takes and whether a line decides it. Exit 0
 //         ok, 1 failed (nothing changed), 2 usage.
+//
+// settings (2026-12-11): the switches the double-click window's fourth button lists, read-only through --no-ui (the
+//         window itself writes the changed ones; [Logs] KeepRuns, [Renderer] ServerRenderer and friends). Exit 0.
 //
 // --config defaults to cfgini::ConfigIniPath() (VPPROXY_TEST_CONFIG_INI, C5_DOCUMENTS, else Documents), --options to
 // sp64proxy.ini beside this EXE, --vp64-options to cfgini::OptionsIniPath() (SP64_OPTIONS, else SP64Options.ini beside
@@ -850,13 +853,14 @@ int CmdStatus(const std::wstring& cfg, const std::wstring& ini, const std::wstri
 	                   : cst == ost                 ? cst
 	                                                : cfgini::State::Partial;
 	if (st != cst) Out(std::wstring(L"status: 开关 ") + names[(int)st] + L"（config.ini 与 SP64Options.ini 不一致）");
-	std::string mode, failed;
+	std::string mode, failed, logs;
 	bool have = GetFileAttributesW(ini.c_str()) != INVALID_FILE_ATTRIBUTES;
 	if (!have) Out(L"status: 选项文件: 不存在于 " + ini);
 	else
 	{
 		Out(L"status: 模式: " + (IniGet(ini, "mode", &mode) ? Widen(mode) : std::wstring(L"（未设置）")));
 		Out(L"status: 失败标志: " + (IniGet(ini, "failed", &failed) ? Widen(failed) : std::wstring(L"（未设置）")));
+		Out(L"status: 日志记录: " + (IniGet(ini, "dll_logs", &logs) ? (logs == "1" ? std::wstring(L"已开启") : std::wstring(L"已关闭")) : std::wstring(L"（默认关闭）")));
 	}
 	// ticket 0872: the DLL the game would load (K15's grey world); lines only, the exit code stays the switch's
 	const GameDll g = CheckGameDll(ExeDir(), cfg, cst == cfgini::State::On || cst == cfgini::State::Partial);
@@ -1041,7 +1045,7 @@ int ShowWindowed(Popup& p)
 	wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512) /* IDC_ARROW */);
 	wc.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32515) /* IDI_WARNING */);
 	wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
-	wc.lpszClassName = L"VP64HelperPopup";
+	wc.lpszClassName = L"SP64HelperPopup";
 	RegisterClassW(&wc);
 	UINT dpi = 96;
 	HDC dc = GetDC(NULL);
@@ -1755,7 +1759,7 @@ std::string CrlfA(const std::string& s)
 	return o;
 }
 
-// The report verb. cfg: config.ini (its folder holds GraphicsSettingsDX11.ini, VP64\reports, and in the modpack form
+// The report verb. cfg: config.ini (its folder holds GraphicsSettingsDX11.ini, SP64\reports, and in the modpack form
 // the Logs folder); ini: sp64proxy.ini (x64_dir=, run_root=, log=, handin=); opt: SP64Options.ini. noUi: print the lines
 // only (the tests; COMMON rule 14); box: a message box at the end (started without a console: a double-click).
 int CmdReport(const std::wstring& cfg, const std::wstring& ini, const std::wstring& opt, bool noUi, bool box)
@@ -1764,12 +1768,8 @@ int CmdReport(const std::wstring& cfg, const std::wstring& ini, const std::wstri
 	GetLocalTime(&t);
 	const std::wstring cfgDir = DirOfW(cfg);
 	std::wstring root = cfgDir + L"\\SP64\\reports";
-	// 旧部署的报告在 VP64\reports：新目录不存在但旧目录存在时读旧。
-	if (!IsDir(root))
-	{
-		const std::wstring legacy = cfgDir + L"\\VP64\\reports";
-		if (IsDir(legacy)) root = legacy;
-	}
+	// 2026-12-11: always the patch's own folder; the old deployment's VP64\reports used to win on a machine that has
+	// it, so the folder the player was told to send in was the wrong one.
 	if (cfgDir.empty() || !MakeDirsW(root))
 	{
 		Out(L"report: FAILED: the reports folder " + root + L" cannot be created (Windows error " + Num(GetLastError()) +
@@ -1960,7 +1960,7 @@ int CmdReport(const std::wstring& cfg, const std::wstring& ini, const std::wstri
 
 	// report.txt
 	std::string r;
-	r += "VP64 诊断报告（Super Power 64 位补丁；由 sp64helper report 按需生成，ticket 0861）\n";
+	r += "Super Power 64 位补丁 诊断报告（由 sp64helper report 按需生成，ticket 0861）\n";
 	r += FmtA("written %04u-%02u-%02u %02u:%02u:%02u (local time)\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
 	          t.wSecond);
 	r += "folder: " + ToUtf8(dir) + "\n";
@@ -2118,6 +2118,7 @@ int Usage()
 	Out(L"用法: sp64helper popup --report <dir> [--options <sp64proxy.ini>] [--no-ui] [--no-ui-choice open|close]");
 	Out(L"用法: sp64helper visual-additions on|off|status [--vp64-options <SP64Options.ini>] [--config <config.ini>]");
 	Out(L"用法: sp64helper report [--config <config.ini>] [--options <sp64proxy.ini>] [--vp64-options <SP64Options.ini>] [--no-ui]");
+	Out(L"用法: sp64helper settings [--config <config.ini>] [--vp64-options <SP64Options.ini>] [--no-ui]");
 	return 2;
 }
 
@@ -2134,10 +2135,13 @@ bool ParseUlong(const std::wstring& s, unsigned long* v)
 	return true;
 }
 // ---- the double-click window: language choice, the log button and the status/switch button ------------------------
+// The fourth button (2026-12-11): advanced settings. Its label sits here because GuiApplyText, which comes before the
+// window below, names it; the dialog itself is after GuiSwitch.
+static const wchar_t* const kGuiAdvancedLabel[2] = {L"高级设置…", L"Advanced settings…"};
 struct MainGuiState
 {
     int lang;  // 0 简体中文, 1 English
-    HWND hwnd, combo, label, status, btnLog, btnSwitch;
+    HWND hwnd, combo, label, status, logStatus, btnLog, btnLogToggle, btnSwitch, btnAdvanced;
     std::wstring cfg, ini, opt;
 };
 
@@ -2145,6 +2149,13 @@ static const wchar_t* const kGuiWindowTitle[2] = {L"Super Power 64 位补丁", L
 static const wchar_t* const kGuiLangLabel[2] = {L"语言：", L"Language:"};
 static const wchar_t* const kGuiLogLabel[2] = {L"生成日志（诊断报告）", L"Generate log (diagnostic report)"};
 static const wchar_t* const kGuiSwitchLabel[2] = {L"检测状态 / 开或关补丁", L"Check status / switch on or off"};
+static const wchar_t* const kGuiLogStateOn[2] = {L"日志记录：已开启（写入量大）", L"Logging: on (large files)"};
+static const wchar_t* const kGuiLogStateOff[2] = {L"日志记录：已关闭", L"Logging: off"};
+static const wchar_t* const kGuiLogToggleOn[2] = {L"关闭日志记录", L"Turn logging off"};
+static const wchar_t* const kGuiLogToggleOff[2] = {L"开启日志记录", L"Turn logging on"};
+static const wchar_t* const kGuiLogStateForced[2] = {L"日志记录：已开启（config.ini 强制）", L"Logging: on (forced by config.ini)"};
+static const wchar_t* const kGuiLogConfigForced[2] = {L"config.ini 的 LoggingEnabled=1 会强制开启日志，请先在 config.ini 里改成 0。", L"config.ini has LoggingEnabled=1, which forces logging on; set it to 0 first."};
+static const wchar_t* const kGuiLogWriteFailed[2] = {L"无法写入", L"Cannot write"};
 static const wchar_t* const kGuiBusy[2] = {L"正在处理…", L"Working…"};
 static const wchar_t* const kGuiLogDone[2] = {L"日志已生成。", L"Log generated."};
 static const wchar_t* const kGuiOn[2] = {L"当前状态：已开启", L"Status: on"};
@@ -2167,13 +2178,57 @@ static std::wstring GuiStatusText(const MainGuiState& g)
     }
 }
 
+static void GuiApplyText(MainGuiState& g);
+
+static bool GuiLogEnabled(const MainGuiState& g, bool* fromConfig)
+{
+    std::string v;
+    const bool ini = IniGet(g.ini, "dll_logs", &v) && v == "1";
+    bool cfg = false;
+    if (IniGet(g.cfg, "LoggingEnabled", &v) && v == "1") cfg = true;
+    if (fromConfig) *fromConfig = cfg;
+    return ini || cfg;
+}
+
+static std::wstring GuiLogText(const MainGuiState& g)
+{
+    bool cfg = false;
+    if (!GuiLogEnabled(g, &cfg)) return kGuiLogStateOff[g.lang];
+    return cfg ? kGuiLogStateForced[g.lang] : std::wstring(kGuiLogStateOn[g.lang]);
+}
+
+static void GuiToggleLog(MainGuiState& g)
+{
+    bool fromConfig = false;
+    const bool on = GuiLogEnabled(g, &fromConfig);
+    if (fromConfig)
+    {
+        MessageBoxW(g.hwnd, kGuiLogConfigForced[g.lang], kGuiWindowTitle[g.lang], MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    std::wstring err;
+    if (!IniSet(g.ini, "dll_logs", on ? "0" : "1", &err))
+    {
+        MessageBoxW(g.hwnd, (std::wstring(kGuiLogWriteFailed[g.lang]) + L" " + g.ini + L": " + err).c_str(),
+                    kGuiWindowTitle[g.lang], MB_OK | MB_ICONWARNING);
+        return;
+    }
+    GuiApplyText(g);
+}
+
 static void GuiApplyText(MainGuiState& g)
 {
     SetWindowTextW(g.hwnd, kGuiWindowTitle[g.lang]);
     SetWindowTextW(g.label, kGuiLangLabel[g.lang]);
     SetWindowTextW(g.btnLog, kGuiLogLabel[g.lang]);
     SetWindowTextW(g.btnSwitch, kGuiSwitchLabel[g.lang]);
+    SetWindowTextW(g.btnAdvanced, kGuiAdvancedLabel[g.lang]);
     SetWindowTextW(g.status, GuiStatusText(g).c_str());
+    SetWindowTextW(g.logStatus, GuiLogText(g).c_str());
+    SetWindowTextW(g.btnLogToggle, (GuiLogEnabled(g, NULL) ? kGuiLogToggleOn : kGuiLogToggleOff)[g.lang]);
+    bool forced = false;
+    GuiLogEnabled(g, &forced);
+    EnableWindow(g.btnLogToggle, forced ? FALSE : TRUE);
 }
 
 static void GuiGenerateLog(MainGuiState& g)
@@ -2196,6 +2251,388 @@ static void GuiSwitch(MainGuiState& g)
     else CmdOn(g.cfg, g.ini, g.opt);
     SetWindowTextW(g.btnSwitch, kGuiSwitchLabel[g.lang]);
     SetWindowTextW(g.status, GuiStatusText(g).c_str());
+}
+
+// ---- advanced settings (2026-12-11) --------------------------------------------------------------------------------
+// Only the switches a bug report asks a player to change: everything else is one "more settings" click away, because the
+// 43 keys of SP64Options.ini include visual features that must not be flipped at random, and a wall of switches is a
+// support burden. Ranges and defaults are copied from options/src/sp64_options.cpp (the helper does not link that loader;
+// keep them in step, as the [Extras] EnableVisualAdditions copy is kept). One row writes config.ini instead:
+// [CIV5MPDLL] CrashMiniDumps, the crash dump's size (0 none, 1 modules and thread stacks, 2 the whole process memory,
+// which reached 8 GB in run 20261210-110708).
+static const wchar_t* const kGuiAdvTitle[2] = {L"高级设置（调试用）", L"Advanced settings (for diagnosis)"};
+static const wchar_t* const kGuiAdvIntro[2] = {
+    L"这里只列出排查问题时需要你改动的开关。改动在下次启动游戏后生效；其它参数请点下面的“更多设置”。",
+    L"Only the switches a bug report asks you to change are listed. They take effect at the next start of the game; for "
+    L"the other parameters press \"More settings\"."};
+static const wchar_t* const kGuiAdvSave[2] = {L"保存并关闭", L"Save and close"};
+static const wchar_t* const kGuiAdvCancel[2] = {L"取消", L"Cancel"};
+static const wchar_t* const kGuiAdvMore[2] = {L"更多设置（打开参数文件）…", L"More settings (open the file)…"};
+static const wchar_t* const kGuiAdvRestart[2] = {L"改动在下次启动游戏后生效。", L"Changes take effect at the next start of the game."};
+static const wchar_t* const kGuiAdvSaved[2] = {L"已写入 %u 项设置。", L"%u setting(s) written."};
+static const wchar_t* const kGuiAdvNothing[2] = {L"没有改动。", L"Nothing was changed."};
+static const wchar_t* const kGuiAdvNotWritten[2] = {L"\r\n\r\n没有写入的项：", L"\r\n\r\nNot written:"};
+static const wchar_t* const kGuiAdvNoFile[2] = {
+    L"还没有 SP64Options.ini：先启动一次游戏，让补丁生成它，再回来改。",
+    L"There is no SP64Options.ini yet: start the game once so the patch writes it, then come back."};
+
+// The option texts are written for players, not for programmers: what happens, and when to change it. A row with labels
+// is a drop-down (关/开 and the like); a row without is a number box.
+static const wchar_t* const kLblOnOffZh[2] = {L"关", L"开"};
+static const wchar_t* const kLblOnOffEn[2] = {L"Off", L"On"};
+static const wchar_t* const kLblLeaderZh[3] = {L"不显示", L"需要时显示", L"全部加载"};
+static const wchar_t* const kLblLeaderEn[3] = {L"Not shown", L"When needed", L"All loaded"};
+static const wchar_t* const kLblDumpZh[3] = {L"不生成", L"只生成小文件（推荐）", L"生成完整内存（很大）"};
+static const wchar_t* const kLblDumpEn[3] = {L"None", L"Small file only (recommended)", L"Whole memory (very large)"};
+
+struct AdvRow
+{
+    const char* section;      // SP64Options.ini section; unused when cfgIni
+    const char* key;
+    int minV, maxV, defV;
+    bool cfgIni;              // config.ini's [CIV5MPDLL] instead of SP64Options.ini
+    const wchar_t* title[2];  // 0 简体中文, 1 English
+    const wchar_t* desc[2];   // one line, said in the row
+    const wchar_t* const* labels[2];  // the value's names, minV..maxV; NULL: a number box
+};
+
+static const AdvRow kAdvRows[] = {
+    {"Renderer", "ServerRenderer", 0, 1, 0, false, {L"由补丁绘制画面（总开关）", L"The patch draws the map (master)"},
+     {L"关掉后地图由游戏自己画；画面出错、卡住时先关它", L"Off: the game draws its own map. Try this first on a picture fault"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Renderer", "ServerUnits", 0, 1, 0, false, {L"由补丁绘制单位", L"The patch draws the units"},
+     {L"单位位置不对、闪烁或消失时关掉（需总开关也开）", L"On: units and cities come from the patch (needs the master on); off if they are misplaced or flicker"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Renderer", "WhiteFogMask", 0, 1, 1, false, {L"模型贴图正常（白雾遮罩）", L"Models keep their textures (white fog mask)"},
+     {L"关掉后建筑、资源、树会变暗红色（雾效果关闭时）", L"On: buildings, wonders, resources and trees keep their colours; off: dark red once the game's fog drawing is off"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Renderer", "HideTreadEffect", 0, 1, 1, false, {L"隐藏坦克履带滚动", L"Hide the tank tread effect"},
+     {L"关掉会还原履带滚动，但履带可能和坦克对不上", L"On: no scrolling treads (the hull is unchanged); off: as the game draws them, they can lag behind the tank"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Renderer", "ModelStore", 0, 1, 1, false, {L"缓存模型（少闪一下）", L"Keep models cached (less flashing)"},
+     {L"关掉后城市和改良设施可能闪一下（省内存）", L"On: cities and improvements stop flashing away for a frame, at some tens of MB; off: they may vanish for a moment"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Performance", "AiUpdateTickMs", -1, 100, 0, false, {L"电脑回合的节奏（毫秒）", L"AI turn pacing (ms)"},
+     {L"0 最快（默认）；数字越大越慢越平滑；-1 同原版", L"0 = the fastest AI turns (default); larger is slower but smoother; -1 = as stock"},
+     {NULL, NULL}},
+    {"Performance", "RenderFrameJobs", -1, 8, -1, false, {L"画面准备用几个线程", L"Threads that prepare the picture"},
+     {L"-1 自动（默认）；卡顿、闪黑、花屏时填 0，更稳稍慢", L"-1 = automatic (default); fill in 0 on stutter, flashing or garbled tiles: one thread only, steadier and a little slower"},
+     {NULL, NULL}},
+    {"Proxy", "KeyboardHookThread", 0, 1, 1, false, {L"键盘钩子单独线程", L"Keyboard hook on its own thread"},
+     {L"关掉后切出去打字可能卡；快捷键出问题才关", L"On: typing in other programs stays smooth; turn it off only if Alt+Enter or hotkeys misbehave"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Proxy", "LeaderScenes", 0, 2, 0, false, {L"领袖 3D 场景（占内存）", L"Leader 3D scenes (memory)"},
+     {L"全部加载最占内存，大后期更容易内存不足崩溃", L"Not shown = the least memory (default); when needed = loaded at the diplomacy screen; all = loaded at the start, likelier to run out of memory late in a game"},
+     {kLblLeaderZh, kLblLeaderEn}},
+    {"Extras", "EnableVisualAdditions", 0, 1, 0, false, {L"额外外观效果（总开关）", L"Extra visuals (master)"},
+     {L"关掉后驻军、泊船、道路样式等额外外观全部关闭", L"On: garrisons, moored ships, road looks and more; off: all of them off (default)"},
+     {kLblOnOffZh, kLblOnOffEn}},
+    {"Logs", "KeepRuns", 1, 100, 3, false, {L"保留几份日志（占硬盘）", L"Diagnostic logs kept (disk space)"},
+     {L"数字越大越占硬盘（每份几十 MB）", L"Bigger takes more disk (tens of MB each): 1 when the disk is tight, 10 when you send us a report"},
+     {NULL, NULL}},
+    {"CIV5MPDLL", "CrashMiniDumps", 0, 2, 1, true, {L"崩溃时记录内存（占硬盘）", L"Memory dump on a crash (disk space)"},
+     {L"完整内存可能几个 GB，只在我们要你开时用", L"None = no disk use; small file (recommended) = tens of MB, enough to diagnose; whole memory = several GB, only when we ask for it"},
+     {kLblDumpZh, kLblDumpEn}},
+};
+static const int kAdvCount = (int)(sizeof(kAdvRows) / sizeof(kAdvRows[0]));
+
+static HFONT GuiMessageFont()
+{
+    NONCLIENTMETRICSW ncm;
+    ncm.cbSize = sizeof(ncm);
+    HFONT f = NULL;
+    if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) f = CreateFontIndirectW(&ncm.lfMessageFont);
+    if (!f) f = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    return f;
+}
+
+static std::wstring AdvNum(int v)
+{
+    return v >= 0 ? Num((unsigned long)v) : (std::wstring(L"-") + Num((unsigned long)(-v)));
+}
+
+static bool AdvHasLabels(const AdvRow& r) { return r.labels[0] != NULL; }
+
+// The value in force: the file's line if it has one in range, else the default (as the options parser does).
+static int AdvCurrent(const std::wstring& cfg, const std::wstring& opt, const AdvRow& r, bool* deciding)
+{
+    if (deciding) *deciding = false;
+    if (r.cfgIni) return (int)GetPrivateProfileIntW(L"CIV5MPDLL", Widen(r.key).c_str(), r.defV, cfg.c_str());
+    std::string t;
+    if (!ReadSmallFile(opt, &t, false)) return r.defV;
+    return cfgini::OptionValue(t, r.key, r.minV, r.maxV, r.defV, deciding);
+}
+
+static int AdvReadControl(const AdvRow& r, HWND h)
+{
+    if (AdvHasLabels(r))
+    {
+        const LRESULT i = SendMessageW(h, CB_GETCURSEL, 0, 0);
+        const int v = r.minV + (int)(i < 0 ? (r.defV - r.minV) : i);
+        return v < r.minV ? r.minV : (v > r.maxV ? r.maxV : v);
+    }
+    wchar_t b[32] = L"";
+    GetWindowTextW(h, b, 32);
+    return (int)wcstol(b, NULL, 10);
+}
+
+static void AdvFillControl(const AdvRow& r, HWND h, int v)
+{
+    if (AdvHasLabels(r)) SendMessageW(h, CB_SETCURSEL, (WPARAM)(v - r.minV), 0);
+    else SetWindowTextW(h, AdvNum(v).c_str());
+}
+
+// One changed row: the options file through cfgini's placing rules, config.ini through the Win32 profile API.
+static bool AdvWrite(const std::wstring& cfg, const std::wstring& opt, const AdvRow& r, int v, std::wstring* err)
+{
+    if (r.cfgIni)
+    {
+        const std::wstring t = AdvNum(v);
+        if (!WritePrivateProfileStringW(L"CIV5MPDLL", Widen(r.key).c_str(), t.c_str(), cfg.c_str()))
+        {
+            *err = L"config.ini: error " + Num((unsigned long)GetLastError());
+            return false;
+        }
+        return true;
+    }
+    const cfgini::Result res = cfgini::SetOptionLine(opt, r.section, r.key, v);
+    if (!res.ok)
+    {
+        *err = Widen(res.error);
+        return false;
+    }
+    return true;
+}
+
+struct AdvState
+{
+    HWND hwnd, parent;
+    int lang;
+    std::wstring cfg, opt;
+    std::vector<HWND> ctl;   // one control per row, in kAdvRows' order
+    std::vector<int> orig;   // what it showed when the window opened
+};
+
+static const int kIdAdvSave = 2001, kIdAdvCancel = 2002, kIdAdvMore = 2003;
+
+static void AdvOpenFile(const AdvState& a)
+{
+    if (GetFileAttributesW(a.opt.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        MessageBoxW(a.hwnd, kGuiAdvNoFile[a.lang], kGuiAdvTitle[a.lang], MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const HINSTANCE r = ShellExecuteW(NULL, L"open", a.opt.c_str(), NULL, NULL, SW_SHOWNORMAL);
+    if ((INT_PTR)r <= 32)
+    {
+        // No handler for .ini: show it in Explorer with its folder, and say the path.
+        wchar_t b[1024];
+        _snwprintf_s(b, 1024, _TRUNCATE, L"%s\r\n\r\n%s", kGuiAdvTitle[a.lang], a.opt.c_str());
+        MessageBoxW(a.hwnd, b, kGuiAdvTitle[a.lang], MB_OK | MB_ICONINFORMATION);
+        ShellExecuteW(NULL, L"open", L"explorer.exe", (L"/select,\"" + a.opt + L"\"").c_str(), NULL, SW_SHOWNORMAL);
+    }
+}
+
+static void AdvSave(AdvState& a)
+{
+    unsigned written = 0;
+    std::wstring failed;
+    for (int i = 0; i < kAdvCount; ++i)
+    {
+        const AdvRow& r = kAdvRows[i];
+        const int v = AdvReadControl(r, a.ctl[i]);
+        if (v == a.orig[i]) continue;
+        if (v < r.minV || v > r.maxV)
+        {
+            failed += std::wstring(L"\r\n  ") + r.title[a.lang] + L" = " + AdvNum(v) + L"  (" + AdvNum(r.minV) + L".." +
+                      AdvNum(r.maxV) + L")";
+            continue;
+        }
+        std::wstring err;
+        if (!AdvWrite(a.cfg, a.opt, r, v, &err))
+        {
+            failed += std::wstring(L"\r\n  ") + r.title[a.lang] + L": " + err;
+            continue;
+        }
+        ++written;
+    }
+    wchar_t msg[512];
+    if (written) _snwprintf_s(msg, 512, _TRUNCATE, kGuiAdvSaved[a.lang], written);
+    else _snwprintf_s(msg, 512, _TRUNCATE, L"%s", kGuiAdvNothing[a.lang]);
+    std::wstring all = msg;
+    if (!failed.empty()) all += std::wstring(kGuiAdvNotWritten[a.lang]) + failed;
+    else if (written) all += std::wstring(L"\r\n\r\n") + kGuiAdvRestart[a.lang];
+    MessageBoxW(a.hwnd, all.c_str(), kGuiAdvTitle[a.lang], MB_OK | (failed.empty() ? MB_ICONINFORMATION : MB_ICONWARNING));
+}
+
+static LRESULT CALLBACK AdvProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    AdvState* a = (AdvState*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg)
+    {
+    case WM_CREATE:
+    {
+        CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
+        a = (AdvState*)cs->lpCreateParams;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)a);
+        a->hwnd = hwnd;
+        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hwnd, GWLP_HINSTANCE);
+        HFONT font = GuiMessageFont();
+        UINT dpi = 96;
+        HDC dc = GetDC(NULL);
+        if (dc) { dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc); }
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        const int m = MulDiv(12, dpi, 96), rowH = MulDiv(30, dpi, 96), bh = MulDiv(30, dpi, 96);
+        const int ctlX = MulDiv(190, dpi, 96), ctlW = MulDiv(150, dpi, 96), descX = MulDiv(350, dpi, 96);
+        HWND intro = CreateWindowExW(0, L"STATIC", kGuiAdvIntro[a->lang], WS_CHILD | WS_VISIBLE | SS_LEFT, m, m,
+                                     rc.right - 2 * m, MulDiv(36, dpi, 96), hwnd, NULL, inst, NULL);
+        const int y0 = m + MulDiv(44, dpi, 96);
+        for (int i = 0; i < kAdvCount; ++i)
+        {
+            const AdvRow& r = kAdvRows[i];
+            const int y = y0 + i * rowH;
+            HWND t = CreateWindowExW(0, L"STATIC", r.title[a->lang], WS_CHILD | WS_VISIBLE | SS_LEFT, m,
+                                     y + MulDiv(7, dpi, 96), MulDiv(172, dpi, 96), MulDiv(20, dpi, 96), hwnd, NULL,
+                                     inst, NULL);
+            HWND d = CreateWindowExW(0, L"STATIC", r.desc[a->lang], WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                     m + descX, y + MulDiv(7, dpi, 96), rc.right - m - (m + descX), MulDiv(20, dpi, 96),
+                                     hwnd, NULL, inst, NULL);
+            HWND c;
+            if (AdvHasLabels(r))
+            {
+                c = CreateWindowExW(0, L"COMBOBOX", NULL, WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST |
+                                                         WS_VSCROLL,
+                                    m + ctlX, y + MulDiv(3, dpi, 96), ctlW, MulDiv(120, dpi, 96), hwnd,
+                                    (HMENU)(INT_PTR)(3000 + i), inst, NULL);
+                for (int v = r.minV; v <= r.maxV; ++v)
+                    SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)r.labels[a->lang][v - r.minV]);
+            }
+            else
+                c = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_RIGHT, m + ctlX,
+                                    y + MulDiv(5, dpi, 96), ctlW, MulDiv(22, dpi, 96), hwnd, (HMENU)(INT_PTR)(3000 + i),
+                                    inst, NULL);
+            SendMessageW(t, WM_SETFONT, (WPARAM)font, TRUE);
+            SendMessageW(d, WM_SETFONT, (WPARAM)font, TRUE);
+            SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
+            a->ctl.push_back(c);
+            a->orig.push_back(AdvCurrent(a->cfg, a->opt, r, NULL));
+            AdvFillControl(r, c, a->orig.back());
+        }
+        SendMessageW(intro, WM_SETFONT, (WPARAM)font, TRUE);
+        const int by = rc.bottom - m - bh;
+        HWND hint = CreateWindowExW(0, L"STATIC", kGuiAdvRestart[a->lang], WS_CHILD | WS_VISIBLE | SS_LEFT, m,
+                                    by - MulDiv(24, dpi, 96), rc.right - 2 * m, MulDiv(20, dpi, 96), hwnd, NULL, inst,
+                                    NULL);
+        HWND more = CreateWindowExW(0, L"BUTTON", kGuiAdvMore[a->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                                                         BS_PUSHBUTTON,
+                                    m, by, MulDiv(220, dpi, 96), bh, hwnd, (HMENU)(INT_PTR)kIdAdvMore, inst, NULL);
+        HWND cancel = CreateWindowExW(0, L"BUTTON", kGuiAdvCancel[a->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                                                             BS_PUSHBUTTON,
+                                      rc.right - m - MulDiv(96, dpi, 96) - MulDiv(8, dpi, 96) - MulDiv(124, dpi, 96),
+                                      by, MulDiv(96, dpi, 96), bh, hwnd, (HMENU)(INT_PTR)kIdAdvCancel, inst, NULL);
+        HWND save = CreateWindowExW(0, L"BUTTON", kGuiAdvSave[a->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                                                         BS_DEFPUSHBUTTON,
+                                    rc.right - m - MulDiv(124, dpi, 96), by, MulDiv(124, dpi, 96), bh, hwnd,
+                                    (HMENU)(INT_PTR)kIdAdvSave, inst, NULL);
+        SendMessageW(hint, WM_SETFONT, (WPARAM)font, TRUE);
+        SendMessageW(more, WM_SETFONT, (WPARAM)font, TRUE);
+        SendMessageW(cancel, WM_SETFONT, (WPARAM)font, TRUE);
+        SendMessageW(save, WM_SETFONT, (WPARAM)font, TRUE);
+        return 0;
+    }
+    case WM_COMMAND:
+    {
+        if (!a) return 0;
+        const int id = LOWORD(wp);
+        if (id == kIdAdvSave) { AdvSave(*a); DestroyWindow(hwnd); }
+        else if (id == kIdAdvCancel) DestroyWindow(hwnd);
+        else if (id == kIdAdvMore) AdvOpenFile(*a);
+        return 0;
+    }
+    case WM_CLOSE: DestroyWindow(hwnd); return 0;
+    case WM_DESTROY: return 0;   // the loop in GuiAdvanced watches the window, not a quit message
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// The modal window behind the fourth button: closes on Save/Cancel/close, never touches the caller's message loop.
+static void GuiAdvanced(MainGuiState& g)
+{
+    AdvState a;
+    a.parent = g.hwnd;
+    a.lang = g.lang;
+    a.cfg = g.cfg;
+    a.opt = g.opt;
+    WNDCLASSW wc;
+    ZeroMemory(&wc, sizeof(wc));
+    wc.lpfnWndProc = AdvProc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
+    if (!wc.hIcon) wc.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"Sp64HelperAdvanced";
+    RegisterClassW(&wc);
+    UINT dpi = 96;
+    HDC dc = GetDC(NULL);
+    if (dc) { dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc); }
+    const int W = MulDiv(760, dpi, 96);
+    const int H = MulDiv(12, dpi, 96) + MulDiv(44, dpi, 96) + kAdvCount * MulDiv(30, dpi, 96) +
+                  MulDiv(8 + 24 + 8 + 30 + 12, dpi, 96);
+    RECT r = {0, 0, W, H};
+    AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
+    const int ww = r.right - r.left, wh = r.bottom - r.top;
+    RECT pr;
+    GetWindowRect(g.hwnd, &pr);
+    const int x = pr.left + ((pr.right - pr.left) - ww) / 2, y = pr.top + ((pr.bottom - pr.top) - wh) / 2;
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, wc.lpszClassName, kGuiAdvTitle[g.lang],
+                                WS_CAPTION | WS_SYSMENU | WS_POPUP, x, y, ww, wh, g.hwnd, NULL, wc.hInstance, &a);
+    if (!hwnd) return;
+    EnableWindow(g.hwnd, FALSE);
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    SetForegroundWindow(hwnd);
+    for (;;)
+    {
+        if (!IsWindow(hwnd)) break;
+        MSG msg;
+        if (!PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        {
+            WaitMessage();
+            continue;
+        }
+        if (msg.message == WM_QUIT)
+        {
+            PostQuitMessage(0);
+            break;
+        }
+        if (!IsDialogMessageW(hwnd, &msg))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(g.hwnd, TRUE);
+    SetActiveWindow(g.hwnd);
+}
+
+// The same list without the window (rule 14: the tests read the values through --no-ui).
+static int CmdSettings(const std::wstring& cfg, const std::wstring& opt, bool noUi)
+{
+    (void)noUi;
+    std::string t;
+    const bool have = ReadSmallFile(opt, &t, false);
+    Out(L"settings: " + opt + (have ? L"" : std::wstring(L" (not created yet: the defaults are shown)")));
+    for (int i = 0; i < kAdvCount; ++i)
+    {
+        const AdvRow& r = kAdvRows[i];
+        bool dec = false;
+        const int v = AdvCurrent(cfg, opt, r, &dec);
+        Out(L"settings: " + std::wstring(r.title[g_lang]) + L"  [" + Widen(r.cfgIni ? "config.ini" : r.section) + L"/" +
+            Widen(r.key) + L"] = " + AdvNum(v) + L" (" + AdvNum(r.minV) + L".." + AdvNum(r.maxV) + L", default " +
+            AdvNum(r.defV) + L")" + (dec ? L", a line of the file decides it" : L""));
+    }
+    return 0;
 }
 
 static LRESULT CALLBACK GuiProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -2231,18 +2668,32 @@ static LRESULT CALLBACK GuiProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g->status = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
                                     m, m + MulDiv(46, dpi, 96), MulDiv(400, dpi, 96), MulDiv(40, dpi, 96),
                                     hwnd, (HMENU)(INT_PTR)1002, inst, NULL);
+        g->logStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+                                       m, m + MulDiv(92, dpi, 96), MulDiv(400, dpi, 96), MulDiv(20, dpi, 96),
+                                       hwnd, (HMENU)(INT_PTR)1006, inst, NULL);
+        // 2026-12-11: the button grid, clockwise from the top left - report, switch, logging, advanced settings.
         g->btnLog = CreateWindowExW(0, L"BUTTON", kGuiLogLabel[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                    m, m + MulDiv(98, dpi, 96), MulDiv(190, dpi, 96), bh,
+                                    m, m + MulDiv(118, dpi, 96), MulDiv(190, dpi, 96), bh,
                                     hwnd, (HMENU)(INT_PTR)1003, inst, NULL);
         g->btnSwitch = CreateWindowExW(0, L"BUTTON", kGuiSwitchLabel[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                       m + MulDiv(200, dpi, 96), m + MulDiv(98, dpi, 96), MulDiv(190, dpi, 96), bh,
+                                       m + MulDiv(200, dpi, 96), m + MulDiv(118, dpi, 96), MulDiv(190, dpi, 96), bh,
                                        hwnd, (HMENU)(INT_PTR)1004, inst, NULL);
+        g->btnLogToggle = CreateWindowExW(0, L"BUTTON", kGuiLogToggleOff[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                          m, m + MulDiv(160, dpi, 96), MulDiv(190, dpi, 96), bh,
+                                          hwnd, (HMENU)(INT_PTR)1005, inst, NULL);
+        g->btnAdvanced = CreateWindowExW(0, L"BUTTON", kGuiAdvancedLabel[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                                                                      BS_PUSHBUTTON,
+                                         m + MulDiv(200, dpi, 96), m + MulDiv(160, dpi, 96), MulDiv(190, dpi, 96), bh,
+                                         hwnd, (HMENU)(INT_PTR)1007, inst, NULL);
         SendMessageW(g->combo, WM_SETFONT, (WPARAM)font, TRUE);
         SendMessageW(g->label, WM_SETFONT, (WPARAM)font, TRUE);
         SendMessageW(g->status, WM_SETFONT, (WPARAM)font, TRUE);
+        SendMessageW(g->logStatus, WM_SETFONT, (WPARAM)font, TRUE);
         SendMessageW(g->btnLog, WM_SETFONT, (WPARAM)font, TRUE);
         SendMessageW(g->btnSwitch, WM_SETFONT, (WPARAM)font, TRUE);
-        SetWindowTextW(g->status, GuiStatusText(*g).c_str());
+        SendMessageW(g->btnLogToggle, WM_SETFONT, (WPARAM)font, TRUE);   // 2026-12-11: this one had no font at all
+        SendMessageW(g->btnAdvanced, WM_SETFONT, (WPARAM)font, TRUE);
+        GuiApplyText(*g);
         return 0;
     }
     case WM_COMMAND:
@@ -2257,6 +2708,8 @@ static LRESULT CALLBACK GuiProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         else if (id == 1003) GuiGenerateLog(*g);
         else if (id == 1004) GuiSwitch(*g);
+        else if (id == 1005) GuiToggleLog(*g);
+        else if (id == 1007) GuiAdvanced(*g);
         return 0;
     }
     case WM_CLOSE: DestroyWindow(hwnd); return 0;
@@ -2265,12 +2718,36 @@ static LRESULT CALLBACK GuiProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// Where a new window goes (2026-12-11): the middle of the work area of the monitor the pointer is on, so neither the
+// taskbar nor a second screen's edge cuts it off. The main window used to open at (100, 100), the top left corner.
+static void GuiCenterOnScreen(int ww, int wh, int* px, int* py)
+{
+    POINT pt;
+    if (!GetCursorPos(&pt))
+    {
+        pt.x = 0;
+        pt.y = 0;
+    }
+    RECT work;
+    MONITORINFO mi;
+    mi.cbSize = sizeof(mi);
+    const HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    if (mon && GetMonitorInfoW(mon, &mi))
+        work = mi.rcWork;
+    else
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int x = work.left + ((work.right - work.left) - ww) / 2;
+    int y = work.top + ((work.bottom - work.top) - wh) / 2;
+    *px = x < work.left ? work.left : x;
+    *py = y < work.top ? work.top : y;
+}
+
 static int ShowMainGui(const std::wstring& cfg, const std::wstring& ini, const std::wstring& opt)
 {
     MainGuiState g;
     g_lang = 0;
     g.lang = 0;
-    g.hwnd = g.combo = g.label = g.status = g.btnLog = g.btnSwitch = NULL;
+    g.hwnd = g.combo = g.label = g.status = g.logStatus = g.btnLog = g.btnLogToggle = g.btnSwitch = g.btnAdvanced = NULL;
     g.cfg = cfg;
     g.ini = ini;
     g.opt = opt;
@@ -2279,18 +2756,23 @@ static int ShowMainGui(const std::wstring& cfg, const std::wstring& ini, const s
     wc.lpfnWndProc = GuiProc;
     wc.hInstance = GetModuleHandleW(NULL);
     wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
-    wc.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
+    // Plan A of the 360 false-positive plan: the icon of sp64helper.rc (resource id 1) titles the window and the taskbar;
+    // IDI_APPLICATION stays the fallback for a build that ran without the .rc step.
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
+    if (!wc.hIcon) wc.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = L"Sp64HelperGui";
     RegisterClassW(&wc);
     UINT dpi = 96;
     HDC dc = GetDC(NULL);
     if (dc) { dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc); }
-    const int W = MulDiv(430, dpi, 96), H = MulDiv(180, dpi, 96);
+    const int W = MulDiv(430, dpi, 96), H = MulDiv(220, dpi, 96);
     RECT r = {0, 0, W, H};
     AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
+    int x = 0, y = 0;
+    GuiCenterOnScreen(r.right - r.left, r.bottom - r.top, &x, &y);
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, kGuiWindowTitle[g.lang],
-                                WS_CAPTION | WS_SYSMENU | WS_POPUP, 100, 100, r.right - r.left, r.bottom - r.top,
+                                WS_CAPTION | WS_SYSMENU | WS_POPUP, x, y, r.right - r.left, r.bottom - r.top,
                                 NULL, NULL, wc.hInstance, &g);
     if (!hwnd) return 1;
     ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -2375,7 +2857,8 @@ int main()  // narrow entry: a wide one does not link with VC9 libcmt + lld (rel
 		if (!IsFileW(options)) options = ExeDir() + L"\\vpproxy.ini";   // 旧部署只有 vpproxy.ini
 	}
 	options = FullPath(options);
-	bool cfgVerb = verb == L"on" || verb == L"off" || verb == L"status" || verb == L"failed" || verb == L"report";
+	bool cfgVerb = verb == L"on" || verb == L"off" || verb == L"status" || verb == L"failed" || verb == L"report" ||
+	               verb == L"settings";   // 2026-12-11: settings reads (and the window edits) SP64Options.ini
 	if (cfgVerb && cfg.empty() && !cfgini::ConfigIniPath(&cfg))
 	{
 		Out(L"error: the Documents folder cannot be found; give --config");
@@ -2391,6 +2874,7 @@ int main()  // narrow entry: a wide one does not link with VC9 libcmt + lld (rel
 	if (!opt.empty()) opt = FullPath(opt);
 	int rc;
 	if (visual) rc = CmdVisualAdditions(sub, opt);
+	else if (verb == L"settings") rc = CmdSettings(cfg, opt, noUi);
 	else if (verb == L"on" && report.empty() && !havePid) rc = CmdOn(cfg, options, opt);
 	else if (verb == L"off" && report.empty() && !havePid) rc = CmdOff(cfg, options, opt);
 	else if (verb == L"status" && report.empty() && !havePid) rc = CmdStatus(cfg, options, opt);

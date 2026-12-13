@@ -517,6 +517,16 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetHappinessFromBuildings);
 	Method(GetHappiness);
 	Method(GetLocalHappiness);
+	Method(GetLocalHappinessCap);
+	Method(GetLocalHappinessSources);
+	Method(GetReligiousUnrest);
+	Method(GetReligiousUnrestTimes100);
+	Method(GetNumMinorityReligionFollowers);
+	Method(GetNumMinorityReligions);
+	Method(GetClassDivideUnrest);
+	Method(GetClassDivideUnrestTimes100);
+	Method(GetClassDivideUnrestPercent);
+	Method(GetNumSpecialists);
 
 	Method(IsNeverLost);
 	Method(SetNeverLost);
@@ -2649,7 +2659,7 @@ int CvLuaCity::lCanBuyPlot(lua_State* L)
 {
 	CvCity* pkCity = GetInstance(L);
 	CvPlot* pPlot = pkCity->GetNextBuyablePlot();
-	lua_pushboolean(L, pkCity->CanBuyPlot(pPlot->getX(), pPlot->getY()));
+	lua_pushboolean(L, pPlot != NULL && pkCity->CanBuyPlot(pPlot->getX(), pPlot->getY()));
 	return 1;
 }
 
@@ -3736,6 +3746,67 @@ int CvLuaCity::lGetHappinessFromBuildings(lua_State* L)
 int CvLuaCity::lGetLocalHappiness(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::GetLocalHappiness);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetLocalHappinessCap(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetLocalHappinessCap);
+}
+//------------------------------------------------------------------------------
+// Per-source local happiness as a 1-based Lua array, in CvCity::LocalHappinessSource order.
+int CvLuaCity::lGetLocalHappinessSources(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	int aiSources[CvCity::LH_SOURCE_COUNT];
+	pkCity->GetLocalHappinessSources(aiSources);
+
+	lua_createtable(L, CvCity::LH_SOURCE_COUNT, 0);
+	for(int iSource = 0; iSource < CvCity::LH_SOURCE_COUNT; iSource++)
+	{
+		lua_pushinteger(L, aiSources[iSource]);
+		lua_rawseti(L, -2, iSource + 1);
+	}
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetReligiousUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetReligiousUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetReligiousUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetReligiousUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumMinorityReligionFollowers(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumMinorityReligionFollowers);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumMinorityReligions(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumMinorityReligions);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrestPercent(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrestPercent);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumSpecialists(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumSpecialists);
 }
 
 

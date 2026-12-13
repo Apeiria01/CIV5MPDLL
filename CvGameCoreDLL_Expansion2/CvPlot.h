@@ -659,6 +659,8 @@ public:
 		return m_aiVisibilityCount[eTeam];
 	}
 
+	uint GetVisibilityHash(TeamTypes eTeam) const;
+
 #if defined(MOD_API_EXTENSIONS)
 	PlotVisibilityChangeResult changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes eSeeInvisible, bool bInformExplorationTracking, bool bAlwaysSeeInvisible, CvUnit* pUnit = NULL);
 #else

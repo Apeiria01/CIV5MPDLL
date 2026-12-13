@@ -2986,6 +2986,11 @@ static void DropSet()
 // ticket 0792: true when a family draw was passed without a record for a bound since the last call (a buffer not copied,
 // the byte budget, no memory, a constant too big or a bound, a mismatch, a CPU-built mesh without its geometry): the
 // frame is then no evidence that an instance inside the landmark box is absent (VPMTAP_BOX_INCOMPLETE)
+//
+// MC_NOSHADOW is NOT counted (fork #52 follow-up): it grows when a skinned draw's palette shadow does not cover the ids
+// (palEnd), which says nothing about the landmark (material 4) box; counting it made every frame incomplete while a
+// skinned palette was large, so R3 never removed a taken ancient ruin (2026-12-10). A class's missing records are
+// covered by MC_BOUND / MC_MISMATCH / MC_CPU_NOGEOM, which stay counted.
 static uint32_t g_incompleteSeen;
 static bool IncompleteSinceLast()
 {
@@ -2994,7 +2999,7 @@ static bool IncompleteSinceLast()
 	for (LONG i = 0; i < n; ++i)
 	{
 		const volatile uint32_t* c = g_ctxs[i].mc;
-		sum += c[MC_NOSHADOW] + c[MC_BUDGET] + c[MC_NOMEM] + c[MC_MISMATCH] + c[MC_BOUND] + c[MC_CPU_NOGEOM];
+		sum += c[MC_BUDGET] + c[MC_NOMEM] + c[MC_MISMATCH] + c[MC_BOUND] + c[MC_CPU_NOGEOM];
 	}
 	const bool moved = sum != g_incompleteSeen;
 	g_incompleteSeen = sum;

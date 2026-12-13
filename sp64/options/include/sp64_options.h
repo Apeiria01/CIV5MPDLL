@@ -165,10 +165,10 @@ enum Id
 	                             // multi-notch message out one notch at a time (proxy/src/proxy_wheel.*); 0 = as stock: every
 	                             // wheel message one step, whatever its delta
 	kKeepRuns = 38,              // [Logs] KeepRuns (ticket 0747, D255 G5/G5b; research/07 options-file.md 10.4-10.5): 1..100,
-	                             // default 10: the run folders kept under <user>\Logs\SP64\run (this start's included) and the
-	                             // kept shell_composite.<stamp>.log files in <user>\Logs (proxy/src/proxy_rt.cpp hands it to
-	                             // the compositor as SP64SHELL_KEEP_LOGS). Set in the file it wins over sp64proxy.ini keep_runs
-	                             // (a test switch, which wins over the default)
+	                             // default 3 (10 before 2026-12-11): the run folders kept under <user>\Logs\SP64\run (this
+	                             // start's included) and the kept shell_composite.<stamp>.log files in <user>\Logs
+	                             // (proxy/src/proxy_rt.cpp hands it to the compositor as SP64SHELL_KEEP_LOGS). Set in the file it
+	                             // wins over sp64proxy.ini keep_runs (a test switch, which wins over the default)
 	kHideTreadEffect = 39,       // [Renderer] HideTreadEffect (ticket 0784, D268, D255; research/02 farm-builder-guard.md 15):
 	                             // 1 = on (default): with ServerUnits = 1 the proxy's farm guard owner drops the EXE's two
 	                             // landship tread effects (ART_DEF_VEFFECT_TANK_TREADS, _02) at the Particle object's

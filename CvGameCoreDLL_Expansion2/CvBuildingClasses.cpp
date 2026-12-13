@@ -98,6 +98,7 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iHappinessPerCity(0),
 	m_iHappinessPerXPolicies(0),
 	m_iCityCountUnhappinessMod(0),
+	m_iLocalHappinessCapModifier(0),
 	m_iCorruptionUnhappinessModifier(0),
 	m_iCorruptionUnhappinessChange(0),
 	m_bNoOccupiedUnhappiness(false),
@@ -217,20 +218,11 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_piYieldPerFriend(NULL),
 	m_piYieldPerAlly(NULL),
 	m_ppiResourceYieldChangeGlobal(),
-	m_ppaiImprovementYieldChange(NULL),
-	m_ppaiImprovementYieldChangeGlobal(NULL),
-	m_ppiFeatureYieldChangesGlobal(NULL),
-	m_ppiTerrainYieldChangesGlobal(NULL),
-	m_ppaiYieldPerXTerrain(NULL),
-	m_ppaiYieldPerXFeature(NULL),
 
-	m_ppaiSpecialistYieldChangeLocal(NULL),
 	m_piYieldPerEspionageSpy(NULL),
 	m_piYieldChangeWorldWonder(NULL),
 	m_piYieldChangeWorldWonderGlobal(NULL),
 
-	m_ppiBuildingClassYieldModifiers(NULL),
-	m_ppiBuildingClassLocalYieldChanges(NULL),
 	m_piYieldChangePerPopInEmpire(),
 #endif
 
@@ -360,20 +352,6 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_bArtInfoEraVariation(false),
 	m_bArtInfoCulturalVariation(false),
 	m_bArtInfoRandomVariation(false),
-	m_ppaiResourceYieldChange(NULL),
-	m_ppaiFeatureYieldChange(NULL),
-	m_ppaiTerrainYieldModifier(NULL),
-	m_ppaiSpecialistYieldChange(NULL),
-	m_ppaiImprovementYieldModifier(NULL),
-	m_ppaiSpecialistYieldModifier(NULL),
-	m_ppaiSpecialistYieldModifierGlobal(NULL),
-	m_ppaiFeatureYieldModifier(NULL),
-	m_ppaiResourceYieldModifier(NULL),
-	m_ppaiTerrainYieldChange(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	m_ppaiPlotYieldChange(NULL),
-#endif
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_paiBuildingClassHappiness(NULL),
 	m_paYieldFromYieldGlobal(NULL),
 	m_paThemingBonusInfo(NULL),
@@ -484,37 +462,14 @@ CvBuildingEntry::~CvBuildingEntry(void)
 	m_piiResourceFromImprovement.clear();
 #endif
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldModifierGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChange);
 
 #if defined(MOD_ROG_CORE)
 	m_piYieldChangePerPopInEmpire.clear();
 	m_ppiResourceYieldChangeGlobal.clear();
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldChangeGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChangesGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChangesGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiYieldPerXTerrain);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiYieldPerXFeature);
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldChangeLocal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldModifiers);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassLocalYieldChanges);
 #endif
 
 
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiPlotYieldChange);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
 	if(m_pFreeUnits)
 	{
 		delete m_pFreeUnits;
@@ -654,6 +609,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iHappinessPerCity = kResults.GetInt("HappinessPerCity");
 	m_iHappinessPerXPolicies = kResults.GetInt("HappinessPerXPolicies");
 	m_iCityCountUnhappinessMod = kResults.GetInt("CityCountUnhappinessMod");
+	m_iLocalHappinessCapModifier = kResults.GetInt("LocalHappinessCapModifier");
 	m_iCorruptionUnhappinessModifier = kResults.GetInt("CorruptionUnhappinessModifier");
 	m_iCorruptionUnhappinessChange = kResults.GetInt("CorruptionUnhappinessChange");
 	m_bNoOccupiedUnhappiness = kResults.GetBool("NoOccupiedUnhappiness");
@@ -1086,7 +1042,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldChange[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldChange.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -1109,7 +1065,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldChange[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldChange.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1135,7 +1091,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldModifier[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldModifier.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1233,7 +1189,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldChangeLocal[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldChangeLocal.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1256,7 +1212,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldChange[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldChange.Set(ImprovementID, YieldID, yield);
 		}
 	}
 	//AdjacentImprovementYieldChanges
@@ -1332,7 +1288,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldChangeGlobal[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldChangeGlobal.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1354,7 +1310,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChangesGlobal[FeatureID][YieldID] = yield;
+			m_ppiFeatureYieldChangesGlobal.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1376,7 +1332,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChangesGlobal[TerrainID][YieldID] = yield;
+			m_ppiTerrainYieldChangesGlobal.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1399,7 +1355,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiYieldPerXTerrain[TerrainID][YieldID] = yield;
+			m_ppaiYieldPerXTerrain.Set(TerrainID, YieldID, yield);
 		}
 	}
 	//xFeatureYieldChanges
@@ -1421,7 +1377,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiYieldPerXFeature[FeatureID][YieldID] = yield;
+			m_ppaiYieldPerXFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1563,7 +1519,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChange[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChange.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -1588,7 +1544,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiPlotYieldChange[PlotID][YieldID] = yield;
+			m_ppaiPlotYieldChange.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
@@ -1612,7 +1568,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldChange[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldChange.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1636,7 +1592,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldModifier[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldModifier.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1660,7 +1616,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldModifier[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldModifier.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1685,7 +1641,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldModifierGlobal[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldModifierGlobal.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1709,7 +1665,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldModifier[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldModifier.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1732,7 +1688,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldModifier[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldModifier.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -1755,7 +1711,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 
@@ -1780,7 +1736,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldModifier = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldModifiers[BuildingClassID][iYieldID] = iYieldModifier;
+			m_ppiBuildingClassYieldModifiers.Set(BuildingClassID, iYieldID, iYieldModifier);
 		}
 	}
 
@@ -1804,7 +1760,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassLocalYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassLocalYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 #endif
@@ -2009,34 +1965,6 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	}
 #endif
 
-	// Empty tables share one read-only all-zero block (CvDatabaseUtility::Share2DArrayIfZero).
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiFeatureYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiTerrainYieldModifier);
-#if defined(MOD_ROG_CORE)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiSpecialistYieldChangeLocal);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiImprovementYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiImprovementYieldChangeGlobal);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiFeatureYieldChangesGlobal);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiTerrainYieldChangesGlobal);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiYieldPerXTerrain);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiYieldPerXFeature);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiTerrainYieldChange);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiPlotYieldChange);
-#endif
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiSpecialistYieldChange);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiImprovementYieldModifier);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiSpecialistYieldModifier);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiSpecialistYieldModifierGlobal);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiFeatureYieldModifier);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppaiResourceYieldModifier);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldChanges);
-#if defined(MOD_ROG_CORE)
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassYieldModifiers);
-	CvDatabaseUtility::Share2DArrayIfZero(m_ppiBuildingClassLocalYieldChanges);
-#endif
 
 	return true;
 }
@@ -2807,6 +2735,12 @@ int CvBuildingEntry::GetHappinessPerXPolicies() const
 int CvBuildingEntry::GetCityCountUnhappinessMod() const
 {
 	return m_iCityCountUnhappinessMod;
+}
+
+/// Local happiness cap modifier provided by this building (percent, per copy)
+int CvBuildingEntry::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
 }
 
 int CvBuildingEntry::GetCorruptionUnhappinessModifier() const

@@ -1503,6 +1503,23 @@ FatalRecord FatalWords(int code, const std::string& why)
 	const uint32_t u = (uint32_t)code;
 	if(code == 0 || code == 3 || (u & 0xFFFF0000u) == 0x20560000u)
 		return r;
+	// vp64 patch (2026-12-10): a save that could not be read, told apart from the engine-failure wording of exit 6. The
+	// save's own case (a body with no game data) is refused before the DLL reads it (srv_remote_savevariant.cpp); the
+	// other is the DLL throwing inside a served call (srv_rt.cpp OnCall). Run 20261210-110708 died on the first.
+	if(StartsWith(why, "save-corrupt:"))
+	{
+		r.token = "save-corrupt";
+		r.summary = "The save has no game data (or its game data are cut short), so the game could not load it and the "
+		            "game had to end. The save file itself is damaged: it holds a header and a game setup section but no "
+		            "game data, which is what a save the game failed to write looks like.";
+		return r;
+	}
+	if(StartsWith(why, "dll-exception:"))
+	{
+		r.token = "dll-exception";
+		r.summary = "The game's own DLL failed inside the 64-bit server, so the game had to end.";
+		return r;
+	}
 	if(code == 5 && StartsWith(why, "scene insertion:"))
 	{
 		// ticket 0813: the composite never inserted the server's world (srv_fow_scene.cpp NoInsertionText): not a module's

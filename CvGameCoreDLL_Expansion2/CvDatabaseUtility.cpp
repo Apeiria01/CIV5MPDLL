@@ -523,154 +523,72 @@ void CvDatabaseUtility::Initialize2DArray(int**& ppArray, const size_t iCount1, 
 //------------------------------------------------------------------------------
 void CvDatabaseUtility::SafeDelete2DArray(int**& ppArray)
 {
-	if(ppArray != NULL && ReleaseShared2DArray(ppArray))
-	{
-		ppArray = NULL;
-		return;
-	}
 	delete[] ppArray;
 	ppArray = NULL;
 }
 
 //------------------------------------------------------------------------------
-// Shared all-zero 2D tables (Share2DArrayIfZero): one per table shape, reference counted, on read-only pages.
-// The database is loaded and unloaded on one thread, as is the releasing (the Info destructors).
-namespace
+void CvDatabaseUtility::Initialize2DArray(Lazy2DArray& kArray, const char* szTable1Name, const char* szTable2Name)
 {
-struct Shared2DArray
-{
-	size_t iCount1;
-	size_t iCount2;
-	size_t iRefs;
-	int** ppArray;
-};
-const size_t MAX_SHARED_2D_ARRAYS = 64;
-// No shared table has more rows than this; a bigger "shape" means the layout was not recognized.
-const size_t MAX_SHARED_TABLE_ROWS = 1024;
-Shared2DArray s_aShared2DArrays[MAX_SHARED_2D_ARRAYS];
-size_t s_iNumShared2DArrays = 0;
-
-size_t Size2DArray(size_t iCount1, size_t iCount2)
-{
-	return iCount1 * sizeof(int*) + iCount1 * iCount2 * sizeof(int);
-}
-
-int** CreateShared2DArray(size_t iCount1, size_t iCount2)
-{
-	// Same layout as Initialize2DArray. VirtualAlloc returns zeroed pages; only the row pointers are written.
-	const size_t iNumBytes = Size2DArray(iCount1, iCount2);
-	unsigned char* pData = (unsigned char*)VirtualAlloc(NULL, iNumBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-	if(pData == NULL)
-		return NULL;
-
-	int** ppArray = (int**)pData;
-	int* pRows = (int*)(pData + iCount1 * sizeof(int*));
-	for(size_t i = 0; i < iCount1; ++i)
-		ppArray[i] = pRows + i * iCount2;
-
-	DWORD dwOldProtect = 0;
-	if(!VirtualProtect(pData, iNumBytes, PAGE_READONLY, &dwOldProtect))
-	{
-		VirtualFree(pData, 0, MEM_RELEASE);
-		return NULL;
-	}
-	return ppArray;
-}
+	kArray.Init(MaxRows(szTable1Name), MaxRows(szTable2Name));
 }
 //------------------------------------------------------------------------------
-bool CvDatabaseUtility::IsShared2DArray(const int* const* ppArray)
+void CvDatabaseUtility::Initialize2DArray(Lazy2DArray& kArray, size_t iCount1, size_t iCount2)
 {
-	for(size_t i = 0; i < s_iNumShared2DArrays; ++i)
-	{
-		if(s_aShared2DArrays[i].ppArray == ppArray)
-			return true;
-	}
-	return false;
+	kArray.Init(iCount1, iCount2);
 }
 //------------------------------------------------------------------------------
-bool CvDatabaseUtility::ReleaseShared2DArray(const int* const* ppArray)
+// The shared zero tables by shape. Held by pointer because CvGlobals::uninit, which frees them,
+// also runs from the CvGlobals destructor during static destruction.
+typedef std::map<std::pair<size_t, size_t>, int**> ZeroTableMap;
+static ZeroTableMap* s_pZeroTables = NULL;
+//------------------------------------------------------------------------------
+Lazy2DArray::~Lazy2DArray()
 {
-	for(size_t i = 0; i < s_iNumShared2DArrays; ++i)
-	{
-		Shared2DArray& kShared = s_aShared2DArrays[i];
-		if(kShared.ppArray != ppArray)
-			continue;
-
-		// A shared block is released exactly once per share; anything else is a contract violation
-		if(kShared.iRefs == 0)
-		{
-			CvAssertMsg(false, "Shared 2D array released more often than shared.");
-			return true;
-		}
-
-		if(--kShared.iRefs == 0)
-		{
-			VirtualFree(kShared.ppArray, 0, MEM_RELEASE);
-			s_aShared2DArrays[i] = s_aShared2DArrays[--s_iNumShared2DArrays];
-		}
-		return true;
-	}
-	return false;
+	CvDatabaseUtility::SafeDelete2DArray(m_ppOwnArray);
 }
 //------------------------------------------------------------------------------
-void CvDatabaseUtility::Share2DArrayIfZero(int**& ppArray)
+void Lazy2DArray::Init(size_t iCount1, size_t iCount2)
 {
-	if(ppArray == NULL || IsShared2DArray(ppArray))
-		return;
+	if(s_pZeroTables == NULL)
+		s_pZeroTables = new ZeroTableMap;
 
-	// Read the shape back from the Initialize2DArray layout: iCount1 row pointers, then iCount1 rows of iCount2 ints,
-	// row i at ppArray[0] + i * iCount2. Anything else is left alone.
-	const unsigned char* pBlock = (const unsigned char*)ppArray;
-	const unsigned char* pFirstRow = (const unsigned char*)ppArray[0];
-	if(pFirstRow <= pBlock || (size_t)(pFirstRow - pBlock) % sizeof(int*) != 0)
-		return;
-	const size_t iCount1 = (size_t)(pFirstRow - pBlock) / sizeof(int*);
-	if(iCount1 < 2 || iCount1 > MAX_SHARED_TABLE_ROWS)
-		return; // too few rows to read the stride back, or not the Initialize2DArray layout at all
-	if(ppArray[1] <= ppArray[0])
-		return;
-	const size_t iCount2 = (size_t)(ppArray[1] - ppArray[0]);
-	if(iCount2 != (size_t)NUM_YIELD_TYPES)
-		return; // every table shared through this helper is rows-by-Yields; anything else is not ours
-	for(size_t i = 2; i < iCount1; ++i)
+	int**& ppZeroTable = (*s_pZeroTables)[std::make_pair(iCount1, iCount2)];
+	if(ppZeroTable == NULL)
+		CvDatabaseUtility::Initialize2DArray(ppZeroTable, iCount1, iCount2);
+
+	CvDatabaseUtility::SafeDelete2DArray(m_ppOwnArray);
+	m_ppArray = ppZeroTable;
+	m_iCount1 = iCount1;
+	m_iCount2 = iCount2;
+}
+//------------------------------------------------------------------------------
+void Lazy2DArray::Set(int i, int j, int iValue)
+{
+	if(m_ppOwnArray == NULL)
 	{
-		if(ppArray[i] != ppArray[0] + i * iCount2)
+		if(iValue == 0)
 			return;
+		CvDatabaseUtility::Initialize2DArray(m_ppOwnArray, m_iCount1, m_iCount2);
+		m_ppArray = m_ppOwnArray;
 	}
+	m_ppOwnArray[i][j] = iValue;
+}
+//------------------------------------------------------------------------------
+void Lazy2DArray::Add(int i, int j, int iValue)
+{
+	Set(i, j, m_ppArray[i][j] + iValue);
+}
+//------------------------------------------------------------------------------
+void Lazy2DArray::FreeZeroTables()
+{
+	if(s_pZeroTables == NULL)
+		return;
 
-	const int* pRows = ppArray[0];
-	for(size_t i = 0; i < iCount1 * iCount2; ++i)
-	{
-		if(pRows[i] != 0)
-			return;
-	}
-
-	Shared2DArray* pShared = NULL;
-	for(size_t i = 0; i < s_iNumShared2DArrays; ++i)
-	{
-		if(s_aShared2DArrays[i].iCount1 == iCount1 && s_aShared2DArrays[i].iCount2 == iCount2)
-		{
-			pShared = &s_aShared2DArrays[i];
-			break;
-		}
-	}
-	if(pShared == NULL)
-	{
-		if(s_iNumShared2DArrays == MAX_SHARED_2D_ARRAYS)
-			return; // keep the table's own block
-		int** ppNew = CreateShared2DArray(iCount1, iCount2);
-		if(ppNew == NULL)
-			return; // keep the table's own block
-		pShared = &s_aShared2DArrays[s_iNumShared2DArrays++];
-		pShared->iCount1 = iCount1;
-		pShared->iCount2 = iCount2;
-		pShared->iRefs = 0;
-		pShared->ppArray = ppNew;
-	}
-
-	delete[] ppArray;
-	ppArray = pShared->ppArray;
-	pShared->iRefs++;
+	for(ZeroTableMap::iterator it = s_pZeroTables->begin(); it != s_pZeroTables->end(); ++it)
+		CvDatabaseUtility::SafeDelete2DArray(it->second);
+	delete s_pZeroTables;
+	s_pZeroTables = NULL;
 }
 
 //------------------------------------------------------------------------------

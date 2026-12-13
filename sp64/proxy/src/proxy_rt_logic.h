@@ -66,9 +66,9 @@ struct Settings
 	std::string serverConfig; // server_config= (default: written by the proxy into the boot's run folder)
 	std::string runRoot;      // run_root= (default <x64 dir>/run; in an installed game the proxy then sets
 	                          // UserLogsDir(x64 dir)\run; a run_root= of the ini is kept as written)
-	uint32_t keepRuns;        // keep_runs= (default 10, at least 1): run folders kept, this boot's included. Ticket 0747:
-	                          // a test switch now; Boot replaces it by EffectiveKeepRuns ([Logs] KeepRuns set in the
-	                          // options file wins)
+	uint32_t keepRuns;        // keep_runs= (default 3 since 2026-12-11, 10 before; at least 1): run folders kept, this boot's
+	                          // included. Ticket 0747: a test switch now; Boot replaces it by EffectiveKeepRuns ([Logs]
+	                          // KeepRuns set in the options file wins)
 	bool keepRunsSet;         // ticket 0747: the ini named keep_runs
 	std::string logPath;      // log= (default <run folder>/sp64proxy.log; without a run folder <proxy dir>/sp64proxy.log)
 	// what the generated server.cfg carries (ignored with server_config=)

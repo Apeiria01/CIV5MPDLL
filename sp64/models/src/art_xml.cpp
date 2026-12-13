@@ -235,7 +235,10 @@ bool parse_ec(const std::string& s, std::vector<int>& out) {
         p = q;
         if (*p && *p != ',' && *p != ' ' && *p != '\t') return false;
     }
-    return !out.empty();
+    // An empty list is an empty list, not a syntax error: ec="" (World Power's golem.fxsxml, 2026-12-12) names no
+    // event code at all, which the files of the game and its mods may say either by leaving the attribute out or by
+    // emptying it (an animation no graph can bind).
+    return true;
 }
 
 }  // namespace
