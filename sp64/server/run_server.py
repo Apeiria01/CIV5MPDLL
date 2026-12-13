@@ -1,4 +1,4 @@
-"""Play a new game in the x64 server from a spec file (epic 1500, issue 1503).
+r"""Play a new game in the x64 server from a spec file (epic 1500, issue 1503).
 
     python server/run_server.py SPEC.json --turns N --run DIR --bin <build_server out>/bin [--db <the release's test db>]
                                 [--game-dir DIR] [--seeds MAP SYNC] [--dll-logs] [--lua-probe FILE ...]
@@ -245,7 +245,11 @@ def main():
     ap.add_argument('--idle-updates', type=int, default=10)
     ap.add_argument('--max-updates', type=int, help='server.cfg max_updates_per_turn (the server default 2000): '
                     'updates without a new turn before the turn loop stops (a failure, or the end of a finished game, bug 0094)')
-    ap.add_argument('--lua-probe', type=Path, action='append', default=[])
+    ap.add_argument('--core', type=Path, help='direct mode: load this game core DLL instead of the one in --bin')
+    ap.add_argument('--lua-probe', type=Path, action='append', default=[],
+                    help='direct mode: run Lua before autoplay, including zero turns')
+    ap.add_argument('--lua-test', type=Path, action='append', default=[],
+                    help='direct mode: run Lua after autoplay, before final summary; assert/error fails the run')
     ap.add_argument('--timeout', type=int, default=7200)
     ap.add_argument('--mem-cap-gb', type=float, default=None,
                     help='ticket 0488: per-process memory cap of server.exe in GB (a job object; default C5_JOBCAP_GB '
@@ -296,6 +300,8 @@ def main():
                     help='start although another team holds the quiet-machine lock (emergencies only, '
                          'logged; COMMON rule 16)')
     a = ap.parse_args()
+    if a.remote_config and (a.lua_probe or a.lua_test or a.core):
+        ap.error('--lua-probe, --lua-test and --core require direct mode')
     # COMMON rule 16 launch gate (perf/quietlock/gate.py, tracker 7006): refuse while another team holds the
     # quiet-machine lock; the holder's own runs pass (C5_QUIETLOCK_WHO); a gate error never blocks.
     if not a.remote_config:  # --remote-config only writes a config; the proxy starts that server
@@ -383,6 +389,8 @@ def main():
                 'turns': a.turns, 'idle_updates': a.idle_updates, 'dll_logs': int(a.dll_logs)})
     if a.loc_attach:
         cfg['loc_attach'] = a.loc_attach
+    if a.core:
+        cfg['dll'] = str(a.core.resolve())
     if a.dll_log_flags is not None:
         cfg['dll_log_flags'] = a.dll_log_flags
     if a.max_updates is not None:
@@ -394,6 +402,7 @@ def main():
         lines.append(f'# localization database {a.loc_db} sha256 {sha256(loc_db)}')
     lines += [f'{k}={v}' for k, v in cfg.items()]
     lines += [f'lua_probe={p.resolve()}' for p in a.lua_probe]
+    lines += [f'lua_test={p.resolve()}' for p in a.lua_test]
     (run / 'server.cfg').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     (run / 'spec.json').write_text(json.dumps(spec, indent=1), encoding='utf-8')
     t0 = time.time()
@@ -401,9 +410,14 @@ def main():
     # --mem-cap-gb / C5_JOBCAP_GB): a runaway load fails its allocations at the cap and ends, never pressing the
     # machine's commit (131 GB on 2026-11-17).
     cap = None if a.mem_cap_gb is None else int(a.mem_cap_gb * (1 << 30))
+    # LoadLibraryEx(..., LOAD_WITH_ALTERED_SEARCH_PATH) starts at the core's
+    # directory. A stand-alone build still needs CvLocalization from --bin.
+    env = os.environ.copy()
+    if a.core:
+        env['PATH'] = str(b) + os.pathsep + env.get('PATH', '')
     with (run / 'server-stdout.txt').open('w', encoding='utf-8') as out:
         cp = jobcap.run([str(b / 'server.exe'), '--config', str(run / 'server.cfg')], cap, timeout=a.timeout,
-                        log=print, stdout=out, stderr=subprocess.STDOUT, cwd=str(run))
+                        log=print, stdout=out, stderr=subprocess.STDOUT, cwd=str(run), env=env)
     for e in cp.jobcap_events:
         print(f"run_server: the memory cap ended or held pid {e['pid']} ({e['image']}): {e['action']}")
     wall = time.time() - t0
@@ -424,6 +438,14 @@ def main():
         (run / 'server-symbolized.log').write_text('\n'.join(outl) + '\n', encoding='utf-8')
     print(f'run_server: exit {cp.returncode}, wall {wall:.1f} s, run {run}')
     rc = cp.returncode
+    if rc == 0 and (a.lua_probe or a.lua_test):
+        path = run / 'server-report.txt'
+        report = path.read_text(encoding='utf-8', errors='replace').splitlines() if path.is_file() else []
+        # Older servers ignore unknown keys and skip probes on load-only runs.
+        for label, files in [('lua probe', a.lua_probe), ('lua test', a.lua_test)]:
+            if [s for s in report if s.startswith(label + ' ')] != [f'{label} {p.resolve()}: ok' for p in files]:
+                print(f'run_server: FAILED: missing or failed {label}; check server-report.txt and rebuild server.exe')
+                rc = 2
     over = game_over_line(run / 'server-report.txt')
     if over:  # bug 0094: a finished game is an end, not a failure
         print(f'run_server: {over} (before the target turn {a.turns}; not a failure)')

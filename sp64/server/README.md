@@ -35,6 +35,44 @@ same clang-cl x64 `/MD`; they are linked statically into `server.exe` and `civ5s
 `python server/build_server.py --out <dir> --civ5save-only [--config release] [--offline]` builds only zlib and
 `<dir>/bin/civ5save.exe` (no `--src`, no DLL; about 10 s).
 
+## Core regression tests without the game client
+
+On Windows with Python 3.11+, run from the repository root. Use a server built from this tree, a matching
+64-bit core and a snapshot of the database with the intended mods active. The server needs the installed
+game's Assets for scripts. The proxy, game client and renderer stay out of the test.
+
+```powershell
+$common = @('--bin', $bin, '--core', $core, '--db', $db, '--game-dir', $gameDir)
+python sp64/server/check_core.py @common --steps 1 --check sp64/server/tests/core/treasury.lua
+python sp64/server/check_core.py @common --load $save --steps 0 --check sp64/server/tests/core/treasury.lua
+```
+
+Set `$bin` to the server build's `bin` directory, `$core` to the gameplay DLL (same CPU architecture as
+the server), `$db` to a modded `Civ5DebugDatabase.db`, `$gameDir` to the directory containing `Assets` and
+`$save` to a compatible save. Omit `--core` to take `CvGameCore_Expansion2.dll` from `--bin` after checking
+its provenance. A standalone server build may have copied an older core from its dependency bundle.
+
+- `--steps N` plays N **additional** turns. Defaults to one turn of Tiny Continents with fixed seeds.
+  Use `--spec FILE` for a different turn-zero scenario. `--steps 0` runs both script phases immediately.
+  The lower-level `run_server.py --turns` takes an **absolute** target. The test runner disables idle
+  updates and verifies both actual turns in the DLL summaries.
+- Pass trusted UTF-8 Lua files via `--setup` before autoplay and `--check` afterwards. Each flag repeats
+  in order in the same Lua state. Use `assert` or `error` to fail, and `print("CHECK " .. value)` for
+  observations in JSON. Direct-mode Lua has filesystem access. The underlying options are `--lua-probe`
+  and `--lua-test`. Both now run on zero turns and fail on a script error.
+- To check that the owner's total changes with the capital's population, try
+  `--spec sp64/server/tests/core/germany.json --steps 2 --check sp64/server/tests/core/population.lua`.
+  This needs player 0 to have founded a capital by turn two.
+- Automation should require exit 0 and JSON `ok: true`. Unexpected engine stubs, slot decoding failures,
+  Lua errors, missing scripts, incomplete turns, undelivered messages and timeouts fail the test.
+  `folder` holds the staged inputs, `launcher.log` and `run/` with the logs, copied DB and summaries.
+  Each invocation creates a new directory under `--runs` (default Windows temp). Use short ASCII paths
+  for the binaries, game directory and run root. Saves and test files may have Unicode names.
+  The summary hash covers the fields in `final-summary.txt`. It cannot prove full save equivalence.
+- This runs core Lua bindings, GameEvents registered by your scripts and the AI turn loop. The database
+  already contains the SQL/XML changes. The runner does not activate MODS, execute InGameUIAddin scripts
+  automatically, or exercise proxy IPC, UI and rendering. Use an integration test for those paths.
+
 ## Run
 
 ```

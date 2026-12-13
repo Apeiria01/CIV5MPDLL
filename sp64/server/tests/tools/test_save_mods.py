@@ -190,6 +190,13 @@ class MainInProcess(unittest.TestCase):
         self.assertEqual(len(started), 1, f'the server was started {len(started)} times through the fakes: {out.getvalue()}')
         return cm.exception.code, out.getvalue()
 
+    def test_old_server_cannot_silently_skip_lua_files(self):
+        for flag in ('--lua-test', '--lua-probe'):
+            with self.subTest(flag=flag):
+                rc, out = self.main([str(self.spec), flag, 'check.lua'], b'', names=())
+                self.assertEqual(rc, 2, out)
+                self.assertIn('rebuild server.exe', out)
+
     def test_new_game_gets_mods(self):
         rc, out = self.main([str(self.spec), '--save-at-start', 's0', '--save-out', 's1'], synthetic_save(),
                             names=('s0', 's1'))

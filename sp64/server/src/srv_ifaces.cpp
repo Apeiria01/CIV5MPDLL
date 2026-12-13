@@ -23,6 +23,19 @@
 
 int HostSlotFromThunk(const void* pThunk)
 {
+#if defined(_M_ARM64)
+	// clang-cl's Windows ARM64 vcall thunk spills x1..x7, then loads the
+	// vtable and the method. The second LDR's imm12 is already in pointer
+	// units. Reject other layouts so the report flags a compiler change.
+	if(!pThunk)
+		return -1;
+	const unsigned int* p = static_cast<const unsigned int*>(pThunk);
+	if(p[0] != 0xd10103ffu || p[5] != 0xf9400009u ||    // sub sp,sp,#64; ldr x9,[x0]
+	   (p[6] & 0xffc003ffu) != 0xf9400129u ||          // ldr x9,[x9,#slot*8]
+	   p[7] != 0x910103ffu || p[8] != 0xd61f0120u)     // add sp,sp,#64; br x9
+		return -1;
+	return (p[6] >> 10) & 0xfff;
+#else
 	const unsigned char* p = static_cast<const unsigned char*>(pThunk);
 	for(int hop = 0; hop < 4 && p && p[0] == 0xE9; ++hop)
 	{
@@ -53,6 +66,7 @@ int HostSlotFromThunk(const void* pThunk)
 		return d / 8;
 	}
 	return -1;
+#endif
 }
 
 // ---------------------------------------------------------------------------------------------------------

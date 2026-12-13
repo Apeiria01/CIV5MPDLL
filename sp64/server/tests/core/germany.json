@@ -1,0 +1,5 @@
+{
+  "map": {"script": "Assets/Maps/Continents.lua", "size": "WORLDSIZE_TINY"},
+  "slots": [{"slot": 0, "civ": "CIVILIZATION_GERMANY"}],
+  "seeds": {"map": 30017, "sync": 40017}
+}

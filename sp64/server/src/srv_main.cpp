@@ -170,7 +170,7 @@ namespace SrvExeCrash
 namespace
 {
 	std::map<std::string, std::string> s_cfg;
-	std::vector<std::string> s_luaProbes;
+	std::vector<std::string> s_luaProbes, s_luaTests;
 	char s_szRunDir[MAX_PATH], s_szCacheDir[MAX_PATH], s_szGameDir[MAX_PATH];
 	bool s_bDllLogs = false;
 	FILE* s_pLog = NULL;
@@ -219,6 +219,8 @@ namespace
 			*eq = 0;
 			if(!strcmp(line, "lua_probe"))
 				s_luaProbes.push_back(eq + 1);
+			else if(!strcmp(line, "lua_test"))
+				s_luaTests.push_back(eq + 1);
 			else
 				s_cfg[line] = eq + 1;
 		}
@@ -904,13 +906,25 @@ namespace
 			Report("save %s: %s", szBase, why.c_str());
 	}
 
-	void PhaseArm(void*)
+	// Direct mode only. Both phases run even for a load-only test.
+	void PhaseLuaFiles(void* pv)
 	{
-		for(size_t i = 0; i < s_luaProbes.size(); ++i)
+		const auto& files = *static_cast<const std::vector<std::string>*>(pv);
+		for(const auto& file : files)
 		{
 			std::string err;
-			Report("lua probe %s: %s", s_luaProbes[i].c_str(), LuaRunFile(s_luaProbes[i].c_str(), &err) ? "ok" : err.c_str());
+			const bool ok = LuaRunFile(file.c_str(), &err);
+			Report("%s %s: %s", s_szPhase, file.c_str(), ok ? "ok" : err.c_str());
+			if(!ok)
+			{
+				Fail(err.c_str());
+				return;
+			}
 		}
+	}
+
+	void PhaseArm(void*)
+	{
 		ICvGame1* pGame = s_pContext->GetGame();
 		const int iTurn = pGame->GetGameTurn();
 		pGame->Destroy();
@@ -1233,11 +1247,15 @@ int main(int argc, char** argv)
 	const std::string strSaveStart = Cfg("save_at_start");
 	if(ok && !strSaveStart.empty())
 		ok = Phase("save at start", PhaseSave, (void*)strSaveStart.c_str());
-	const double tAutoplay = NowS();
 	const int iStartTurn = s_pContext && !s_bFailed ? GameTurn() : 0;	// a loaded game starts at the save's turn (issue 2003)
+	if(ok && !s_bFailed && !s_luaProbes.empty())
+		ok = Phase("lua probe", PhaseLuaFiles, &s_luaProbes);
+	const double tAutoplay = NowS();
 	if(ok && GameTurn() < s_iTargetTurn)
 		ok = Phase("arm autoplay", PhaseArm) && Phase("turn loop", PhaseTurnLoop);
 	const double tLoop = NowS() - tAutoplay;
+	if(ok && !s_bFailed && !s_luaTests.empty())
+		Phase("lua test", PhaseLuaFiles, &s_luaTests);
 	if(s_pContext && !s_bFailed)
 		Phase("final summary", PhaseSummary, (void*)"final-summary.txt");
 	const std::string strSaveOut = Cfg("save_out");
