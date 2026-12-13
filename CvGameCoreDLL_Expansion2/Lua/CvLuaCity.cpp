@@ -526,6 +526,8 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetClassDivideUnrest);
 	Method(GetClassDivideUnrestTimes100);
 	Method(GetClassDivideUnrestPercent);
+	Method(GetUnemploymentUnrest);
+	Method(GetUnemploymentUnrestTimes100);
 	Method(GetNumSpecialists);
 
 	Method(IsNeverLost);
@@ -3802,6 +3804,16 @@ int CvLuaCity::lGetClassDivideUnrestTimes100(lua_State* L)
 int CvLuaCity::lGetClassDivideUnrestPercent(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrestPercent);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetUnemploymentUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetUnemploymentUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetUnemploymentUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetUnemploymentUnrestTimes100);
 }
 //------------------------------------------------------------------------------
 int CvLuaCity::lGetNumSpecialists(lua_State* L)

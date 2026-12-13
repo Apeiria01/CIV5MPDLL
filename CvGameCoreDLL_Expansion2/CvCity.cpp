@@ -12949,8 +12949,8 @@ int CvCity::CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) co
 }
 
 //	--------------------------------------------------------------------------------
-// Fills the per-source breakdown of a city's local happiness. The population cap and the
-// religious unrest are applied by GetLocalHappiness() only, so the entries sum to the gross
+// Fills the per-source breakdown of a city's local happiness. The population cap and all
+// local unrest sources are applied by GetLocalHappiness() only, so the entries sum to the gross
 // value the city produces.
 void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 {
@@ -13278,6 +13278,7 @@ int CvCity::GetLocalHappiness() const
 	// Local unrest only eats into this city's own local happiness
 	iLocalHappiness -= GetReligiousUnrest();
 	iLocalHappiness -= GetClassDivideUnrest();
+	iLocalHappiness -= GetUnemploymentUnrest();
 	if (iLocalHappiness < 0)
 	{
 		iLocalHappiness = 0;
@@ -13423,6 +13424,31 @@ int CvCity::GetClassDivideUnrestTimes100() const
 int CvCity::GetClassDivideUnrest() const
 {
 	return GetClassDivideUnrestTimes100() / 100;
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness from citizens with no job to work (no plot, no specialist slot):
+// unemployed citizens x PERCENT / 100, kept in hundredths so the UI can show the fraction.
+int CvCity::GetUnemploymentUnrestTimes100() const
+{
+	const int iPercent = GD_INT_GET(UNEMPLOYMENT_UNREST_PERCENT);
+	if(iPercent <= 0)
+	{
+		return 0;
+	}
+
+	const int iUnemployed = GetCityCitizens()->GetNumUnassignedCitizens();
+	if(iUnemployed <= 0)
+	{
+		return 0;
+	}
+
+	return iUnemployed * iPercent;
+}
+
+int CvCity::GetUnemploymentUnrest() const
+{
+	return GetUnemploymentUnrestTimes100() / 100;
 }
 
 //	--------------------------------------------------------------------------------

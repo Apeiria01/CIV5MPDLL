@@ -761,6 +761,8 @@ public:
 	int GetClassDivideUnrest() const;
 	int GetClassDivideUnrestTimes100() const;
 	int GetClassDivideUnrestPercent() const;
+	int GetUnemploymentUnrest() const;
+	int GetUnemploymentUnrestTimes100() const;
 	int GetNumSpecialists() const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;

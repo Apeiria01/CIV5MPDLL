@@ -7911,6 +7911,10 @@ public:
 	// (value = non-specialists x specialists / population, x percent x era). 0 = off.
 	GD_INT_DEF(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
 
+	// Percentage of a city's unemployed citizens charged as local unhappiness
+	// (100 = one unhappiness per unemployed citizen). 0 = off.
+	GD_INT_DEF(UNEMPLOYMENT_UNREST_PERCENT);
+
 	////////////// END DEFINES //////////////////
 
 	void setDLLIFace(ICvEngineUtility4* pDll)
@@ -10111,6 +10115,7 @@ protected:
 
 	GD_INT_DECL(RELIGIOUS_UNREST_PERCENT);
 	GD_INT_DECL(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
+	GD_INT_DECL(UNEMPLOYMENT_UNREST_PERCENT);
 
 	// DLL interface
 	ICvEngineUtility4* m_pDLL;
