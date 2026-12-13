@@ -40,6 +40,7 @@ implementation at the pinned commit e9d0c4837):
                                                                                              server: VpGenInternS)
   CvString, const CvString&, std::string       str (c_str, size)                             returned const CvString&:
                                                                                              ProxyRt::InternCv
+  SendRenameCity / ResponseRenameCity          str (counted when iCityID < 0)                MPDLL binary Lua message
   const wchar*, const wchar_t*, LPCWSTR        wstr (null kept)                              returned: interned
   GUID, const GUID&                            16 bytes
   IDInfo, const IDInfo&, returned IDInfo       i32 eOwner, i32 iID
@@ -299,6 +300,31 @@ class PSStr(P):
     def callee_dec(self, side):
         return ['const char* %s_c = args.cstr();' % self.a, '%s %s(%s_c ? %s_c : "");' % (self.base, self.a, self.a,
                                                                                            self.a)]
+
+
+class PCityRename(P):
+    """MPDLL sends protobuf via the city name. A negative city ID is the negated byte count.
+    Preserve embedded NULs on both legs of the engine round trip. Validate the IPC length
+    before the core constructs std::string(szName, -iCityID), including with an older proxy.
+    """
+    def caller_enc(self, side):
+        if side == 'server':
+            return ['vp_w.str(%s.c_str(), static_cast<uint32_t>(%s.size()));' % (self.n, self.n)]
+        # The EXE supplies a counted buffer for Lua and a C string for a regular city name.
+        return ['if (iCityID < 0) vp_w.str(%s, 0u - static_cast<uint32_t>(iCityID));' % self.n,
+                'else vp_w.str(%s);' % self.n]
+
+    def callee_dec(self, side):
+        rt = 'ProxyRt' if side == 'proxy' else 'SrvRt'
+        buf = self.a + '_c' if side == 'proxy' else self.a
+        lines = ['uint32_t vp_nameLen = 0;',
+                 'const char* %s = args.cstr(&vp_nameLen);' % buf,
+                 'if (a_iCityID < 0 && (!%s || vp_nameLen != 0u - static_cast<uint32_t>(a_iCityID)))' % buf,
+                 '    return %s::DispatchFail(ch, ret, vpw::kStatusBadArguments, "RenameCity: bad Lua payload length");' % rt]
+        if side == 'proxy':
+            lines += ['CvString %s;' % self.a,
+                      'if (%s) %s.assign(%s, vp_nameLen);' % (buf, self.a, buf)]
+        return lines
 
 
 class PWStr(P):
@@ -778,6 +804,9 @@ def param_codec(m, meth, call_dir, i, p, name, params_by_name):
     t = norm(p['type'])
     b = mt.strip_top_const(t)
     mname = meth['name']
+    if ((meth['key'] == 'ICvEngineUtility1::SendRenameCity(int, CvString)' and i == 1) or
+            (meth['key'] == 'ICvNetMessageHandler1::ResponseRenameCity(PlayerTypes, int, const char *)' and i == 2)):
+        return PCityRename(p, name), None
     if mname in CALLER_BUFFERS:
         buf, cap = CALLER_BUFFERS[mname]
         if p['name'] == buf and t == 'char *':

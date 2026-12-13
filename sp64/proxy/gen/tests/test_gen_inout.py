@@ -111,6 +111,22 @@ class ProductGenerator(unittest.TestCase):
         self.assertEqual(c.caller_enc('proxy'), ['vp_w.i32(iValue);'])
         self.assertEqual(c.callee_dec('server'), ['int a_iValue = static_cast<int>(args.i32());'])
 
+    def test_lua_rename_round_trip(self):
+        # A 98-byte lPushMission can contain its first NUL at offset 41 (player 0).
+        # Both the EXE's CvString and the reply to the core must keep all 98 bytes.
+        _, send = self.codec('ICvEngineUtility1::SendRenameCity(int, CvString)', 'szNewName')
+        _, reply = self.codec('ICvNetMessageHandler1::ResponseRenameCity(PlayerTypes, int, const char *)', 'szName')
+        self.assertIn('szNewName.size()', ''.join(send.caller_enc('server')))
+        self.assertIn('a_szNewName.assign(a_szNewName_c, vp_nameLen)', ''.join(send.callee_dec('proxy')))
+        enc = '\n'.join(reply.caller_enc('proxy'))
+        self.assertIn('if (iCityID < 0) vp_w.str(szName, 0u - static_cast<uint32_t>(iCityID));', enc)
+        self.assertIn('else vp_w.str(szName);', enc)
+        for codec, side in ((send, 'proxy'), (reply, 'server')):
+            dec = '\n'.join(codec.callee_dec(side))
+            self.assertIn('args.cstr(&vp_nameLen)', dec)
+            self.assertIn('vp_nameLen != 0u - static_cast<uint32_t>(a_iCityID)', dec)
+            self.assertIn('kStatusBadArguments', dec)
+
     def test_caller_buffer_sends_current_string(self):
         x, c = self.codec('ICvGameContext1::GetDefineSTRING(char *, size_t, const char *, bool)', 'szBuffer')
         self.assertIsInstance(c, gr.PCallerBuf)
