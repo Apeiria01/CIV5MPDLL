@@ -50,6 +50,8 @@ std::string ResolvePath(const std::string& base, const std::string& p);
 // when the new one is absent, so every development and test layout keeps working.
 #define SP64_X64_DLL_FILE "CvGameCore_Expansion2_x64.dll"
 #define SP64_X64_DLL_FILE_OLD "CvGameCore_Expansion2.dll"
+// dll_log_level= values: off (0), low (1: SetLogging + main AI log, flags 1), full (2: flags 15).
+enum DllLogLevel { DLL_LOG_OFF = 0, DLL_LOG_LOW = 1, DLL_LOG_FULL = 2 };
 struct Settings
 {
 	// where the settings came from
@@ -77,7 +79,9 @@ struct Settings
 	                          // config.ini, found when server.cfg is written; "none" or empty = no server localization)
 	bool locDbSet;            // the ini named loc_db (a path, "none" or empty)
 	std::string serverAllow;  // server_allow= (default ""): the server's unexpected_allow= list
-	bool dllLogs;             // dll_logs= (default 0)
+	int dllLogLevel;          // dll_log_level=off|low|full (default off when the key is absent; shipped ini: low)
+	bool dllLogLevelSet;      // the ini named dll_log_level (wins over the legacy key)
+	bool dllLogs;             // legacy dll_logs=0|1: 1 = full when dll_log_level is not set (old ini files)
 	std::string serverCfgExtra; // server_cfg_extra= (default ""; issue 0307, TEST ONLY, never in the shipped ini): a file
 	                          // of key=value lines appended to the written server.cfg after every other line (a later
 	                          // key wins in the server's reader); see ServerConfigFile
@@ -149,11 +153,13 @@ std::string UserLogsDir(const std::string& path, const std::string& configIni);
 void ParseSettings(const std::string& text, bool found, const std::string& iniPath, const std::string& proxyDir,
                    const std::string& exeDir, Settings& s);
 // The text of the server.cfg the proxy writes for a boot (server_config= not set): run_dir, the x64 files, game_dir,
-// loc_db, dll_logs, fail_on_unexpected (= strict), unexpected_allow (= server_allow), connect_timeout_ms.
+// loc_db, dll_logs/dll_log_flags from dll_log_level, fail_on_unexpected (= strict), unexpected_allow (= server_allow),
+// connect_timeout_ms.
 // Issue 0117: Language (ll_CC or zh_Hant_HK) and LoggingEnabled (0|1, else -1) from the game's config.ini.
 void ReadGameConfig(const std::string& text, std::string& language, int& logging);
-// ServerConfigText also writes language= (the game's config.ini, when it holds a valid code) and dll_logs=1 when the
-// game's LoggingEnabled = 1 (issue 0117); VPPROXY_TEST_CONFIG_INI=<path> (tests only) replaces the game's config.ini.
+// ServerConfigText also writes language= (the game's config.ini, when it holds a valid code); the game's
+// LoggingEnabled = 1 (issue 0117) forces the full DLL log profile (dll_logs=1, dll_log_flags=15).
+// VPPROXY_TEST_CONFIG_INI=<path> (tests only) replaces the game's config.ini.
 // Bug 0123: without loc_db in the ini, loc_db= is <the config.ini's folder>\cache\Localization-Merged.db when that file
 // exists (the database the EXE builds for the game's language and active mods), else empty; a comment line says which.
 std::string ServerConfigText(const Settings& s, const std::string& runDir);

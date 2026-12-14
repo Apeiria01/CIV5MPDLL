@@ -169,7 +169,9 @@ server's database copies in `<run>\db`); `log` `<run folder>/sp64proxy.log`; `ga
 game's own
 `Documents\My Games\Sid Meier's Civilization 5\cache\Localization-Merged.db` when it exists, else none (bug 0123; `none`
 or an empty value = the server runs without localization); `server_allow` "" (the server's
-`unexpected_allow`); `dll_logs` 0; `db` "" (explicit override; else the proxy finds the engine's database itself,
+`unexpected_allow`); `dll_log_level` low (off: no extra DLL logs; low: SetLogging + the main AI log, server
+`dll_log_flags=1`; full: all four logs, `dll_log_flags=15`; the legacy `dll_logs=1` means full when `dll_log_level` is
+absent, and the game's `LoggingEnabled=1` forces full); `db` "" (explicit override; else the proxy finds the engine's database itself,
 issue 2504); `server_args` ""; `on_server_death` exit | continue; `strict` 0; `strict_allow` ""; `connect_timeout_ms`
 60000; `reply_spin_us`, `idle_spin_us` vpipc defaults; `host` exe | headless (the proof harness writes headless);
 `counters` 1; epic 2700: `local_answers` 1 (0 = every call crosses, the reference), `local_verify` 0 (1 = every local

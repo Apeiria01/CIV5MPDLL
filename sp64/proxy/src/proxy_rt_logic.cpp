@@ -87,7 +87,8 @@ std::string UserLogsDir(const std::string& path, const std::string& configIni)
 
 // ================================================================================================ settings
 Settings::Settings()
-	: iniFound(false), modeOn(false), keepRuns(3), keepRunsSet(false), locDbSet(false), dllLogs(false), onDeathExit(true), strict(false),
+	: iniFound(false), modeOn(false), keepRuns(3), keepRunsSet(false), locDbSet(false), dllLogLevel(DLL_LOG_OFF),
+	  dllLogLevelSet(false), dllLogs(false), onDeathExit(true), strict(false),
 	  connectTimeoutMs(60000), replySpinUs(0), idleSpinUs(0), singleThreadHost(false), counters(true),
 	  localAnswers(true), localVerify(false), plotCache(true), keepTemp(false), testSlotPoll(0), luaMirror(false), pack(false), failed(false),
 	  uiBridge(false), uiBridgeTest(false)
@@ -165,6 +166,19 @@ void ParseSettings(const std::string& text, bool found, const std::string& iniPa
 			}
 			else if (k == "server_allow") s.serverAllow = ResolvePath(proxyDir, v);
 			else if (k == "dll_logs") s.dllLogs = atoi(v.c_str()) != 0;
+			else if (k == "dll_log_level")
+			{
+				s.dllLogLevelSet = true;
+				if (v == "off") s.dllLogLevel = DLL_LOG_OFF;
+				else if (v == "low") s.dllLogLevel = DLL_LOG_LOW;
+				else if (v == "full") s.dllLogLevel = DLL_LOG_FULL;
+				else
+				{
+					s.dllLogLevelSet = false;
+					_snprintf_s(m, sizeof(m), _TRUNCATE, "ini line %d: dll_log_level must be off, low or full (kept the legacy dll_logs value or off)\n", lineNo);
+					s.problems += m;
+				}
+			}
 			else if (k == "server_cfg_extra") s.serverCfgExtra = ResolvePath(proxyDir, v);  // issue 0307, TEST ONLY
 			else if (k == "db") s.db = ResolvePath(proxyDir, v);
 			else if (k == "server_args") s.serverArgs = v;
@@ -394,11 +408,14 @@ std::string ServerConfigText(const Settings& s, const std::string& runDir)
 	}
 	t += "loc_db=" + locDb + "\n";
 	t += "game_dir=" + s.gameDir + "\n";
-	// dll_logs: sp64proxy.ini dll_logs=1 (test switch) or the player's LoggingEnabled = 1, as the stock game logs;
-	// dll_log_flags follows it: the server's own default 15 would keep AI/AI-perf logging on for every player.
-	const bool keepDllLogs = s.dllLogs || logging == 1;
-	t += std::string("dll_logs=") + (keepDllLogs ? "1" : "0") + "\n";
-	t += std::string("dll_log_flags=") + (keepDllLogs ? "15" : "0") + "\n";
+	// dll_log_level: low = SetLogging + main AI log only (flags 1); full = all four logs (flags 15); the player's
+	// LoggingEnabled = 1 forces full, as the stock game logs. dll_logs=1 is written whenever a profile is on so the
+	// server's own writer gate (SrvKeepDllLogs) opens the requested files.
+	const int dllLogLevel = s.dllLogLevelSet ? s.dllLogLevel : (s.dllLogs ? DLL_LOG_FULL : DLL_LOG_OFF);
+	int dllLogFlags = dllLogLevel == DLL_LOG_FULL ? 15 : (dllLogLevel == DLL_LOG_LOW ? 1 : 0);
+	if (logging == 1) dllLogFlags = 15;
+	t += std::string("dll_logs=") + (dllLogFlags ? "1" : "0") + "\n";
+	t += std::string("dll_log_flags=") + (dllLogFlags == 15 ? "15" : (dllLogFlags == 1 ? "1" : "0")) + "\n";
 	t += std::string("fail_on_unexpected=") + (s.strict ? "1" : "0") + "\n";
 	if (!s.serverAllow.empty()) t += "unexpected_allow=" + s.serverAllow + "\n";
 	_snprintf_s(n, sizeof(n), _TRUNCATE, "%u", s.connectTimeoutMs);
