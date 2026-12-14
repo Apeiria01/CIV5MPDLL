@@ -310,10 +310,13 @@ void ReadGameConfig(const std::string& text, std::string& language, int& logging
 		if (k.empty() || k[0] == ';' || k[0] == '#' || k[0] == '[') continue;
 		if (k == "Language" && language.empty())
 		{
-			// ll_CC only (en_US, de_DE, zh_Hant_HK is not a Civ 5 code); anything else is ignored (server default en_US)
-			bool ok = v.size() == 5 && v[2] == '_' && islower((unsigned char)v[0]) && islower((unsigned char)v[1]) &&
-			          isupper((unsigned char)v[3]) && isupper((unsigned char)v[4]);
-			if (ok) language = v;
+			// The game uses ll_CC (en_US, de_DE, ...) and the multi-part zh_Hant_HK code.
+			// Anything else is ignored and the server keeps its en_US default.
+			const bool bShortCode = v.size() == 5 && v[2] == '_' &&
+			                        islower((unsigned char)v[0]) && islower((unsigned char)v[1]) &&
+			                        isupper((unsigned char)v[3]) && isupper((unsigned char)v[4]);
+			const bool bTraditionalChinese = v == "zh_Hant_HK";
+			if (bShortCode || bTraditionalChinese) language = v;
 		}
 		else if (k == "LoggingEnabled" && logging < 0)
 		{

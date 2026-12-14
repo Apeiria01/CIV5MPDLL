@@ -150,7 +150,7 @@ void ParseSettings(const std::string& text, bool found, const std::string& iniPa
                    const std::string& exeDir, Settings& s);
 // The text of the server.cfg the proxy writes for a boot (server_config= not set): run_dir, the x64 files, game_dir,
 // loc_db, dll_logs, fail_on_unexpected (= strict), unexpected_allow (= server_allow), connect_timeout_ms.
-// Issue 0117: Language (ll_CC) and LoggingEnabled (0|1, else -1) from the text of the game's config.ini.
+// Issue 0117: Language (ll_CC or zh_Hant_HK) and LoggingEnabled (0|1, else -1) from the game's config.ini.
 void ReadGameConfig(const std::string& text, std::string& language, int& logging);
 // ServerConfigText also writes language= (the game's config.ini, when it holds a valid code) and dll_logs=1 when the
 // game's LoggingEnabled = 1 (issue 0117); VPPROXY_TEST_CONFIG_INI=<path> (tests only) replaces the game's config.ini.
