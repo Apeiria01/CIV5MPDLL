@@ -583,10 +583,17 @@ public:
 	// Aid points charged to bully gold without penalty: twice the influence loss the bully would normally suffer
 	int GetBullyGoldAidPointCost(PlayerTypes eMajor);
 	void DoBullyTreasuryShare(PlayerTypes eMajor); // seize a share of the city-state treasury on bully gold
-	// Wittenberg CS UA: faith-purchase a belief into this city-state's religion (one per major)
+	// Wittenberg CS UA: faith-purchase beliefs into the religion the ally leads (up to
+	// GetMaxFaithBeliefPurchases() per major; every purchase costs the previous price x multiplier)
 	bool DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefTypes eBelief);
 	bool IsFaithBeliefPurchasedByMajor(PlayerTypes eMajor) const;
 	void SetFaithBeliefPurchasedByMajor(PlayerTypes eMajor, bool bPurchased);
+	int GetFaithBeliefPurchaseCount(PlayerTypes eMajor) const;
+	void ChangeFaithBeliefPurchaseCount(PlayerTypes eMajor, int iChange);
+	int GetMaxFaithBeliefPurchases() const;
+	// Faith cost of the next belief purchase at this city-state (0 = not available or at the limit).
+	// The AI difficulty discount is applied only when bApplyAIDiscount is set.
+	int GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMajor, bool bApplyAIDiscount) const;
 	// Kathmandu CS UA: whether each major has already claimed this turn's first-donation faith refund
 	bool GetFaithRefundUsedThisTurn(PlayerTypes eMajor) const;
 	void SetFaithRefundUsedThisTurn(PlayerTypes eMajor, bool bUsed);
@@ -845,6 +852,7 @@ private:
 	int m_aiTurnLastQuitEconomicAid[MAX_MAJOR_CIVS];
 	// Wittenberg CS UA: whether each major has already faith-purchased a belief for this city-state's religion
 	bool m_abFaithBeliefPurchasedByMajor[MAX_MAJOR_CIVS];
+	int m_aiFaithBeliefPurchaseCount[MAX_MAJOR_CIVS];
 	// Kathmandu CS UA: whether each major has already claimed this turn's first-donation faith refund
 	bool m_abFaithRefundUsedThisTurn[MAX_MAJOR_CIVS];
 	// Monaco CS UA: whether each major has already made this turn's first gold donation (the wager)

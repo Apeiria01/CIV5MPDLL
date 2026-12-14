@@ -3221,6 +3221,7 @@ void CvMinorCivAI::Reset()
 		m_aiEconomicAidPoints[iI] = 0;
 		m_aePendingGiftUnit[iI] = NO_UNIT;
 		m_abFaithBeliefPurchasedByMajor[iI] = false;
+		m_aiFaithBeliefPurchaseCount[iI] = 0;
 		m_abFaithRefundUsedThisTurn[iI] = false;
 		m_abGoldGambleUsedThisTurn[iI] = false;
 		m_aiGoldGambleLastMultiplier[iI] = -1;
@@ -3373,6 +3374,15 @@ void CvMinorCivAI::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(164, kStream, m_bEconomicAidOpenThisRound, true);
 	// Wittenberg CS UA - version 164 gated for old save compatibility
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abFaithBeliefPurchasedByMajor, bool, MAX_MAJOR_CIVS, false);
+	// Wittenberg repeat purchases - part of the version 170 format; pre-170 saves had at most one
+	MOD_SERIALIZE_READ_ARRAY(170, kStream, m_aiFaithBeliefPurchaseCount, int, MAX_MAJOR_CIVS, 0);
+	if(uiDllSaveVersion < 170)
+	{
+		for(int iMajor = 0; iMajor < MAX_MAJOR_CIVS; iMajor++)
+		{
+			m_aiFaithBeliefPurchaseCount[iMajor] = m_abFaithBeliefPurchasedByMajor[iMajor] ? 1 : 0;
+		}
+	}
 	// Kathmandu CS UA - version 164 gated for old save compatibility
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abFaithRefundUsedThisTurn, bool, MAX_MAJOR_CIVS, false);
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abGoldGambleUsedThisTurn, bool, MAX_MAJOR_CIVS, false);
@@ -3462,6 +3472,7 @@ void CvMinorCivAI::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aePendingGiftUnit, UnitTypes, MAX_MAJOR_CIVS);
 	MOD_SERIALIZE_WRITE(kStream, m_bEconomicAidOpenThisRound);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abFaithBeliefPurchasedByMajor, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiFaithBeliefPurchaseCount, int, MAX_MAJOR_CIVS);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abFaithRefundUsedThisTurn, bool, MAX_MAJOR_CIVS);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abGoldGambleUsedThisTurn, bool, MAX_MAJOR_CIVS);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiGoldGambleLastMultiplier, int, MAX_MAJOR_CIVS);
@@ -10518,11 +10529,83 @@ void CvMinorCivAI::SetFaithBeliefPurchasedByMajor(PlayerTypes eMajor, bool bPurc
 	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
 	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	m_aiFaithBeliefPurchaseCount[eMajor] = bPurchased ? 1 : 0;
 	if(m_abFaithBeliefPurchasedByMajor[eMajor] != bPurchased)
 	{
 		m_abFaithBeliefPurchasedByMajor[eMajor] = bPurchased;
 		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 	}
+}
+
+int CvMinorCivAI::GetFaithBeliefPurchaseCount(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+	return m_aiFaithBeliefPurchaseCount[eMajor];
+}
+
+// Keeps the legacy bool flag in step for old saves and other readers.
+void CvMinorCivAI::ChangeFaithBeliefPurchaseCount(PlayerTypes eMajor, int iChange)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+
+	m_aiFaithBeliefPurchaseCount[eMajor] += iChange;
+	if(m_aiFaithBeliefPurchaseCount[eMajor] < 0) m_aiFaithBeliefPurchaseCount[eMajor] = 0;
+
+	const bool bPurchased = m_aiFaithBeliefPurchaseCount[eMajor] > 0;
+	if(m_abFaithBeliefPurchasedByMajor[eMajor] != bPurchased)
+	{
+		m_abFaithBeliefPurchasedByMajor[eMajor] = bPurchased;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+int CvMinorCivAI::GetMaxFaithBeliefPurchases() const
+{
+	return gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_MAX", 4);
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: faith cost of the ally's next belief purchase here (0 = not available).
+// Base price x game speed FaithPercent, x the per-purchase multiplier for every belief already
+// bought here, then x the AI difficulty discount when requested.
+int CvMinorCivAI::GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMajor, bool bApplyAIDiscount) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+	CvPlayer& kMinor = GET_PLAYER(m_pPlayer->GetID());
+	if(!kMinor.isAlive()) return 0;
+	if(!IsAllies(eMajor)) return 0;
+	if(!kMinor.HasCSUABeliefPurchaseUA()) return 0;
+	if(kMajor.GetReligions()->GetReligionCreatedByPlayer() <= RELIGION_PANTHEON) return 0;
+
+	const int iCount = m_aiFaithBeliefPurchaseCount[eMajor];
+	if(iCount < 0 || iCount >= GetMaxFaithBeliefPurchases()) return 0;
+
+	long long iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
+	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
+
+	const int iMultiplier = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST_MULT", 10);
+	for(int iPurchase = 0; iPurchase < iCount; iPurchase++)
+	{
+		iCost *= iMultiplier;
+		// Nothing can ever be this expensive; clamping keeps the price in an int.
+		if(iCost >= INT_MAX) return INT_MAX;
+	}
+
+	if(bApplyAIDiscount && !kMajor.isHuman() && !kMajor.IsAITeammateOfHuman())
+	{
+		iCost = iCost * GC.getGame().getHandicapInfo().getAIConstructPercent() / 100;
+	}
+
+	if(iCost <= 0) return 0;
+	return (int)iCost;
 }
 
 bool CvMinorCivAI::GetFaithRefundUsedThisTurn(PlayerTypes eMajor) const
@@ -10590,10 +10673,10 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 		return false;
 	}
 
-	// One purchase per major.
-	if(IsFaithBeliefPurchasedByMajor(eMajor))
+	// Up to GetMaxFaithBeliefPurchases() purchases per major.
+	if(GetFaithBeliefPurchaseCount(eMajor) >= GetMaxFaithBeliefPurchases())
 	{
-		OutputDebugString("CSUA BeliefPurchase: FAIL already purchased\n");
+		OutputDebugString("CSUA BeliefPurchase: FAIL purchase limit reached\n");
 		return false;
 	}
 
@@ -10605,14 +10688,8 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 		return false;
 	}
 
-	// Faith cost = base option value scaled by game speed (FaithPercent).
-	int iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
-	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
-	// AI difficulty discount (mirrors the construct discount applied to AI faith-building purchases).
-	if(!kMajor.isHuman() && !kMajor.IsAITeammateOfHuman())
-	{
-		iCost = iCost * GC.getGame().getHandicapInfo().getAIConstructPercent() / 100;
-	}
+	// Faith cost = base x game speed x purchase multiplier, plus the AI difficulty discount.
+	const int iCost = GetCityStateFaithBeliefPurchaseCost(eMajor, /*bApplyAIDiscount*/ true);
 	if(iCost <= 0)
 	{
 		OutputDebugString("CSUA BeliefPurchase: FAIL cost <= 0\n");
@@ -10632,7 +10709,7 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 	}
 
 	kMajor.ChangeFaith(-iCost);
-	SetFaithBeliefPurchasedByMajor(eMajor, true);
+	ChangeFaithBeliefPurchaseCount(eMajor, 1);
 
 	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
 	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);

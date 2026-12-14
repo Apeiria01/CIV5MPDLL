@@ -1225,6 +1225,9 @@
 
     <!-- Wittenberg: base faith cost of the CSUA self-chosen belief purchase, scaled by the game speed FaithPercent -->
     <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_COST" Value="2500"/>
+    <!-- Wittenberg: how many beliefs the ally may buy at one city-state, and the price multiplier per purchase -->
+    <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_MAX" Value="4"/>
+    <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_COST_MULT" Value="10"/>
     <!-- La Venta: base faith cost of the CSUA idle pantheon belief purchase, doubled per purchase, scaled by FaithPercent -->
     <Row Class="5" Name="SP_PANTHEON_BELIEF_PURCHASE_BASE_COST" Value="500"/>
 

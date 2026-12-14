@@ -6417,18 +6417,8 @@ bool CvReligionAI::DoCityStateFaithBeliefPurchase()
 		{
 			continue;
 		}
-		if(pMinorAI->IsFaithBeliefPurchasedByMajor(m_pPlayer->GetID()))
-		{
-			continue;
-		}
-
-		// Faith cost = base option value scaled by game speed, then by the AI difficulty discount.
-		int iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
-		iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
-		if(!m_pPlayer->isHuman() && !m_pPlayer->IsAITeammateOfHuman())
-		{
-			iCost = iCost * GC.getGame().getHandicapInfo().getAIConstructPercent() / 100;
-		}
+		// Faith cost of the next purchase (0 once the per-major limit is reached).
+		const int iCost = pMinorAI->GetCityStateFaithBeliefPurchaseCost(m_pPlayer->GetID(), /*bApplyAIDiscount*/ true);
 		if(iCost <= 0 || m_pPlayer->GetFaith() < iCost)
 		{
 			continue;

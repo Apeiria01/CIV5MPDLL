@@ -12566,20 +12566,9 @@ int CvGame::GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMinor)
 	CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
 	if(!pMinorAI || !kMinor.isAlive())
 		return 0;
-	if(!pMinorAI->IsAllies(eMajor))
-		return 0;
-	// The ability comes from the city-state's own UA (Wittenberg), aggregated onto the ally.
-	if(!kMinor.HasCSUABeliefPurchaseUA())
-		return 0;
-	if(pMinorAI->IsFaithBeliefPurchasedByMajor(eMajor))
-		return 0;
-	// The religion to augment is the one the major leads.
-	if(GET_PLAYER(eMajor).GetReligions()->GetReligionCreatedByPlayer() <= RELIGION_PANTHEON)
-		return 0;
 
-	int iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
-	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
-	return iCost;
+	// The UI quotes the human buyer's price, so no AI discount is applied here.
+	return pMinorAI->GetCityStateFaithBeliefPurchaseCost(eMajor, /*bApplyAIDiscount*/ false);
 }
 
 //	--------------------------------------------------------------------------------
