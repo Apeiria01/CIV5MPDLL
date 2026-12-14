@@ -326,6 +326,9 @@ public:
 	int GetCityCountUnhappinessMod() const;
 	int GetLocalHappinessCapModifier() const;
 	int GetCorruptionUnhappinessModifier() const;
+	int GetReligiousUnrestModifier() const;
+	int GetClassDivideUnrestModifier() const;
+	int GetEthnicConflictUnrestModifier() const;
 	int GetCorruptionUnhappinessChange() const;
 	bool IsNoOccupiedUnhappiness() const;
 	bool IsNotNeedOccupied() const;
@@ -820,6 +823,9 @@ private:
 	int m_iCityCountUnhappinessMod;
 	int m_iLocalHappinessCapModifier;
 	int m_iCorruptionUnhappinessModifier;
+	int m_iReligiousUnrestModifier;
+	int m_iClassDivideUnrestModifier;
+	int m_iEthnicConflictUnrestModifier;
 	int m_iCorruptionUnhappinessChange;
 	bool m_bNoOccupiedUnhappiness;
 	bool m_bNotNeedOccupied;

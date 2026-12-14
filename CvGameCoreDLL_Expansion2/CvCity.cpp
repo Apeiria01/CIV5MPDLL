@@ -1655,6 +1655,10 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	m_iTotalImmigrantsEmigrated = 0;
 	m_aiEthnicConflictExpiryTurns.clear();
 #endif
+	// Cached sums of building-provided local-unrest modifiers.
+	m_iReligiousUnrestModifier = 0;
+	m_iClassDivideUnrestModifier = 0;
+	m_iEthnicConflictUnrestModifier = 0;
 #ifdef MOD_GLOBAL_CITY_SCALES
 	m_eCityScale = NO_CITY_SCALE;
 #endif
@@ -8306,6 +8310,10 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 		ChangeNumAllScaleImmigrantIn(pBuildingInfo->CanAllScaleImmigrantIn() ? iChange : 0);
 #endif
 
+		ChangeReligiousUnrestModifier(pBuildingInfo->GetReligiousUnrestModifier() * iChange);
+		ChangeClassDivideUnrestModifier(pBuildingInfo->GetClassDivideUnrestModifier() * iChange);
+		ChangeEthnicConflictUnrestModifier(pBuildingInfo->GetEthnicConflictUnrestModifier() * iChange);
+
 #ifdef MOD_GLOBAL_CORRUPTION
 		ChangeCorruptionScoreChangeFromBuilding(pBuildingInfo->GetCorruptionScoreChange() * iChange);
 		ChangeCorruptionLevelChangeFromBuilding(pBuildingInfo->GetCorruptionLevelChange() * iChange);
@@ -13311,6 +13319,20 @@ int CvCity::GetLocalHappiness() const
 // Both are zero when the city has no majority religion.
 namespace
 {
+// Apply a percent modifier to an amount kept in hundredths, never letting it become negative.
+int ApplyUnrestModifierTimes100(int iUnrestTimes100, int iModifier)
+{
+	if (iUnrestTimes100 <= 0)
+	{
+		return 0;
+	}
+	if (iModifier < -100)
+	{
+		iModifier = -100;
+	}
+	return iUnrestTimes100 * (100 + iModifier) / 100;
+}
+
 void GetMinorityReligionStatus(const CvCity* pkCity, int& iFollowers, int& iReligions)
 {
 	iFollowers = 0;
@@ -13341,6 +13363,36 @@ void GetMinorityReligionStatus(const CvCity* pkCity, int& iFollowers, int& iReli
 }
 }
 
+int CvCity::GetReligiousUnrestModifier() const
+{
+	return m_iReligiousUnrestModifier;
+}
+
+void CvCity::ChangeReligiousUnrestModifier(int iChange)
+{
+	m_iReligiousUnrestModifier += iChange;
+}
+
+int CvCity::GetClassDivideUnrestModifier() const
+{
+	return m_iClassDivideUnrestModifier;
+}
+
+void CvCity::ChangeClassDivideUnrestModifier(int iChange)
+{
+	m_iClassDivideUnrestModifier += iChange;
+}
+
+int CvCity::GetEthnicConflictUnrestModifier() const
+{
+	return m_iEthnicConflictUnrestModifier;
+}
+
+void CvCity::ChangeEthnicConflictUnrestModifier(int iChange)
+{
+	m_iEthnicConflictUnrestModifier += iChange;
+}
+
 //	--------------------------------------------------------------------------------
 // Local unhappiness caused by having several religions in the city:
 // followers of the non-majority religions x number of those religions x PERCENT / 100.
@@ -13356,8 +13408,13 @@ int CvCity::GetReligiousUnrestTimes100() const
 	int iFollowers = 0;
 	int iReligions = 0;
 	GetMinorityReligionStatus(this, iFollowers, iReligions);
+	if (iFollowers <= 0 || iReligions <= 0)
+	{
+		return 0;
+	}
 
-	return iFollowers * iReligions * iPercent;
+	const int iUnrest = iFollowers * iReligions * iPercent;
+	return ApplyUnrestModifierTimes100(iUnrest, m_iReligiousUnrestModifier);
 }
 
 int CvCity::GetReligiousUnrest() const
@@ -13446,7 +13503,12 @@ int CvCity::GetClassDivideUnrestTimes100() const
 	}
 
 	const int iNonSpecialists = iPopulation - iSpecialists;
-	return iNonSpecialists * iSpecialists * iPercent / iPopulation;
+	const int iUnrest = iNonSpecialists * iSpecialists * iPercent / iPopulation;
+	if (iUnrest <= 0)
+	{
+		return 0;
+	}
+	return ApplyUnrestModifierTimes100(iUnrest, m_iClassDivideUnrestModifier);
 }
 
 int CvCity::GetClassDivideUnrest() const
@@ -13554,7 +13616,8 @@ int CvCity::GetEthnicConflictUnrestTimes100() const
 		return 0;
 	}
 
-	return iImmigrants * iPopulation * iPercent;
+	const int iUnrest = iImmigrants * iPopulation * iPercent;
+	return ApplyUnrestModifierTimes100(iUnrest, m_iEthnicConflictUnrestModifier);
 }
 
 int CvCity::GetEthnicConflictUnrest() const
@@ -22338,6 +22401,9 @@ void CvCity::read(FDataStream& kStream)
 		ChangeExtraHitPoints(iTotalExtraHitPoints);
 	}
 	kStream >> m_paiNumBuildingClasses;
+	MOD_SERIALIZE_READ(170, kStream, m_iReligiousUnrestModifier, 0);
+	MOD_SERIALIZE_READ(170, kStream, m_iClassDivideUnrestModifier, 0);
+	MOD_SERIALIZE_READ(170, kStream, m_iEthnicConflictUnrestModifier, 0);
 
 	// The active class counter is derived state and is rebuilt lazily on first use, once the
 	// whole game state (including team techs/obsolete building counts) is available.
@@ -22731,6 +22797,9 @@ void CvCity::write(FDataStream& kStream) const
 
 	kStream << m_iExtraHitPoints;
 	kStream << m_paiNumBuildingClasses;
+	MOD_SERIALIZE_WRITE(kStream, m_iReligiousUnrestModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iClassDivideUnrestModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iEthnicConflictUnrestModifier);
 }
 
 

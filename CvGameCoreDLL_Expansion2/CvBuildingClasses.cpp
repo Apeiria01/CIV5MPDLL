@@ -100,6 +100,9 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iCityCountUnhappinessMod(0),
 	m_iLocalHappinessCapModifier(0),
 	m_iCorruptionUnhappinessModifier(0),
+	m_iReligiousUnrestModifier(0),
+	m_iClassDivideUnrestModifier(0),
+	m_iEthnicConflictUnrestModifier(0),
 	m_iCorruptionUnhappinessChange(0),
 	m_bNoOccupiedUnhappiness(false),
 	m_bNotNeedOccupied(false),
@@ -611,6 +614,9 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iCityCountUnhappinessMod = kResults.GetInt("CityCountUnhappinessMod");
 	m_iLocalHappinessCapModifier = kResults.GetInt("LocalHappinessCapModifier");
 	m_iCorruptionUnhappinessModifier = kResults.GetInt("CorruptionUnhappinessModifier");
+	m_iReligiousUnrestModifier = kResults.GetInt("ReligiousUnrestModifier");
+	m_iClassDivideUnrestModifier = kResults.GetInt("ClassDivideUnrestModifier");
+	m_iEthnicConflictUnrestModifier = kResults.GetInt("EthnicConflictUnrestModifier");
 	m_iCorruptionUnhappinessChange = kResults.GetInt("CorruptionUnhappinessChange");
 	m_bNoOccupiedUnhappiness = kResults.GetBool("NoOccupiedUnhappiness");
 	m_bNotNeedOccupied = kResults.GetBool("NotNeedOccupied");
@@ -2746,6 +2752,24 @@ int CvBuildingEntry::GetLocalHappinessCapModifier() const
 int CvBuildingEntry::GetCorruptionUnhappinessModifier() const
 {
 	return m_iCorruptionUnhappinessModifier;
+}
+
+/// City-local religious-unrest modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetReligiousUnrestModifier() const
+{
+	return m_iReligiousUnrestModifier;
+}
+
+/// City-local class-divide modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetClassDivideUnrestModifier() const
+{
+	return m_iClassDivideUnrestModifier;
+}
+
+/// City-local ethnic-conflict modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetEthnicConflictUnrestModifier() const
+{
+	return m_iEthnicConflictUnrestModifier;
 }
 
 int CvBuildingEntry::GetCorruptionUnhappinessChange() const
