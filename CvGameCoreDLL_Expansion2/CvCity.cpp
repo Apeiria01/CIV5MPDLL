@@ -1333,6 +1333,8 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 		m_aiResourceYieldRateModifier.setAt(iI, 0);
 		m_aiExtraSpecialistYield.setAt(iI, 0);
 		m_aiProductionToYieldModifier.setAt(iI, 0);
+		m_aiYieldFromInternalTR[iI] = 0;
+		m_aiYieldFromProcessModifier.setAt(iI, 0);
 #if defined(MOD_BALANCE_CORE)
 		m_aiYieldPerAlly[iI] = 0;
 		m_aiYieldPerFriend[iI] = 0;
@@ -1447,9 +1449,6 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 		m_aiResourceQuantityFromPOP.clear();
 		m_aiResourceQuantityFromPOP.resize(iNumResources);
 #endif
-		m_aiYieldFromInternalTR[iI] = 0;
-		m_aiYieldFromProcessModifier.setAt(iI, 0);
-
 
 		for(iI = 0; iI < iNumResources; iI++)
 		{
@@ -18568,8 +18567,11 @@ void CvCity::GetBuyablePlotList(std::vector<int>& aiPlotList)
 
 					if (iInfluenceCost == iLowestCost)
 					{
-						aiPlotList[iResultListIndex] = pLoopPlot->GetPlotIndex();
-						iResultListIndex++;
+						if (iResultListIndex < (int)aiPlotList.size())
+						{
+							aiPlotList[iResultListIndex] = pLoopPlot->GetPlotIndex();
+							iResultListIndex++;
+						}
 					}
 				}
 			}
