@@ -929,7 +929,8 @@ Status ParticleRenderer::init(ID3D11Device* dev, const std::wstring& exePath, co
         b.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
         b.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
         b.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-        b.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+        // "over" for alpha too: the fog overlay's alpha is the coverage the composite blends the EXE's picture with
+        b.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
         b.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
         b.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
         C5R_TRY(hrOk(dev->CreateBlendState(&b, &p->blend), "CreateBlendState (particles)"));

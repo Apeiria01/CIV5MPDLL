@@ -273,6 +273,8 @@ struct Config
 	wchar_t modeText[24] = L"", hungText[24] = L"";
 	int handover = HO_RING;     // HO_V3 (keyed mutex + copy, shell_shared.h) or HO_RING (shell/frame ring_source); HO_RING since 0490
 	int depthWrite = 1;         // 1 = write the server's depth of the drawn frame into the EXE's scene-clear DSV; 1 since 0490
+	int fogOverlay = 1;         // 1 = the server's fog overlay ('O' ring texture: clouds + particles) is drawn over the EXE's
+	                            // models, before the UI lists (stock's order); 0 = the old order (fog in the server's colour)
 	int lockstepCsv = 0;        // 1 = per-frame records into shell_composite.lockstep.csv
 	int lockstepCheck = 0;      // 1 = premise 3: read the camera again at Present and compare it with the UpdateViews read
 	int pacing = 1;             // ticket 0688: 1 = the pacing instruments (vp_pacing.h; "pacing 1s:", "pacing totals:", freezes, vidmem); 0 = off
@@ -524,6 +526,7 @@ static void ReadConfig(Config& c, int sources = CFG_ALL)
 		else { c.handover = HO_V3; c.handoverNote = 1; }
 	}
 	if (get(L"depth_write", v, MAX_PATH) && v[0]) c.depthWrite = _wtoi(v) != 0;
+	if (get(L"fog_overlay", v, MAX_PATH) && v[0]) c.fogOverlay = _wtoi(v) != 0;
 	if (get(L"lockstep_csv", v, MAX_PATH) && v[0]) c.lockstepCsv = _wtoi(v) != 0;
 	if (get(L"lockstep_check", v, MAX_PATH) && v[0]) c.lockstepCheck = _wtoi(v) != 0;
 	if (get(L"pacing", v, MAX_PATH) && v[0]) c.pacing = _wtoi(v) != 0;   // ticket 0688
@@ -617,6 +620,7 @@ static ID3D11PixelShader* g_ps;
 static ID3D11SamplerState* g_smp;
 static ID3D11BlendState* g_bsOpaque;
 static ID3D11BlendState* g_bsAlpha;
+static ID3D11BlendState* g_bsFogOverlay;          // ONE / INV_SRC_ALPHA: a premultiplied fog layer over the EXE's models
 static ID3D11DepthStencilState* g_dssOff;
 static ID3D11RasterizerState* g_rs;
 static ID3D11PixelShader* g_psDepth;             // issue 3304: colour + SV_Depth in one pass (depth_write=1)
@@ -802,7 +806,7 @@ static void ReleaseAll(const char* why)
 	ReleaseLocalLocked();
 	SafeRelease(g_bbRtv);
 	SafeRelease(g_vs); SafeRelease(g_ps); SafeRelease(g_smp);
-	SafeRelease(g_bsOpaque); SafeRelease(g_bsAlpha); SafeRelease(g_dssOff); SafeRelease(g_rs);
+	SafeRelease(g_bsOpaque); SafeRelease(g_bsAlpha); SafeRelease(g_bsFogOverlay); SafeRelease(g_dssOff); SafeRelease(g_rs);
 	SafeRelease(g_psDepth); SafeRelease(g_dssWrite); SafeRelease(g_smpPoint);
 	g_resourcesOk = false;
 	ReleaseSRWLockExclusive(&g_resLock);
@@ -846,9 +850,15 @@ static bool EnsureResources()
 		dd.DepthEnable = FALSE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO; dd.DepthFunc = D3D11_COMPARISON_ALWAYS; dd.StencilEnable = FALSE;
 		D3D11_RASTERIZER_DESC rd = {};
 		rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
+		D3D11_BLEND_DESC bf = {};
+		bf.RenderTarget[0].BlendEnable = TRUE;
+		bf.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE; bf.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA; bf.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+		bf.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bf.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; bf.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+		bf.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 		if (FAILED(hr = g_dev->CreateSamplerState(&sd, &g_smp)) ||
 			FAILED(hr = g_dev->CreateBlendState(&bd, &g_bsOpaque)) ||
 			FAILED(hr = g_dev->CreateBlendState(&ba, &g_bsAlpha)) ||
+			FAILED(hr = g_dev->CreateBlendState(&bf, &g_bsFogOverlay)) ||
 			FAILED(hr = g_dev->CreateDepthStencilState(&dd, &g_dssOff)) ||
 			FAILED(hr = g_dev->CreateRasterizerState(&rd, &g_rs)))
 		{ Log("state creation failed 0x%08X - disabling composite", hr); InterlockedExchange(&g_disabled, 1); break; }
@@ -2081,6 +2091,16 @@ static bool g_srcOpen;
 static uint32_t g_srcReqW, g_srcReqH;
 static int64_t g_srcNextTry;
 
+// ---- the fog overlay layer: the server's clouds + particles ('O'), drawn over the EXE's models before the UI lists ----
+// The scene insertion clears the frame's world (server colour without the fog) and, when the frame has an overlay, the
+// source frame is held (slot still claimed) until the first list after it that binds the scene without a depth view: the
+// first UI list (the world's own lists all bind the depth view). At Present a still held frame is given back (counted).
+static bool g_ovHeld;                    // a source frame is held for this frame's overlay draw
+static bool g_ovDrawn;                   // the overlay draw was attempted for the held frame
+static vpframe::SourceFrame g_ovFrame;   // the frame whose colour went into the scene
+static ID3D11RenderTargetView* g_ovRtv;  // the scene target the colour pass drew into (held, AddRef'd, until the overlay)
+static int64_t g_ovFrames, g_ovDrawnFrames, g_ovMissed, g_ovNoLayer;
+
 static void RingLog(void*, const char* line) { Log("%s", line); }
 
 static void LkCloseSource(const char* why)
@@ -2095,6 +2115,9 @@ static void LkCloseSource(const char* why)
 
 static void LkDeleteSource(const char* why)
 {
+	g_ovHeld = false;   // its slot goes with the source (a closed ring forgets its claims)
+	g_ovFrame = vpframe::SourceFrame();
+	SafeRelease(g_ovRtv);
 	LkCloseSource(why);
 	delete g_src;
 	g_src = nullptr; g_ring = nullptr; g_srcKind = -1;
@@ -2134,6 +2157,8 @@ static bool LkEnsureSource()
 		g_srcOpen = true;
 		Log("lockstep: %s source open on '%ls'", g_src->name(), g_cfg.section);
 	}
+	// tell the server which order this composite wants before it asks for the generation / frames
+	if (g_ring) g_ring->setFogOverlay(g_cfg.fogOverlay != 0);
 	if (g_bbW && g_bbH && (g_bbW != g_srcReqW || g_bbH != g_srcReqH))
 	{
 		g_src->request(g_bbW, g_bbH);
@@ -3452,6 +3477,93 @@ static void DrawSourceOn(ID3D11DeviceContext* c, ID3D11RenderTargetView* rtv, co
 	RestoreState(c, saved);
 }
 
+// ---- the fog overlay layer (fog_overlay=1): the server's clouds + particles over the EXE's models, in stock's order ----
+// The frame's scene insertion (after the scene-clear list) draws the server colour, which in this mode holds the world
+// without the fog. Its source frame is held here (the slot stays claimed) until the first later list that binds the
+// scene target without a depth view: the first UI list after the model lists. Its overlay texture is drawn there with a
+// premultiplied-alpha "over" blend and no depth test, so the fog covers the models and the UI still draws over it.
+static void FogOverlayHold(const vpframe::SourceFrame& f, ID3D11RenderTargetView* rtv)
+{
+	g_ovFrame = f;
+	g_ovRtv = rtv;
+	if (g_ovRtv) g_ovRtv->AddRef();
+	g_ovHeld = true;
+	g_ovDrawn = false;
+	g_ovFrames++;
+}
+
+static void FogOverlayReleaseHeld()
+{
+	if (!g_ovHeld) return;
+	g_ovHeld = false;
+	if (g_src) g_src->release(g_ctx, g_ovFrame);
+	g_ovFrame = vpframe::SourceFrame();
+	SafeRelease(g_ovRtv);
+}
+
+// At Present: a frame whose overlay point never came gives its slot back (the frame then shows no fog over the models).
+static void FogOverlayOnPresent()
+{
+	if (!g_ovHeld) return;
+	g_ovMissed++;
+	if (g_ovMissed <= 3 || g_ovMissed % 600 == 0)
+		Log("fog overlay: no overlay point in a frame with the fog layer held (%lld frames so far); the slot is given back",
+		    (long long)g_ovMissed);
+	FogOverlayReleaseHeld();
+}
+
+// Main thread, in an ExecuteCommandList's before-hook: the list that starts the UI pass is not executed yet.
+static void FogOverlayDraw()
+{
+	if (!g_ovHeld || g_ovDrawn) return;
+	g_ovDrawn = true;
+	ID3D11ShaderResourceView* srv = g_ovFrame.overlay;
+	ID3D11RenderTargetView* rtv = g_ovRtv;
+	if (rtv) rtv->AddRef();
+	UINT w = 0, h = 0, samples = 0; DXGI_FORMAT vf = DXGI_FORMAT_UNKNOWN;
+	const bool ready = srv && rtv && g_resourcesOk && g_bsFogOverlay && g_vs && g_ps && g_rs && g_dssOff && g_smp &&
+	                   RtvSize(rtv, w, h, vf, samples);
+	if (ready)
+	{
+		const int savedFlag = t_inComposite;
+		t_inComposite = 1;
+		SaveState(g_ctx, g_saved);
+		D3D11_VIEWPORT vp = { 0, 0, (float)w, (float)h, 0, 1 };
+		static const FLOAT kBf[4] = { 0, 0, 0, 0 };
+		g_ctx->IASetInputLayout(nullptr);
+		g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		g_ctx->VSSetShader(g_vs, nullptr, 0);
+		g_ctx->PSSetShader(g_ps, nullptr, 0);
+		g_ctx->GSSetShader(nullptr, nullptr, 0);
+		g_ctx->HSSetShader(nullptr, nullptr, 0);
+		g_ctx->DSSetShader(nullptr, nullptr, 0);
+		g_ctx->PSSetShaderResources(0, 1, &srv);
+		g_ctx->PSSetSamplers(0, 1, &g_smp);
+		g_ctx->RSSetState(g_rs);
+		g_ctx->RSSetViewports(1, &vp);
+		g_ctx->OMSetBlendState(g_bsFogOverlay, kBf, 0xFFFFFFFF);
+		g_ctx->OMSetDepthStencilState(g_dssOff, 0);
+		g_ctx->OMSetRenderTargets(1, &rtv, nullptr);
+		g_ctx->SetPredication(nullptr, FALSE);
+		g_ctx->Draw(3, 0);
+		RestoreState(g_ctx, g_saved);
+		t_inComposite = savedFlag;
+		g_ovDrawnFrames++;
+		if (g_ovDrawnFrames == 1 || g_ovDrawnFrames % 600 == 0)
+			Log("fog overlay: %lld frames drawn over the EXE's models (%lld held, %lld without an overlay point, %lld without a layer)",
+			    (long long)g_ovDrawnFrames, (long long)g_ovFrames, (long long)g_ovMissed, (long long)g_ovNoLayer);
+	}
+	else
+	{
+		g_ovNoLayer++;
+		if (g_ovNoLayer <= 3 || g_ovNoLayer % 600 == 0)
+			Log("fog overlay: NOT drawn (%lld times): overlay srv %p, target %p, resources %d blend %p", (long long)g_ovNoLayer, srv, rtv,
+			    g_resourcesOk ? 1 : 0, g_bsFogOverlay);
+	}
+	SafeRelease(rtv);
+	FogOverlayReleaseHeld();
+}
+
 // ---- ticket 0691 (D242): lockstep_mode=exact -------------------------------------------------------------------------
 // The insertion waits for its own frame with no bound and no give-up. The wait ends only when the frame is ready, the
 // server is dead (its process ended, another pid in the section, ring state FAILED / STOPPED, magic 0) or HUNG for
@@ -3897,7 +4009,10 @@ static void CompositeSource(ID3D11RenderTargetView* rtv)
 			g_lkCntDrawn++;
 		}
 		else g_noDraw++;
-		g_src->release(g_ctx, f);
+		// With an overlay layer in this frame, keep the slot claimed until the overlay draw (or Present): both use the
+		// same server frame, so the fog cannot lag one frame behind the world it covers.
+		if (!hide && g_cfg.fogOverlay && g_srcKind == HO_RING && f.overlay) FogOverlayHold(f, rtv);
+		else g_src->release(g_ctx, f);
 	}
 	else g_noDraw++;
 	row.takenF = f.frameId; row.kind = kind; row.slot = f.slot;
@@ -5526,6 +5641,7 @@ static void ApplyConfigIfChanged()
 	g_cfg = g_cfgShared;
 	LeaveCriticalSection(&g_cfgLock);
 	g_cfgApplied = v;
+	if (g_ring) g_ring->setFogOverlay(g_cfg.fogOverlay != 0);   // live switch of the server's fog layer
 	if (g_cfgApplied > 0)
 		Log("config applied on render thread: mode=%s insert=%s nth=%d rule=%s match='%s'%s anchor='%s'%s tag_nth=%d timeout=%u blend=%s hide_when_stale=%d",
 			kModeNames[g_cfg.mode], kInsNames[g_cfg.insert], g_cfg.nth, kRuleNames[g_cfg.tagRule], g_cfg.match.text, g_cfg.match.impossible ? " (UNKNOWN TOKEN: matches nothing)" : "",
@@ -5911,6 +6027,7 @@ static void OnPresent(IDXGISwapChain* sc)
 	}
 	if (g_listShotRequest) { g_listShotK = g_listShotRequest; InterlockedExchange(&g_listShotRequest, 0); g_listShotDone = false; Log("listshot: k from %d to %d", g_listShotK, g_listShotTo); }
 
+	FogOverlayOnPresent();   // a held fog layer whose overlay point never came in this frame: give the slot back
 	LkOnPresent(now);   // issue 3304: this frame's lockstep row; the UpdateViews publish of the next frame armed or not
 	// ticket 0915: the Presents of frames the EXE drew (at least one command list) and of map scenes, for the server's install
 	// waits (the camera block is OK while the EXE presents without drawing: a multiplayer host waiting for the other players)
@@ -6175,6 +6292,10 @@ static FrameList* OnExecBefore(ID3D11CommandList* cl, const Tags& t, bool known)
 		f->nClears = t.nClears; f->nBinds = t.nBinds; f->nRt = t.nRt; f->nDs = t.nDs; memcpy(f->rt, t.rt, sizeof(f->rt)); memcpy(f->ds, t.ds, sizeof(f->ds));
 		f->rtW = t.rtW; f->rtH = t.rtH; f->dsW = t.dsW; f->dsH = t.dsH; }
 	if (!known) g_untagged++;
+	// The fog overlay: the first list after this frame's scene insertion that binds the scene target without a depth
+	// view is the first UI list after the model lists (those bind the depth view). It is drawn just before it executes.
+	if (g_cfg.fogOverlay && g_ovHeld && !g_ovDrawn && (t.bits & TAG_BIND_BB) && !(t.bits & TAG_BIND_BB_DSV) && !(t.bits & TAG_CLEAR_BB))
+		FogOverlayDraw();
 	if (g_cfg.insert != INS_TAGGED || g_inserted) return f;
 	if (g_cfg.tagRule == RULE_BEFORE)
 	{
@@ -6574,6 +6695,7 @@ static int ConfigValues(const Config& c, CfgKV* kv)
 	add("hung_sink_test", "%d", c.hungSinkTest);
 	add("handover", "%s", kHandoverNames[c.handover == HO_RING ? HO_RING : HO_V3]);
 	add("depth_write", "%d", c.depthWrite);
+	add("fog_overlay", "%d", c.fogOverlay);
 	add("lockstep_csv", "%d", c.lockstepCsv);
 	add("lockstep_check", "%d", c.lockstepCheck);
 	add("pacing", "%d", c.pacing);   // ticket 0688

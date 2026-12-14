@@ -160,8 +160,10 @@ void RingSink::releaseTextures()
 	for (auto& s : m_slots)
 	{
 		SafeRelease(s.rtv); SafeRelease(s.colour); SafeRelease(s.depth);
+		SafeRelease(s.rtvOverlay); SafeRelease(s.overlay);
 		if (s.hColour) { CloseHandle(s.hColour); s.hColour = nullptr; }
 		if (s.hDepth) { CloseHandle(s.hDepth); s.hDepth = nullptr; }
+		if (s.hOverlay) { CloseHandle(s.hOverlay); s.hOverlay = nullptr; }
 	}
 	SafeRelease(m_dsv); SafeRelease(m_privDepth);
 	m_haveRing = false;
@@ -242,6 +244,11 @@ bool RingSink::regenerate(uint32_t slots, uint32_t w, uint32_t h, uint32_t sync,
 		td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 		ok = ring::TexName(n, 256, m_base, pid, gen, s, L'C') && MakeShared(m_dev, td, n, m_slots[s].colour, m_slots[s].hColour, m_log);
 		if (ok) ok = SUCCEEDED(m_dev->CreateRenderTargetView(m_slots[s].colour, nullptr, &m_slots[s].rtv));
+		// The fog overlay: transparent outside the clouds, the same blend state as the scene's colour target, so the
+		// composite can draw the server's clouds and particles over the EXE's models, in stock's order.
+		if (ok) ok = ring::TexName(n, 256, m_base, pid, gen, s, L'O') &&
+			MakeShared(m_dev, td, n, m_slots[s].overlay, m_slots[s].hOverlay, m_log);
+		if (ok) ok = SUCCEEDED(m_dev->CreateRenderTargetView(m_slots[s].overlay, nullptr, &m_slots[s].rtvOverlay));
 		td.Format = DXGI_FORMAT_R32_FLOAT;
 		// under Wine also a render target: end()'s CopyResource from the D32 depth is a draw in DXVK (Wine, Proton), which
 		// needs a colour attachment, and DXVK cannot add that usage to a shared image later (the copy then does nothing)
@@ -292,6 +299,7 @@ bool RingSink::regenerate(uint32_t slots, uint32_t w, uint32_t h, uint32_t sync,
 	{
 		rg->slotHandle[s][0] = s < slots ? (uint32_t)(uintptr_t)m_slots[s].hColour : 0;
 		rg->slotHandle[s][1] = s < slots ? (uint32_t)(uintptr_t)m_slots[s].hDepth : 0;
+		rg->overlayHandle[s] = s < slots ? (uint32_t)(uintptr_t)m_slots[s].hOverlay : 0;
 	}
 	SeqEnd(&rg->seq);
 	m_haveRing = true;
@@ -363,6 +371,7 @@ SinkStatus RingSink::begin(const FrameInfo& f, FrameTargets& out)
 		m_beginQpc = Qpc();
 		out.colour = m_slots[s].rtv;
 		out.depth = m_dsv;
+		out.overlay = m_slots[s].rtvOverlay;
 		out.width = m_w; out.height = m_h;
 		return SinkStatus::Ok;
 	}

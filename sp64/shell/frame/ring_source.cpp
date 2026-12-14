@@ -22,6 +22,7 @@ static inline void Store64(volatile int64_t* p, int64_t v) { InterlockedExchange
 enum LogOnce : uint32_t
 {
 	kLogVersion = 1, kLogSlots = 2, kLogSize = 4, kLogAdapter = 8, kLogNames = 16, kLogFence = 32, kLogPend = 64, kLogFormat = 128,
+	kLogOverlay = 256,
 };
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -83,11 +84,21 @@ bool RingSource::open(ID3D11Device* dev, ID3D11DeviceContext* ctx, const wchar_t
 	for (uint32_t s = 0; s < VPFRAME_MAX_SLOTS; ++s) { Store64(&pub->slotInUse[s], 0); Store64(&pub->slotReleased[s], 0); m_out[s] = 0; }
 	m_claimSeq = 0;
 	pub->exePid = GetCurrentProcessId();
+	pub->fogOverlayOn = m_fogOverlay;
 	m_owner = GetCurrentThreadId();
 	m_syncOverride = 0;
 	m_gen = m_genPid = 0; m_failedGen = m_failedPid = 0;
 	if (m_reqW && m_reqH) writeRequest();   // a re-open asks for a fresh generation (a fresh fence handle)
 	return true;
+}
+
+void RingSource::setFogOverlay(bool on)
+{
+	m_fogOverlay = on ? 1u : 0u;
+	if (!m_sec) return;
+	VPFramePublish* pub = VPFRAME_PUBLISH(m_sec);
+	pub->fogOverlayOn = m_fogOverlay;
+	MemoryBarrier();
 }
 
 void RingSource::writeRequest()
@@ -145,6 +156,7 @@ void RingSource::dropRing()
 	for (uint32_t s = 0; s < VPFRAME_MAX_SLOTS; ++s)
 	{
 		SafeRelease(m_colSrv[s]); SafeRelease(m_depSrv[s]); SafeRelease(m_colTex[s]); SafeRelease(m_depTex[s]);
+		SafeRelease(m_ovlSrv[s]); SafeRelease(m_ovlTex[s]);
 	}
 	SafeRelease(m_fence);
 	m_gen = 0; m_genPid = 0; m_slotCount = 0;
@@ -237,6 +249,33 @@ bool RingSource::ensureRing()
 			}
 			ID3D11ShaderResourceView*& srv2 = k ? m_depSrv[s] : m_colSrv[s];
 			ok = SUCCEEDED(m_dev->CreateShaderResourceView(tex, nullptr, &srv2));
+		}
+		if (ok)
+		{
+			// The fog overlay ('O') is optional: an older server leaves overlayHandle 0 and has no such texture, and
+			// the composite then keeps drawing its models over the fog as before.
+			wchar_t on[256] = {};
+			ID3D11Texture2D*& otex = m_ovlTex[s];
+			VPSharedOpen how;
+			HRESULT hr = ring::TexName(on, 256, m_base, pid, rg.generation, s, L'O')
+			             ? VPOpenSharedTexture(m_dev1, pid, rg.overlayHandle[s], on, DXGI_SHARED_RESOURCE_READ, &otex, &how) : E_FAIL;
+			bool good = SUCCEEDED(hr) && otex;
+			if (good)
+			{
+				D3D11_TEXTURE2D_DESC td; otex->GetDesc(&td);
+				good = td.Width == rg.width && td.Height == rg.height && td.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+				if (good) good = SUCCEEDED(m_dev->CreateShaderResourceView(otex, nullptr, &m_ovlSrv[s]));
+			}
+			if (!good)
+			{
+				if (otex) { otex->Release(); otex = nullptr; }
+				if (m_ovlSrv[s]) { m_ovlSrv[s]->Release(); m_ovlSrv[s] = nullptr; }
+				if (!(m_logged & kLogOverlay))
+				{
+					m_logged |= kLogOverlay;
+					m_log("ring source: no fog overlay in this generation: the models are drawn over the fog as before");
+				}
+			}
 		}
 	}
 	if (ok && VPFRAME_RING(m_sec)->seq != seq)
@@ -392,6 +431,7 @@ Take RingSource::acquire(ID3D11DeviceContext* ctx, int64_t frameId, SourceFrame&
 		out.slot = s;
 		out.colour = m_colSrv[s];
 		out.depth = m_depSrv[s];
+		out.overlay = m_ovlSrv[s];
 		out.proj22 = r.proj22; out.proj32 = r.proj32; out.nearZ = r.nearZ; out.farZ = r.farZ;
 		out.camPublishQpc = r.camPublishQpc; out.wakeQpc = r.wakeQpc; out.submitQpc = r.submitQpc; out.readyQpc = r.readyQpc;
 		out.serverCpuMs = r.cpuMs; out.serverGpuMs = r.gpuMs;

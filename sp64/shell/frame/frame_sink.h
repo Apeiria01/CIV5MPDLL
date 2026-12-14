@@ -40,6 +40,8 @@ struct FrameTargets
 	ID3D11RenderTargetView* colour = nullptr;  // B8G8R8A8_UNORM, width x height; the host clears it to transparent black
 	ID3D11DepthStencilView* depth = nullptr;   // D32_FLOAT, same size; the host clears it to 1.0 and draws with it; the
 	                                           // sink turns it into the published R32_FLOAT NDC z (1.0 = nothing drawn)
+	ID3D11RenderTargetView* overlay = nullptr; // optional B8G8R8A8_UNORM fog overlay (premultiplied alpha, cleared to 0):
+	                                           // clouds and particles drawn on top of the EXE's models by the composite
 	uint32_t width = 0, height = 0;            // the consumer's requested size (its back buffer)
 };
 

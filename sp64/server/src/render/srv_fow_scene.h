@@ -222,8 +222,11 @@ public:
 	// c5r::water::worldFromGrid, bit-equal to the EXE's globals); null: the camera block's world box and nominalPlacement.
 	ID3D11ShaderResourceView* beforeWorld(ID3D11DeviceContext* ctx, const VPShellCamera& cam, const OverlayFrame* pair, double nowMs,
 	                                      const c5r::heightfield::HeightGrid* grid = nullptr);
-	// After the terrain and the water, into the scene's targets: the cloud planes.
-	void afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h);
+	// After the terrain and the water, into the scene's targets: the cloud planes. overlay != nullptr: the cloud planes and
+	// the particles are drawn into that transparent BGRA8 target instead (premultiplied colour, coverage in alpha), for
+	// the composite to blend over the EXE's models in stock's order; the scene's own colour then stays the world without fog.
+	void afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
+	                ID3D11RenderTargetView* overlay = nullptr);
 	// ticket 0753 (J3, rule A5): while recording (afterWorld called with a deferred context) the particle draw's GPU timing
 	// is not issued on that context (a deferred context cannot read a query back); recordedTimed() says the recorded draw
 	// wanted it, and listTiming brackets the executed list on the immediate context instead (the "gpu=" of the fog's line

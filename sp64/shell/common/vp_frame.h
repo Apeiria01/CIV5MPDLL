@@ -27,7 +27,8 @@
 //                         the last tap, once VPFramePublish::tapPresent holds that Present's number; the server's render
 //                         thread drains the feed and polls the taps on it, before the next frame's <base>.Cam.
 //   The events are created-or-opened by both sides (CreateEventW with bManualReset FALSE).
-//   Ring textures: VPFRAME_RING_TEX_FMT (base, server pid, ring generation, slot, 'C' colour / 'D' depth), created by the
+//   Ring textures: VPFRAME_RING_TEX_FMT (base, server pid, ring generation, slot, 'C' colour / 'D' depth / 'O' fog overlay),
+//   created by the
 //   server with D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED (NO keyed mutex). The server publishes
 //   each texture's NT handle value in its own process (VPFrameRing::slotHandle); the composite duplicates it from the
 //   server and opens it with OpenSharedResource1, and by name only when no handle is published or the handle path
@@ -255,7 +256,11 @@ struct VPFramePublish
 	volatile int64_t sceneFrames;
 	volatile int64_t drawnFrames;
 	volatile uint32_t sceneFramesOn;   // 1 = this composite keeps both counters (set when it opens the section)
-	uint32_t reserved[11];
+	// (from reserved[0]; layout and VPFRAME_VERSION unchanged; an old composite leaves 0)
+	volatile uint32_t fogOverlayOn;    // 1 = the composite reads the 'O' fog overlay and draws it over the EXE's models:
+	                                    // the server draws the fog (clouds + particles) into that layer only; 0 = the fog
+	                                    // stays in the scene colour and the models are drawn over it (the old order)
+	uint32_t reserved[10];
 };
 
 // ---- ring block (writer: server) --------------------------------------------------------------------------------------
@@ -280,7 +285,10 @@ struct VPFrameRing
 	// ---- under seq again, written with generation .. srvFenceHandleInExe (from reserved[0..7]; layout and VPFRAME_VERSION
 	// unchanged: a server before it leaves 0, and the composite opens by name) ----
 	uint32_t slotHandle[VPFRAME_MAX_SLOTS][2];   // per slot: the 'C' and 'D' textures' NT handle values in the server
-	uint32_t reserved[8];
+	// ---- under seq again (from reserved[0..3]; layout and VPFRAME_VERSION unchanged; a server before it leaves 0 and the
+	// composite opens the overlay by name) ----
+	uint32_t overlayHandle[VPFRAME_MAX_SLOTS];   // per slot: the 'O' fog overlay's BGRA8_UNORM NT handle value (0 none)
+	uint32_t reserved[4];
 };
 
 // ---- slot records (writer: server), VPFRAME_MAX_SLOTS of them at VPFRAME_SLOTS_OFFSET ---------------------------------
@@ -340,6 +348,7 @@ static_assert(offsetof(VPFramePublish, reqSyncCode) == 188, "layout");
 static_assert(offsetof(VPFramePublish, sceneFrames) == 192, "layout");
 static_assert(offsetof(VPFramePublish, drawnFrames) == 200, "layout");
 static_assert(offsetof(VPFramePublish, sceneFramesOn) == 208, "layout");
+static_assert(offsetof(VPFramePublish, fogOverlayOn) == 212, "layout");
 static_assert(sizeof(VPFramePublish) == 256, "layout");
 static_assert(offsetof(VPFrameRing, adapterLuid) == 40, "layout");
 static_assert(offsetof(VPFrameRing, srvFenceHandleInExe) == 48, "layout");

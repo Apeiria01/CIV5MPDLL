@@ -25,6 +25,8 @@ struct SourceFrame
 	int slot = -1;                               // ring slot (-1 for the version-3 source)
 	ID3D11ShaderResourceView* colour = nullptr;  // straight-alpha BGRA (UNORM view; the composite picks sRGB itself)
 	ID3D11ShaderResourceView* depth = nullptr;   // R32_FLOAT NDC z of the same frame, 1.0 = nothing drawn; nullptr = none
+	ID3D11ShaderResourceView* overlay = nullptr; // fog overlay of the same frame: BGRA8_UNORM, premultiplied colour,
+	                                             // straight coverage in alpha; nullptr = none (no overlay in this ring)
 	float proj22 = 0, proj32 = 0, nearZ = 0, farZ = 0;  // the camera the frame was drawn with
 	int64_t camPublishQpc = 0, wakeQpc = 0, submitQpc = 0, readyQpc = 0;  // the server's times (vp_frame.h VPFrameSlot)
 	float serverCpuMs = 0, serverGpuMs = -1;

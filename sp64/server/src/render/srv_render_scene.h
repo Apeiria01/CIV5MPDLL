@@ -422,7 +422,7 @@ public:
 	void resetFrameIds() { m_lastDrawnStamp = -1; }
 	// Draws the chosen camera into the sink's targets (colour cleared to transparent, depth cleared to 1).
 	c5r::Status draw(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
-	                 const SceneFrame& f, c5r::terrain::FrameStats& fs);
+	                 const SceneFrame& f, c5r::terrain::FrameStats& fs, ID3D11RenderTargetView* fogOverlay = nullptr);
 	// The feed's changed plots (re-bakes in a baking source; the tap only counts them). Without a source (no device yet,
 	// a rebuild) they are counted as lost: a new source starts from onField(), i.e. from the whole field (issue 3306).
 	void plotsChanged(const uint32_t* idx, size_t n)
@@ -790,8 +790,9 @@ private:
 	double m_raExecFrameMs = 0;    // this draw's executes (every list), for exec_ms_max
 	SceneRecordAheadCounters m_rac;
 	void recordAhead(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f,
-	                 const c5r::terrain::Camera& cam, const c5r::terrain::Options& op);
-	void recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f);
+	                 const c5r::terrain::Camera& cam, const c5r::terrain::Options& op, ID3D11RenderTargetView* fogOverlay);
+	void recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f,
+	                   ID3D11RenderTargetView* fogOverlay);
 	// step 2: the terrain list and the middle list, recorded before the end (their CPU order kept: the trees' Screen Overlay
 	// reads the terrain draw's LOD of the frame, pan-coherence.md 5.20.3), with the Options the shadow step will produce
 	// (m_raShadowPredicted); checked after the step (raCheckPrediction), else both dropped and drawn inline
@@ -808,7 +809,7 @@ private:
 	void raDropStep2();
 	bool raFinish(ID3D11CommandList** out, const char* what, int64_t frameId);
 	void drawEnd(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
-	             const SceneFrame& f);
+	             const SceneFrame& f, ID3D11RenderTargetView* fogOverlay);
 	void dropRecorded();   // a recorded list whose place the draw did not reach (counted)
 	void unitsModeFeed(const SrvFeed::Batch& b);
 	void unitsModeOn();

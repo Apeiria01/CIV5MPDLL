@@ -1194,7 +1194,8 @@ void FowScene::handOver(ID3D11DeviceContext* ctx, bool builtNow)
 		fail(why);
 }
 
-void FowScene::afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h)
+void FowScene::afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
+                          ID3D11RenderTargetView* overlay)
 {
 	if(m_state != kActive || !m_maskOk || !m_mod)
 		return;
@@ -1206,8 +1207,11 @@ void FowScene::afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv,
 	ID3D11DepthStencilView* cloudDepth = scratchDepth(ctx, dsv);
 	if(dsv && !cloudDepth)
 		return;   // counted and LOUD in scratchDepth: no clouds this frame rather than hidden models
+	// With an overlay target the whole fog pass (planes, then the particles on the cloud depth) goes to the transparent
+	// overlay: the composite draws it over the EXE's models, where stock draws its fog. The scene colour stays the world.
+	ID3D11RenderTargetView* fogTarget = overlay ? overlay : rtv;
 	cf::CloudInput in;
-	in.colour = rtv;
+	in.colour = fogTarget;
 	in.depth = cloudDepth;
 	in.width = w;
 	in.height = h;
@@ -1222,7 +1226,7 @@ void FowScene::afterWorld(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv,
 	{
 		cloudDraws++;
 		m_lastCloudErr.clear();
-		drawParticles(ctx, rtv, cloudDepth, w, h);   // ticket 0340: after the planes, on their depth (FOW CULL's zeros)
+		drawParticles(ctx, fogTarget, cloudDepth, w, h);   // ticket 0340: after the planes, on their depth (FOW CULL's zeros)
 		return;
 	}
 	cloudErrors++;
