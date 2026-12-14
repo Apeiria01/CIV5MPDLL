@@ -1654,6 +1654,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	m_iNumAllScaleImmigrantIn = 0;
 	m_iTotalImmigrantsReceived = 0;
 	m_iTotalImmigrantsEmigrated = 0;
+	m_aiEthnicConflictExpiryTurns.clear();
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	m_eCityScale = NO_CITY_SCALE;
@@ -2248,6 +2249,24 @@ void CvCity::doTurn()
 	VALIDATE_OBJECT
 	CvPlot* pLoopPlot;
 	int iI;
+
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	// Ethnic-conflict windows are measured in whole turns: drop the ones that have closed
+	{
+		const int iTurn = GC.getGame().getGameTurn();
+		for (std::vector<int>::iterator it = m_aiEthnicConflictExpiryTurns.begin(); it != m_aiEthnicConflictExpiryTurns.end(); )
+		{
+			if (*it <= iTurn)
+			{
+				it = m_aiEthnicConflictExpiryTurns.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	}
+#endif
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	if (getDamage() > 0 && !HasPlague())
@@ -13279,6 +13298,7 @@ int CvCity::GetLocalHappiness() const
 	iLocalHappiness -= GetReligiousUnrest();
 	iLocalHappiness -= GetClassDivideUnrest();
 	iLocalHappiness -= GetUnemploymentUnrest();
+	iLocalHappiness -= GetEthnicConflictUnrest();
 	if (iLocalHappiness < 0)
 	{
 		iLocalHappiness = 0;
@@ -13460,6 +13480,87 @@ int CvCity::GetUnemploymentUnrestTimes100() const
 int CvCity::GetUnemploymentUnrest() const
 {
 	return GetUnemploymentUnrestTimes100() / 100;
+}
+
+//	--------------------------------------------------------------------------------
+// Turns an arriving international immigrant keeps the ethnic-conflict unrest alive: the Defines
+// value scaled by game speed (15 turns on Normal), never below one.
+int CvCity::GetEthnicConflictUnrestTurns() const
+{
+	const int iBaseTurns = GD_INT_GET(ETHNIC_CONFLICT_UNREST_TURNS);
+	if (iBaseTurns <= 0)
+	{
+		return 0;
+	}
+
+	const int iTurns = iBaseTurns * GC.getGame().getGameSpeedInfo().getTrainPercent() / 100;
+	return std::max(1, iTurns);
+}
+
+//	--------------------------------------------------------------------------------
+// Remember one international immigrant arriving in this city.
+void CvCity::AddRecentInternationalImmigrant()
+{
+	const int iTurns = GetEthnicConflictUnrestTurns();
+	if (iTurns <= 0)
+	{
+		return;
+	}
+
+	m_aiEthnicConflictExpiryTurns.push_back(GC.getGame().getGameTurn() + iTurns);
+}
+
+//	--------------------------------------------------------------------------------
+int CvCity::GetNumRecentInternationalImmigrants() const
+{
+	const int iTurn = GC.getGame().getGameTurn();
+	int iCount = 0;
+	for (size_t i = 0; i < m_aiEthnicConflictExpiryTurns.size(); i++)
+	{
+		if (m_aiEthnicConflictExpiryTurns[i] > iTurn)
+		{
+			iCount++;
+		}
+	}
+
+	return iCount;
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness from an ethnic conflict while international immigrants are still recent:
+// active immigrants x population x PERCENT / 100, in hundredths. Only directly governed cities
+// pay it - a puppet has no policy of its own.
+int CvCity::GetEthnicConflictUnrestTimes100() const
+{
+	const int iPercent = GD_INT_GET(ETHNIC_CONFLICT_UNREST_PERCENT);
+	if (iPercent <= 0)
+	{
+		return 0;
+	}
+
+	if (IsPuppet())
+	{
+		return 0;
+	}
+
+	const int iImmigrants = GetNumRecentInternationalImmigrants();
+	if (iImmigrants <= 0)
+	{
+		return 0;
+	}
+
+	const int iPopulation = getPopulation();
+	if (iPopulation <= 0)
+	{
+		return 0;
+	}
+
+	return iImmigrants * iPopulation * iPercent;
+}
+
+int CvCity::GetEthnicConflictUnrest() const
+{
+	return GetEthnicConflictUnrestTimes100() / 100;
 }
 
 //	--------------------------------------------------------------------------------
@@ -22145,6 +22246,7 @@ void CvCity::read(FDataStream& kStream)
 	kStream >> m_iNumAllScaleImmigrantIn;
 	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsReceived, 0);
 	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsEmigrated, 0);
+	MOD_SERIALIZE_READ_VECTOR(170, kStream, m_aiEthnicConflictExpiryTurns, 0, 0);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	int iCityScale;
@@ -22564,6 +22666,7 @@ void CvCity::write(FDataStream& kStream) const
 	kStream << m_iNumAllScaleImmigrantIn;
 	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsReceived);
 	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsEmigrated);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiEthnicConflictExpiryTurns);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	kStream << (int) m_eCityScale;
@@ -27201,7 +27304,6 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
 
 

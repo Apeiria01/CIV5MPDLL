@@ -398,6 +398,9 @@ protected:
 	static int lGetClassDivideUnrestPercent(lua_State* L);
 	static int lGetUnemploymentUnrest(lua_State* L);
 	static int lGetUnemploymentUnrestTimes100(lua_State* L);
+	static int lGetEthnicConflictUnrest(lua_State* L);
+	static int lGetEthnicConflictUnrestTimes100(lua_State* L);
+	static int lGetNumRecentInternationalImmigrants(lua_State* L);
 	static int lGetNumSpecialists(lua_State* L);
 
 	static int lIsNeverLost(lua_State* L);

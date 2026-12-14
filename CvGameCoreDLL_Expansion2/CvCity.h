@@ -1431,6 +1431,11 @@ public:
 	void ChangeTotalImmigrantsReceived(int iChange);
 	int GetTotalImmigrantsEmigrated() const;
 	void ChangeTotalImmigrantsEmigrated(int iChange);
+	int GetNumRecentInternationalImmigrants() const;
+	void AddRecentInternationalImmigrant();
+	int GetEthnicConflictUnrestTurns() const;
+	int GetEthnicConflictUnrest() const;
+	int GetEthnicConflictUnrestTimes100() const;
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes GetScale() const { return m_eCityScale; }
@@ -1838,6 +1843,7 @@ protected:
 	int m_iNumAllScaleImmigrantIn = 0;
 	int m_iTotalImmigrantsReceived = 0;
 	int m_iTotalImmigrantsEmigrated = 0;
+	std::vector<int> m_aiEthnicConflictExpiryTurns; // absolute turn each recent immigrant's unrest ends
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes m_eCityScale = NO_CITY_SCALE;

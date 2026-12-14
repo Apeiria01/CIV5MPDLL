@@ -1902,6 +1902,12 @@ CvGlobals::CvGlobals() :
 	// Local unhappiness from citizens with no job to work (0 = mechanic off)
 	GD_INT_INIT(UNEMPLOYMENT_UNREST_PERCENT, 0),
 
+	// Local unhappiness from international immigrants (0 = mechanic off)
+	GD_INT_INIT(ETHNIC_CONFLICT_UNREST_PERCENT, 0),
+
+	// Base turns an immigrant fuels the ethnic-conflict unrest (scaled by game speed)
+	GD_INT_INIT(ETHNIC_CONFLICT_UNREST_TURNS, 15),
+
 #if defined(MOD_PROMOTIONS_DEEP_WATER_EMBARKATION)
 	GD_INT_INIT(PROMOTION_DEEPWATER_EMBARKATION, -1),
 	GD_INT_INIT(PROMOTION_DEFENSIVE_DEEPWATER_EMBARKATION, -1),
@@ -7164,6 +7170,8 @@ void CvGlobals::cacheGlobals()
 	GD_INT_CACHE(RELIGIOUS_UNREST_PERCENT);
 	GD_INT_CACHE(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
 	GD_INT_CACHE(UNEMPLOYMENT_UNREST_PERCENT);
+	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_PERCENT);
+	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_TURNS);
 
 	// Great person rows are loaded after this and the previous generation may still be in the
 	// tables, so only drop them here; they rebuild lazily from the freshly loaded rows on the

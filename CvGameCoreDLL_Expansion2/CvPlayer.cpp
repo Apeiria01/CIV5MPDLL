@@ -20462,6 +20462,7 @@ bool CvPlayer::DoImmigration(PlayerTypes eOutPlayer, PlayerTypes eInPlayer)
 
 	// City-level counters
 	pInCity->ChangeTotalImmigrantsReceived(1);
+	pInCity->AddRecentInternationalImmigrant();
 	pOutCity->ChangeTotalImmigrantsEmigrated(1);
 
 	// Notify Lua mods of the immigration event
