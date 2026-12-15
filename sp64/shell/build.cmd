@@ -48,12 +48,19 @@ if "%VSDIR%"=="" if exist "C:\Program Files\Microsoft Visual Studio\2022\Communi
 if "%VSDIR%"=="" if exist "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat" set "VSDIR=C:\Program Files\Microsoft Visual Studio\2022\Professional"
 if "%VSDIR%"=="" if exist "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" set "VSDIR=C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
 if "%VSDIR%"=="" set "VSDIR=C:\Program Files\Microsoft Visual Studio\2022\Community"
+rem fxc: SDK not under C:\Program Files (x86)\Windows Kits\10 -> name the full path in SP64_FXC
+rem (same convention as SP64_MT / SP64_RC in sp64\proxy\gen\toolchain.py).
+if defined SP64_FXC goto :fxc_env
 if "%SDKVER%"=="" set "SDKVER=10.0.26100.0"
 set "FXC=C:\Program Files (x86)\Windows Kits\10\bin\%SDKVER%\x64\fxc.exe"
 if not exist "%FXC%" set "SDKVER="
 if not exist "%FXC%" for /f "delims=" %%i in ('dir /b /ad /o-n "C:\Program Files (x86)\Windows Kits\10\bin" 2^>nul') do if not defined SDKVER if exist "C:\Program Files (x86)\Windows Kits\10\bin\%%i\x64\fxc.exe" set "SDKVER=%%i"
 if defined SDKVER set "FXC=C:\Program Files (x86)\Windows Kits\10\bin\%SDKVER%\x64\fxc.exe"
-if not exist "%FXC%" echo [shell] WARNING: fxc.exe not found (Windows SDK 10 bin folder): install the Windows 11 SDK (10.0.26100.0 or newer) or set SDKVER
+goto :fxc_done
+:fxc_env
+set "FXC=%SP64_FXC%"
+:fxc_done
+if not exist "%FXC%" echo [shell] WARNING: fxc.exe not found (Windows SDK 10 bin folder): install the Windows 11 SDK (10.0.26100.0 or newer), set SDKVER, or set SP64_FXC to the full fxc.exe path
 rem MC order 2026-11-11 14:08 (incident: a worker's build overwrote the shared default folder): no shared default any
 rem more. C5_SHELL_BUILD must name this checkout's own output folder; without it the build refuses with exit 2.
 set "OUT=%C5_SHELL_BUILD%"

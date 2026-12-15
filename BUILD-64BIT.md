@@ -15,11 +15,15 @@
    - LLVM clang-cl 19（`D:\Tools\LLVM\bin` 或 `C:\Program Files\LLVM\bin`；也可用 `VP64_LLVM_BIN` 指定）
    - 无需 VS2008：VC9 / 6.0A 头与库已 vendored 到 `third_party\vc9-runtime`（`-fms-compatibility-version=15.00` 报告 _MSC_VER 1500）；
      联机清单（manifest）用 Windows SDK 10/11 的 mt.exe（`SP64_MT` 可指定）
+   - 如果SDK 10的位置不在C盘，设置以下环境变量，以SDK 10.0.22621.0在`D:\Windows Kits`为例
+     setx SP64_MT "D:\Windows Kits\10\bin\10.0.22621.0\x86\mt.exe"
+     setx SP64_RC "D:\Windows Kits\10\bin\10.0.22621.0\x86\rc.exe"
+     setx SP64_FXC "D:\Windows Kits\10\bin\10.0.22621.0\x64\fxc.exe"
    - Python 3.11+
 
 3. **一条命令构建全部 64 位件（约 4 分钟）**
    ```
-   build_vp64.cmd
+   build_sp64.cmd
    ```
    依次构建 server.exe、32 位代理、shell_composite、x64 游戏 DLL，最后组装插件目录并派生 purity.tsv、
    写 shell_composite.sha256。首次运行会先把 `deps/vp64build-rel.tar.gz` 解压到 `BuildTemp\`。

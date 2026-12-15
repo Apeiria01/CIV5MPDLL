@@ -11,6 +11,7 @@ Packages
 
 (1) CIV5MPDLL/DLL
 commit_id.inc
+vc140.pdb
 # 发布脚本生成的工程（含插件条目），不进版本库
 (1) CIV5MPDLL/*.release.civ5proj
 release-kit/
