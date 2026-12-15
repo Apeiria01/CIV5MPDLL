@@ -75,8 +75,10 @@ private:
 	{
 		ID3D11Texture2D* colour = nullptr;
 		ID3D11Texture2D* depth = nullptr;
+		ID3D11Texture2D* overlay = nullptr;           // 'O': clouds + particles over transparent (premultiplied alpha)
 		ID3D11RenderTargetView* rtv = nullptr;
-		HANDLE hColour = nullptr, hDepth = nullptr;   // the named NT handles (keep the names alive)
+		ID3D11RenderTargetView* rtvOverlay = nullptr;
+		HANDLE hColour = nullptr, hDepth = nullptr, hOverlay = nullptr;   // the named NT handles (keep the names alive)
 	};
 	Slot m_slots[VPFRAME_MAX_SLOTS];
 	ID3D11Texture2D* m_privDepth = nullptr;      // R32_TYPELESS, DSV D32_FLOAT; copied into the slot's R32_FLOAT

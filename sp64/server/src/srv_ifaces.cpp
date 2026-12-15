@@ -1021,18 +1021,22 @@ private:
 	}
 };
 
+// Default-on low-volume DLL logging must not grow without bound: each DLL log keeps its newest part in <name> and the
+// preceding part in <name>.1, 16 MiB each. A line is flushed as it is written so a crash keeps the tail.
+static const unsigned long long kSrvDllLogCapBytes = 16ull * 1024ull * 1024ull;
+
 class SrvLogFile : public HostLogFileGen
 {
 public:
-	SrvLogFile(const char* szName, bool bWrite) : m_pFile(NULL)
+	SrvLogFile(const char* szName, bool bWrite) : m_pFile(NULL), m_written(0)
 	{
+		m_szPath[0] = 0;
 		strncpy_s(m_szName, szName, _TRUNCATE);
 		MultiByteToWideChar(CP_ACP, 0, m_szName, -1, m_wszName, MAX_PATH);
 		if(bWrite)
 		{
-			char szPath[MAX_PATH * 2];
-			sprintf_s(szPath, "%s\\Logs\\%s", SrvRunDir(), m_szName);
-			fopen_s(&m_pFile, szPath, "w");
+			sprintf_s(m_szPath, "%s\\Logs\\%s", SrvRunDir(), m_szName);
+			fopen_s(&m_pFile, m_szPath, "w");
 		}
 	}
 	void Msg(const TCHAR* format, ...) override { HIT(HI_LOGFILE, HM_HostLogFile_Msg); if(m_pFile) { va_list v; va_start(v, format); Write("", format, v); va_end(v); } }
@@ -1046,9 +1050,30 @@ public:
 		if(m_pFile)
 			fclose(m_pFile);
 		m_pFile = NULL;
+		m_written = 0;
 	}
 
 private:
+	void Rotate()
+	{
+		if(!m_pFile)
+			return;
+		fclose(m_pFile);
+		m_pFile = NULL;
+		char szOld[MAX_PATH * 2];
+		sprintf_s(szOld, "%s.1", m_szPath);
+		MoveFileExA(m_szPath, szOld, MOVEFILE_REPLACE_EXISTING);
+		fopen_s(&m_pFile, m_szPath, "w");
+		const unsigned long long uBytes = m_written;
+		m_written = 0;
+		if(m_pFile)
+		{
+			fprintf(m_pFile, "[log rotated at %llu bytes; the previous part is %s.1]\n", uBytes, m_szPath);
+			fflush(m_pFile);
+			m_written = (unsigned long long)_ftelli64(m_pFile);
+		}
+	}
+
 	void Write(const char* szPrefix, const char* szFormat, va_list v)
 	{
 		if(!szFormat)
@@ -1065,6 +1090,10 @@ private:
 		fputs(szPrefix, m_pFile);
 		vfprintf(m_pFile, szFormat, v);
 		fputc('\n', m_pFile);
+		fflush(m_pFile);
+		m_written = (unsigned long long)_ftelli64(m_pFile);
+		if(m_written >= kSrvDllLogCapBytes)
+			Rotate();
 		// ticket 0681: the DLL's save data hash mismatch (CvGame::Read) is told to the player (srv_remote_savemods.h);
 		// ticket 0744: after the line is in the file, since its first "Deserialization Error" ends the server here
 		// (remote mode; the end closes this file)
@@ -1072,6 +1101,8 @@ private:
 			SrvSaveMods::OnDllLog(m_szName, sz);
 	}
 	FILE* m_pFile;
+	char m_szPath[MAX_PATH * 2];
+	unsigned long long m_written;
 	char m_szName[MAX_PATH];
 	wchar_t m_wszName[MAX_PATH];
 };

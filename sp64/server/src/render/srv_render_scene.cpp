@@ -1088,7 +1088,7 @@ static srvunits::UnitsCamera UnitsCameraOf(const SceneFrame& f)
 }
 
 c5r::Status Scene::draw(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
-                        const SceneFrame& f, c5t::FrameStats& fs)
+                        const SceneFrame& f, c5t::FrameStats& fs, ID3D11RenderTargetView* fogOverlay)
 {
 	if(!m_rInit)
 		return c5r::Status::fail(c5r::Err::NotFound, "renderer not initialised");
@@ -1373,8 +1373,13 @@ c5r::Status Scene::draw(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, I
 	// beforeWorld above, the path's from the feed before decide; pan-coherence.md 5.20's table)
 	// Step 2 (5.20.3): before it, the terrain draw and the middle stretch (arc, extras, the path's depth copy, forest) into
 	// two lists, with the Options the shadow step will produce; checked after the step
+	if(fogOverlay)
+	{
+		const float clearOverlay[4] = {0, 0, 0, 0};
+		ctx->ClearRenderTargetView(fogOverlay, clearOverlay);
+	}
 	if(m_raOn)
-		recordAhead(rtv, dsv, w, h, f, cam, op);
+		recordAhead(rtv, dsv, w, h, f, cam, op, fogOverlay);
 	const bool unitsBegun = unitShadowStep(ctx, f, op);
 	if(m_raTerrainList || m_raMidList)
 		raCheckPrediction(op, f.frameId);   // ticket 0753: a missed prediction drops both lists (drawn inline below)
@@ -1568,7 +1573,7 @@ c5r::Status Scene::draw(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, I
 	vppacing::PassMark(vppacing::kStDraw, &Qpc);   // ticket 0688: the cloud planes, the path
 	if(m_models)   // ticket 4875: the model bits from this frame's readiness (srv_models_mode.h)
 		m_models->frameDone(Qpc());
-	drawEnd(ctx, rtv, dsv, w, h, f);   // the cloud planes and the path (ticket 0753: recorded ahead or drawn here)
+	drawEnd(ctx, rtv, dsv, w, h, f, fogOverlay);   // the cloud planes and the path (ticket 0753: recorded ahead or drawn here)
 	m_lastStats = fs;
 	if(m_lastShHave && op.shadow.srv)   // issue 4308
 	{
@@ -3193,7 +3198,7 @@ void Scene::joinFrameJobs()
 // order (the CPU side effects keep their relative order: the terrain's LOD before the trees' Screen Overlay, the middle's
 // path depth decision before the end's path draw).
 void Scene::recordAhead(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f,
-                        const c5t::Camera& cam, const c5t::Options& op)
+                        const c5t::Camera& cam, const c5t::Options& op, ID3D11RenderTargetView* fogOverlay)
 {
 	dropRecorded();   // never a list of an earlier draw (a draw that left one behind is counted there)
 	m_raEndInline = false;
@@ -3213,7 +3218,7 @@ void Scene::recordAhead(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv
 	{
 		const bool go = m_opt.recordAheadEndOnly || recordStep2(rtv, dsv, w, h, f, cam, op);
 		if(go)   // false: the recorded terrain draw failed, so the draw ends at the terrain's place (nothing after it recorded)
-			recordDrawEnd(rtv, dsv, w, h, f);
+			recordDrawEnd(rtv, dsv, w, h, f, fogOverlay);
 	}
 	catch(...)
 	{   // a stage threw while recording (as it would have thrown inline): no partial recording is left for the next draw
@@ -3337,7 +3342,8 @@ void Scene::raDropStep2()
 	m_raMidPathDepth = false;
 }
 
-void Scene::recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f)
+void Scene::recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h, const SceneFrame& f,
+                          ID3D11RenderTargetView* fogOverlay)
 {
 	vppacing::StageScope pace(vppacing::kStDraw, &Qpc);   // the recording is the draw stage's end, done earlier
 	const int64_t q0 = Qpc();
@@ -3349,7 +3355,7 @@ void Scene::recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* d
 	m_fow.setRecording(true);
 	try
 	{
-		m_fow.afterWorld(m_raCtx, rtv, dsv, w, h);
+		m_fow.afterWorld(m_raCtx, rtv, dsv, w, h, fogOverlay);
 		pathDraw(m_raCtx, rtv, dsv, w, h, f);
 	}
 	catch(...)
@@ -3370,7 +3376,7 @@ void Scene::recordDrawEnd(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* d
 }
 
 void Scene::drawEnd(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, uint32_t w, uint32_t h,
-                    const SceneFrame& f)
+                    const SceneFrame& f, ID3D11RenderTargetView* fogOverlay)
 {
 	if(m_raEndList)
 	{
@@ -3396,7 +3402,7 @@ void Scene::drawEnd(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* rtv, ID3D1
 	m_raEndInline = false;
 	// issue 3954: the cloud planes after the terrain and the water, into the same colour and depth (fog-of-war.md 2.3, 5.1);
 	// a failure is LOUD and counted by the fog scene, the frame stands
-	m_fow.afterWorld(ctx, rtv, dsv, w, h);
+	m_fow.afterWorld(ctx, rtv, dsv, w, h, fogOverlay);
 	// ticket 0300 part 2: the move-order path's models at the end of the world pass, after the cloud planes (stock: FluidFOW
 	// 0x602B10 before MovementPath's render 0x519B90, the last call of world pass B; path-models.md 7.2), into the same colour
 	// and depth; a failure is LOUD and counted, the frame stands

@@ -1701,7 +1701,12 @@ bool DrawFrame(Host& h, const SceneFrame& fr, int64_t wakeQpc)
 	const int64_t submit0 = Qpc();   // ticket 0435: the frame's submission, Scene::draw to the sink's end
 	FILETIME cpu0[4] = {};   // ticket 5054: the thread's CPU over the submission (a slow one names its parts)
 	GetThreadTimes(GetCurrentThread(), &cpu0[0], &cpu0[1], &cpu0[2], &cpu0[3]);
-	const c5r::Status ds = h.scene.draw(h.ctx, t.colour, t.depth, t.width, t.height, h.rec ? recFrame : fr, fs);
+	// t.overlay: the ring's transparent fog layer; the scene draws the clouds and particles there and the composite blends
+	// them over the EXE's models (stock's order). Only when the composite asked for it in the publish block: an old
+	// composite leaves fogOverlayOn 0 and keeps the fog in the scene colour, and a sink without the overlay draws no layer.
+	const bool fogOverlay = h.frame && VPFRAME_PUBLISH(h.frame)->fogOverlayOn != 0;
+	const c5r::Status ds = h.scene.draw(h.ctx, t.colour, t.depth, t.width, t.height, h.rec ? recFrame : fr, fs,
+	                                    fogOverlay ? t.overlay : nullptr);
 	const int64_t drawEnd = Qpc();
 	h.ctx->OMSetRenderTargets(0, nullptr, nullptr);   // the sink copies from both targets (shell_server unbinds too)
 	if(recIn)

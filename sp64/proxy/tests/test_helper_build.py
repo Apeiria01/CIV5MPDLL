@@ -80,7 +80,7 @@ def test_static_build_wiring():
     assert "'/MANIFEST:NO'" in src, 'the link stopped passing /MANIFEST:NO (the .rc now owns the manifest resource)'
     assert 'check_helper_resources(' in src and 'compile_all(jobs, env, [(src, o, flags)' in src, \
         'the helper step lost the resource check or the compile_all path (relative S_OBJNAME, issue 0115)'
-    assert bp.HELPER_RC == RC and bp.helper_version() == '1.0.0.0', \
+    assert bp.HELPER_RC == RC and bp.helper_version() == '1.2.0.0', \
         'build_proxy reads another .rc or another version (%r)' % bp.helper_version()
 
 

@@ -107,3 +107,9 @@ INSERT INTO Defines(Name, Value) VALUES('TRADE_AGREEMENT_ROUTE_GOLD_PERCENT', 20
 alter table Policies add LocalHappinessCapModifier integer default 0;
 alter table Buildings add LocalHappinessCapModifier integer default 0;
 alter table Traits add LocalHappinessCapModifier integer default 0;
+
+-- Building-local unrest modifiers in percent. Negative values lower that city's unrest,
+-- clamped at -100 so an effect can remove a category but never create happiness.
+alter table Buildings add ReligiousUnrestModifier integer default 0;
+alter table Buildings add ClassDivideUnrestModifier integer default 0;
+alter table Buildings add EthnicConflictUnrestModifier integer default 0;

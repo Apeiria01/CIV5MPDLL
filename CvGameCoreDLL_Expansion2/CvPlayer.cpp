@@ -794,6 +794,9 @@ void CvPlayer::init(PlayerTypes eID)
 
 		CvAssert(m_pTraits);
 		m_pTraits->InitPlayerTraits();
+		// Trait-derived player counters are applied here on a new game and restored from the save on a load,
+		// like ChangeExtraUnitPlayerInstances below (never recomputed during CvPlayer::Read).
+		RecomputeLocalHappinessCapModifier();
 		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints());
 		GetBuilderTaskingAI()->UpdateKeepFeatures(this);
 
@@ -20462,6 +20465,7 @@ bool CvPlayer::DoImmigration(PlayerTypes eOutPlayer, PlayerTypes eInPlayer)
 
 	// City-level counters
 	pInCity->ChangeTotalImmigrantsReceived(1);
+	pInCity->AddRecentInternationalImmigrant();
 	pOutCity->ChangeTotalImmigrantsEmigrated(1);
 
 	// Notify Lua mods of the immigration event
@@ -32121,9 +32125,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	// Local happiness cap modifier (policy + building + trait percent), version-gated tail.
 	MOD_SERIALIZE_READ(170, kStream, m_iLocalHappinessCapModifier, 0);
 
-	// Rebuild the cache from the loaded state: saves written before this feature (and any change
-	// path that bypasses the incremental updates) must still see the policy/building/trait percent.
-	RecomputeLocalHappinessCapModifier();
+	// The initial value is set in CvPlayer::init() (with the trait cache); on load the saved value is restored.
 
 	// City-state gift unit free promotions are a derived cache rebuilt from the adopted policies
 	// (kept in sync by CvPlayer::processPolicies), so they are not serialized. Rebuilding on load

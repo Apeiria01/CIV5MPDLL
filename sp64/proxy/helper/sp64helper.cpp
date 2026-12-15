@@ -853,14 +853,29 @@ int CmdStatus(const std::wstring& cfg, const std::wstring& ini, const std::wstri
 	                   : cst == ost                 ? cst
 	                                                : cfgini::State::Partial;
 	if (st != cst) Out(std::wstring(L"status: 开关 ") + names[(int)st] + L"（config.ini 与 SP64Options.ini 不一致）");
-	std::string mode, failed, logs;
+	std::string mode, failed, logs, level;
 	bool have = GetFileAttributesW(ini.c_str()) != INVALID_FILE_ATTRIBUTES;
 	if (!have) Out(L"status: 选项文件: 不存在于 " + ini);
 	else
 	{
 		Out(L"status: 模式: " + (IniGet(ini, "mode", &mode) ? Widen(mode) : std::wstring(L"（未设置）")));
 		Out(L"status: 失败标志: " + (IniGet(ini, "failed", &failed) ? Widen(failed) : std::wstring(L"（未设置）")));
-		Out(L"status: 日志记录: " + (IniGet(ini, "dll_logs", &logs) ? (logs == "1" ? std::wstring(L"已开启") : std::wstring(L"已关闭")) : std::wstring(L"（默认关闭）")));
+		std::wstring logState;
+		if (IniGet(ini, "dll_log_level", &level))
+		{
+			if (level == "low") logState = L"低量诊断（默认）";
+			else if (level == "full") logState = L"完整调试（写入量大）";
+			else if (level == "off") logState = L"已关闭";
+			else logState = L"无效值（按 off）";
+		}
+		else if (IniGet(ini, "dll_logs", &logs))
+			logState = logs == "1" ? L"旧版 dll_logs=1（完整调试）" : L"旧版 dll_logs=0（关闭）";
+		else
+			logState = L"（未设置，按 off）";
+		Out(L"status: 日志记录: " + logState);
+		std::string cfgLog;
+		if (IniGet(cfg, "LoggingEnabled", &cfgLog) && cfgLog == "1")
+			Out(L"status: 日志记录: config.ini LoggingEnabled=1 会强制完整日志");
 	}
 	// ticket 0872: the DLL the game would load (K15's grey world); lines only, the exit code stays the switch's
 	const GameDll g = CheckGameDll(ExeDir(), cfg, cst == cfgini::State::On || cst == cfgini::State::Partial);
@@ -2149,11 +2164,11 @@ static const wchar_t* const kGuiWindowTitle[2] = {L"Super Power 64 位补丁", L
 static const wchar_t* const kGuiLangLabel[2] = {L"语言：", L"Language:"};
 static const wchar_t* const kGuiLogLabel[2] = {L"生成日志（诊断报告）", L"Generate log (diagnostic report)"};
 static const wchar_t* const kGuiSwitchLabel[2] = {L"检测状态 / 开或关补丁", L"Check status / switch on or off"};
-static const wchar_t* const kGuiLogStateOn[2] = {L"日志记录：已开启（写入量大）", L"Logging: on (large files)"};
-static const wchar_t* const kGuiLogStateOff[2] = {L"日志记录：已关闭", L"Logging: off"};
-static const wchar_t* const kGuiLogToggleOn[2] = {L"关闭日志记录", L"Turn logging off"};
-static const wchar_t* const kGuiLogToggleOff[2] = {L"开启日志记录", L"Turn logging on"};
-static const wchar_t* const kGuiLogStateForced[2] = {L"日志记录：已开启（config.ini 强制）", L"Logging: on (forced by config.ini)"};
+static const wchar_t* const kGuiLogStateLow[2] = {L"日志：低量诊断（默认）", L"Logging: low (default)"};
+static const wchar_t* const kGuiLogStateFull[2] = {L"日志：完整调试（写入量大）", L"Logging: full (large files)"};
+static const wchar_t* const kGuiLogStateOff[2] = {L"日志：已关闭", L"Logging: off"};
+static const wchar_t* const kGuiLogToggle[2] = {L"切换日志档位", L"Cycle log level"};
+static const wchar_t* const kGuiLogStateForced[2] = {L"日志：完整（config.ini 强制）", L"Logging: full (forced by config.ini)"};
 static const wchar_t* const kGuiLogConfigForced[2] = {L"config.ini 的 LoggingEnabled=1 会强制开启日志，请先在 config.ini 里改成 0。", L"config.ini has LoggingEnabled=1, which forces logging on; set it to 0 first."};
 static const wchar_t* const kGuiLogWriteFailed[2] = {L"无法写入", L"Cannot write"};
 static const wchar_t* const kGuiBusy[2] = {L"正在处理…", L"Working…"};
@@ -2180,34 +2195,47 @@ static std::wstring GuiStatusText(const MainGuiState& g)
 
 static void GuiApplyText(MainGuiState& g);
 
-static bool GuiLogEnabled(const MainGuiState& g, bool* fromConfig)
+// 0 off, 1 low, 2 full: same precedence as the proxy (dll_log_level, else legacy dll_logs, then LoggingEnabled=1 = full).
+static int GuiLogLevel(const MainGuiState& g, bool* fromConfig)
 {
     std::string v;
-    const bool ini = IniGet(g.ini, "dll_logs", &v) && v == "1";
+    bool levelSet = false;
+    int level = 0;
+    if (IniGet(g.ini, "dll_log_level", &v))
+    {
+        if (v == "off") { level = 0; levelSet = true; }
+        else if (v == "low") { level = 1; levelSet = true; }
+        else if (v == "full") { level = 2; levelSet = true; }
+    }
+    if (!levelSet) level = IniGet(g.ini, "dll_logs", &v) && v == "1" ? 2 : 0;
     bool cfg = false;
     if (IniGet(g.cfg, "LoggingEnabled", &v) && v == "1") cfg = true;
     if (fromConfig) *fromConfig = cfg;
-    return ini || cfg;
+    return cfg ? 2 : level;
 }
 
 static std::wstring GuiLogText(const MainGuiState& g)
 {
-    bool cfg = false;
-    if (!GuiLogEnabled(g, &cfg)) return kGuiLogStateOff[g.lang];
-    return cfg ? kGuiLogStateForced[g.lang] : std::wstring(kGuiLogStateOn[g.lang]);
+    bool forced = false;
+    const int level = GuiLogLevel(g, &forced);
+    if (forced) return kGuiLogStateForced[g.lang];
+    if (level == 2) return kGuiLogStateFull[g.lang];
+    if (level == 1) return kGuiLogStateLow[g.lang];
+    return kGuiLogStateOff[g.lang];
 }
 
 static void GuiToggleLog(MainGuiState& g)
 {
     bool fromConfig = false;
-    const bool on = GuiLogEnabled(g, &fromConfig);
+    const int level = GuiLogLevel(g, &fromConfig);
     if (fromConfig)
     {
         MessageBoxW(g.hwnd, kGuiLogConfigForced[g.lang], kGuiWindowTitle[g.lang], MB_OK | MB_ICONINFORMATION);
         return;
     }
+    const int next = level == 0 ? 1 : (level == 1 ? 2 : 0);
     std::wstring err;
-    if (!IniSet(g.ini, "dll_logs", on ? "0" : "1", &err))
+    if (!IniSet(g.ini, "dll_log_level", next == 0 ? "off" : (next == 1 ? "low" : "full"), &err))
     {
         MessageBoxW(g.hwnd, (std::wstring(kGuiLogWriteFailed[g.lang]) + L" " + g.ini + L": " + err).c_str(),
                     kGuiWindowTitle[g.lang], MB_OK | MB_ICONWARNING);
@@ -2225,9 +2253,9 @@ static void GuiApplyText(MainGuiState& g)
     SetWindowTextW(g.btnAdvanced, kGuiAdvancedLabel[g.lang]);
     SetWindowTextW(g.status, GuiStatusText(g).c_str());
     SetWindowTextW(g.logStatus, GuiLogText(g).c_str());
-    SetWindowTextW(g.btnLogToggle, (GuiLogEnabled(g, NULL) ? kGuiLogToggleOn : kGuiLogToggleOff)[g.lang]);
+    SetWindowTextW(g.btnLogToggle, kGuiLogToggle[g.lang]);
     bool forced = false;
-    GuiLogEnabled(g, &forced);
+    GuiLogLevel(g, &forced);
     EnableWindow(g.btnLogToggle, forced ? FALSE : TRUE);
 }
 
@@ -2678,7 +2706,7 @@ static LRESULT CALLBACK GuiProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g->btnSwitch = CreateWindowExW(0, L"BUTTON", kGuiSwitchLabel[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
                                        m + MulDiv(200, dpi, 96), m + MulDiv(118, dpi, 96), MulDiv(190, dpi, 96), bh,
                                        hwnd, (HMENU)(INT_PTR)1004, inst, NULL);
-        g->btnLogToggle = CreateWindowExW(0, L"BUTTON", kGuiLogToggleOff[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        g->btnLogToggle = CreateWindowExW(0, L"BUTTON", kGuiLogToggle[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
                                           m, m + MulDiv(160, dpi, 96), MulDiv(190, dpi, 96), bh,
                                           hwnd, (HMENU)(INT_PTR)1005, inst, NULL);
         g->btnAdvanced = CreateWindowExW(0, L"BUTTON", kGuiAdvancedLabel[g->lang], WS_CHILD | WS_VISIBLE | WS_TABSTOP |

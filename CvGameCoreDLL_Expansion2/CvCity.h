@@ -756,12 +756,19 @@ public:
 	int CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) const;
 	int GetReligiousUnrest() const;
 	int GetReligiousUnrestTimes100() const;
+	int GetReligiousUnrestModifier() const;
+	void ChangeReligiousUnrestModifier(int iChange);
 	int GetNumMinorityReligionFollowers() const;
 	int GetNumMinorityReligions() const;
 	int GetClassDivideUnrest() const;
 	int GetClassDivideUnrestTimes100() const;
+	int GetClassDivideUnrestModifier() const;
+	void ChangeClassDivideUnrestModifier(int iChange);
 	int GetClassDivideUnrestPercent() const;
+	int GetUnemploymentUnrest() const;
+	int GetUnemploymentUnrestTimes100() const;
 	int GetNumSpecialists() const;
+	int GetNumUnemployedCitizens() const;
 	int GetHappinessFromBuildings() const;
 	int GetBaseHappinessFromBuildings() const;
 	void ChangeBaseHappinessFromBuildings(int iChange);
@@ -1428,6 +1435,13 @@ public:
 	void ChangeTotalImmigrantsReceived(int iChange);
 	int GetTotalImmigrantsEmigrated() const;
 	void ChangeTotalImmigrantsEmigrated(int iChange);
+	int GetNumRecentInternationalImmigrants() const;
+	void AddRecentInternationalImmigrant();
+	int GetEthnicConflictUnrestTurns() const;
+	int GetEthnicConflictUnrest() const;
+	int GetEthnicConflictUnrestTimes100() const;
+	int GetEthnicConflictUnrestModifier() const;
+	void ChangeEthnicConflictUnrestModifier(int iChange);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes GetScale() const { return m_eCityScale; }
@@ -1835,7 +1849,12 @@ protected:
 	int m_iNumAllScaleImmigrantIn = 0;
 	int m_iTotalImmigrantsReceived = 0;
 	int m_iTotalImmigrantsEmigrated = 0;
+	std::vector<int> m_aiEthnicConflictExpiryTurns; // absolute turn each recent immigrant's unrest ends
 #endif
+	// Cached sums of building-provided local-unrest modifiers (percent).
+	int m_iReligiousUnrestModifier = 0;
+	int m_iClassDivideUnrestModifier = 0;
+	int m_iEthnicConflictUnrestModifier = 0;
 #ifdef MOD_GLOBAL_CITY_SCALES
 	CityScaleTypes m_eCityScale = NO_CITY_SCALE;
 #endif

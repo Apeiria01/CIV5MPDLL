@@ -22,7 +22,7 @@ LANGUAGE 0x09, 0x01
 
 // VS_VERSION_INFO (1)
 1 VERSIONINFO
- FILEVERSION 1,1,0,0
+ FILEVERSION 1,2,0,0
  PRODUCTVERSION 1,0,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
@@ -36,7 +36,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Super Power"
             VALUE "FileDescription", "CIV5MPDLL 64-bit patch helper"
-            VALUE "FileVersion", "1.1.0.0"
+            VALUE "FileVersion", "1.2.0.0"
             VALUE "InternalName", "sp64helper"
             VALUE "LegalCopyright", "Super Power project; built for the Civilization V modding terms"
             VALUE "OriginalFilename", "sp64helper.exe"

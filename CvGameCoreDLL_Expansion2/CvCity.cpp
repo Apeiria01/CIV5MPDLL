@@ -1333,6 +1333,8 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 		m_aiResourceYieldRateModifier.setAt(iI, 0);
 		m_aiExtraSpecialistYield.setAt(iI, 0);
 		m_aiProductionToYieldModifier.setAt(iI, 0);
+		m_aiYieldFromInternalTR[iI] = 0;
+		m_aiYieldFromProcessModifier.setAt(iI, 0);
 #if defined(MOD_BALANCE_CORE)
 		m_aiYieldPerAlly[iI] = 0;
 		m_aiYieldPerFriend[iI] = 0;
@@ -1447,9 +1449,6 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 		m_aiResourceQuantityFromPOP.clear();
 		m_aiResourceQuantityFromPOP.resize(iNumResources);
 #endif
-		m_aiYieldFromInternalTR[iI] = 0;
-		m_aiYieldFromProcessModifier.setAt(iI, 0);
-
 
 		for(iI = 0; iI < iNumResources; iI++)
 		{
@@ -1654,7 +1653,12 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	m_iNumAllScaleImmigrantIn = 0;
 	m_iTotalImmigrantsReceived = 0;
 	m_iTotalImmigrantsEmigrated = 0;
+	m_aiEthnicConflictExpiryTurns.clear();
 #endif
+	// Cached sums of building-provided local-unrest modifiers.
+	m_iReligiousUnrestModifier = 0;
+	m_iClassDivideUnrestModifier = 0;
+	m_iEthnicConflictUnrestModifier = 0;
 #ifdef MOD_GLOBAL_CITY_SCALES
 	m_eCityScale = NO_CITY_SCALE;
 #endif
@@ -2248,6 +2252,24 @@ void CvCity::doTurn()
 	VALIDATE_OBJECT
 	CvPlot* pLoopPlot;
 	int iI;
+
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	// Ethnic-conflict windows are measured in whole turns: drop the ones that have closed
+	{
+		const int iTurn = GC.getGame().getGameTurn();
+		for (std::vector<int>::iterator it = m_aiEthnicConflictExpiryTurns.begin(); it != m_aiEthnicConflictExpiryTurns.end(); )
+		{
+			if (*it <= iTurn)
+			{
+				it = m_aiEthnicConflictExpiryTurns.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	}
+#endif
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	if (getDamage() > 0 && !HasPlague())
@@ -8288,6 +8310,10 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 		ChangeNumAllScaleImmigrantIn(pBuildingInfo->CanAllScaleImmigrantIn() ? iChange : 0);
 #endif
 
+		ChangeReligiousUnrestModifier(pBuildingInfo->GetReligiousUnrestModifier() * iChange);
+		ChangeClassDivideUnrestModifier(pBuildingInfo->GetClassDivideUnrestModifier() * iChange);
+		ChangeEthnicConflictUnrestModifier(pBuildingInfo->GetEthnicConflictUnrestModifier() * iChange);
+
 #ifdef MOD_GLOBAL_CORRUPTION
 		ChangeCorruptionScoreChangeFromBuilding(pBuildingInfo->GetCorruptionScoreChange() * iChange);
 		ChangeCorruptionLevelChangeFromBuilding(pBuildingInfo->GetCorruptionLevelChange() * iChange);
@@ -12949,8 +12975,8 @@ int CvCity::CalculateLocalHappinessFromFaith(int iLocalHappinessWithoutFaith) co
 }
 
 //	--------------------------------------------------------------------------------
-// Fills the per-source breakdown of a city's local happiness. The population cap and the
-// religious unrest are applied by GetLocalHappiness() only, so the entries sum to the gross
+// Fills the per-source breakdown of a city's local happiness. The population cap and all
+// local unrest sources are applied by GetLocalHappiness() only, so the entries sum to the gross
 // value the city produces.
 void CvCity::GetLocalHappinessSources(int paiSources[LH_SOURCE_COUNT]) const
 {
@@ -13278,6 +13304,8 @@ int CvCity::GetLocalHappiness() const
 	// Local unrest only eats into this city's own local happiness
 	iLocalHappiness -= GetReligiousUnrest();
 	iLocalHappiness -= GetClassDivideUnrest();
+	iLocalHappiness -= GetUnemploymentUnrest();
+	iLocalHappiness -= GetEthnicConflictUnrest();
 	if (iLocalHappiness < 0)
 	{
 		iLocalHappiness = 0;
@@ -13291,6 +13319,20 @@ int CvCity::GetLocalHappiness() const
 // Both are zero when the city has no majority religion.
 namespace
 {
+// Apply a percent modifier to an amount kept in hundredths, never letting it become negative.
+int ApplyUnrestModifierTimes100(int iUnrestTimes100, int iModifier)
+{
+	if (iUnrestTimes100 <= 0)
+	{
+		return 0;
+	}
+	if (iModifier < -100)
+	{
+		iModifier = -100;
+	}
+	return iUnrestTimes100 * (100 + iModifier) / 100;
+}
+
 void GetMinorityReligionStatus(const CvCity* pkCity, int& iFollowers, int& iReligions)
 {
 	iFollowers = 0;
@@ -13321,6 +13363,36 @@ void GetMinorityReligionStatus(const CvCity* pkCity, int& iFollowers, int& iReli
 }
 }
 
+int CvCity::GetReligiousUnrestModifier() const
+{
+	return m_iReligiousUnrestModifier;
+}
+
+void CvCity::ChangeReligiousUnrestModifier(int iChange)
+{
+	m_iReligiousUnrestModifier += iChange;
+}
+
+int CvCity::GetClassDivideUnrestModifier() const
+{
+	return m_iClassDivideUnrestModifier;
+}
+
+void CvCity::ChangeClassDivideUnrestModifier(int iChange)
+{
+	m_iClassDivideUnrestModifier += iChange;
+}
+
+int CvCity::GetEthnicConflictUnrestModifier() const
+{
+	return m_iEthnicConflictUnrestModifier;
+}
+
+void CvCity::ChangeEthnicConflictUnrestModifier(int iChange)
+{
+	m_iEthnicConflictUnrestModifier += iChange;
+}
+
 //	--------------------------------------------------------------------------------
 // Local unhappiness caused by having several religions in the city:
 // followers of the non-majority religions x number of those religions x PERCENT / 100.
@@ -13336,8 +13408,13 @@ int CvCity::GetReligiousUnrestTimes100() const
 	int iFollowers = 0;
 	int iReligions = 0;
 	GetMinorityReligionStatus(this, iFollowers, iReligions);
+	if (iFollowers <= 0 || iReligions <= 0)
+	{
+		return 0;
+	}
 
-	return iFollowers * iReligions * iPercent;
+	const int iUnrest = iFollowers * iReligions * iPercent;
+	return ApplyUnrestModifierTimes100(iUnrest, m_iReligiousUnrestModifier);
 }
 
 int CvCity::GetReligiousUnrest() const
@@ -13367,6 +13444,14 @@ int CvCity::GetNumSpecialists() const
 }
 
 //	--------------------------------------------------------------------------------
+// Citizens with no job to work: Civ5 seats them as the default (citizen) specialist, so that
+// pool is the unemployed count (the city screen's slacker list reads the same specialists).
+int CvCity::GetNumUnemployedCitizens() const
+{
+	return GetCityCitizens()->GetNumDefaultSpecialists();
+}
+
+//	--------------------------------------------------------------------------------
 // Percent charged for the class divide this turn: the per-era value times the owner's era
 // (1-based), capped by the number of eras in the game.
 int CvCity::GetClassDivideUnrestPercent() const
@@ -13392,7 +13477,8 @@ int CvCity::GetClassDivideUnrestPercent() const
 }
 
 //	--------------------------------------------------------------------------------
-// Local unhappiness from the gap between non-specialists and specialists:
+// Local unhappiness from the gap between non-specialists and real specialists (the unemployed
+// are seated as default citizen specialists and do not count here):
 // non-specialists x specialists / population x (percent per era x era) / 100, in hundredths.
 // A city made of a single class has none.
 int CvCity::GetClassDivideUnrestTimes100() const
@@ -13410,19 +13496,133 @@ int CvCity::GetClassDivideUnrestTimes100() const
 	}
 
 	const int iPopulation = getPopulation();
-	const int iSpecialists = GetNumSpecialists();
+	const int iSpecialists = GetNumSpecialists() - GetNumUnemployedCitizens();
 	if (iPopulation <= 0 || iSpecialists <= 0 || iSpecialists >= iPopulation)
 	{
 		return 0;
 	}
 
 	const int iNonSpecialists = iPopulation - iSpecialists;
-	return iNonSpecialists * iSpecialists * iPercent / iPopulation;
+	const int iUnrest = iNonSpecialists * iSpecialists * iPercent / iPopulation;
+	if (iUnrest <= 0)
+	{
+		return 0;
+	}
+	return ApplyUnrestModifierTimes100(iUnrest, m_iClassDivideUnrestModifier);
 }
 
 int CvCity::GetClassDivideUnrest() const
 {
 	return GetClassDivideUnrestTimes100() / 100;
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness from citizens with no job to work (no plot, no specialist slot):
+// unemployed citizens x PERCENT / 100, kept in hundredths so the UI can show the fraction.
+// Civ5 seats idle citizens as the default (citizen) specialist, so that pool - not
+// GetNumUnassignedCitizens(), which the reallocation drains - is the unemployed count.
+int CvCity::GetUnemploymentUnrestTimes100() const
+{
+	const int iPercent = GD_INT_GET(UNEMPLOYMENT_UNREST_PERCENT);
+	if(iPercent <= 0)
+	{
+		return 0;
+	}
+
+	const int iUnemployed = GetNumUnemployedCitizens();
+	if(iUnemployed <= 0)
+	{
+		return 0;
+	}
+
+	return iUnemployed * iPercent;
+}
+
+int CvCity::GetUnemploymentUnrest() const
+{
+	return GetUnemploymentUnrestTimes100() / 100;
+}
+
+//	--------------------------------------------------------------------------------
+// Turns an arriving international immigrant keeps the ethnic-conflict unrest alive: the Defines
+// value scaled by game speed (15 turns on Normal), never below one.
+int CvCity::GetEthnicConflictUnrestTurns() const
+{
+	const int iBaseTurns = GD_INT_GET(ETHNIC_CONFLICT_UNREST_TURNS);
+	if (iBaseTurns <= 0)
+	{
+		return 0;
+	}
+
+	const int iTurns = iBaseTurns * GC.getGame().getGameSpeedInfo().getTrainPercent() / 100;
+	return std::max(1, iTurns);
+}
+
+//	--------------------------------------------------------------------------------
+// Remember one international immigrant arriving in this city.
+void CvCity::AddRecentInternationalImmigrant()
+{
+	const int iTurns = GetEthnicConflictUnrestTurns();
+	if (iTurns <= 0)
+	{
+		return;
+	}
+
+	m_aiEthnicConflictExpiryTurns.push_back(GC.getGame().getGameTurn() + iTurns);
+}
+
+//	--------------------------------------------------------------------------------
+int CvCity::GetNumRecentInternationalImmigrants() const
+{
+	const int iTurn = GC.getGame().getGameTurn();
+	int iCount = 0;
+	for (size_t i = 0; i < m_aiEthnicConflictExpiryTurns.size(); i++)
+	{
+		if (m_aiEthnicConflictExpiryTurns[i] > iTurn)
+		{
+			iCount++;
+		}
+	}
+
+	return iCount;
+}
+
+//	--------------------------------------------------------------------------------
+// Local unhappiness from an ethnic conflict while international immigrants are still recent:
+// active immigrants x population x PERCENT / 100, in hundredths. Only directly governed cities
+// pay it - a puppet has no policy of its own.
+int CvCity::GetEthnicConflictUnrestTimes100() const
+{
+	const int iPercent = GD_INT_GET(ETHNIC_CONFLICT_UNREST_PERCENT);
+	if (iPercent <= 0)
+	{
+		return 0;
+	}
+
+	if (IsPuppet())
+	{
+		return 0;
+	}
+
+	const int iImmigrants = GetNumRecentInternationalImmigrants();
+	if (iImmigrants <= 0)
+	{
+		return 0;
+	}
+
+	const int iPopulation = getPopulation();
+	if (iPopulation <= 0)
+	{
+		return 0;
+	}
+
+	const int iUnrest = iImmigrants * iPopulation * iPercent;
+	return ApplyUnrestModifierTimes100(iUnrest, m_iEthnicConflictUnrestModifier);
+}
+
+int CvCity::GetEthnicConflictUnrest() const
+{
+	return GetEthnicConflictUnrestTimes100() / 100;
 }
 
 //	--------------------------------------------------------------------------------
@@ -18430,8 +18630,11 @@ void CvCity::GetBuyablePlotList(std::vector<int>& aiPlotList)
 
 					if (iInfluenceCost == iLowestCost)
 					{
-						aiPlotList[iResultListIndex] = pLoopPlot->GetPlotIndex();
-						iResultListIndex++;
+						if (iResultListIndex < (int)aiPlotList.size())
+						{
+							aiPlotList[iResultListIndex] = pLoopPlot->GetPlotIndex();
+							iResultListIndex++;
+						}
 					}
 				}
 			}
@@ -22108,6 +22311,7 @@ void CvCity::read(FDataStream& kStream)
 	kStream >> m_iNumAllScaleImmigrantIn;
 	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsReceived, 0);
 	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsEmigrated, 0);
+	MOD_SERIALIZE_READ_VECTOR(170, kStream, m_aiEthnicConflictExpiryTurns, 0, 0);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	int iCityScale;
@@ -22197,6 +22401,9 @@ void CvCity::read(FDataStream& kStream)
 		ChangeExtraHitPoints(iTotalExtraHitPoints);
 	}
 	kStream >> m_paiNumBuildingClasses;
+	MOD_SERIALIZE_READ(170, kStream, m_iReligiousUnrestModifier, 0);
+	MOD_SERIALIZE_READ(170, kStream, m_iClassDivideUnrestModifier, 0);
+	MOD_SERIALIZE_READ(170, kStream, m_iEthnicConflictUnrestModifier, 0);
 
 	// The active class counter is derived state and is rebuilt lazily on first use, once the
 	// whole game state (including team techs/obsolete building counts) is available.
@@ -22527,6 +22734,7 @@ void CvCity::write(FDataStream& kStream) const
 	kStream << m_iNumAllScaleImmigrantIn;
 	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsReceived);
 	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsEmigrated);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiEthnicConflictExpiryTurns);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	kStream << (int) m_eCityScale;
@@ -22589,6 +22797,9 @@ void CvCity::write(FDataStream& kStream) const
 
 	kStream << m_iExtraHitPoints;
 	kStream << m_paiNumBuildingClasses;
+	MOD_SERIALIZE_WRITE(kStream, m_iReligiousUnrestModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iClassDivideUnrestModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iEthnicConflictUnrestModifier);
 }
 
 
@@ -27164,8 +27375,6 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
-
 
 
 

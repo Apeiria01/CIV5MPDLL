@@ -47,6 +47,9 @@ public:
 	void close() override;
 	const char* name() const override { return "ring"; }
 
+	// The composite's fog_overlay switch, written into the publish block for the server: 1 = fog into the 'O' layer only.
+	void setFogOverlay(bool on);
+
 	// ---- beyond frame_source.h (optional) ----
 	void setLog(ring::LogFn fn, void* user) { m_log.fn = fn; m_log.user = user; }
 	const RingSourceStats& stats() const { return m_stats; }
@@ -65,6 +68,7 @@ private:
 	ring::Logger m_log;
 	RingSourceStats m_stats;
 	uint32_t m_wantSlots, m_wantSync, m_syncOverride = 0;
+	uint32_t m_fogOverlay = 0;
 	ID3D11Device* m_dev = nullptr;
 	ID3D11DeviceContext* m_ctx = nullptr;
 	ID3D11Device1* m_dev1 = nullptr;
@@ -88,8 +92,10 @@ private:
 	int64_t m_nextTryQpc = 0;
 	ID3D11Texture2D* m_colTex[VPFRAME_MAX_SLOTS] = {};
 	ID3D11Texture2D* m_depTex[VPFRAME_MAX_SLOTS] = {};
+	ID3D11Texture2D* m_ovlTex[VPFRAME_MAX_SLOTS] = {};
 	ID3D11ShaderResourceView* m_colSrv[VPFRAME_MAX_SLOTS] = {};
 	ID3D11ShaderResourceView* m_depSrv[VPFRAME_MAX_SLOTS] = {};
+	ID3D11ShaderResourceView* m_ovlSrv[VPFRAME_MAX_SLOTS] = {};
 	ID3D11Fence* m_fence = nullptr;
 
 	// slot uses in flight (event query per use, FIFO: the GPU completes them in order)
