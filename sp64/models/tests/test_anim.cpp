@@ -156,8 +156,8 @@ void test_negative_curves() {
         CHECK(d.knots.size() == 4 && d.controls.size() == 16);
         CHECK(c5m::decode_curve(k32_curve({0, 0, 0.5, 1}), c5m::CurveSlot::Position, d, nullptr));
     }
-    // unknown / unsupported formats: 0, 12-16, 19
-    for (uint32_t f : {0u, 12u, 13u, 14u, 15u, 16u, 19u}) {
+    // unknown / unsupported formats: 0, 16, 19
+    for (uint32_t f : {0u, 16u, 19u}) {
         c5m::Curve c = d4n_curve();
         c.format = f;
         expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::UnsupportedFormat);
@@ -286,6 +286,62 @@ void test_da_curves() {
     }
 }
 
+// Formats 12-15 (D9I1K16uC16u / D9I3K16uC16u / D9I1K8uC8u / D9I3K8uC8u): scale/shear as a diagonal 3x3.
+void test_d9_curves() {
+    auto trunc_of = [](float v) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        return (float)(bits >> 16);
+    };
+    for (uint32_t fmt : {12u, 14u}) {
+        const bool big = fmt == 12;
+        c5m::Curve c;
+        c.present = true;
+        c.format = fmt;
+        c.degree = 1;
+        c.format_name = big ? "D9I1K16uC16u" : "D9I1K8uC8u";
+        c.scalars.push_back({"OneOverKnotScaleTrunc", {trunc_of(big ? 32768.0f : 128.0f)}});
+        c.scalars.push_back({"ControlScale", {0.25f}});
+        c.scalars.push_back({"ControlOffset", {0.5f}});
+        c.arrays.push_back(ref::make_array("KnotsControls", big ? c5m::MemberType::UInt16 : c5m::MemberType::UInt8,
+                                           {0, big ? 32768.0 : 128.0, 2, 6}));
+        c5m::DecodedCurve d;
+        CHECK(c5m::decode_curve(c, c5m::CurveSlot::ScaleShear, d, nullptr));
+        CHECK(d.dim == 9 && d.knots.size() == 2 && d.controls.size() == 18);
+        if (d.knots.size() == 2 && d.controls.size() == 18) {
+            CHECK(near(d.knots[0], 0.0f, 0.0f, 1e-7f) && near(d.knots[1], 1.0f, 0.0f, 1e-7f));
+            CHECK(d.controls[0] == 1.0f && d.controls[4] == 1.0f && d.controls[8] == 1.0f);
+            CHECK(d.controls[9] == 2.0f && d.controls[13] == 2.0f && d.controls[17] == 2.0f);
+            CHECK(d.controls[1] == 0.0f && d.controls[3] == 0.0f);
+        }
+        expect_fail(c, c5m::CurveSlot::Position, c5m::AnimErr::DimensionMismatch);
+        c.arrays[0] = ref::make_array("KnotsControls", big ? c5m::MemberType::UInt16 : c5m::MemberType::UInt8,
+                                     {0, 1, 2});
+        expect_fail(c, c5m::CurveSlot::ScaleShear, c5m::AnimErr::ArrayMismatch);
+    }
+    for (uint32_t fmt : {13u, 15u}) {
+        const bool big = fmt == 13;
+        c5m::Curve c;
+        c.present = true;
+        c.format = fmt;
+        c.degree = 0;
+        c.format_name = big ? "D9I3K16uC16u" : "D9I3K8uC8u";
+        c.scalars.push_back({"OneOverKnotScaleTrunc", {trunc_of(255.0f)}});
+        c.scalars.push_back({"ControlScales", {1.0f, 0.5f, 0.25f}});
+        c.scalars.push_back({"ControlOffsets", {0.0f, 1.0f, 2.0f}});
+        c.arrays.push_back(ref::make_array("KnotsControls", big ? c5m::MemberType::UInt16 : c5m::MemberType::UInt8,
+                                           {0, 2, 4, 8}));
+        c5m::DecodedCurve d;
+        CHECK(c5m::decode_curve(c, c5m::CurveSlot::ScaleShear, d, nullptr));
+        CHECK(d.dim == 9 && d.knots.size() == 1 && d.controls.size() == 9);
+        if (d.controls.size() == 9) {
+            CHECK(d.controls[0] == 2.0f && d.controls[4] == 3.0f && d.controls[8] == 4.0f);
+            CHECK(d.controls[1] == 0.0f && d.controls[2] == 0.0f && d.controls[5] == 0.0f);
+        }
+        expect_fail(c, c5m::CurveSlot::Orientation, c5m::AnimErr::DimensionMismatch);
+    }
+}
+
 void test_negative_pose() {
     ref::PoseCase pc = ref::pose_case();
     c5m::AnimError e;
@@ -318,7 +374,7 @@ void test_negative_pose() {
     }
     {   // a track with an unsupported curve: the clip is refused as a whole
         c5m::FileInfo f = pc.anim;
-        f.track_groups[0].transform_tracks[1].scale_shear.format = 13;
+        f.track_groups[0].transform_tracks[1].scale_shear.format = 19;
         c5m::BoundClip c2;
         c5m::AnimError e2;
         CHECK(!c5m::bind_clip(f, 0, pc.skel, c2, &e2));
@@ -379,7 +435,7 @@ void test_all_groups() {
     front.name = "Point01";
     c5m::TransformTrack p01 = f.track_groups[0].transform_tracks[0];
     p01.name = "Point01";
-    p01.orientation.format = 13;      // refused by decode_curve, but on no bone of the skeleton
+    p01.orientation.format = 19;      // refused by decode_curve, but on no bone of the skeleton
     front.transform_tracks.push_back(p01);
     c5m::TransformTrack a1 = f.track_groups[0].transform_tracks[0];   // Root's curves under A1's name
     a1.name = "A1";
@@ -403,7 +459,7 @@ void test_all_groups() {
         CHECK(a1_is_root);
         CHECK(a2_same);
     }
-    // bind_clip (first group only) sees just the front group and refuses its format 13.
+    // bind_clip (first group only) sees just the front group and refuses its format 19.
     c5m::BoundClip first;
     c5m::AnimError e1;
     CHECK(!c5m::bind_clip(f, 0, pc.skel, first, &e1));
@@ -411,11 +467,11 @@ void test_all_groups() {
 
     // Negative: a bound track's unsupported format refuses the clip as a whole, output cleared, message names it.
     c5m::FileInfo g = f;
-    g.track_groups[0].transform_tracks[1].scale_shear.format = 14;   // the main group's A1 (unused: A1 is bound
+    g.track_groups[0].transform_tracks[1].scale_shear.format = 19;   // the main group's A1 (unused: A1 is bound
     c5m::BoundClip ok2;                                               // from the front group), so still fine
     c5m::AnimError e2;
     CHECK(c5m::bind_clip_all_groups(g, 0, pc.skel, ok2, &e2));
-    g.track_groups[0].transform_tracks[2].scale_shear.format = 14;   // the main group's A2: bound, refused
+    g.track_groups[0].transform_tracks[2].scale_shear.format = 19;   // the main group's A2: bound, refused
     c5m::BoundClip bad;
     CHECK(!c5m::bind_clip_all_groups(g, 0, pc.skel, bad, &e2));
     CHECK(e2.code == c5m::AnimErr::UnsupportedFormat);
@@ -443,6 +499,7 @@ int main() {
     test_pose_equal_reference();
     test_negative_curves();
     test_da_curves();
+    test_d9_curves();
     test_negative_pose();
     test_clip_time();
     test_all_groups();

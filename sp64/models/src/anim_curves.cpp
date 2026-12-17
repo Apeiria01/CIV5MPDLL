@@ -218,6 +218,35 @@ bool decode_da(const Curve& c, DecodedCurve& o, AnimError* err) {
     return true;
 }
 
+// formats 12-15 (ticket 5211; translated from LSLib D9I1K16uC16u.cs, D9I1K8uC8u.cs, D9I3K16uC16u.cs,
+// D9I3K8uC8u.cs): scale/shear as a diagonal 3x3. I1: one value per knot, ControlScale / ControlOffset, the same on
+// all three diagonal entries; I3: three values per knot, ControlScales[3] / ControlOffsets[3], one per diagonal
+// entry. Off-diagonal entries are zero.
+bool decode_d9(const Curve& c, DecodedCurve& o, AnimError* err) {
+    const bool k16 = c.format == 12 || c.format == 13;
+    const bool one = c.format == 12 || c.format == 14;
+    const auto* tr = scalar(c, "OneOverKnotScaleTrunc", 1);
+    const auto* sc = one ? scalar(c, "ControlScale", 1) : scalar(c, "ControlScales", 3);
+    const auto* of = one ? scalar(c, "ControlOffset", 1) : scalar(c, "ControlOffsets", 3);
+    const CurveArray* kc = array(c, "KnotsControls", k16 ? MemberType::UInt16 : MemberType::UInt8);
+    if (!tr || !sc || !of || !kc) return fail(err, AnimErr::MissingMember, c.format_name + ": scalars or KnotsControls");
+    const size_t per = one ? 2 : 4;
+    if (kc->count == 0 || kc->count % per) return fail(err, AnimErr::ArrayMismatch, c.format_name + ": KnotsControls length");
+    const size_t n = kc->count / per;
+    const float inv = trunc_to_float((uint32_t)(*tr)[0]);
+    if (!(inv > 0) || !std::isfinite(inv)) return fail(err, AnimErr::NonFinite, c.format_name + ": knot scale");
+    o.knots.resize(n);
+    o.controls.assign(n * 9, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        o.knots[i] = (float)element(*kc, i) / inv;
+        for (size_t j = 0; j < 3; ++j) {
+            const float q = (float)element(*kc, one ? n + i : n + 3 * i + j);
+            o.controls[9 * i + 4 * j] = one ? q * (*sc)[0] + (*of)[0] : q * (*sc)[j] + (*of)[j];
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 namespace {
@@ -285,6 +314,13 @@ bool decode_impl(const Curve& c, CurveSlot slot, DecodedCurve& o, AnimError* err
     case 18:
         if (dim != 3) return fail(err, AnimErr::DimensionMismatch, c.format_name + ": dimension");
         ok = decode_d3(c, o, err);
+        break;
+    case 12:
+    case 13:
+    case 14:
+    case 15:   // D9I1K16uC16u / D9I3K16uC16u / D9I1K8uC8u / D9I3K8uC8u: scale/shear only
+        if (dim != 9) return fail(err, AnimErr::DimensionMismatch, c.format_name + ": dimension");
+        ok = decode_d9(c, o, err);
         break;
     default:
         return fail(err, AnimErr::UnsupportedFormat,

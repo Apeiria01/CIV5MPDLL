@@ -4,8 +4,8 @@
 //
 // What it does (research/05-graphics-composition/model-reader.md 6.1-6.5, unit-playback.md 1 and 5):
 //   1. decode_curve()     a Curve as read_gr2() keeps it (format, degree, scalars, raw arrays) -> knots (seconds)
-//                         and controls (dim floats each). Formats 1, 2, 3, 4, 5, 8, 9, 10, 11, 17, 18; the others
-//                         (0, 6, 7, 12-16) are refused with AnimErr::UnsupportedFormat.
+//                         and controls (dim floats each). Formats 1-11, 12-15, 17 and 18; the others (0, 16 or
+//                         unknown) are refused with AnimErr::UnsupportedFormat.
 //   2. eval_curve()       de Boor of degree 0-3 on the clamped knot vector of nwn2mdk (the stored knots padded:
 //                         T = [0 x (k+1), K2 .. K(n-1), K(n-1) x k]); quaternions blended by nlerp with the
 //                         hemisphere fix at every step and normalised; positions and scale/shear linearly.
@@ -30,7 +30,7 @@ namespace c5m {
 
 enum class AnimErr {
     None = 0,
-    UnsupportedFormat,    // a curve format the sampler does not decode (0, 12-16, or unknown)
+    UnsupportedFormat,    // a curve format the sampler does not decode (0, 16, or unknown)
     BadDegree,            // degree above 3
     MissingMember,        // a scalar or array the format needs is absent or has the wrong element type / size
     ArrayMismatch,        // array length does not fit the format (not a multiple of 4 / 2, controls not n x dim)
