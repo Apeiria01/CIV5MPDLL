@@ -307,6 +307,44 @@ typedef std::map<uint, uint> HashToOptionMap;
 HashToOptionMap s_GameOptionsHash;
 HashToOptionMap s_MapOptionsHash;
 
+// GameOptions.Default is constant for the lifetime of a database connection. Cache the
+// found values so string-keyed option checks (for example GAMEOPTION_NO_ESPIONAGE) do
+// not hit SQLite every time. s_GameOptions still takes precedence over these defaults.
+std::map<std::string, int> s_GameOptionDefaultsCache;
+
+void ClearGameOptionDefaultCache()
+{
+	s_GameOptionDefaultsCache.clear();
+}
+
+static bool GetCachedGameOptionDefault(const char* szOptionName, int& iValue)
+{
+	const std::string strOptionName(szOptionName);
+	std::map<std::string, int>::const_iterator it =
+		s_GameOptionDefaultsCache.find(strOptionName);
+	if(it != s_GameOptionDefaultsCache.end())
+	{
+		iValue = it->second;
+		return true;
+	}
+
+	// Cache only hits, so a missing row can still appear if the table is still being populated.
+	Database::Results kLookup;
+	if(GC.GetGameDatabase()->Execute(kLookup, "Select \"Default\" from GameOptions where Type = ? LIMIT 1"))
+	{
+		kLookup.Bind(1, szOptionName);
+		if(kLookup.Step())
+		{
+			const int iDefault = kLookup.GetInt(0);
+			s_GameOptionDefaultsCache.insert(std::make_pair(strOptionName, iDefault));
+			iValue = iDefault;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool s_multiplayerAIEnabled = true; // default for RTM, change to true on street patch
 
 
@@ -963,19 +1001,8 @@ bool GetGameOption(const char* szOptionName, int& iValue)
 		}
 	}
 
-	//Try and lookup the default value.
-	Database::Results kLookup;
-	if(GC.GetGameDatabase()->Execute(kLookup, "Select \"Default\" from GameOptions where Type = ? LIMIT 1"))
-	{
-		kLookup.Bind(1, szOptionName);
-		if(kLookup.Step())
-		{
-			iValue = kLookup.GetInt(0);
-			return true;
-		}
-	}
-
-	return false;
+	// Try the cached default value.
+	return GetCachedGameOptionDefault(szOptionName, iValue);
 }
 
 bool GetGameOption(GameOptionTypes eOption, int& iValue)
@@ -991,7 +1018,7 @@ bool GetGameOption(GameOptionTypes eOption, int& iValue)
 		HashToOptionMap::const_iterator itr = s_GameOptionsHash.find((uint)eOption);
 		if(itr != s_GameOptionsHash.end())
 		{
-			if(itr->second <= s_GameOptions.size())
+			if(itr->second < s_GameOptions.size())
 			{
 				iValue = s_GameOptions[itr->second].GetValue();
 				return true;
@@ -1005,17 +1032,8 @@ bool GetGameOption(GameOptionTypes eOption, int& iValue)
 			CvGameOptionInfo* pkInfo = GC.getGameOptionInfo(eOptionIndex);
 			if(pkInfo)
 			{
-				//Try and lookup the default value.
-				Database::Results kLookup;
-				if(GC.GetGameDatabase()->Execute(kLookup, "Select \"Default\" from GameOptions where Type = ? LIMIT 1"))
-				{
-					kLookup.Bind(1, pkInfo->GetType());
-					if(kLookup.Step())
-					{
-						iValue = kLookup.GetInt(0);
-						return true;
-					}
-				}
+				// Try the cached default value.
+				return GetCachedGameOptionDefault(pkInfo->GetType(), iValue);
 			}
 		}
 

@@ -87,6 +87,7 @@ bool                                       gameStarted();
 bool										 GetGameOption(const char* szOptionName, int& iValue);
 bool									     GetGameOption(GameOptionTypes eOption, int& iValue);
 const std::vector<CustomOption>&			 GetGameOptions();
+void										 ClearGameOptionDefaultCache();
 bool										 GetMapOption(const char* szOptionName, int& iValue);
 const std::vector<CustomOption>&			 GetMapOptions();
 bool										 GetPersistSettings();

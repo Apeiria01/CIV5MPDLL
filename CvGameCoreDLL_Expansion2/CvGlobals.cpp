@@ -7460,6 +7460,9 @@ int CvGlobals::getNumPlayerOptionInfos() const
 //------------------------------------------------------------------------------
 void CvGlobals::SetGameDatabase(Database::Connection* pGameDatabase)
 {
+	// Cached option defaults belong to the previous database connection.
+	CvPreGame::ClearGameOptionDefaultCache();
+
 	if(m_pGameDatabase != pGameDatabase)
 	{
 		if(m_pGameDatabase)
