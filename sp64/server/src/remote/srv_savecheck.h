@@ -12,11 +12,14 @@
 //     writes a complete .Civ5Save over the failed file, no 32-bit path involved) and validate that file;
 //   - still failing: one LOUD line and the warning popup, shown by the proxy (kRtE_SaveWarn).
 // The fault injection of the test stays VPPROXY_SAVE_CHECK_FAULT (first / second / third / all) or
-// <player>\SP64\save-check-fault.txt, read in the server now (first = the engine's file, second = the 1 MB retry's,
-// third = the 64-bit self-saved file; all = every check).
+// <player>\SP64\save-check-fault.txt, read in the server now. The checks run in order (the engine's file, the 1 MB
+// retry's, the 64-bit self-saved file) and a later one is reached only when the earlier one failed, so each mode
+// forces every check up to its own: first = only the engine's file (the 1 MB retry succeeds); second = the engine's
+// file and the 1 MB retry (the 64-bit self-save succeeds); third = all three (the self-saved file fails verification
+// and the warning is shown); all = the same as third.
 //
 // The pure part (After and its helpers) has no server dependency beyond srv_civ5save.cpp + zlib: it takes the player
-// folder and callbacks (Hooks), so a standalone test builds it as it is (savecheck64_test). The server glue (player
+// folder and callbacks (Hooks), so a standalone test can build it as it is. The server glue (player
 // folder, SrvLog, kRtE_SaveWarn, SrvRemote::SetStreamOutChunk, SrvSaveCiv5SaveFile) is in srv_savecheck_wire.cpp.
 #pragma once
 #include <string>

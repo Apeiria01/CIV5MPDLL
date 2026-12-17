@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <vector>
 #include <zlib.h>
@@ -15,6 +16,19 @@ namespace SrvSaveCheck
 {
 namespace
 {
+// A log line; 2048 bytes is enough for a UTF-8 save path (up to 3 bytes per wide char) plus the message, and
+// vsnprintf truncates instead of aborting if a path is longer than that.
+std::string Fmt(const char* szFormat, ...)
+{
+	char sz[2048];
+	va_list ap;
+	va_start(ap, szFormat);
+	vsnprintf(sz, sizeof(sz), szFormat, ap);
+	va_end(ap);
+	sz[sizeof(sz) - 1] = '\0';
+	return sz;
+}
+
 struct SaveCand
 {
 	std::wstring path;
@@ -23,7 +37,9 @@ struct SaveCand
 
 void ScanSaves(const std::wstring& dir, int depth, std::vector<SaveCand>& out)
 {
-	if(depth > 3 || out.size() > 500)
+	// vp64 patch (2026-12-17): the cap stops the recursion only, never a root: a Saves folder with more than 500 files
+	// must not hide the ModdedSaves root.
+	if(depth > 3 || (depth > 0 && out.size() > 500))
 		return;
 	WIN32_FIND_DATAW fd;
 	HANDLE h = FindFirstFileW((dir + L"\\*.Civ5Save").c_str(), &fd);
@@ -76,12 +92,14 @@ bool ReadFileW(const wchar_t* wszPath, std::string& data)
 	return got == (size_t)n;
 }
 
+// vp64 patch (2026-12-17): the checks run in order (1 = the engine's file, 2 = the 1 MB retry's, 3 = the 64-bit
+// self-saved file) and a later one is reached only when the earlier one failed. Each mode therefore forces every
+// check up to its own: "second" has to fail check 1 too, or it would never be reached; "third" fails all three.
 bool ForcedFail(const std::string& mode, int attempt)
 {
-	if(mode == "all") return true;
+	if(mode == "all" || mode == "third") return true;
+	if(mode == "second") return attempt <= 2;
 	if(mode == "first") return attempt == 1;
-	if(mode == "second") return attempt == 2;
-	if(mode == "third") return attempt == 3;
 	return false;
 }
 }  // namespace
@@ -228,9 +246,7 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 {
 	if(wstrUserDir.empty())
 	{
-		char sz[256];
-		sprintf_s(sz, "save check: %s: no player folder; skipped", what);
-		hooks.log(sz);
+		hooks.log(Fmt("save check: %s: no player folder; skipped", what).c_str());
 		return;
 	}
 	const std::string mode = FaultMode(wstrUserDir);
@@ -241,9 +257,7 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 	bool ok1 = false;
 	if(!NewestSaveSince(wstrUserDir, startedFt, path1, why1))
 	{
-		char sz[512];
-		sprintf_s(sz, "save check: %s: no new .Civ5Save (%s); skipped", what, why1.c_str());
-		hooks.log(sz);
+		hooks.log(Fmt("save check: %s: no new .Civ5Save (%s); skipped", what, why1.c_str()).c_str());
 		return;
 	}
 	if(ForcedFail(mode, 1))
@@ -253,17 +267,12 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 	const std::string u8path1 = ToUtf8(path1);
 	if(ok1)
 	{
-		char sz[1024];
-		sprintf_s(sz, "save check: %s: %s OK: body %llu bytes in %u piece(s)", what, u8path1.c_str(), bytes1, pieces1);
-		hooks.log(sz);
+		hooks.log(Fmt("save check: %s: %s OK: body %llu bytes in %u piece(s)", what, u8path1.c_str(), bytes1, pieces1)
+		              .c_str());
 		return;
 	}
-	{
-		char sz[1024];
-		sprintf_s(sz, "save check: %s: %s FAILED: %s; retrying with 1 MB chunks", what, u8path1.c_str(),
-		          why1.c_str());
-		hooks.log(sz);
-	}
+	hooks.log(Fmt("save check: %s: %s FAILED: %s; retrying with 1 MB chunks", what, u8path1.c_str(), why1.c_str())
+	              .c_str());
 	hooks.setChunk(1u << 20);
 	const unsigned long long retryStart = FileTimeNow();
 	redo(pCtx);
@@ -286,18 +295,14 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 	const std::string u8path2 = ToUtf8(path2);
 	if(ok2)
 	{
-		char sz[1024];
-		sprintf_s(sz, "save check: %s: retry with 1 MB chunks OK: %s: body %llu bytes in %u piece(s)", what,
-		          u8path2.c_str(), bytes2, pieces2);
-		hooks.log(sz);
+		hooks.log(Fmt("save check: %s: retry with 1 MB chunks OK: %s: body %llu bytes in %u piece(s)", what,
+		              u8path2.c_str(), bytes2, pieces2)
+		              .c_str());
 		return;
 	}
-	{
-		char sz[1024];
-		sprintf_s(sz, "save check: %s: retry with 1 MB chunks FAILED: %s: %s; writing the save in the 64-bit server",
-		          what, u8path2.c_str(), why2.c_str());
-		hooks.log(sz);
-	}
+	hooks.log(Fmt("save check: %s: retry with 1 MB chunks FAILED: %s: %s; writing the save in the 64-bit server",
+	              what, u8path2.c_str(), why2.c_str())
+	              .c_str());
 	// vp64 patch (2026-12-17): the 64-bit fallback. Both 32-bit attempts failed or wrote an unreadable file: serialize
 	// the live game in this process and write a complete .Civ5Save over the failed file (hooks.selfSave, in the server
 	// SrvSaveCiv5SaveFile), then validate that file. Only if this fails too does the warning go up.
@@ -311,38 +316,31 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 		if(!hooks.selfSave(path2.c_str(), whySelf))
 		{
 			why3 = whySelf;
-			char sz[1024];
-			sprintf_s(sz, "save check: %s: 64-bit save FAILED: %s; warning shown", what, why3.c_str());
-			hooks.log(sz);
+			hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what, why3.c_str()).c_str());
 		}
 		else
 		{
-			char sz[1024];
-			sprintf_s(sz, "save check: %s: 64-bit save wrote %s (%s); verifying", what, u8path2.c_str(),
-			          whySelf.c_str());
-			hooks.log(sz);
+			hooks.log(Fmt("save check: %s: 64-bit save wrote %s (%s); verifying", what, u8path2.c_str(),
+			              whySelf.c_str())
+			              .c_str());
 			if(ForcedFail(mode, 3))
 				why3 = "fault injection";
 			else
 				ok3 = ValidatePath(path2.c_str(), why3, &bytes3, &pieces3);
 			if(ok3)
 			{
-				sprintf_s(sz, "save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what,
-				          u8path2.c_str(), bytes3, pieces3);
-				hooks.log(sz);
+				hooks.log(Fmt("save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what,
+				              u8path2.c_str(), bytes3, pieces3)
+				              .c_str());
 				return;
 			}
-			sprintf_s(sz, "save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what,
-			          u8path2.c_str(), why3.c_str());
-			hooks.log(sz);
+			hooks.log(Fmt("save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what,
+			              u8path2.c_str(), why3.c_str())
+			              .c_str());
 		}
 	}
 	else
-	{
-		char sz[1024];
-		sprintf_s(sz, "save check: %s: no 64-bit self-save available; warning shown", what);
-		hooks.log(sz);
-	}
+		hooks.log(Fmt("save check: %s: no 64-bit self-save available; warning shown", what).c_str());
 	hooks.warn(u8path2.c_str(), why3.c_str());
 }
 }  // namespace SrvSaveCheck
