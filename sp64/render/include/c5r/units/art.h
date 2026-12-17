@@ -57,10 +57,11 @@ public:
     //   cultural (UnitArtInfoCulturalVariation): <base><suffix> when that row exists, else <base>;
     //   era (UnitArtInfoEraVariation): <base>_<ArtPrefix> for the owner's era and then each earlier era, then
     //   <base>_LATE from the Industrial era on, else <base>.
+    //   A missing or empty UnitArtInfo uses the first ArtDefine_UnitInfos row (lowest SQLite rowid), as the game does.
     // art_style: an ArtStyleSuffix ("_AFRI"), a civilization or minor civilization Type (its suffix), or an
     // ArtStyleType whose civilizations all share one suffix; "" = no cultural variation. era: an Eras.Type, "" = none.
-    // NoArtRow when the type is unknown, has no UnitArtInfo, or the row does not exist; BadInput for an art style
-    // or era the database does not know.
+    // NoArtRow when the type is unknown, the named row does not exist, or there is no fallback row at all; BadInput
+    // for an art style or era the database does not know.
     UnitStatus art_row(const std::string& unit_type, const std::string& art_style, const std::string& era,
                        std::string& row) const;
 
@@ -103,6 +104,7 @@ private:
     struct MemberRow { float scale = 0, zoffset = 0; std::string domain, model, material; bool model_null = false; };
     std::map<std::string, UnitRow> units_;
     std::map<std::string, InfoRow> infos_;
+    std::string fallback_art_row_;   // first ArtDefine_UnitInfos row: the fallback for an empty UnitArtInfo
     std::map<std::string, std::vector<std::pair<std::string, int>>> info_members_;
     std::map<std::string, MemberRow> members_;
     std::vector<std::pair<std::string, std::string>> era_prefix_;    // Eras order: Type, ArtPrefix

@@ -108,6 +108,9 @@ C5R_TEST(art_row_rules) {
     std::string row;
     CHECK_UNIT(a.art_row("UNIT_WARRIOR", "", "", row), UnitCode::Ok);
     CHECK_EQ(row, std::string("ART_DEF_UNIT_WARRIOR"));
+    // an empty / NULL UnitArtInfo falls back to the first ArtDefine_UnitInfos row (lowest rowid)
+    CHECK_UNIT(a.art_row("UNIT_NOART", "", "", row), UnitCode::Ok);
+    CHECK_EQ(row, std::string("ART_DEF_UNIT_WARRIOR"));
     // cultural: a suffix, a civilization Type, a minor civ Type, a single-suffix style
     CHECK_UNIT(a.art_row("UNIT_SETTLER", "_AFRI", "", row), UnitCode::Ok);
     CHECK_EQ(row, std::string("ART_DEF_UNIT__SETTLER_AFRI"));
@@ -148,7 +151,6 @@ C5R_TEST(art_row_refusals) {
     std::string row = "x";
     CHECK_UNIT(a.art_row("UNIT_NOPE", "", "", row), UnitCode::NoArtRow);
     CHECK(row.empty());
-    CHECK_UNIT(a.art_row("UNIT_NOART", "", "", row), UnitCode::NoArtRow);
     CHECK_UNIT(a.art_row("UNIT_GHOST", "", "", row), UnitCode::NoArtRow);   // UnitArtInfo names no row
     CHECK_UNIT(a.art_row("UNIT_SETTLER", "ARTSTYLE_MIDDLE_EAST", "", row), UnitCode::BadInput);   // two suffixes
     CHECK_UNIT(a.art_row("UNIT_SETTLER", "ARTSTYLE_NOPE", "", row), UnitCode::BadInput);

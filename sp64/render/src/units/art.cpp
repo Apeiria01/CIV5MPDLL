@@ -78,6 +78,7 @@ UnitStatus ArtResolver::open(c5m::TableSource& db, c5m::FileProvider& files) {
         InfoRow i;
         i.formation = txt(r, 1);
         i.damage_states = std::atoi(txt(r, 2).c_str());
+        if (infos_.empty()) fallback_art_row_ = txt(r, 0);
         infos_[txt(r, 0)] = i;
     }
     rows.clear();
@@ -148,8 +149,13 @@ UnitStatus ArtResolver::art_row(const std::string& unit_type, const std::string&
     row.clear();
     auto u = units_.find(unit_type);
     if (u == units_.end()) return UnitStatus::fail(UnitCode::NoArtRow, "no Units row " + unit_type);
-    if (u->second.art.empty()) return UnitStatus::fail(UnitCode::NoArtRow, unit_type + " has no UnitArtInfo");
-    const std::string& base = u->second.art;
+    std::string base = u->second.art;
+    if (base.empty()) {
+        // The game falls back to the first ArtDefine_UnitInfos row when UnitArtInfo is NULL or empty.
+        if (fallback_art_row_.empty())
+            return UnitStatus::fail(UnitCode::NoArtRow, unit_type + " has no UnitArtInfo and there is no fallback art row");
+        base = fallback_art_row_;
+    }
     bool ok = true;
     std::string suffix = suffix_of(art_style, &ok);
     if (!ok)
