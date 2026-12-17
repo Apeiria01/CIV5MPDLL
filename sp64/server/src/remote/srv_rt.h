@@ -47,8 +47,8 @@ void EngineForget(vpipc::Handle h);
 // ---- FDataStream& parameters (vp_wire.h "stream parameters") -------------------------------------------------
 FDataStream& StreamIn(vpipc::Reader& args);             // the session stream, positioned at the offset
 void StreamInRet(vpipc::Writer& ret, FDataStream& s);   // writes the bytes consumed by this call
-FDataStream& StreamOut();                               // a fresh memory stream for this call (per thread)
-void StreamOutRet(vpipc::Writer& ret, FDataStream& s);  // writes its bytes
+FDataStream& StreamOut(uint32_t token);                      // chunked out stream (token names the proxy's sink)
+void StreamOutRet(vpipc::Writer& ret, FDataStream& s);  // flushes the rest; writes the token and the total bytes
 
 // ---- serving calls from the proxy (engine -> DLL) ------------------------------------------------------------
 bool DispatchFail(vpipc::Channel& ch, vpipc::Writer& ret, uint32_t status, const char* message);

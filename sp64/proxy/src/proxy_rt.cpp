@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
+#include <stdexcept>
 #include <map>
 #include <set>
 #include <string>
@@ -442,6 +443,7 @@ const char* RtName(uint32_t method)
 	case vpw::kRt_CoreLockYield: return "rt:CoreLockYield";
 	case vpw::kRt_StreamOpenPull: return "rt:StreamOpenPull";
 	case vpw::kRtE_StreamRead: return "rtE:StreamRead";
+	case vpw::kRtE_StreamOutChunk: return "rtE:StreamOutChunk";
 	case vpw::kRt_CoreLockResume: return "rt:CoreLockResume";
 	case vpw::kRt_Canon: return "rt:Canon";
 	case vpw::kRt_LockSync: return "rt:LockSync";
@@ -1152,6 +1154,14 @@ static std::map<FDataStream*, int> g_saveBodyTried;
 // from; it is passed to the server as the fallback start of a new pull session.
 static std::map<FDataStream*, uint64_t> g_streamLogical;
 
+// vp64 patch (2026-12-17): out streams of engine -> DLL calls, by the token carried in the call's args. The server
+// sends the body in chunks (kRtE_StreamOutChunk) while the DLL writes it; the proxy writes each chunk into the
+// registered engine stream in the same 4 KB pieces as before and returns only afterwards (back-pressure).
+struct StreamOutSink { FDataStream* s; uint64_t bytes; StreamOutSink() : s(NULL), bytes(0) {} };
+static std::map<uint32_t, StreamOutSink> g_streamOutSinks;
+static uint32_t g_uNextStreamOutToken = 1;
+static const uint32_t kStreamOutPiece = 4096u;   // issue 9036: keep the engine stream writes piece by piece
+
 // vp64 patch (2026-11-30, position awareness): one line per buffered save body at unload: what was served from memory
 // and how far the engine stream itself was moved (it must end where the DLL's last read ended).
 static void SaveBodySummary()
@@ -1353,6 +1363,70 @@ bool ServeStreamRead(vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch
 	a.pos += give;
 	return true;
 }
+
+void StreamOutArgImpl(vpipc::Writer& w, FDataStream& s)
+{
+	uint32_t token;
+	{
+		Lock l(g_lock);
+		for(std::map<uint32_t, StreamOutSink>::iterator it = g_streamOutSinks.begin(); it != g_streamOutSinks.end(); ++it)
+			if(it->second.s == &s)
+			{
+				g_streamOutSinks.erase(it);
+				break;
+			}
+		token = g_uNextStreamOutToken++;
+		if(!token) token = g_uNextStreamOutToken++;
+		StreamOutSink sink;
+		sink.s = &s;
+		g_streamOutSinks[token] = sink;
+	}
+	w.u32(token);
+}
+
+// vp64 patch (2026-12-17): one chunk of an out stream, sent by the server from inside the call that owns the stream.
+// The engine stream's own WriteIt can throw (bad_alloc etc.); OnCall's catch reports it and the server sees a failed
+// End. A successful answer means every byte of the chunk was handed to the engine stream.
+bool ServeStreamOutChunk(vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch)
+{
+	const uint32_t token = args.u32();
+	uint32_t n = 0;
+	const uint8_t* p = args.bytes(&n);
+	FDataStream* s = NULL;
+	{
+		Lock l(g_lock);
+		std::map<uint32_t, StreamOutSink>::iterator it = g_streamOutSinks.find(token);
+		if(it != g_streamOutSinks.end()) s = it->second.s;
+	}
+	if(!args.ok() || !s || n > (64u << 20))
+		return ProxyRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "kRtE_StreamOutChunk: bad arguments or token");
+	uint64_t done = 0;
+	try
+	{
+		for(uint32_t off = 0; off < n; off += kStreamOutPiece)
+		{
+			const uint32_t take = n - off < kStreamOutPiece ? n - off : kStreamOutPiece;
+			const uint32_t got = s->WriteIt(take, p + off);
+			if(got != take)
+				throw std::runtime_error("kRtE_StreamOutChunk: the engine stream took fewer bytes than given");
+			done += got;
+		}
+	}
+	catch(...)
+	{
+		Lock l(g_lock);
+		std::map<uint32_t, StreamOutSink>::iterator it = g_streamOutSinks.find(token);
+		if(it != g_streamOutSinks.end()) it->second.bytes += done;
+		throw;
+	}
+	{
+		Lock l(g_lock);
+		std::map<uint32_t, StreamOutSink>::iterator it = g_streamOutSinks.find(token);
+		if(it != g_streamOutSinks.end()) it->second.bytes += done;
+	}
+	return true;
+}
+
 void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpipc::Writer& ret)
 {
 	ProxyRt::DispatchScope scope;
@@ -1387,6 +1461,8 @@ void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpi
 		{
 			if (method == vpw::kRtE_StreamRead)
 				handled = ServeStreamRead(args, ret, ch);
+			else if (method == vpw::kRtE_StreamOutChunk)
+				handled = ServeStreamOutChunk(args, ret, ch);
 			else if ((method >> 16) == vpw::kRtTypeServerToProxy)
 				handled = LuaServe(method, args, ret, ch);
 			else
@@ -2822,6 +2898,11 @@ uint8_t* CopyRest(const vpipc::Reader& src, vpipc::Reader& dst)
 // ================================================================================================= ProxyRt
 namespace ProxyRt
 {
+void StreamOutArg(vpipc::Writer& w, FDataStream& s)
+{
+	StreamOutArgImpl(w, s);
+}
+
 vpipc::Channel& Chan()
 {
 	ThreadState* ts = TS();
@@ -3531,33 +3612,46 @@ void StreamInRet(vpipc::Reader& r, FDataStream& s)
 	}
 }
 
-// Issue 9036 (bug 0102): the body is written into the engine stream in small pieces, as the in-process DLL writes it
-// (item by item), not in one WriteIt of the whole body. Kept for that likeness only: the kept 12 MB buffers 9036 blamed on
-// the single WriteIt were the proxy's own RETURN ring (KeepReturn; issue 9041, proxy-design section 18.7).
-static const uint32_t kStreamOutPiece = 4096u;
-
+// vp64 patch (2026-12-17): the bytes of an out stream were already written by ServeStreamOutChunk during the call.
+// The reply names the token and the total bytes so the registration can be checked and dropped here.
 void StreamOutRet(vpipc::Reader& r, FDataStream& s)
 {
-	uint32_t len = 0;
-	const uint8_t* p = r.bytes(&len);
+	const uint32_t token = r.u32();
+	const uint32_t total = r.u32();
 	if (!r.ok()) return;
-	// vp64 patch (2026-12-10): a save's body reaches the engine's file stream here (ICvGame1::Write and its section
-	// writes). Zero bytes back from the server means the DLL wrote nothing: the save the game is writing then holds a
+	uint64_t written = 0;
+	bool found = false;
+	{
+		Lock l(g_lock);
+		std::map<uint32_t, StreamOutSink>::iterator it = g_streamOutSinks.find(token);
+		if (it != g_streamOutSinks.end())
+		{
+			found = true;
+			written = it->second.bytes;
+			if (it->second.s != &s)
+				LogErr("StreamOutRet: token %u belongs to engine stream %p, not to this one (%p)", token,
+				       (void*)it->second.s, (void*)&s);
+			g_streamOutSinks.erase(it);
+		}
+	}
+	if (!found)
+		LogErr("StreamOutRet: no registered out stream for token %u (engine stream %p, total %u bytes)", token, (void*)&s,
+		       total);
+	else if (written != total)
+		LogErr("StreamOutRet: token %u: the chunks wrote %llu bytes, the server says %u", token,
+		       (unsigned long long)written, total);
+	// vp64 patch (2026-12-10): zero bytes means the DLL wrote nothing: the save the game is writing then holds a
 	// header and a pregame section only, and a later load of it cannot be read (run 20261210-110708: the load that
 	// died read a 16276-byte file, its 1589-byte header and 14687 bytes after it, no body pieces). Say it at the save,
 	// not at the load.
-	if (!len)
+	if (!total)
 	{
 		static int s_iEmpty = 0;
 		if (s_iEmpty++ < 8)
 			LogErr("StreamOutRet: an out stream came back EMPTY (0 bytes) from the server (engine stream %p): if this "
 			       "was a save's body write, the file on disk gets a header and a pregame section but no game data and "
 			       "cannot be loaded afterwards", (void*)&s);
-		return;
 	}
-	if (!p) return;
-	for (uint32_t off = 0; off < len; off += kStreamOutPiece)
-		s.WriteIt(len - off < kStreamOutPiece ? len - off : kStreamOutPiece, p + off);
 }
 
 // ---- serving ----
@@ -4052,6 +4146,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID reserved)
 // A first load finds nothing to drop (a no-op); a new game never calls Read.
 namespace ProxyRt
 {
+// vp64 patch (2026-12-17): the post-save check opens the newest save file written by a save call in this directory.
+std::string SaveUserDir()
+{
+	return SaveBodyUserDir();
+}
+
 void SaveLoadBegin(FDataStream& s)
 {
 	unsigned bodyBytes = 0;

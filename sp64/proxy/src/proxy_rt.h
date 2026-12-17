@@ -94,11 +94,16 @@ const CvString& InternCv(const char* s);
 // ---- FDataStream& parameters (vp_wire.h "stream parameters") -------------------------------------------------
 void StreamInArg(vpipc::Writer& w, FDataStream& s);   // opens or reuses a session, writes session id + offset
 void StreamInRet(vpipc::Reader& r, FDataStream& s);   // reads the consumed count, advances the engine stream
-void StreamOutRet(vpipc::Reader& r, FDataStream& s);  // reads the bytes and writes them into the engine stream
+// vp64 patch (2026-12-17): an out stream is registered before its call and named by a token in the call args;
+// kRtE_StreamOutChunk writes its bytes during the call, and StreamOutRet reads the token + total and unregisters it.
+void StreamOutArg(vpipc::Writer& w, FDataStream& s);
+void StreamOutRet(vpipc::Reader& r, FDataStream& s);
 // vp64 patch (2026-11-30): a save load begins at ICvGame1::Read(FDataStream&): drop the previous load's buffered body,
 // its session and the positions for that engine stream (a second load in one session otherwise got the old session,
 // which sits at the previous load's end: the run 20261130-205151 died there).
 void SaveLoadBegin(FDataStream& s);
+// vp64 patch (2026-12-17): the user's game directory (the root Civ5FindSaveBody searches: Saves, ModdedSaves).
+std::string SaveUserDir();
 
 // ---- serving calls from the server (DLL -> engine) -----------------------------------------------------------
 // Each served CALL runs inside a DispatchScope (the runtime's channel handler creates it); WrapTemp wrappers die

@@ -9,6 +9,9 @@
 #include "server_hooks.gen.h"
 #include <FireWorks/FMemoryStream.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdexcept>
 #include <map>
 #include <unordered_map>
 #include <string>
@@ -76,7 +79,9 @@ namespace
 		case vpw::kRt_StreamOpen: return "kRt_StreamOpen";
 		case vpw::kRt_CoreLockYield: return "kRt_CoreLockYield";
 		case vpw::kRt_StreamOpenPull: return "kRt_StreamOpenPull";
+		case vpw::kRt_SetStreamOutChunk: return "kRt_SetStreamOutChunk";
 		case vpw::kRtE_StreamRead: return "kRtE_StreamRead";
+		case vpw::kRtE_StreamOutChunk: return "kRtE_StreamOutChunk";
 		case vpw::kRt_CoreLockResume: return "kRt_CoreLockResume";
 		case vpw::kRt_Canon: return "kRt_Canon";
 		case vpw::kRt_LockSync: return "kRt_LockSync";
@@ -442,7 +447,100 @@ namespace
 		uint32_t start;
 	};
 	thread_local std::vector<StreamUse> t_streamIn;
-	thread_local std::vector<FMemoryStream*> t_streamOut;
+
+	// Out stream of a DLL -> engine call (vp64 patch 2026-12-17): an out stream is sent in 4 MB chunks while the DLL
+	// writes it. StreamOut() used to return an FMemoryStream that held the whole save body (84 MB, doubling to 128 MB;
+	// 192 MB at the last grow) and StreamOutRet() copied it again into a std::string and the IPC reply. Under memory
+	// pressure that threw std::bad_alloc in FMemoryStream::WriteIt before any byte reached the proxy. Here every open
+	// stream owns one fixed buffer; a full buffer goes to the proxy by a nested runtime call and waits for it
+	// (back-pressure), so the peak no longer grows with the save size.
+	class ChunkOutStream : public FDataStream
+	{
+	public:
+		ChunkOutStream(uint32_t token, uint32_t chunk)
+			: m_token(token), m_chunk(chunk), m_used(0), m_total(0), m_chunks(0)
+		{
+			m_buf = new char[m_chunk];
+		}
+		~ChunkOutStream() { delete [] m_buf; }
+		unsigned int ReadIt(unsigned int, void*) { return 0; }
+		unsigned int WriteIt(unsigned int byteCount, const void* buffer)
+		{
+			const char* p = static_cast<const char*>(buffer);
+			unsigned int left = byteCount;
+			while(left)
+			{
+				if(m_used == m_chunk)
+					SendBuffer();
+				const unsigned int room = m_chunk - m_used;
+				const unsigned int n = left < room ? left : room;
+				memcpy(m_buf + m_used, p, n);
+				m_used += n;
+				p += n;
+				left -= n;
+			}
+			m_uiBytesRead += byteCount;
+			m_uiPosition += byteCount;
+			m_total += (uint64_t)byteCount;
+			return byteCount;
+		}
+		void Skip(unsigned int) {}
+		void Rewind() {}
+		bool AtEnd() const { return false; }
+		void FastFwd() {}
+		void Flush() { SendBuffer(); }
+		unsigned int GetEOF() const { return (unsigned int)m_total; }
+		uint32_t Token() const { return m_token; }
+		uint64_t Total() const { return m_total; }
+		uint32_t Chunks() const { return m_chunks; }
+		uint32_t ChunkBytes() const { return m_chunk; }
+	private:
+		void SendBuffer()
+		{
+			if(!m_used)
+				return;
+			vpipc::Channel& ch = SrvRt::Chan();
+			vpipc::Writer& w = SrvRt::Begin(ch, vpw::kRtE_StreamOutChunk);
+			w.u32(m_token);
+			w.bytes(m_buf, m_used);
+			vpipc::Reader r;
+			if(!SrvRt::End(ch, vpw::kRtE_StreamOutChunk, r))
+				throw std::runtime_error("out stream chunk: the proxy did not take the chunk");
+			m_used = 0;
+			++m_chunks;
+		}
+		uint32_t m_token;
+		uint32_t m_chunk;
+		char* m_buf;
+		unsigned int m_used;
+		uint64_t m_total;
+		uint32_t m_chunks;
+	};
+	// vp64 patch (2026-12-17): a runtime override for the next saves (0 = default): kRt_SetStreamOutChunk writes it;
+	// the proxy's post-save check sets 1 MB for a retry and restores 0 after it.
+	volatile LONG s_lStreamOutChunkOverride = 0;
+	// VPPROXY_STREAM_OUT_CHUNK overrides the chunk size in bytes (64 KB to 64 MB); the default is 4 MB.
+	uint32_t StreamOutChunkBytes()
+	{
+		const LONG overrideN = InterlockedCompareExchange(&s_lStreamOutChunkOverride, 0, 0);
+		if(overrideN > 0)
+			return (uint32_t)overrideN;
+		static uint32_t s_n = 0;
+		if(!s_n)
+		{
+			s_n = 4u << 20;
+			char b[32] = {};
+			const DWORD n = GetEnvironmentVariableA("VPPROXY_STREAM_OUT_CHUNK", b, sizeof(b));
+			if(n > 0 && n < sizeof(b))
+			{
+				const int v = atoi(b);
+				if(v >= 65536 && v <= (64 << 20))
+					s_n = (uint32_t)v;
+			}
+		}
+		return s_n;
+	}
+	thread_local std::vector<ChunkOutStream*> t_streamOut;
 	long s_lStreamProblems = 0;
 }
 
@@ -677,6 +775,13 @@ uint32_t StreamOpen(const uint8_t* p, uint32_t n)
 	}
 	LeaveCriticalSection(&s_csStreams);
 	return id;
+}
+
+// vp64 patch (2026-12-17): kRt_SetStreamOutChunk. 0 restores the default (4 MB or VPPROXY_STREAM_OUT_CHUNK).
+void SetStreamOutChunk(uint32_t n)
+{
+	InterlockedExchange(&s_lStreamOutChunkOverride, (LONG)n);
+	SrvLog("remote: out-stream chunk size: %u bytes (%s)", n, n ? "override" : "default");
 }
 
 std::string StatsTable()
@@ -1006,9 +1111,9 @@ void StreamInRet(vpipc::Writer& ret, FDataStream& s)
 	ret.u32(0);
 }
 
-FDataStream& StreamOut()
+FDataStream& StreamOut(uint32_t token)
 {
-	FMemoryStream* s = new FMemoryStream();
+	ChunkOutStream* s = new ChunkOutStream(token, StreamOutChunkBytes());
 	t_streamOut.push_back(s);
 	return *s;
 }
@@ -1018,9 +1123,9 @@ void StreamOutRet(vpipc::Writer& ret, FDataStream& s)
 	for(size_t i = t_streamOut.size(); i-- > 0;)
 		if(t_streamOut[i] == &s)
 		{
-			FMemoryStream* m = t_streamOut[i];
+			ChunkOutStream* m = t_streamOut[i];
 			t_streamOut.erase(t_streamOut.begin() + i);
-			const unsigned int n = m->GetEOF();
+			const uint64_t n = m->Total();
 			// vp64 patch (2026-12-10): a save's body leaves the DLL through this call (ICvGame1::Write and the
 			// section writes below it). Zero bytes from a Write means the game is writing a save whose body is
 			// empty, and that file cannot be loaded later (run 20261210-110708: the load that died read a
@@ -1038,17 +1143,18 @@ void StreamOutRet(vpipc::Writer& ret, FDataStream& s)
 						       served.c_str());
 				}
 			}
-			std::string buf(n, '\0');
-			m->Rewind();
-			if(n)
-				m->CopyToMem(&buf[0]);
-			ret.bytes(buf.data(), n);
+			m->Flush();
+			SrvLog("remote: out stream: %llu bytes in %u chunk(s) of at most %u bytes (token %u)",
+			       (unsigned long long)n, m->Chunks(), m->ChunkBytes(), m->Token());
+			ret.u32(m->Token());
+			ret.u32((uint32_t)n);
 			delete m;
 			return;
 		}
 	InterlockedIncrement(&s_lStreamProblems);
 	SrvLog("remote: LOUD: StreamOutRet for a stream StreamOut did not give out");
-	ret.bytes(NULL, 0);
+	ret.u32(0);
+	ret.u32(0);
 }
 
 bool DispatchFail(vpipc::Channel& ch, vpipc::Writer& ret, uint32_t status, const char* message)

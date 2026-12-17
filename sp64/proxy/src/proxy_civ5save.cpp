@@ -478,3 +478,94 @@ bool Civ5FindSaveBody(const std::string& userDir, const std::string& prefix, std
 	why = "no save body begins with the stream's first bytes";
 	return false;
 }
+
+// vp64 patch (2026-12-17): post-save check helpers.
+bool Civ5NewestSaveSince(const std::string& userDir, unsigned long long sinceFt, std::string& path, std::string& why)
+{
+	static const char* const kRoots[2] = {"Saves", "ModdedSaves"};
+	std::vector<SaveCand> cands;
+	for(int r = 0; r < 2; ++r)
+		ScanSaves(userDir + "\\" + kRoots[r], 0, cands);
+	int best = -1;
+	for(size_t i = 0; i < cands.size(); ++i)
+		if(cands[i].ft >= sinceFt && (best < 0 || cands[i].ft > cands[best].ft))
+			best = (int)i;
+	if(best < 0)
+	{
+		why = "no .Civ5Save written since the save call";
+		path.clear();
+		return false;
+	}
+	path = cands[best].path;
+	return true;
+}
+
+bool Civ5ValidateSaveFile(const char* szPath, std::string& why, unsigned long long* pBodyBytes, unsigned int* pPieces)
+{
+	why.clear();
+	if(pBodyBytes) *pBodyBytes = 0;
+	if(pPieces) *pPieces = 0;
+	std::string file;
+	if(!Civ5ReadFile(szPath, file))
+	{
+		why = "cannot read the save file";
+		return false;
+	}
+	if(file.size() < 64)
+	{
+		why = "the save file is too short";
+		return false;
+	}
+	Civ5SaveParts parts;
+	if(!Civ5Split(file, parts, why))
+		return false;
+	if(parts.pieces.empty())
+	{
+		why = "the save has no body pieces";
+		return false;
+	}
+	z_stream z;
+	memset(&z, 0, sizeof(z));
+	if(inflateInit(&z) != Z_OK)
+	{
+		why = "inflateInit failed";
+		return false;
+	}
+	std::vector<unsigned char> buf(1 << 20);
+	unsigned long long total = 0;
+	bool ok = true;
+	for(size_t i = 0; ok && i < parts.pieces.size(); ++i)
+	{
+		z.next_in = (Bytef*)(file.data() + parts.pieces[i].first);
+		z.avail_in = (uInt)parts.pieces[i].second;
+		const int flush = i + 1 == parts.pieces.size() ? Z_SYNC_FLUSH : Z_NO_FLUSH;
+		do
+		{
+			z.next_out = &buf[0];
+			z.avail_out = (uInt)buf.size();
+			const int rc = inflate(&z, flush);
+			if(rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END)
+			{
+				char sz[160];
+				sprintf_s(sz, "inflate error %d (%s) in piece %zu", rc, z.msg ? z.msg : "", i);
+				why = sz;
+				ok = false;
+				break;
+			}
+			total += (unsigned long long)(buf.size() - z.avail_out);
+			if(rc == Z_STREAM_END)
+				break;
+		} while(z.avail_in > 0 || z.avail_out == 0);
+	}
+	inflateEnd(&z);
+	if(!ok)
+		return false;
+	if(total == 0)
+	{
+		why = "the save body is empty";
+		return false;
+	}
+	if(pBodyBytes) *pBodyBytes = total;
+	if(pPieces) *pPieces = (unsigned int)parts.pieces.size();
+	return true;
+}
