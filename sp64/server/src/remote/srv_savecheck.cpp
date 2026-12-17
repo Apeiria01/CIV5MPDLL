@@ -1,4 +1,5 @@
 // srv_savecheck.cpp - vp64 patch (2026-12-17): the pure part of the server's post-save check (srv_savecheck.h).
+// Check, 1 MB engine retry, 64-bit self-save, warn. No server dependency beyond srv_civ5save.cpp + zlib.
 #include "srv_savecheck.h"
 #include "srv_civ5save.h"
 #ifndef WIN32_LEAN_AND_MEAN
@@ -80,6 +81,7 @@ bool ForcedFail(const std::string& mode, int attempt)
 	if(mode == "all") return true;
 	if(mode == "first") return attempt == 1;
 	if(mode == "second") return attempt == 2;
+	if(mode == "third") return attempt == 3;
 	return false;
 }
 }  // namespace
@@ -292,10 +294,55 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 	}
 	{
 		char sz[1024];
-		sprintf_s(sz, "save check: %s: retry with 1 MB chunks FAILED: %s: %s; warning shown", what,
-		          u8path2.c_str(), why2.c_str());
+		sprintf_s(sz, "save check: %s: retry with 1 MB chunks FAILED: %s: %s; writing the save in the 64-bit server",
+		          what, u8path2.c_str(), why2.c_str());
 		hooks.log(sz);
 	}
-	hooks.warn(u8path2.c_str(), why2.c_str());
+	// vp64 patch (2026-12-17): the 64-bit fallback. Both 32-bit attempts failed or wrote an unreadable file: serialize
+	// the live game in this process and write a complete .Civ5Save over the failed file (hooks.selfSave, in the server
+	// SrvSaveCiv5SaveFile), then validate that file. Only if this fails too does the warning go up.
+	std::string why3 = why2;
+	bool ok3 = false;
+	unsigned long long bytes3 = 0;
+	unsigned int pieces3 = 0;
+	if(hooks.selfSave)
+	{
+		std::string whySelf;
+		if(!hooks.selfSave(path2.c_str(), whySelf))
+		{
+			why3 = whySelf;
+			char sz[1024];
+			sprintf_s(sz, "save check: %s: 64-bit save FAILED: %s; warning shown", what, why3.c_str());
+			hooks.log(sz);
+		}
+		else
+		{
+			char sz[1024];
+			sprintf_s(sz, "save check: %s: 64-bit save wrote %s (%s); verifying", what, u8path2.c_str(),
+			          whySelf.c_str());
+			hooks.log(sz);
+			if(ForcedFail(mode, 3))
+				why3 = "fault injection";
+			else
+				ok3 = ValidatePath(path2.c_str(), why3, &bytes3, &pieces3);
+			if(ok3)
+			{
+				sprintf_s(sz, "save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what,
+				          u8path2.c_str(), bytes3, pieces3);
+				hooks.log(sz);
+				return;
+			}
+			sprintf_s(sz, "save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what,
+			          u8path2.c_str(), why3.c_str());
+			hooks.log(sz);
+		}
+	}
+	else
+	{
+		char sz[1024];
+		sprintf_s(sz, "save check: %s: no 64-bit self-save available; warning shown", what);
+		hooks.log(sz);
+	}
+	hooks.warn(u8path2.c_str(), why3.c_str());
 }
 }  // namespace SrvSaveCheck

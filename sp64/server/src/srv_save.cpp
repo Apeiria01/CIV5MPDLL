@@ -29,6 +29,10 @@
 #include <FireWorks/FMemoryStream.h>
 #include <stdio.h>
 #include <algorithm>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
 namespace
 {
@@ -298,17 +302,14 @@ Civ5SaveHeader SrvBuildSaveHeader(ICvGameContext1* pContext, const char* szGameD
 	return h;
 }
 
-// Writes <base>.pregame.bin and <base>.body.bin (the DLL-written parts, uncompressed) and, with szGameDir set,
-// <base>.Civ5Save (header + pregame + u32 2 + the deflated body).
-bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* szGameDir, const char* szDlcExclude,
-                     std::string& why)
+// The DLL-written parts of a save: the pregame (ICvPreGame1::write) and the body (Game, Map, Team 0-63, Player 0-63,
+// supporting data), raw (uncompressed), as the DLL writes them into an FMemoryStream.
+static void SerializeSaveParts(ICvGameContext1* pContext, FMemoryStream& pre, FMemoryStream& body)
 {
-	FMemoryStream pre;
 	ICvPreGame1* pPre = pContext->GetPreGame();
 	pPre->write(pre);
 	pPre->Destroy();
 
-	FMemoryStream body;
 	ICvGame1* pGame = pContext->GetGame();
 	pGame->Write(body);
 	ICvMap1* pMap = pContext->GetMap();
@@ -328,6 +329,16 @@ bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* 
 	}
 	pGame->WriteSupportingClassData(body);
 	pGame->Destroy();
+}
+
+// Writes <base>.pregame.bin and <base>.body.bin (the DLL-written parts, uncompressed) and, with szGameDir set,
+// <base>.Civ5Save (header + pregame + u32 2 + the deflated body).
+bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* szGameDir, const char* szDlcExclude,
+                     std::string& why)
+{
+	FMemoryStream pre;
+	FMemoryStream body;
+	SerializeSaveParts(pContext, pre, body);
 	const std::string base = szBase;
 	const std::string strPre = ToBytes(pre), strBody = ToBytes(body);
 	if(!WriteBytes(base + ".pregame.bin", strPre, why) || !WriteBytes(base + ".body.bin", strBody, why))
@@ -345,6 +356,76 @@ bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* 
 		res += sz;
 	}
 	why = res;
+	return true;
+}
+
+// vp64 patch (2026-12-17): the 64-bit fallback of the post-save check (srv_savecheck.cpp): write one complete
+// .Civ5Save at wszPath from the live game, without the 32-bit engine's file stream. The header is the bytes the file
+// already there carries when they parse (the engine's own header: turn, DLC and mod lists, ...); otherwise it is built
+// from the game (SrvBuildSaveHeader). Pregame and body are serialized by the DLL here and packed with Civ5Pack (the
+// game's zlib 1.2.3 deflate). The file is written to <wszPath>.tmp and renamed over wszPath, so a failure leaves the
+// old file in place. On success why describes what was written.
+bool SrvSaveCiv5SaveFile(ICvGameContext1* pContext, const wchar_t* wszPath, const char* szGameDir, const char* szDlcExclude,
+                         std::string& why)
+{
+	std::string hb;
+	bool reusedHeader = false;
+	{
+		FILE* f = NULL;
+		if(_wfopen_s(&f, wszPath, L"rb") == 0 && f)
+		{
+			std::string head(1u << 20, '\0');
+			const size_t n = fread(&head[0], 1, head.size(), f);
+			fclose(f);
+			head.resize(n);
+			Civ5SaveHeader h;
+			size_t end = 0;
+			std::string whyHead;
+			if(Civ5ParseHeader(head, h, end, whyHead) && end > 0 && end <= head.size())
+			{
+				hb.assign(head.data(), end);
+				reusedHeader = true;
+			}
+		}
+	}
+	FMemoryStream pre;
+	FMemoryStream body;
+	SerializeSaveParts(pContext, pre, body);
+	const std::string strPre = ToBytes(pre), strBody = ToBytes(body);
+	if(hb.empty())
+		hb = Civ5WriteHeader(SrvBuildSaveHeader(pContext, szGameDir, szDlcExclude));
+	std::string file;
+	if(!Civ5Pack(hb, strPre, strBody, file, why))
+		return false;
+	const std::wstring tmp = std::wstring(wszPath) + L".tmp";
+	FILE* f = NULL;
+	bool wrote = false;
+	if(_wfopen_s(&f, tmp.c_str(), L"wb") == 0 && f)
+	{
+		const size_t n = file.empty() ? 0 : fwrite(file.data(), 1, file.size(), f);
+		const int flushRc = fflush(f);
+		const int closeRc = fclose(f);
+		wrote = n == file.size() && flushRc == 0 && closeRc == 0;
+	}
+	if(!wrote)
+	{
+		DeleteFileW(tmp.c_str());
+		why = "cannot write the temporary save file next to the failed save";
+		return false;
+	}
+	if(!MoveFileExW(tmp.c_str(), wszPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		char sz[128];
+		sprintf_s(sz, "cannot replace the failed save (Windows error %lu)", (unsigned long)GetLastError());
+		DeleteFileW(tmp.c_str());
+		why = sz;
+		return false;
+	}
+	char sz[256];
+	sprintf_s(sz, "header %zu bytes (%s), pregame %zu, body %zu raw bytes -> %zu file bytes (zlib %s)", hb.size(),
+	         reusedHeader ? "the file's own header" : "built from the game", strPre.size(), strBody.size(), file.size(),
+	         Civ5ZlibVersion());
+	why = sz;
 	return true;
 }
 
