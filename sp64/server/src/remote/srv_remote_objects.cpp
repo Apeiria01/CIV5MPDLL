@@ -464,13 +464,19 @@ namespace
 		void QuickSave() override
 		{
 			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
-			RemoteGen_ICvEngineUtility4::QuickSave();
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;   // vp64 patch (2026-12-17): its nested writes are not an EXE save
+				RemoteGen_ICvEngineUtility4::QuickSave();
+			}
 			SrvSaveCheck::Run("QuickSave", t0, &RemoteEngineUtility::RedoQuickSave, this);
 		}
 		void AutoSave(bool bInitial, bool bPostTurn) override
 		{
 			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
-			RemoteGen_ICvEngineUtility4::AutoSave(bInitial, bPostTurn);
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;
+				RemoteGen_ICvEngineUtility4::AutoSave(bInitial, bPostTurn);
+			}
 			AutoSaveCtx c;
 			c.self = this;
 			c.bInitial = bInitial;
@@ -480,7 +486,10 @@ namespace
 		void SaveGame(SaveGameTypes eSaveGame) override
 		{
 			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
-			RemoteGen_ICvEngineUtility4::SaveGame(eSaveGame);
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;
+				RemoteGen_ICvEngineUtility4::SaveGame(eSaveGame);
+			}
 			SaveGameCtx c;
 			c.self = this;
 			c.eSaveGame = eSaveGame;

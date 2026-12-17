@@ -5,6 +5,7 @@
 #include "srv_remote.h"
 #include "srv_remote_feed.h"  // issue 3303: the renderer's feed takes its plot snapshot in LeaveUpdate
 #include "srv_budget.h"       // ticket 4652: the turn budget (SP64_TURN_BUDGET=1; off: one bool test per hook)
+#include "srv_savecheck.h"    // vp64 patch (2026-12-17): recovery of a failed EXE-initiated save at the next call
 #include "vp_ids.gen.h"
 #include "server_hooks.gen.h"
 #include <FireWorks/FMemoryStream.h>
@@ -652,6 +653,10 @@ void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpi
 	// DLL reads, as save-corrupt), which the proxy turns into its D119 report and the popup (D118: no game goes on).
 	try
 	{
+		// vp64 patch (2026-12-17): an EXE-initiated save that failed its check runs its 64-bit self-save here, at the
+		// start of the next served call on that channel: the proxy is waiting on this call and answers the engine
+		// calls the serialization makes (GetCacheFolderPath).
+		SrvSaveCheck::OnCallBegin((int)ch.index());
 		if((method >> 16) == vpw::kRtTypeProxyToServer)
 			bKnown = HandleRt(method, args, ret, ch) || HandleLuaRt(method, args, ret, ch);
 		else

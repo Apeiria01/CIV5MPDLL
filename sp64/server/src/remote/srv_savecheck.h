@@ -51,9 +51,52 @@ bool ValidatePath(const wchar_t* wszPath, std::string& why, unsigned long long* 
 // The fault injection mode ("first" / "second" / "third" / "all" / "").
 std::string FaultMode(const std::wstring& wstrUserDir);
 // After a save call that started at startedFt (FileTimeNow before it): check; on failure retry through redo(pCtx)
-// with 1 MB chunks; on failure again self-save through hooks.selfSave; warn through hooks.warn if that fails too.
+// with 1 MB chunks (when redo is NULL: no engine retry, straight to the 64-bit self-save); on failure again
+// self-save through hooks.selfSave; warn through hooks.warn if that fails too.
+// what == "Save" (an EXE-initiated save: the 32-bit EXE called the DLL's serializers directly) takes the save's
+// kind for the log lines from the file name (AutoSave / QuickSave / SaveGame).
 void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what, unsigned long long startedFt,
            RedoFn redo, void* pCtx);
+
+// ---- EXE-initiated saves (menu SaveGame, the EXE's periodic AutoSave; no redo callback) --------------------------
+// The 32-bit EXE owns the save file and closes it after the DLL's last Write call returned: true once no other
+// process has it open (CreateFileW with no sharing; another open handle makes it fail with a sharing violation).
+bool SaveFileClosed(const wchar_t* wszPath);
+enum ExeFirstResult
+{
+	kExeFirstSkipped,   // no player folder or no new save since startedFt (logged)
+	kExeFirstOk,        // the file validates (logged)
+	kExeFirstFailed     // logged FAILED; path/why/label/mode filled for FinishExeSaveFailed
+};
+// First check of an EXE-initiated save: find the newest .Civ5Save since startedFt, label it from the path, validate
+// it (fault injection included). Pure disk/zlib work: no DLL code runs, so the channel thread can call it while the
+// proxy is idle.
+ExeFirstResult CheckExeSaveFirst(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what,
+                                 unsigned long long startedFt, std::wstring& wstrPath, std::string& strWhy,
+                                 std::string& strLabel, std::string& strMode);
+// The rest of an EXE-initiated save that failed its first check: 64-bit self-save (hooks.selfSave), verify it,
+// warn through hooks.warn if that fails too. Runs DLL code, so the server calls it inside a served call (the proxy
+// is waiting on that call and answers the engine calls the serialization makes, e.g. GetCacheFolderPath).
+void FinishExeSaveFailed(const Hooks& hooks, const std::wstring& wstrPath, const std::string& strLabel,
+                         const std::string& strMode, const std::string& strWhy);
+
+// Marks an engine save the DLL asked for (RemoteEngineUtility::QuickSave/AutoSave/SaveGame): the nested
+// ICvPreGame1::write ... WriteSupportingClassData calls belong to it and must not schedule an EXE-save check.
+void EngineSaveScopeEnter();
+void EngineSaveScopeLeave();
+bool EngineSaveActive();
+struct EngineSaveScope
+{
+	EngineSaveScope() { EngineSaveScopeEnter(); }
+	~EngineSaveScope() { EngineSaveScopeLeave(); }
+};
+
 // Server glue (srv_savecheck_wire.cpp).
 void Run(const char* what, unsigned long long startedFt, RedoFn redo, void* pCtx);
+// EXE-initiated save glue: hooks of ICvPreGame1::write and ICvGame1::WriteSupportingClassData, the pending check
+// polled by the channel thread (ServiceThread), and the recovery run at the start of the next served call.
+void ExeSaveDetected(int iChannel, unsigned long long callFt);
+bool HasPendingExeSave();
+void PollPendingExeSave(int iChannel);
+void OnCallBegin(int iChannel);
 }  // namespace SrvSaveCheck

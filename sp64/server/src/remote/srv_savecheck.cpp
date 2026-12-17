@@ -241,9 +241,159 @@ std::string FaultMode(const std::wstring& wstrUserDir)
 	return mode;
 }
 
+std::string LabelForPath(const char* what, const std::wstring& wstrPath)
+{
+	if(!what)
+		return "Save";
+	if(strcmp(what, "Save") != 0)
+		return what;
+	const size_t k = wstrPath.find_last_of(L"\\/");
+	const std::wstring base = k == std::wstring::npos ? wstrPath : wstrPath.substr(k + 1);
+	if(base.find(L"AutoSave") != std::wstring::npos)
+		return "AutoSave";
+	if(base.find(L"QuickSave") != std::wstring::npos)
+		return "QuickSave";
+	return "SaveGame";
+}
+
+// The 64-bit fallback: serialize the live game in this process and write a complete .Civ5Save over the failed file
+// (hooks.selfSave, in the server SrvSaveCiv5SaveFile), then validate that file. Only if this fails too does the
+// warning go up.
+void SelfSaveAndWarn(const Hooks& hooks, const std::string& what, const std::wstring& wstrPath,
+                     const std::string& strWhy, const std::string& strMode)
+{
+	const std::string u8path = ToUtf8(wstrPath);
+	std::string why = strWhy;
+	bool ok = false;
+	unsigned long long bytes = 0;
+	unsigned int pieces = 0;
+	if(hooks.selfSave)
+	{
+		std::string whySelf;
+		if(!hooks.selfSave(wstrPath.c_str(), whySelf))
+		{
+			why = whySelf;
+			hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what.c_str(), why.c_str()).c_str());
+		}
+		else
+		{
+			hooks.log(Fmt("save check: %s: 64-bit save wrote %s (%s); verifying", what.c_str(), u8path.c_str(),
+			              whySelf.c_str())
+			              .c_str());
+			if(ForcedFail(strMode, 3))
+				why = "fault injection";
+			else
+				ok = ValidatePath(wstrPath.c_str(), why, &bytes, &pieces);
+			if(ok)
+			{
+				hooks.log(Fmt("save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what.c_str(),
+				              u8path.c_str(), bytes, pieces)
+				              .c_str());
+				return;
+			}
+			hooks.log(Fmt("save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what.c_str(),
+			              u8path.c_str(), why.c_str())
+			              .c_str());
+		}
+	}
+	else
+		hooks.log(Fmt("save check: %s: no 64-bit self-save available; warning shown", what.c_str()).c_str());
+	hooks.warn(u8path.c_str(), why.c_str());
+}
+
+volatile LONG s_lEngineSaves = 0;
+
+void EngineSaveScopeEnter()
+{
+	InterlockedIncrement(&s_lEngineSaves);
+}
+
+void EngineSaveScopeLeave()
+{
+	InterlockedDecrement(&s_lEngineSaves);
+}
+
+bool EngineSaveActive()
+{
+	return InterlockedCompareExchange(&s_lEngineSaves, 0, 0) > 0;
+}
+
+bool SaveFileClosed(const wchar_t* wszPath)
+{
+	if(!wszPath || !*wszPath)
+		return false;
+	// No sharing: while the EXE (another process) holds the file open for writing, the share check fails; once it
+	// closed the file this open succeeds.
+	HANDLE h = CreateFileW(wszPath, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+	                       NULL);
+	if(h == INVALID_HANDLE_VALUE)
+		return false;
+	CloseHandle(h);
+	return true;
+}
+
+ExeFirstResult CheckExeSaveFirst(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what,
+                                 unsigned long long startedFt, std::wstring& wstrPath, std::string& strWhy,
+                                 std::string& strLabel, std::string& strMode)
+{
+	strLabel = what ? what : "Save";
+	strWhy.clear();
+	strMode.clear();
+	wstrPath.clear();
+	strMode = FaultMode(wstrUserDir);
+	if(wstrUserDir.empty())
+	{
+		hooks.log(Fmt("save check: %s: no player folder; skipped", strLabel.c_str()).c_str());
+		return kExeFirstSkipped;
+	}
+	std::string findWhy;
+	if(!NewestSaveSince(wstrUserDir, startedFt, wstrPath, findWhy))
+	{
+		strWhy = findWhy;
+		hooks.log(Fmt("save check: %s: no new .Civ5Save (%s); skipped", strLabel.c_str(), findWhy.c_str()).c_str());
+		return kExeFirstSkipped;
+	}
+	strLabel = LabelForPath(what, wstrPath);
+	unsigned long long bytes = 0;
+	unsigned int pieces = 0;
+	bool ok = false;
+	if(ForcedFail(strMode, 1))
+		strWhy = "fault injection";
+	else
+		ok = ValidatePath(wstrPath.c_str(), strWhy, &bytes, &pieces);
+	const std::string u8path = ToUtf8(wstrPath);
+	if(ok)
+	{
+		hooks.log(Fmt("save check: %s: %s OK: body %llu bytes in %u piece(s)", strLabel.c_str(), u8path.c_str(), bytes,
+		              pieces)
+		              .c_str());
+		return kExeFirstOk;
+	}
+	hooks.log(Fmt("save check: %s: %s FAILED: %s; writing the save in the 64-bit server", strLabel.c_str(),
+	              u8path.c_str(), strWhy.c_str())
+	              .c_str());
+	return kExeFirstFailed;
+}
+
+void FinishExeSaveFailed(const Hooks& hooks, const std::wstring& wstrPath, const std::string& strLabel,
+                         const std::string& strMode, const std::string& strWhy)
+{
+	SelfSaveAndWarn(hooks, strLabel, wstrPath, strWhy, strMode);
+}
+
 void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what, unsigned long long startedFt,
            RedoFn redo, void* pCtx)
 {
+	if(!redo)
+	{
+		// vp64 patch (2026-12-17): an EXE-initiated save: no engine redo (the save came from the 32-bit EXE, not from
+		// the DLL's engine utility), so on failure the 64-bit self-save is the retry.
+		std::wstring path;
+		std::string why, label, mode;
+		if(CheckExeSaveFirst(hooks, wstrUserDir, what, startedFt, path, why, label, mode) == kExeFirstFailed)
+			FinishExeSaveFailed(hooks, path, label, mode, why);
+		return;
+	}
 	if(wstrUserDir.empty())
 	{
 		hooks.log(Fmt("save check: %s: no player folder; skipped", what).c_str());
@@ -303,44 +453,6 @@ void After(const Hooks& hooks, const std::wstring& wstrUserDir, const char* what
 	hooks.log(Fmt("save check: %s: retry with 1 MB chunks FAILED: %s: %s; writing the save in the 64-bit server",
 	              what, u8path2.c_str(), why2.c_str())
 	              .c_str());
-	// vp64 patch (2026-12-17): the 64-bit fallback. Both 32-bit attempts failed or wrote an unreadable file: serialize
-	// the live game in this process and write a complete .Civ5Save over the failed file (hooks.selfSave, in the server
-	// SrvSaveCiv5SaveFile), then validate that file. Only if this fails too does the warning go up.
-	std::string why3 = why2;
-	bool ok3 = false;
-	unsigned long long bytes3 = 0;
-	unsigned int pieces3 = 0;
-	if(hooks.selfSave)
-	{
-		std::string whySelf;
-		if(!hooks.selfSave(path2.c_str(), whySelf))
-		{
-			why3 = whySelf;
-			hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what, why3.c_str()).c_str());
-		}
-		else
-		{
-			hooks.log(Fmt("save check: %s: 64-bit save wrote %s (%s); verifying", what, u8path2.c_str(),
-			              whySelf.c_str())
-			              .c_str());
-			if(ForcedFail(mode, 3))
-				why3 = "fault injection";
-			else
-				ok3 = ValidatePath(path2.c_str(), why3, &bytes3, &pieces3);
-			if(ok3)
-			{
-				hooks.log(Fmt("save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what,
-				              u8path2.c_str(), bytes3, pieces3)
-				              .c_str());
-				return;
-			}
-			hooks.log(Fmt("save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what,
-			              u8path2.c_str(), why3.c_str())
-			              .c_str());
-		}
-	}
-	else
-		hooks.log(Fmt("save check: %s: no 64-bit self-save available; warning shown", what).c_str());
-	hooks.warn(u8path2.c_str(), why3.c_str());
+	SelfSaveAndWarn(hooks, what, path2, why2, mode);
 }
 }  // namespace SrvSaveCheck
