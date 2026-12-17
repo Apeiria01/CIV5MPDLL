@@ -16,8 +16,7 @@ create table AidPointActions (
 create table Policy_AidPointCostModifiers (
     PolicyType text not null references Policies(Type),
     ActionType text not null references AidPointActions(Type),
-    Modifier integer default 0,
-    primary key (PolicyType, ActionType)
+    Modifier integer default 0
 );
 -- Aid points granted when completing a city-state quest / winning a city-state contest
 alter table Policies add AidPointQuestReward integer default 0;
