@@ -171,6 +171,17 @@ bool ValidatePath(const wchar_t* wszPath, std::string& why, unsigned long long* 
 			why = "the save has no body pieces";
 			return false;
 		}
+		// vp64 patch (2026-12-17): the game's body is one zlib stream ended by Z_SYNC_FLUSH (no final block/checksum).
+		// Without this marker a prefix cut at a deflate block boundary still inflates with Z_OK and would pass the
+		// check above. Every complete save ends in the four-byte empty stored block 00 00 ff ff.
+		static const unsigned char kSyncFlushEnd[4] = {0, 0, 0xff, 0xff};
+		const size_t lastPos = parts.pieces.back().first + parts.pieces.back().second;
+		if(parts.pieces.back().second < 4 || lastPos < 4 || lastPos > file.size() ||
+		   memcmp(file.data() + lastPos - 4, kSyncFlushEnd, 4) != 0)
+		{
+			why = "the save body is missing its zlib sync-flush end marker; the file may be truncated";
+			return false;
+		}
 		z_stream z;
 		memset(&z, 0, sizeof(z));
 		if(inflateInit(&z) != Z_OK)
