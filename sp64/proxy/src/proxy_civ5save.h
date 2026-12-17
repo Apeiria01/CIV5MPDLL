@@ -85,12 +85,3 @@ bool Civ5WriteFile(const char* szPath, const std::string& data, std::string& why
 // inflated in full on a match. The caller falls back to exact pulls when it returns false.
 bool Civ5FindSaveBody(const std::string& userDir, const std::string& prefix, std::string& path, std::string& body,
                       std::string& why);
-
-// vp64 patch (2026-12-17): post-save check. The newest .Civ5Save under <userDir>\Saves or <userDir>\ModdedSaves
-// whose write time is at least sinceFt (FILETIME, 100 ns). false when there is none.
-bool Civ5NewestSaveSince(const std::string& userDir, unsigned long long sinceFt, std::string& path, std::string& why);
-// Re-reads a save file from disk: header, pregame, u32 2 + the piece chain, then inflates every body piece into one
-// reusable 1 MB buffer (the inflated body is never kept). bodyBytes/pieces are optional. Fails when the file cannot
-// be read, the container has no body or the zlib stream is damaged or empty.
-bool Civ5ValidateSaveFile(const char* szPath, std::string& why, unsigned long long* pBodyBytes = NULL,
-                          unsigned int* pPieces = NULL);

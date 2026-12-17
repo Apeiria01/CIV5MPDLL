@@ -79,7 +79,6 @@ namespace
 		case vpw::kRt_StreamOpen: return "kRt_StreamOpen";
 		case vpw::kRt_CoreLockYield: return "kRt_CoreLockYield";
 		case vpw::kRt_StreamOpenPull: return "kRt_StreamOpenPull";
-		case vpw::kRt_SetStreamOutChunk: return "kRt_SetStreamOutChunk";
 		case vpw::kRtE_StreamRead: return "kRtE_StreamRead";
 		case vpw::kRtE_StreamOutChunk: return "kRtE_StreamOutChunk";
 		case vpw::kRt_CoreLockResume: return "kRt_CoreLockResume";
@@ -516,8 +515,8 @@ namespace
 		uint64_t m_total;
 		uint32_t m_chunks;
 	};
-	// vp64 patch (2026-12-17): a runtime override for the next saves (0 = default): kRt_SetStreamOutChunk writes it;
-	// the proxy's post-save check sets 1 MB for a retry and restores 0 after it.
+	// vp64 patch (2026-12-17): an override for the next saves (0 = default): SetStreamOutChunk writes it. The server's
+	// post-save check (srv_savecheck.cpp) sets 1 MB for a retry and restores 0 after it, in this process.
 	volatile LONG s_lStreamOutChunkOverride = 0;
 	// VPPROXY_STREAM_OUT_CHUNK overrides the chunk size in bytes (64 KB to 64 MB); the default is 4 MB.
 	uint32_t StreamOutChunkBytes()
@@ -777,7 +776,8 @@ uint32_t StreamOpen(const uint8_t* p, uint32_t n)
 	return id;
 }
 
-// vp64 patch (2026-12-17): kRt_SetStreamOutChunk. 0 restores the default (4 MB or VPPROXY_STREAM_OUT_CHUNK).
+// vp64 patch (2026-12-17): the out-stream chunk override (0 restores the default: 4 MB or VPPROXY_STREAM_OUT_CHUNK),
+// set by the server's post-save check (srv_savecheck.cpp) around its 1 MB retry.
 void SetStreamOutChunk(uint32_t n)
 {
 	InterlockedExchange(&s_lStreamOutChunkOverride, (LONG)n);

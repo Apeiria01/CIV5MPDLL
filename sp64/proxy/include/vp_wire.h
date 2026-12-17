@@ -69,10 +69,6 @@ enum RtMethod
 	// stream). The server puts m_startAbs here (a nested session takes the outer pull stream's absolute position).
 	// ret: u32 session id (a pull session).
 	kRt_StreamOpenPull = 0xFFF00022u,
-	// vp64 patch (2026-12-17): the proxy sets the out-stream chunk size for the next save (0 = the default: the
-	// VPPROXY_STREAM_OUT_CHUNK variable or 4 MB). args: u32 bytes (64 KB .. 64 MB, or 0). ret: nothing. Used by the
-	// post-save check's 1 MB retry; the proxy restores 0 after it.
-	kRt_SetStreamOutChunk = 0xFFF00023u,
 	// issue 2700 (local answers, proxy-design section 16): canonical DLL objects and the game-core lock they stand for.
 	kRt_Canon = 0xFFF00040u,           // args: u32 generation, u32 code (vpw::CanonCode), i32 index. ret: handle (the
 	                                   // server's permanent object of that code and index, made with the lock
@@ -116,7 +112,10 @@ enum RtMethod
 	                                   // engine's database there (BinaryIO::Save). ret: u32 ok, f64 seconds.
 	// ticket 4804 (speedup P2): one GameEvents raise in one crossing. The proxy makes the EXE's CreateArgs, the pushes,
 	// the Call* and DestroyArgs on the thread that waits in the raise. args and ret: proxy/include/vp_luaraise.h.
-	kRtE_LuaRaise = 0xFFF10008u
+	kRtE_LuaRaise = 0xFFF10008u,
+	// vp64 patch (2026-12-17): the 64-bit server's post-save check warning (srv_savecheck.cpp; the check and the 1 MB
+	// retry run in the server). args: str path (UTF-8), str why (UTF-8). ret: nothing. The proxy shows the warning box.
+	kRtE_SaveWarn = 0xFFF10009u
 };
 const uint32_t kRtTypeProxyToServer = 0xFFF0u;
 const uint32_t kRtTypeServerToProxy = 0xFFF1u;

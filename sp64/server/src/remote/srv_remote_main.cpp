@@ -579,14 +579,6 @@ bool HandleRt(uint32_t method, vpipc::Reader& args, vpipc::Writer& ret, vpipc::C
 		ret.u32(StreamOpen(p, n));
 		return true;
 	}
-	case vpw::kRt_SetStreamOutChunk:
-	{
-		const uint32_t uChunk = args.u32();
-		if(!args.ok() || (uChunk != 0 && (uChunk < 65536u || uChunk > (64u << 20))))
-			return SrvRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "kRt_SetStreamOutChunk: bad arguments");
-		SrvRemote::SetStreamOutChunk(uChunk);
-		return true;
-	}
 	case vpw::kRt_StreamOpenPull:
 	{
 		const uint32_t token = args.u32();

@@ -44,6 +44,11 @@
 #include <new>
 #include <exception>
 
+// vp64 patch (2026-12-17): the post-save check's warning box (kRtE_SaveWarn: the check and its retry now run in the
+// 64-bit server; the 32-bit process only shows the message). CvGameCoreDLLUtil_Win32Headers.h defines NOUSER / NOMB.
+extern "C" __declspec(dllimport) int __stdcall MessageBoxW(void* hWnd, const wchar_t* lpText,
+                                                          const wchar_t* lpCaption, unsigned int uType);
+
 namespace ProxyCombatHold  // proxy_combat_hold.cpp (ticket 4773, route S): the hold on a visualised fight's record
 {
 void AfterServed(uint32_t method, const uint8_t* ret, uint32_t retSize);
@@ -444,6 +449,7 @@ const char* RtName(uint32_t method)
 	case vpw::kRt_StreamOpenPull: return "rt:StreamOpenPull";
 	case vpw::kRtE_StreamRead: return "rtE:StreamRead";
 	case vpw::kRtE_StreamOutChunk: return "rtE:StreamOutChunk";
+	case vpw::kRtE_SaveWarn: return "rtE:SaveWarn";
 	case vpw::kRt_CoreLockResume: return "rt:CoreLockResume";
 	case vpw::kRt_Canon: return "rt:Canon";
 	case vpw::kRt_LockSync: return "rt:LockSync";
@@ -1427,6 +1433,28 @@ bool ServeStreamOutChunk(vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel
 	return true;
 }
 
+// vp64 patch (2026-12-17): the 64-bit server's post-save check warning (srv_savecheck.cpp): the save failed its
+// read-back check after the 4 MB write and the 1 MB retry too. args: str path (UTF-8), str why (UTF-8). ret: nothing.
+bool ServeSaveWarn(vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch)
+{
+	const char* path = args.cstr();
+	const char* why = args.cstr();
+	if(!args.ok() || !path || !why)
+		return ProxyRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "kRtE_SaveWarn: bad arguments");
+	wchar_t wpath[1024] = L"";
+	wchar_t wwhy[512] = L"";
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, (int)(sizeof(wpath) / sizeof(wpath[0])));
+	MultiByteToWideChar(CP_UTF8, 0, why, -1, wwhy, (int)(sizeof(wwhy) / sizeof(wwhy[0])));
+	wchar_t msg[2048];
+	swprintf_s(msg, sizeof(msg) / sizeof(msg[0]),
+	           L"\u5b58\u6863\u6821\u9a8c\u5931\u8d25\uff1a4MB \u548c 1MB \u4e24\u6b21\u5c1d\u8bd5\u540e\u4ecd\u65e0\u6cd5\u901a\u8fc7\u8bfb\u53d6\u6821\u9a8c\u3002\n"
+	           L"\u5b58\u6863\u53ef\u80fd\u5df2\u7ecf\u635f\u574f\uff0c\u8bf7\u4fdd\u7559\u4e0a\u4e00\u4efd\u53ef\u7528\u5b58\u6863\u3002\n\n"
+	           L"\u6587\u4ef6\uff1a%s\n\u539f\u56e0\uff1a%s", wpath, wwhy);
+	MessageBoxW(NULL, msg, L"Super Power 64 \u4f4d\u8865\u4e01",
+	            0x30u | 0x10000u | 0x40000u  /* MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST (MB_OK = 0) */);
+	return true;
+}
+
 void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpipc::Writer& ret)
 {
 	ProxyRt::DispatchScope scope;
@@ -1463,6 +1491,8 @@ void OnCall(void*, vpipc::Channel& ch, uint32_t method, vpipc::Reader& args, vpi
 				handled = ServeStreamRead(args, ret, ch);
 			else if (method == vpw::kRtE_StreamOutChunk)
 				handled = ServeStreamOutChunk(args, ret, ch);
+			else if (method == vpw::kRtE_SaveWarn)
+				handled = ServeSaveWarn(args, ret, ch);
 			else if ((method >> 16) == vpw::kRtTypeServerToProxy)
 				handled = LuaServe(method, args, ret, ch);
 			else

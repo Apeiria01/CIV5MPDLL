@@ -477,7 +477,7 @@ bool IniValue(const std::string& text, const char* key, std::string* value)
 // the proxy finds it inside the EXE: VPPROXY_TEST_CONFIG_INI (inherited), the run folder <player>\Logs\SP64\run\<boot>
 // (issue 0148's run root), the options file beside config.ini (server.cfg options_file, unless SP64_OPTIONS moved it),
 // else SHGetFolderPathW(CSIDL_PERSONAL) of the server's own process.
-std::wstring PlayerDir(std::string* how)
+std::wstring PlayerDirImpl(std::string* how)
 {
 	const std::wstring env = EnvW(L"VPPROXY_TEST_CONFIG_INI");
 	if(!env.empty())
@@ -1276,7 +1276,7 @@ std::string Work()
 		SrvLog("remote: LOUD: exe-crash: %s; no report and no popup (%s; ticket 0418)", clause.c_str(), why.c_str());
 		return clause;
 	}
-	c.playerDir = PlayerDir(&c.playerDirHow);
+	c.playerDir = PlayerDirImpl(&c.playerDirHow);
 	const std::string root = SrvCfgStr("report_root", "");
 	c.root = !root.empty() ? Acp(root) : c.playerDir.empty() ? std::wstring() : c.playerDir + L"\\SP64\\reports";
 	SrvLog("%s", Scrub(Fmt("remote: LOUD: exe-crash: %s; writing the D119 report under %s and starting sp64helper popup "
@@ -1290,6 +1290,12 @@ std::string Work()
 	return clause;
 }
 }  // namespace
+
+// vp64 patch (2026-12-17): the player's folder for the server-side post-save check (srv_savecheck_wire.cpp).
+std::wstring PlayerDir(std::string* how)
+{
+	return PlayerDirImpl(how);
+}
 
 bool IsCrashCode(uint32_t code, const char** pName)
 {
@@ -1445,7 +1451,7 @@ std::string ReportServerFailure(const ServerFailure& f, bool* pOn)
 		return std::string();
 	}
 	*pOn = true;
-	c.playerDir = PlayerDir(&c.playerDirHow);
+	c.playerDir = PlayerDirImpl(&c.playerDirHow);
 	const std::string root = SrvCfgStr("report_root", "");
 	c.root = !root.empty() ? Acp(root) : c.playerDir.empty() ? std::wstring() : c.playerDir + L"\\SP64\\reports";
 	SrvLog("%s", Scrub(Fmt("%s: writing the D119 report under %s and starting sp64helper popup (%s; player folder from %s; "
