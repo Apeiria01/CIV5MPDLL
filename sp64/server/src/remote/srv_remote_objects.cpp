@@ -449,16 +449,21 @@ namespace
 		};
 		static void RedoQuickSave(void* p)
 		{
+			// vp64 patch (2026-12-17): a retry is still a DLL-initiated save: its nested writes must not be taken for
+			// an EXE-initiated save (the post-save hooks schedule another check otherwise).
+			SrvSaveCheck::EngineSaveScope engineSave;
 			static_cast<RemoteEngineUtility*>(p)->RemoteGen_ICvEngineUtility4::QuickSave();
 		}
 		static void RedoAutoSave(void* p)
 		{
 			AutoSaveCtx* c = static_cast<AutoSaveCtx*>(p);
+			SrvSaveCheck::EngineSaveScope engineSave;
 			c->self->RemoteGen_ICvEngineUtility4::AutoSave(c->bInitial, c->bPostTurn);
 		}
 		static void RedoSaveGame(void* p)
 		{
 			SaveGameCtx* c = static_cast<SaveGameCtx*>(p);
+			SrvSaveCheck::EngineSaveScope engineSave;
 			c->self->RemoteGen_ICvEngineUtility4::SaveGame(c->eSaveGame);
 		}
 		void QuickSave() override

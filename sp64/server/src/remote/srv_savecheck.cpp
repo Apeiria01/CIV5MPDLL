@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <stdio.h>
+#include <exception>
 #include <stdarg.h>
 #include <string.h>
 #include <vector>
@@ -149,69 +150,82 @@ bool ValidatePath(const wchar_t* wszPath, std::string& why, unsigned long long* 
 	why.clear();
 	if(pBodyBytes) *pBodyBytes = 0;
 	if(pPieces) *pPieces = 0;
-	std::string file;
-	if(!ReadFileW(wszPath, file))
+	try
 	{
-		why = "cannot read the save file";
-		return false;
-	}
-	if(file.size() < 64)
-	{
-		why = "the save file is too short";
-		return false;
-	}
-	Civ5SaveParts parts;
-	if(!Civ5Split(file, parts, why))
-		return false;
-	if(parts.pieces.empty())
-	{
-		why = "the save has no body pieces";
-		return false;
-	}
-	z_stream z;
-	memset(&z, 0, sizeof(z));
-	if(inflateInit(&z) != Z_OK)
-	{
-		why = "inflateInit failed";
-		return false;
-	}
-	std::vector<unsigned char> buf(1 << 20);
-	unsigned long long total = 0;
-	bool ok = true;
-	for(size_t i = 0; ok && i < parts.pieces.size(); ++i)
-	{
-		z.next_in = (Bytef*)(file.data() + parts.pieces[i].first);
-		z.avail_in = (uInt)parts.pieces[i].second;
-		const int flush = i + 1 == parts.pieces.size() ? Z_SYNC_FLUSH : Z_NO_FLUSH;
-		do
+		std::string file;
+		if(!ReadFileW(wszPath, file))
 		{
-			z.next_out = &buf[0];
-			z.avail_out = (uInt)buf.size();
-			const int rc = inflate(&z, flush);
-			if(rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END)
+			why = "cannot read the save file";
+			return false;
+		}
+		if(file.size() < 64)
+		{
+			why = "the save file is too short";
+			return false;
+		}
+		Civ5SaveParts parts;
+		if(!Civ5Split(file, parts, why))
+			return false;
+		if(parts.pieces.empty())
+		{
+			why = "the save has no body pieces";
+			return false;
+		}
+		z_stream z;
+		memset(&z, 0, sizeof(z));
+		if(inflateInit(&z) != Z_OK)
+		{
+			why = "inflateInit failed";
+			return false;
+		}
+		std::vector<unsigned char> buf(1 << 20);
+		unsigned long long total = 0;
+		bool ok = true;
+		for(size_t i = 0; ok && i < parts.pieces.size(); ++i)
+		{
+			z.next_in = (Bytef*)(file.data() + parts.pieces[i].first);
+			z.avail_in = (uInt)parts.pieces[i].second;
+			const int flush = i + 1 == parts.pieces.size() ? Z_SYNC_FLUSH : Z_NO_FLUSH;
+			do
 			{
-				char sz[160];
-				sprintf_s(sz, "inflate error %d (%s) in piece %zu", rc, z.msg ? z.msg : "", i);
-				why = sz;
-				ok = false;
-				break;
-			}
-			total += (unsigned long long)(buf.size() - z.avail_out);
-			if(rc == Z_STREAM_END)
-				break;
-		} while(z.avail_in > 0 || z.avail_out == 0);
+				z.next_out = &buf[0];
+				z.avail_out = (uInt)buf.size();
+				const int rc = inflate(&z, flush);
+				if(rc != Z_OK && rc != Z_BUF_ERROR && rc != Z_STREAM_END)
+				{
+					char sz[160];
+					sprintf_s(sz, "inflate error %d (%s) in piece %zu", rc, z.msg ? z.msg : "", i);
+					why = sz;
+					ok = false;
+					break;
+				}
+				total += (unsigned long long)(buf.size() - z.avail_out);
+				if(rc == Z_STREAM_END)
+					break;
+			} while(z.avail_in > 0 || z.avail_out == 0);
+		}
+		inflateEnd(&z);
+		if(!ok)
+			return false;
+		if(total == 0)
+		{
+			why = "the save body is empty";
+			return false;
+		}
+		if(pBodyBytes) *pBodyBytes = total;
+		if(pPieces) *pPieces = (unsigned int)parts.pieces.size();
+		return true;
 	}
-	inflateEnd(&z);
-	if(!ok)
-		return false;
-	if(total == 0)
+	catch(const std::exception& e)
 	{
-		why = "the save body is empty";
+		why = std::string("validation threw: ") + e.what();
 		return false;
 	}
-	if(pBodyBytes) *pBodyBytes = total;
-	if(pPieces) *pPieces = (unsigned int)parts.pieces.size();
-	return true;
+	catch(...)
+	{
+		why = "validation threw";
+		return false;
+	}
 }
 
 std::string FaultMode(const std::wstring& wstrUserDir)
@@ -269,31 +283,44 @@ void SelfSaveAndWarn(const Hooks& hooks, const std::string& what, const std::wst
 	unsigned int pieces = 0;
 	if(hooks.selfSave)
 	{
-		std::string whySelf;
-		if(!hooks.selfSave(wstrPath.c_str(), whySelf))
+		try
 		{
-			why = whySelf;
+			std::string whySelf;
+			if(!hooks.selfSave(wstrPath.c_str(), whySelf))
+			{
+				why = whySelf;
+				hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what.c_str(), why.c_str()).c_str());
+			}
+			else
+			{
+				hooks.log(Fmt("save check: %s: 64-bit save wrote %s (%s); verifying", what.c_str(), u8path.c_str(),
+				              whySelf.c_str())
+				              .c_str());
+				if(ForcedFail(strMode, 3))
+					why = "fault injection";
+				else
+					ok = ValidatePath(wstrPath.c_str(), why, &bytes, &pieces);
+				if(ok)
+				{
+					hooks.log(Fmt("save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what.c_str(),
+					              u8path.c_str(), bytes, pieces)
+					              .c_str());
+					return;
+				}
+				hooks.log(Fmt("save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what.c_str(),
+				              u8path.c_str(), why.c_str())
+				              .c_str());
+			}
+		}
+		catch(const std::exception& e)
+		{
+			why = std::string("64-bit save threw: ") + e.what();
 			hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what.c_str(), why.c_str()).c_str());
 		}
-		else
+		catch(...)
 		{
-			hooks.log(Fmt("save check: %s: 64-bit save wrote %s (%s); verifying", what.c_str(), u8path.c_str(),
-			              whySelf.c_str())
-			              .c_str());
-			if(ForcedFail(strMode, 3))
-				why = "fault injection";
-			else
-				ok = ValidatePath(wstrPath.c_str(), why, &bytes, &pieces);
-			if(ok)
-			{
-				hooks.log(Fmt("save check: %s: 64-bit save OK: %s: body %llu bytes in %u piece(s)", what.c_str(),
-				              u8path.c_str(), bytes, pieces)
-				              .c_str());
-				return;
-			}
-			hooks.log(Fmt("save check: %s: 64-bit save FAILED verification: %s: %s; warning shown", what.c_str(),
-			              u8path.c_str(), why.c_str())
-			              .c_str());
+			why = "64-bit save threw";
+			hooks.log(Fmt("save check: %s: 64-bit save FAILED: %s; warning shown", what.c_str(), why.c_str()).c_str());
 		}
 	}
 	else

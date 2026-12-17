@@ -1447,7 +1447,7 @@ bool ServeSaveWarn(vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch)
 	MultiByteToWideChar(CP_UTF8, 0, why, -1, wwhy, (int)(sizeof(wwhy) / sizeof(wwhy[0])));
 	wchar_t msg[2048];
 	swprintf_s(msg, sizeof(msg) / sizeof(msg[0]),
-	           L"\u5b58\u6863\u6821\u9a8c\u5931\u8d25\uff1a4MB \u548c 1MB \u4e24\u6b21\u5c1d\u8bd5\u540e\u4ecd\u65e0\u6cd5\u901a\u8fc7\u8bfb\u53d6\u6821\u9a8c\u3002\n"
+	           L"\u5b58\u6863\u6821\u9a8c\u5931\u8d25\uff1a4MB \u5199\u5165\u30011MB \u91cd\u8bd5\u548c 64 \u4f4d\u8865\u4e01\u81ea\u5b58\u5747\u65e0\u6cd5\u901a\u8fc7\u8bfb\u53d6\u6821\u9a8c\u3002\n"
 	           L"\u5b58\u6863\u53ef\u80fd\u5df2\u7ecf\u635f\u574f\uff0c\u8bf7\u4fdd\u7559\u4e0a\u4e00\u4efd\u53ef\u7528\u5b58\u6863\u3002\n\n"
 	           L"\u6587\u4ef6\uff1a%s\n\u539f\u56e0\uff1a%s", wpath, wwhy);
 	MessageBoxW(NULL, msg, L"Super Power 64 \u4f4d\u8865\u4e01",

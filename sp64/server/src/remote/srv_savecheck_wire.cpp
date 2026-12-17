@@ -115,9 +115,39 @@ void ExeSaveNoteStart()
 
 void SrvSaveCheck::Run(const char* what, unsigned long long startedFt, SrvSaveCheck::RedoFn redo, void* pCtx)
 {
-	const std::wstring& userDir = PlayerDirCached();
-	Hooks hooks = MakeHooks();
-	After(hooks, userDir, what, startedFt, redo, pCtx);
+	// vp64 patch (2026-12-17): a failure of the check itself must still end in the warning, not in an exception out of
+	// the served call (which would end the server instead of letting the player know the save is bad).
+	try
+	{
+		const std::wstring& userDir = PlayerDirCached();
+		Hooks hooks = MakeHooks();
+		After(hooks, userDir, what, startedFt, redo, pCtx);
+	}
+	catch(const std::exception& e)
+	{
+		try
+		{
+			const std::string why = std::string("the post-save check threw: ") + e.what();
+			SrvLog("save check: LOUD: %s: %s; warning shown", what ? what : "Save", why.c_str());
+			SaveCheckWarn("", why.c_str());
+		}
+		catch(...)
+		{
+			SrvLog("save check: LOUD: the post-save check threw and its warning could not be shown");
+		}
+	}
+	catch(...)
+	{
+		try
+		{
+			SrvLog("save check: LOUD: the post-save check threw; warning shown");
+			SaveCheckWarn("", "the post-save check threw");
+		}
+		catch(...)
+		{
+			SrvLog("save check: LOUD: the post-save check threw and its warning could not be shown");
+		}
+	}
 }
 
 void SrvSaveCheck::ExeSaveDetected(int iChannel, unsigned long long callFt)
@@ -185,7 +215,19 @@ void SrvSaveCheck::PollPendingExeSave(int iChannel)
 	Hooks hooks = MakeHooks();
 	std::wstring path;
 	std::string why, label, mode;
-	const ExeFirstResult r = CheckExeSaveFirst(hooks, userDir, "Save", started, path, why, label, mode);
+	ExeFirstResult r = kExeFirstSkipped;
+	try
+	{
+		r = CheckExeSaveFirst(hooks, userDir, "Save", started, path, why, label, mode);
+	}
+	catch(const std::exception& e)
+	{
+		SrvLog("save check: EXE-initiated save: the check threw: %s; skipped", e.what());
+	}
+	catch(...)
+	{
+		SrvLog("save check: EXE-initiated save: the check threw; skipped");
+	}
 	if(r == kExeFirstFailed)
 	{
 		AcquireSRWLockExclusive(&s_srwExe);
@@ -229,7 +271,18 @@ void SrvSaveCheck::OnCallBegin(int iChannel)
 	InterlockedExchange(&s_lExeState, 0);
 	ReleaseSRWLockExclusive(&s_srwExe);
 	Hooks hooks = MakeHooks();
-	FinishExeSaveFailed(hooks, path, label, mode, why);
+	try
+	{
+		FinishExeSaveFailed(hooks, path, label, mode, why);
+	}
+	catch(const std::exception& e)
+	{
+		SrvLog("save check: EXE-initiated save recovery threw: %s", e.what());
+	}
+	catch(...)
+	{
+		SrvLog("save check: EXE-initiated save recovery threw");
+	}
 }
 
 // ---- engine -> DLL hooks (proxy -> server) ------------------------------------------------------------------
