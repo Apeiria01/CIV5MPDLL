@@ -516,23 +516,23 @@
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_REPORT">
-			<Text>[COLOR_WARNING_TEXT]-管理成本報告-[ENDCOLOR]</Text>
+			<Text>[COLOR_WARNING_TEXT]管理成本報告[ENDCOLOR]</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_DISTANCE">
-			<Text>來自離心傾向: {1_score}</Text>
+			<Text>來自首都距離：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_COASTAL_BONUS">
-			<Text>來自首都和城市同時沿海: {1_score}</Text>
+			<Text>首都與本城均沿海：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING">
-			<Text>來自建築: {1_score}</Text>
+			<Text>來自建築：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_GLOBAL_CHANGE_FROM_BUILDING">
-			<Text>來自建築的全局變化: {1_score}</Text>
+			<Text>來自建築的全局變化：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING_GLOBAL">
-			<Text>來自建築(全局): {1_score}</Text>
+			<Text>來自建築(全局)：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_NW_FINDER_TECH">
 			<Text>因爲你擁有的{1_Source}，{2_Order}發現{3_Feature}後，獲得了{4_Num}項免費科技。</Text>
@@ -556,46 +556,46 @@
 			<Text></Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RESOURCE">
-			<Text>來自資源: {1_score}</Text>
+			<Text>來自資源：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_TRAIT">
-			<Text>來自領袖特性: {1_score}</Text>
+			<Text>來自領袖特性：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RELIGION">
-			<Text>來自宗教: {1_score}</Text>
+			<Text>來自宗教：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_LOCAL_HAPPINESS">
-			<Text>來自本地幸福度: {1_score}</Text>
+			<Text>來自本地幸福度：{1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_SPY">
-			<Text>來自間諜: {1_score}%</Text>
+			<Text>來自間諜：{1_score}%</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_POLICY">
-			<Text>來自政策: {1_score}%</Text>
+			<Text>來自政策：{1_score}%</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_TRAIT">
-			<Text>來自領袖特性: {1_score}%</Text>
+			<Text>來自領袖特性：{1_score}%</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_REDUCE_BY_ONE_GLOBAL">
-			<Text>市政廳等級變化（文明特性或政策）：-1</Text>
+			<Text>管理成本等級（文明特性或政策）：-1</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_MAX_TRAIT">
-			<Text>最高市政廳等級：{1_level}</Text>
+			<Text>管理成本等級上限：{1_level}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_CHANGE_FROM_BUILDING">
-			<Text>市政廳等級變化(來自建築)：{1_level}</Text>
+			<Text>管理成本等級（建築）：{1_level}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE">
-			<Text>管理成本（總計）: {1_score}</Text>
+			<Text>管理成本合計：{1_score}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_ANNEX_PUPPET_LEVEL_PREVIEW">
-			<Text>如果你吞併該城市，預計市政廳等級為：{1_level}</Text>
+			<Text>吞併後預計管理成本為{1_level}級</Text>
 		</Row>
 		<Row Tag="TXT_KEY_FOUNDED_CITY_LEVEL_PREVIEW">
-			<Text>如果你在此建立城市，預計腐敗分數為：{1_score} ({2_level})</Text>
+			<Text>在此建城預計管理成本為{1_score}點（{2_level}級）</Text>
 		</Row>
 		<Row Tag="TXT_KEY_TOURISM_FROM_CITY_RATE">
 			<Text>{1_Num}[ICON_TOURISM]魅力 來自建築、地形等:</Text>

@@ -515,14 +515,14 @@
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_REPORT">
-			<Text>[COLOR_WARNING_TEXT]-Administrative Cost Report-[ENDCOLOR]</Text>
+			<Text>[COLOR_WARNING_TEXT]Administrative Cost Report[ENDCOLOR]</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_DISTANCE">
-			<Text>From Capital Distance: {1_score}</Text>
+			<Text>From distance to the capital: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_COASTAL_BONUS">
-			<Text>From Capital and City are both coastal: {1_score}</Text>
+			<Text>Both cities are coastal: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING">
 			<Text>From Building: {1_score}</Text>
@@ -558,7 +558,7 @@
 			<Text>From resource: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_TRAIT">
-			<Text>From Leader Trait: {1_score}</Text>
+			<Text>From leader traits: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RELIGION">
 			<Text>From Religion: {1_score}</Text>
@@ -573,28 +573,28 @@
 			<Text>From Policy: {1_score}%</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_TRAIT">
-			<Text>From Leader Trait: {1_score}%</Text>
+			<Text>From leader traits: {1_score}%</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_REDUCE_BY_ONE_GLOBAL">
-			<Text>City hall level change (civ trait or policy): -1</Text>
+			<Text>Administrative Cost level (trait or policy): -1</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_MAX_TRAIT">
-			<Text>Maximum town hall level: {1_level}</Text>
+			<Text>Maximum Administrative Cost level: {1_level}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_CHANGE_FROM_BUILDING">
-			<Text>City hall level change (from building): {1_level}</Text>
+			<Text>Administrative Cost level (buildings): {1_level}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE">
-			<Text>Administrative cost (total): {1_score}</Text>
+			<Text>Total Administrative Cost: {1_score}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_ANNEX_PUPPET_LEVEL_PREVIEW">
-			<Text>If you annex this city, the estimated city hall level is: {1_level}</Text>
+			<Text>Estimated Administrative Cost after annexation: level {1_level}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_FOUNDED_CITY_LEVEL_PREVIEW">
-			<Text>If you found a city city here, the Corruption score will be: {1_score} ({2_level})</Text>
+			<Text>Estimated Administrative Cost here: {1_score} (level {2_level})</Text>
 		</Row>
 		<Row Tag="TXT_KEY_TOURISM_FROM_CITY_RATE">
 			<Text>{1_Num}[ICON_TOURISM]Tourism from Buildings, Terrian ...:</Text>
