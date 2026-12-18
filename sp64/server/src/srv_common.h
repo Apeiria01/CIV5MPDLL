@@ -182,6 +182,9 @@ Database::Connection* SrvDb();					// the gameplay database the server opened
 // Engine side objects (srv_ifaces.cpp)
 
 ICvEngineUtility4* SrvEngine();
+void SrvWaitForPlayer(PlayerTypes ePlayer);
+bool SrvPlayerWaiting();
+void SrvLeaderMessage(PlayerTypes from, DiploUIStateTypes state);
 ICvUserInterface2* SrvUI();
 ICvEngineScriptSystem1* SrvScriptSystem();
 void SrvLogFilesClose();

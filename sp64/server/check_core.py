@@ -32,7 +32,7 @@ def summary_turn(path):
     return int(m[1])
 
 
-def verify(run, rc, start, steps):
+def verify(run, rc, start, steps, *, player=False):
     """Use the actual DLL summaries. The server's result line can quote the requested target."""
     report = read(run / 'server-report.txt')
     if rc:
@@ -43,15 +43,26 @@ def verify(run, rc, start, steps):
         raise ValueError(f'run_server exit {rc}: ' + ' '.join(why)[:1000])
     if not re.search(r'^server: run .*, slot decode problems 0,', report, re.M):
         raise ValueError('missing or unreliable engine interface report')
-    if not re.search(r'^result: passed; .*; Lua errors 0$', report, re.M):
+    over = re.search(r'^GAME OVER at turn (\d+): winner team (-?\d+), victory type (-?\d+)', report, re.M) if player else None
+    status = 'game_over' if over else 'passed'
+    if not re.search(rf'^result: {status}; .*; Lua errors 0$', report, re.M):
         raise ValueError('run incomplete, early game over or Lua errors; see server-report.txt and Logs/Lua.log')
     if not re.search(r'^net loopback: .* undelivered 0 ', report, re.M):
         raise ValueError('missing or incomplete network loopback; see server-report.txt')
     before = summary_turn(run / 't000-summary.txt')
     after = summary_turn(run / 'final-summary.txt')
-    if (before, after) != (start, start + steps):
+    target = int(over[1]) if over else start + steps
+    if (before, after) != (start, target) or not start <= target <= start + steps:
         raise ValueError(f'expected turns {start} -> {start + steps}, got {before} -> {after}')
-    return dict(start=before, end=after, summary_sha256=digest(run / 'final-summary.txt'))
+    result = dict(start=before, end=after, summary_sha256=digest(run / 'final-summary.txt'))
+    if player:
+        turns = [int(t) for t in re.findall(r'^PLAYER: end turn (\d+)$', report, re.M)]
+        if turns != list(range(start, after)) or 'Game.SetAIAutoPlay(' in report:
+            raise ValueError('missing manual end orders or unexpected autoplay')
+        result['game_over'] = bool(over)
+        if over:
+            result.update(winner_team=int(over[2]), victory_type=int(over[3]))
+    return result
 
 
 def play(a, folder, result):
@@ -92,6 +103,16 @@ def play(a, folder, result):
             local = folder / f'{flag[2:]}-{i}.lua'
             local.write_text(source.read_text(encoding='utf-8-sig'), encoding='utf-8')
             cmd.extend([flag, local])
+    if a.player:
+        if not a.steps:
+            raise ValueError('player mode requires at least one step')
+        for name in ('player_options.lua', 'player.lua', 'opening.lua'):
+            shutil.copyfile(HERE / name, folder / name)
+        script = folder / 'controller.lua'
+        script.write_text(f"local run = dofile('../player.lua')\nrun('{a.player}')\n", encoding='utf-8')
+        cmd.extend(['--player-script', script, '--save-out', 'player'])
+        if a.player == 'external':
+            print(f'Player session: {folder}', file=sys.stderr, flush=True)
     with (folder / 'launcher.log').open('wb') as out:
         cp = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
     lua = read(run / 'Logs' / 'Lua.log').splitlines()
@@ -99,7 +120,17 @@ def play(a, folder, result):
     errors = [line for line in lua if line.startswith('Runtime Error:')]
     if errors:
         result['lua_errors'] = errors[:3]
-    result.update(verify(run, cp.returncode, start, a.steps))
+    result.update(verify(run, cp.returncode, start, a.steps, player=bool(a.player)))
+    if a.player:
+        orders = run / 'orders.jsonl'
+        rows = [json.loads(line) for line in read(orders).splitlines()]
+        if not rows or not all(o.get('human') is True and o.get('autoplay') == 0 and o.get('seq') == i
+                               for i, o in enumerate(rows, 1)):
+            raise ValueError('missing or invalid player journal')
+        checkpoint = run / 'player.Civ5Save'
+        if not checkpoint.is_file() or not checkpoint.stat().st_size:
+            raise ValueError('missing player checkpoint')
+        result.update(player=a.player, decisions=len(rows), orders=str(orders), checkpoint=str(checkpoint))
 
 
 def main():
@@ -113,6 +144,7 @@ def main():
     scenario.add_argument('--load', type=Path, help='save path or name under --saves')
     scenario.add_argument('--spec', type=Path, help='fixed-seed new game starting on turn 0 (default Tiny Continents)')
     ap.add_argument('--steps', type=int, default=1, help='additional turns, 0 for immediate assertions (default 1)')
+    ap.add_argument('--player', choices=['external', 'opening'], help='human slot with external choices or a sample opening policy')
     ap.add_argument('--setup', type=Path, action='append', default=[], help='trusted Lua file before autoplay, repeatable')
     ap.add_argument('--check', type=Path, action='append', default=[], help='trusted Lua file after autoplay, repeatable')
     ap.add_argument('--timeout', type=int, default=120, help='server timeout in seconds')

@@ -246,6 +246,7 @@ def main():
     ap.add_argument('--max-updates', type=int, help='server.cfg max_updates_per_turn (the server default 2000): '
                     'updates without a new turn before the turn loop stops (a failure, or the end of a finished game, bug 0094)')
     ap.add_argument('--core', type=Path, help='direct mode: load this game core DLL instead of the one in --bin')
+    ap.add_argument('--player-script', type=Path, help='direct mode: trusted PlayerStep Lua controller for a human slot')
     ap.add_argument('--lua-probe', type=Path, action='append', default=[],
                     help='direct mode: run Lua before autoplay, including zero turns')
     ap.add_argument('--lua-test', type=Path, action='append', default=[],
@@ -300,8 +301,8 @@ def main():
                     help='start although another team holds the quiet-machine lock (emergencies only, '
                          'logged; COMMON rule 16)')
     a = ap.parse_args()
-    if a.remote_config and (a.lua_probe or a.lua_test or a.core):
-        ap.error('--lua-probe, --lua-test and --core require direct mode')
+    if a.remote_config and (a.lua_probe or a.lua_test or a.core or a.player_script):
+        ap.error('--lua-probe, --lua-test, --player-script and --core require direct mode')
     # COMMON rule 16 launch gate (perf/quietlock/gate.py, tracker 7006): refuse while another team holds the
     # quiet-machine lock; the holder's own runs pass (C5_QUIETLOCK_WHO); a gate error never blocks.
     if not a.remote_config:  # --remote-config only writes a config; the proxy starts that server
@@ -391,6 +392,8 @@ def main():
         cfg['loc_attach'] = a.loc_attach
     if a.core:
         cfg['dll'] = str(a.core.resolve())
+    if a.player_script:
+        cfg['player_script'] = str(a.player_script.resolve())
     if a.dll_log_flags is not None:
         cfg['dll_log_flags'] = a.dll_log_flags
     if a.max_updates is not None:
@@ -438,10 +441,13 @@ def main():
         (run / 'server-symbolized.log').write_text('\n'.join(outl) + '\n', encoding='utf-8')
     print(f'run_server: exit {cp.returncode}, wall {wall:.1f} s, run {run}')
     rc = cp.returncode
-    if rc == 0 and (a.lua_probe or a.lua_test):
+    if rc == 0 and (a.lua_probe or a.lua_test or a.player_script):
         path = run / 'server-report.txt'
         report = path.read_text(encoding='utf-8', errors='replace').splitlines() if path.is_file() else []
         # Older servers ignore unknown keys and skip probes on load-only runs.
+        if a.player_script and not any(line.startswith('PLAYER: active player ') for line in report):
+            print('run_server: FAILED: player mode unavailable, check turn count and rebuild server.exe')
+            rc = 2
         for label, files in [('lua probe', a.lua_probe), ('lua test', a.lua_test)]:
             if [s for s in report if s.startswith(label + ' ')] != [f'{label} {p.resolve()}: ok' for p in files]:
                 print(f'run_server: FAILED: missing or failed {label}; check server-report.txt and rebuild server.exe')

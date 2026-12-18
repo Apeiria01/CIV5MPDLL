@@ -3,7 +3,7 @@
 A 64-bit console process that loads the x64 build of the DLL (`CvGameCore_Expansion2.dll`) with the real database
 layer (`CvGameDatabase_x64.dll`), the real localization library (`CvLocalization_x64.dll`, issues 1701/1703/1704) and
 the shared `lua51_x64.dll`, supplies the services the EXE supplies today, creates a
-new game from a spec file (or continues a save) and plays turns headless, AI only. No window, no EXE, no IPC yet.
+new game from a spec file (or continues a save) and plays turns headless with autoplay or human orders in direct mode.
 Contract and measurements: `research/03-dll-engine-boundary/server-host.md`.
 
 ## Build (one command)
@@ -72,6 +72,64 @@ its provenance. A standalone server build may have copied an older core from its
 - This runs core Lua bindings, GameEvents registered by your scripts and the AI turn loop. The database
   already contains the SQL/XML changes. The runner does not activate MODS, execute InGameUIAddin scripts
   automatically, or exercise proxy IPC, UI and rendering. Use an integration test for those paths.
+
+## New-game rosters
+
+For a new game the server applies world size before assigning civilizations and teams. Leave a slot
+unspecified or use `"civ": "random"` to draw a playable civilization with a matching leader. Random
+draws exclude explicit picks and other draws. City-states come from the available minor civilizations,
+skipping gaps in their IDs. Set `cityStates` to zero to disable them or omit it for the map size default.
+SP's city-state selection options still apply during core initialization.
+
+The selection uses its own DLL random generator seeded by `seeds.map`. With the same database, core,
+settings and seeds, fresh runs reproduce the roster. Old new-game baselines can change. Loading a save
+keeps its existing players, including any missing leaders from older runs.
+
+Run `python sp64/server/tests/core/run_roster.py @common` with the SP v11 database to check random
+draws, leader assignments, fixed slots, teams, and city-state counts on Small Pangaea.
+
+## Controlling a human slot without the client
+
+Build the server from this tree. Use the same `$common` paths as the regression tests above.
+For the Super Power v11 example, use a matching database and DLL. The optional setup file reads
+trusted scripts from the local profile snapshot under `%USERPROFILE%\Documents`. Omit that setup
+for other mods. No game client, live profile, mouse, renderer or proxy is needed.
+
+```powershell
+$t = 'sp64/server/tests/core'
+python sp64/server/check_core.py @common --spec "$t/germany.json" --setup "$t/sp_rules.lua" --player opening --steps 5 --check "$t/player.lua"
+python sp64/server/check_core.py @common --spec "$t/germany.json" --setup "$t/sp_rules.lua" --player external --steps 3 --timeout 900
+```
+
+- `opening` uses the example Lua policy. `external` waits for a controller between orders.
+  The launcher prints a unique session folder on stderr. The timeout covers the whole game, including decisions.
+  Use a second process to read a menu and submit the current sequence and a **one-based** option index.
+
+```powershell
+python sp64/server/player_order.py $folder
+python sp64/server/player_order.py $folder --pick 1 1
+```
+
+Each call returns the pending JSON menu (`seq`, `state`, `options`) or a completion signal.
+Check the launcher's exit status and final JSON for success. The controller only needs this menu.
+It cannot pass Lua, coordinates, unit IDs or arbitrary commands through the reply file. A stale
+sequence or an invalid index is rejected. The session directory contains trusted scripts and
+unrestricted server logs. It is for local use and is not a sandbox.
+
+The host keeps the human slot, uses quick movement and combat, and delivers commands via the
+same engine send methods and DLL response handlers used for player input. A new observation
+checks the previous action. An explicit end order releases the turn. The DLL can reopen it.
+The menus cover settling, nearby movement and attacks, worker improvements, production,
+research, policies, promotions and pantheons. The host closes informational greetings.
+Negotiations, advanced religion, congress and many special actions are outside this example.
+The setup loads selected gameplay listeners after map generation. Client-only events, buttons
+and map overrides are absent. A reported unsupported blocker stops the run.
+
+On success, `orders` names the JSONL journal and `checkpoint` names an isolated save for
+`--load` with the same core, DB and setup. New saves have an empty mod list. Lua controller
+memory is not serialized. The player runner accepts a verified early `game_over` and reports
+the winning team and victory type. A controller reaching the end of a game may have lost.
+Normal regression runs still require the exact requested turn.
 
 ## Run
 

@@ -18,6 +18,17 @@
 
 #define HIT(iface, m) do { HostIfaceHit(iface, m); } while(0)
 
+// Direct mode. The main thread signals end between Updates. An Update can both
+// publish a new turn and check its completion, so reset inside that same Update.
+static PlayerTypes s_eWaiting = NO_PLAYER, s_eController = NO_PLAYER;
+void SrvWaitForPlayer(PlayerTypes ePlayer)
+{
+	if(ePlayer != NO_PLAYER)
+		s_eController = ePlayer;
+	s_eWaiting = ePlayer;
+}
+bool SrvPlayerWaiting() { return s_eWaiting != NO_PLAYER; }
+
 // ---------------------------------------------------------------------------------------------------------
 // Slot decoding (MS-ABI vcall thunks; see tools/x64-dll/smoke-host/src/host_ifaces.cpp)
 
@@ -409,6 +420,12 @@ public:
 	}
 	bool getPlayerOption(PlayerOptionTypes e) override { EHIT(getPlayerOption); return PlayerOptionValue(e); }
 	bool CanAdvanceTurn() override { EHIT(CanAdvanceTurn); return true; }
+	void GameplayDiplomacyAILeaderMessage(PlayerTypes from, DiploUIStateTypes state, const char*, LeaderheadAnimationTypes, int) override
+	{
+		EHIT(GameplayDiplomacyAILeaderMessage);
+		if(s_eController != NO_PLAYER)
+			SrvLeaderMessage(from, state);
+	}
 	bool GetDone() override { EHIT(GetDone); return s_bDone; }
 	void SetDone(bool b) override { EHIT(SetDone); s_bDone = b; }
 	bool GetAutorun() override { EHIT(GetAutorun); return false; }
@@ -427,12 +444,26 @@ public:
 		HIT(HI_ENGINE, E(allAICivsProcessedThisTurn));
 		return s_lAICivsProcessedAt >= 0 && s_lUpdateIndex > s_lAICivsProcessedAt;
 	}
-	void PublishNewGameTurn(int) override { EHIT(PublishNewGameTurn); s_lAICivsProcessedAt = -1; }
+	void PublishNewGameTurn(int) override
+	{
+		EHIT(PublishNewGameTurn);
+		s_lAICivsProcessedAt = -1;
+		s_eWaiting = s_eController;
+	}
 
 	// Autoplay: the EXE answers the turn-complete signal itself; the headless host does what the EXE does.
-	bool HasReceivedTurnComplete(PlayerTypes) override { EHIT(HasReceivedTurnComplete); return true; }
-	bool HasReceivedTurnAllComplete(PlayerTypes) override { EHIT(HasReceivedTurnAllComplete); return true; }
-	bool HasReceivedTurnAllCompleteFromAllPlayers() override { EHIT(HasReceivedTurnAllCompleteFromAllPlayers); return true; }
+	bool HasReceivedTurnComplete(PlayerTypes e) override { EHIT(HasReceivedTurnComplete); return s_eWaiting == NO_PLAYER || e != s_eWaiting; }
+	bool HasReceivedTurnAllComplete(PlayerTypes e) override { EHIT(HasReceivedTurnAllComplete); return s_eWaiting == NO_PLAYER || e != s_eWaiting; }
+	bool HasReceivedTurnAllCompleteFromAllPlayers() override { EHIT(HasReceivedTurnAllCompleteFromAllPlayers); return s_eWaiting == NO_PLAYER; }
+	bool sendTurnUnready() override
+	{
+		EHIT(sendTurnUnready);
+		if(s_eController == NO_PLAYER || SrvPlayerWaiting())
+			return false;
+		// A queued move just completed or a new decision appeared during auto-moves.
+		s_eWaiting = s_eController;
+		return true;
+	}
 
 	// Single-player host answers (issue 9007 audit, server-host.md section 11): the EXE of a local game is the host and
 	// its own player's slot is connected; Civ4's 240 turn slices per minute (getMinutesPlayed divides by it when a game

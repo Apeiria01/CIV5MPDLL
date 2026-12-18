@@ -1,5 +1,5 @@
 // The x64 server, first slice (epic 1500): loads the x64 DLL with the real database layer, supplies the EXE's
-// services, creates a new game from a resolved spec and plays turns headless (AI only, autoplay).
+// services, creates a new game from a resolved spec and plays turns headless (autoplay or human orders).
 //
 // Sequence: research/sources/civ5-headless/engine-contract.md sections 3 (boot), 4-5 (pregame and new game), 6
 // (turn loop), 7 (autoplay), 8 (shutdown), as reproduced by the 32-bit host for a plain VP DLL
@@ -25,6 +25,7 @@
 #include <time.h>
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <psapi.h>
 #include <delayimp.h>
 
@@ -649,7 +650,7 @@ namespace
 		const unsigned int uExeSeed = CfgUInt("exe_seed", CfgUInt("seed_map", 0));
 		const int nMajors = CfgInt("majors", 4);
 		const int nMajorSlots = SrvMajorCivs();	// issue 4253: the DLL's MAX_MAJOR_CIVS, read in the database phase
-		if(nMajors > nMajorSlots)
+		if(nMajors < 1 || nMajors > nMajorSlots)
 		{
 			char sz[256];
 			sprintf_s(sz, "majors=%d in server.cfg, but this DLL has %d major slots (Defines MAX_MAJOR_CIVS; issue 4253)",
@@ -674,6 +675,9 @@ namespace
 		p->setCivilizationDescription((PlayerTypes)0, CvString(""));
 		p->setCivilizationShortDescription((PlayerTypes)0, CvString(""));
 		p->setCivilizationAdjective((PlayerTypes)0, CvString(""));
+		// setWorldSize resets computer slots. Apply explicit civilizations and teams afterwards.
+		p->setRandomWorldSize(false);
+		p->setWorldSize((WorldSizeTypes)CfgInt("world_size", 1));
 		for(int i = 0; i < nMajorSlots; ++i)
 		{
 			char k[32];
@@ -682,8 +686,6 @@ namespace
 			sprintf_s(k, "slot%d_team", i);
 			p->setTeamType((PlayerTypes)i, (TeamTypes)CfgInt(k, i));
 		}
-		p->setRandomWorldSize(false);
-		p->setWorldSize((WorldSizeTypes)CfgInt("world_size", 1));
 		p->setNumMinorCivs(CfgInt("city_states", 8));
 		p->setLoadWBScenario(false);
 		p->setRandomMapScript(false);
@@ -736,6 +738,117 @@ namespace
 		return iLeader;
 	}
 
+	// Vanilla's EXE fills these slots before InitPlayers. In MPDLL closeInactiveSlots()
+	// only closes open slots. Waiting for the core's civilization fallback leaves the
+	// leader (and therefore the AI's personality weights) unset.
+	bool FillRandomSlots(ICvPreGame1* p, ICvRandom1* rng)
+	{
+		const int majors = SrvMajorCivs();
+		std::vector<int> humanPool, aiPool;
+		for(int id = 0; id < s_pContext->GetNumCivilizationInfos(); ++id)
+		{
+			ICvCivilizationInfo1* info = s_pContext->GetCivilizationInfo((CivilizationTypes)id);
+			if(!info)
+				continue;
+			const bool human = info->IsPlayable(), ai = info->IsAIPlayable();
+			info->Destroy();
+			if((!human && !ai) || LeaderOfCiv(id) < 0)
+				continue;
+			if(human)
+				humanPool.push_back(id);
+			if(ai)
+				aiPool.push_back(id);
+		}
+
+		// Reserve every explicit pick, including ones after a random slot.
+		for(int i = 0; i < majors; ++i)
+		{
+			const PlayerTypes slot = (PlayerTypes)i;
+			if(p->slotStatus(slot) == SS_TAKEN || p->slotStatus(slot) == SS_COMPUTER)
+			{
+				const int id = p->civilization(slot);
+				humanPool.erase(std::remove(humanPool.begin(), humanPool.end(), id), humanPool.end());
+				aiPool.erase(std::remove(aiPool.begin(), aiPool.end(), id), aiPool.end());
+			}
+		}
+		for(int i = 0; i < majors; ++i)
+		{
+			const PlayerTypes slot = (PlayerTypes)i;
+			const SlotStatus status = p->slotStatus(slot);
+			if((status != SS_TAKEN && status != SS_COMPUTER) || p->civilization(slot) != NO_CIVILIZATION)
+				continue;
+			std::vector<int>& pool = status == SS_TAKEN ? humanPool : aiPool;
+			if(pool.empty())
+				return Fail("not enough distinct playable civilizations with leaders for random slots");
+			const int id = pool[rng->Get((unsigned short)pool.size(), "Headless civilization")];
+			p->setCivilization(slot, (CivilizationTypes)id);
+			aiPool.erase(std::remove(aiPool.begin(), aiPool.end(), id), aiPool.end());
+		}
+
+		int count = p->numMinorCivs();
+		if(count < 0)
+		{
+			ICvWorldInfo1* world = p->GetWorldInfo();
+			if(!world)
+				return Fail("cannot determine the default city-state count");
+			count = world->GetDefaultMinorCivs();
+			world->Destroy();
+		}
+		if(count < 0 || count > MAX_CIV_PLAYERS - majors)
+			return Fail("city-state count exceeds the DLL's minor slots");
+		if(!count)
+			return true;
+
+		// Both supported DLLs read the separate pregame minor-type array starting
+		// at 22 (see CvGame::InitPlayers). Actual player IDs start at SrvMajorCivs().
+		const int first = majors == 43 ? 22 : majors;
+		std::vector<int> pool;
+		for(int id = 0; id < s_pContext->GetNumMinorCivInfos(); ++id)
+		{
+			ICvMinorCivInfo1* info = s_pContext->GetMinorCivInfo((MinorCivTypes)id);
+			if(!info)
+				continue; // IDs can have holes, including ID zero.
+			info->Destroy();
+			pool.push_back(id);
+		}
+		for(int i = 0; i < count; ++i)
+		{
+			const int id = p->minorCivType((PlayerTypes)(first + i));
+			pool.erase(std::remove(pool.begin(), pool.end(), id), pool.end());
+		}
+		// SP can still override these defaults with its explicit choices in Init2.
+		for(int i = 0; i < count; ++i)
+		{
+			const PlayerTypes slot = (PlayerTypes)(first + i);
+			if(p->minorCivType(slot) != NO_MINORCIV)
+				continue;
+			if(pool.empty())
+				return Fail("not enough distinct city-state types for the requested count");
+			const int pick = rng->Get((unsigned short)pool.size(), "Headless city-state");
+			p->setMinorCivType(slot, (MinorCivTypes)pool[pick]);
+			pool.erase(pool.begin() + pick);
+		}
+		return true;
+	}
+
+	bool ResolveRoster(ICvPreGame1* p)
+	{
+		// Keep selection reproducible without advancing the map or sync RNG.
+		const unsigned int handle = s_pContext->CreateRandomNumberGenerator();
+		ICvRandom1* rng = s_pContext->GetRandomNumberGenerator(handle);
+		bool ok = false;
+		if(rng)
+		{
+			rng->Init(CfgUInt("seed_map", 0));
+			ok = FillRandomSlots(p, rng);
+			rng->Destroy();
+		}
+		else
+			Fail("cannot create the pregame random number generator");
+		s_pContext->DestroyRandomNumberGenerator(handle);
+		return ok;
+	}
+
 	void PhaseStart(void*)
 	{
 		ICvPreGame1* p = PreGame();
@@ -761,8 +874,13 @@ namespace
 		s_pDbUtil->CacheGameDatabaseData();
 		p->setMapRandomSeed(CfgUInt("seed_map", 0));
 		p->setSyncRandomSeed(CfgUInt("seed_sync", 0));
-		p->closeInactiveSlots();	// VP chooses random civs and city-states here, from the map seed
+		p->closeInactiveSlots();
 		SrvNetDeliver();
+		if(!ResolveRoster(p))
+		{
+			p->Destroy();
+			return;
+		}
 		ICvGame1* pGame = s_pContext->GetGame();
 		pGame->Init((HandicapTypes)CfgInt("handicap", 5));
 		pGame->Destroy();
@@ -776,6 +894,14 @@ namespace
 			{
 				const int iCiv = p->civilization((PlayerTypes)i);
 				const int iLeader = LeaderOfCiv(iCiv);
+				if(iLeader < 0)
+				{
+					char msg[96];
+					sprintf_s(msg, "no leader for civilization %d in slot %d", iCiv, i);
+					p->Destroy();
+					Fail(msg);
+					return;
+				}
 				p->setLeaderHead((PlayerTypes)i, (LeaderHeadTypes)iLeader);
 				Report("slot %2d: status %d civ %d leader %d", i, (int)s, iCiv, iLeader);
 			}
@@ -923,6 +1049,138 @@ namespace
 		}
 	}
 
+	// A trusted direct-mode script submits one order at a time. Deliver after Lua returns,
+	// before the next Update, so callbacks can run and the next observation sees the result.
+	PlayerTypes s_eHuman = NO_PLAYER;
+	bool s_bOrdered = false, s_bEnded = false;
+	std::vector<std::pair<PlayerTypes, DiploUIStateTypes>> s_leaders;
+
+	// The DLL sets the pending request *after* its leader-message callback.
+	// Close information screens between Updates, never accept a deal by default.
+	bool FinishGreetings()
+	{
+		for(const auto& msg : s_leaders)
+		{
+			Report("PLAYER: leader %d, screen %d", (int)msg.first, (int)msg.second);
+			switch(msg.second)
+			{
+			case DIPLO_UI_STATE_DEFAULT_ROOT:
+			case DIPLO_UI_STATE_BLANK_DISCUSSION:
+			case DIPLO_UI_STATE_BLANK_DISCUSSION_RETURN_TO_ROOT:
+			case DIPLO_UI_STATE_AI_DECLARED_WAR:
+				break;
+			default:
+				return Fail("diplomatic response required, see PLAYER screen in server-report.txt");
+			}
+			ICvGame1* game = s_pContext->GetGame();
+			ICvPlayer1* player = game->GetPlayer(s_eHuman);
+			if(player)
+			{
+				player->ActiveDiplomacyRequestComplete();
+				player->Destroy();
+			}
+			game->Destroy();
+		}
+		s_leaders.clear();
+		return true;
+	}
+
+	int PlayerOrder(lua_State* L)
+	{
+		if(s_bOrdered)
+			return luaL_error(L, "one order per PlayerStep");
+		const char* kind = luaL_checkstring(L, 1);
+		if(!strcmp(kind, "end"))
+			s_bEnded = true;
+		else
+		{
+			const int id = luaL_checkint(L, 2);
+			if(!strcmp(kind, "mission"))
+				SrvEngine()->sendPushMission(id, (MissionTypes)luaL_checkint(L, 3),
+				                            luaL_optint(L, 4, -1), luaL_optint(L, 5, -1), 0, false);
+			else if(!strcmp(kind, "train") || !strcmp(kind, "construct"))
+				SrvEngine()->sendPushOrder(id, !strcmp(kind, "train") ? ORDER_TRAIN : ORDER_CONSTRUCT,
+				                          luaL_checkint(L, 3), false, false, false);
+			else if(!strcmp(kind, "research"))
+				SrvEngine()->sendResearch((TechTypes)id, 0, NO_PLAYER, false);
+			else if(!strcmp(kind, "free_tech"))
+				SrvEngine()->sendResearch((TechTypes)id, luaL_checkint(L, 3), NO_PLAYER, false);
+			else if(!strcmp(kind, "promote"))
+				SrvEngine()->sendDoCommand(id, COMMAND_PROMOTION, luaL_checkint(L, 3), -1, false);
+			else if(!strcmp(kind, "bombard"))
+				// Use the loaded DLL's TaskTypes. The interface headers include two extra specialist tasks.
+				SrvEngine()->sendDoTask(id, (TaskTypes)luaL_checkint(L, 5), luaL_checkint(L, 3), luaL_checkint(L, 4),
+				                       false, false, false, false);
+			else if(!strcmp(kind, "pantheon"))
+				SrvEngine()->SendFoundPantheon(s_eHuman, (BeliefTypes)id);
+			else if(!strcmp(kind, "policy") || !strcmp(kind, "branch"))
+				SrvEngine()->sendUpdatePolicies(!strcmp(kind, "policy"), id, true);
+			else
+				return luaL_error(L, "unknown player order: %s", kind);
+		}
+		s_bOrdered = true;
+		return 0;
+	}
+
+	int PlayerWait(lua_State*)
+	{
+		Sleep(25); // external controller polling, never on the core thread
+		return 0;
+	}
+
+	void PhasePlayer(void*)
+	{
+		ICvGame1* game = s_pContext->GetGame();
+		s_eHuman = game->GetActivePlayer();
+		game->SetPausePlayer(NO_PLAYER);
+		game->Destroy();
+		if(s_eHuman == NO_PLAYER)
+		{
+			Fail("no active human player");
+			return;
+		}
+		SrvWaitForPlayer(s_eHuman);
+		lua_register(LuaMain(), "PlayerOrder", PlayerOrder);
+		lua_register(LuaMain(), "PlayerWait", PlayerWait);
+		std::string err;
+		if(!LuaRunString("Game.SetOption('GAMEOPTION_QUICK_COMBAT', true); Game.SetOption('GAMEOPTION_QUICK_MOVEMENT', true)",
+		                 "=player options", &err) || !LuaRunFile(Cfg("player_script").c_str(), &err))
+		{
+			Fail(err.c_str());
+			return;
+		}
+		SrvNetDeliver();
+		Report("PLAYER: active player %d, manual orders", (int)s_eHuman);
+	}
+
+	bool PlayerStep(int iTurn, int& lastEndTurn)
+	{
+		ICvGame1* game = s_pContext->GetGame();
+		ICvPlayer1* p = game->GetPlayer(s_eHuman);
+		const bool human = p && p->IsAlive() && p->IsHuman() && game->GetActivePlayer() == s_eHuman;
+		const bool active = human && p->IsTurnActive();
+		if(p)
+			p->Destroy();
+		game->Destroy();
+		if(!human)
+			return Fail("active human player unavailable");
+		if(!active)
+			return true;
+		std::string err;
+		s_bOrdered = false;
+		if(!LuaRunString("PlayerStep()", "=player step", &err))
+			return Fail(err.c_str());
+		if(!s_bOrdered)
+			return Fail("PlayerStep returned without an order");
+		// A late waiting notification can reopen the UI while the human is inactive.
+		// Only a new player order supersedes the explicit end for this turn.
+		lastEndTurn = s_bEnded ? iTurn : -1;
+		SrvNetDeliver();
+		if(s_bEnded)
+			SrvWaitForPlayer(NO_PLAYER);
+		return true;
+	}
+
 	void PhaseArm(void*)
 	{
 		ICvGame1* pGame = s_pContext->GetGame();
@@ -998,21 +1256,41 @@ namespace
 		s_hDone = CreateEventA(NULL, FALSE, FALSE, NULL);
 		HANDLE hThread = CreateThread(NULL, 64 * 1024 * 1024, CoreThread, NULL, 0, NULL);
 		int iTurn = GameTurn();
+		int lastEndTurn = -1;
 		double tTurn = NowS();
 		long lTurnUpdates = 0;
 		const long lMaxUpdatesPerTurn = CfgInt("max_updates_per_turn", 2000);
-		const int nIdle = CfgInt("idle_updates", 10);
+		const int nIdle = s_eHuman == NO_PLAYER ? CfgInt("idle_updates", 10) : 0;
 		while(iTurn < s_iTargetTurn)
 		{
+			if(s_eHuman != NO_PLAYER && !s_bEnded && !PlayerStep(iTurn, lastEndTurn))
+				break;
 			if(!OneUpdate())
 			{
 				Fail("exception in Update");
 				break;
 			}
+			if(!s_leaders.empty() && !FinishGreetings())
+				break;
 			++lTurnUpdates;
 			const int t = GameTurn();
+			if(t == iTurn && s_bEnded && SrvPlayerWaiting())
+			{
+				Report("PLAYER: reopened turn %d", iTurn);
+				s_bEnded = false;
+			}
 			if(t != iTurn)
 			{
+				if(s_eHuman != NO_PLAYER)
+				{
+					if(lastEndTurn != iTurn)
+					{
+						Fail("turn advanced without the player's end order");
+						break;
+					}
+					Report("PLAYER: end turn %d", iTurn);
+					s_bEnded = false;
+				}
 				const double now = NowS();
 				fprintf(s_pTurns, "%d\t%.3f\t%ld\n", iTurn, now - tTurn, lTurnUpdates);
 				fflush(s_pTurns);
@@ -1114,6 +1392,11 @@ f:close()
 
 // Issue 2703: srv_guard writes its fail-closed line (a veto that failed on a later thread) here as well.
 static void GuardLogSink(const char* szLine) { SrvLog("%s", szLine); }
+
+void SrvLeaderMessage(PlayerTypes from, DiploUIStateTypes state)
+{
+	s_leaders.emplace_back(from, state);
+}
 
 int main(int argc, char** argv)
 {
@@ -1252,7 +1535,8 @@ int main(int argc, char** argv)
 		ok = Phase("lua probe", PhaseLuaFiles, &s_luaProbes);
 	const double tAutoplay = NowS();
 	if(ok && GameTurn() < s_iTargetTurn)
-		ok = Phase("arm autoplay", PhaseArm) && Phase("turn loop", PhaseTurnLoop);
+		ok = (Cfg("player_script").empty() ? Phase("arm autoplay", PhaseArm) : Phase("player", PhasePlayer))
+		     && Phase("turn loop", PhaseTurnLoop);
 	const double tLoop = NowS() - tAutoplay;
 	if(ok && !s_bFailed && !s_luaTests.empty())
 		Phase("lua test", PhaseLuaFiles, &s_luaTests);
@@ -1271,8 +1555,9 @@ int main(int argc, char** argv)
 	// the runners say "game over at turn N" instead of a failure).
 	const int iEndTurn = s_bGameOver ? s_iEndTurn : s_iTargetTurn;
 	const int iPlayed = iEndTurn - iStartTurn;
-	Report("result: %s; turns %d -> %d (%d played), autoplay %.1f s (%.3f s/turn), total %.1f s; peak working set %.0f MB; Lua errors %ld",
-	       s_bFailed ? "FAILED" : (s_bGameOver ? "game_over" : "passed"), iStartTurn, iEndTurn, iPlayed, tLoop,
+	Report("result: %s; turns %d -> %d (%d played), %s %.1f s (%.3f s/turn), total %.1f s; peak working set %.0f MB; Lua errors %ld",
+	       s_bFailed ? "FAILED" : (s_bGameOver ? "game_over" : "passed"), iStartTurn, iEndTurn, iPlayed,
+	       s_eHuman == NO_PLAYER ? "autoplay" : "player", tLoop,
 	       iPlayed > 0 ? tLoop / iPlayed : 0.0,
 	       NowS() - tStart, pmc.PeakWorkingSetSize / 1048576.0, LuaErrorCount());
 	Report("net loopback: queued %ld, delivered %ld, undelivered %ld (%s)", net.lQueued, net.lDelivered, net.lUndelivered,

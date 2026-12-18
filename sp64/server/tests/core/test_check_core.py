@@ -33,6 +33,24 @@ class CheckCore(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'got 117 -> 119'):
             verify(self.run, 0, 117, 1)
 
+    def test_human_end_orders_and_reopened_turn(self):
+        manual = 'PLAYER: reopened turn 117\nPLAYER: end turn 117\n'
+        for lines in ('', manual * 2, manual + 'Game.SetAIAutoPlay(1, 0)\n'):
+            self.report.write_text(self.good + lines)
+            with self.assertRaisesRegex(ValueError, 'manual end'):
+                verify(self.run, 0, 117, 1, player=True)
+        self.report.write_text(self.good + manual)
+        self.assertFalse(verify(self.run, 0, 117, 1, player=True)['game_over'])
+
+    def test_elimination_is_terminal_only_in_player_mode(self):
+        self.report.write_text(self.good.replace('passed', 'game_over') + 'PLAYER: end turn 117\n'
+                               'GAME OVER at turn 118: winner team -1, victory type -1\n')
+        with self.assertRaises(ValueError):
+            verify(self.run, 0, 117, 5)
+        result = verify(self.run, 0, 117, 5, player=True)
+        self.assertTrue(result['game_over'])
+        self.assertEqual(result['end'], 118)
+
     def test_incomplete_run(self):
         for field in ('slot decode problems 0', 'Lua errors 0', 'undelivered 0', 'result: passed'):
             with self.subTest(field=field), self.assertRaises(ValueError):
