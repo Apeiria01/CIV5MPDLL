@@ -19994,7 +19994,12 @@ int CvCity::CreateUnit(UnitTypes eUnitType, bool bIsGold, bool bIsFaith, UnitAIT
 {
 	VALIDATE_OBJECT
 	CvPlayer& thisPlayer = GET_PLAYER(getOwner());
-	CvUnit* pUnit = thisPlayer.initUnit(eUnitType, getX(), getY(), eAIType);
+	// Recheck the launch site at completion. A fort can be lost while a ship is queued.
+	CvPlot* pSpawn = GetUnitProductionPlot(eUnitType);
+	if(!pSpawn)
+		return FFreeList::INVALID_INDEX;
+
+	CvUnit* pUnit = thisPlayer.initUnit(eUnitType, pSpawn->getX(), pSpawn->getY(), eAIType);
 	CvAssertMsg(pUnit, "");
 	if(!pUnit)
 	{
@@ -20437,11 +20442,8 @@ int CvCity::getProjectCount(ProjectTypes eProject) const
 }
 
 //	--------------------------------------------------------------------------------
-bool CvCity::CanPlaceUnitHere(UnitTypes eUnitType)
+static bool CanPlaceUnitOnPlot(UnitTypes eUnitType, const CvPlot* pPlot)
 {
-	VALIDATE_OBJECT
-	bool bCombat = false;
-
 	CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eUnitType);
 	if(pkUnitInfo == NULL)
 		return false;
@@ -20452,16 +20454,9 @@ bool CvCity::CanPlaceUnitHere(UnitTypes eUnitType)
 		return true;
 	}
 
-	if(pkUnitInfo->GetCombat() > 0 || pkUnitInfo->GetRange() > 0)
-	{
-		bCombat = true;
-	}
-
 #if defined(MOD_GLOBAL_STACKING_RULES)
 	int iSameTypeUnits = 0;
 #endif
-
-	CvPlot* pPlot = plot();
 
 	const IDInfo* pUnitNode;
 	const CvUnit* pLoopUnit;
@@ -20485,7 +20480,7 @@ bool CvCity::CanPlaceUnitHere(UnitTypes eUnitType)
 			if(CvGameQueries::AreUnitsSameType(eUnitType, pLoopUnit->getUnitType()))
 			{
 #if defined(MOD_GLOBAL_STACKING_RULES)
-				if (++iSameTypeUnits >= GC.getCITY_UNIT_LIMIT())
+				if (++iSameTypeUnits >= pPlot->getUnitLimit())
 #endif
 				return false;
 			}
@@ -20493,6 +20488,62 @@ bool CvCity::CanPlaceUnitHere(UnitTypes eUnitType)
 	}
 
 	return true;
+}
+
+//	--------------------------------------------------------------------------------
+CvPlot* CvCity::FindNavalFort(int iMinWaterSize, UnitTypes eUnit) const
+{
+#if defined(MOD_GLOBAL_PASSABLE_FORTS)
+	if(!MOD_GLOBAL_PASSABLE_FORTS || !GC.getGame().isOption("GAMEOPTION_SP_NAVAL_FORT"))
+		return NULL;
+
+	const ImprovementTypes eFort = (ImprovementTypes)GC.getInfoTypeForString("IMPROVEMENT_FORT", true);
+	if(eFort == NO_IMPROVEMENT)
+		return NULL;
+
+	// The ship must also be able to sail back into the fort. Search the first
+	// two rings in order, with a stable tie-break between equidistant ports.
+	iMinWaterSize = std::max(iMinWaterSize, GC.getMIN_WATER_SIZE_FOR_OCEAN());
+	for(int i = RING0_PLOTS; i < RING2_PLOTS; ++i)
+	{
+		CvPlot* pFort = iterateRingPlots(getX(), getY(), i);
+		if(!pFort || pFort->getOwner() != getOwner() || pFort->getImprovementType() != eFort ||
+			pFort->IsImprovementPillaged() || !pFort->isPassableImprovement() ||
+			!pFort->isCoastalLand(iMinWaterSize) || pFort->IsActualEnemyUnit(getOwner(), false))
+			continue;
+
+		if(eUnit == NO_UNIT || CanPlaceUnitOnPlot(eUnit, pFort))
+			return pFort;
+	}
+#endif
+	return NULL;
+}
+
+//	--------------------------------------------------------------------------------
+CvPlot* CvCity::GetUnitProductionPlot(UnitTypes eUnit, bool bCheckSpace) const
+{
+	const CvUnitEntry* pUnit = GC.getUnitInfo(eUnit);
+	if(!pUnit)
+		return NULL;
+
+	CvPlot* pCity = plot();
+	if(pUnit->GetDomainType() != DOMAIN_SEA || pCity->isWater() || pCity->isCoastalLand(pUnit->GetMinAreaSize()))
+		return pCity;
+
+	// Naval ports extend military shipbuilding only, never trade routes or civilian units.
+	if(pUnit->IsTrade() || (pUnit->GetCombat() <= 0 && pUnit->GetRangedCombat() <= 0))
+		return NULL;
+
+	return FindNavalFort(pUnit->GetMinAreaSize(), bCheckSpace ? eUnit : NO_UNIT);
+}
+
+//	--------------------------------------------------------------------------------
+bool CvCity::CanPlaceUnitHere(UnitTypes eUnitType)
+{
+	VALIDATE_OBJECT
+	CvPlot* pSpawn = GetUnitProductionPlot(eUnitType);
+	// Fort selection already checked capacity and skipped full ports.
+	return pSpawn && (pSpawn != plot() || CanPlaceUnitOnPlot(eUnitType, pSpawn));
 }
 
 //	--------------------------------------------------------------------------------
@@ -22828,7 +22879,15 @@ bool CvCity::isValidBuildingLocation(BuildingTypes eBuilding) const
 	if(pkBuildingInfo->IsWater())
 	{
 		if (!isCoastal(pkBuildingInfo->GetMinAreaSize()))
-			return false;
+		{
+			// Allow SP's shipbuilding prerequisites (including unique replacements)
+			// without granting access to other coastal buildings or wonders.
+			const int iClass = pkBuildingInfo->GetBuildingClassType();
+			if((iClass != GC.getInfoTypeForString("BUILDINGCLASS_WOOD_DOCK", true) &&
+				iClass != GC.getInfoTypeForString("BUILDINGCLASS_SHIPYARD", true)) ||
+				!FindNavalFort(pkBuildingInfo->GetMinAreaSize()))
+				return false;
+		}
 	}
 
 	// Requires River

@@ -1188,7 +1188,8 @@ void CvCityStrategyAI::ChooseProduction(bool bUseAsyncRandom, BuildingTypes eIgn
 					DomainTypes eDomain = (DomainTypes) pkUnitEntry->GetDomainType();
 					if (eDomain == DOMAIN_SEA && pkUnitEntry->GetDefaultUnitAIType() != UNITAI_WORKER_SEA) // if needed allow workboats...
 					{
-						CvArea* pBiggestNearbyBodyOfWater = m_pCity->waterArea();
+						CvPlot* pLaunch = m_pCity->GetUnitProductionPlot((UnitTypes)iUnitLoop);
+						CvArea* pBiggestNearbyBodyOfWater = pLaunch ? pLaunch->waterArea() : NULL;
 						if (pBiggestNearbyBodyOfWater)
 						{
 							int iWaterTiles = pBiggestNearbyBodyOfWater->getNumTiles();

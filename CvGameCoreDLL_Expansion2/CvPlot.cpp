@@ -13310,7 +13310,7 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 }
 
 //	--------------------------------------------------------------------------------
-bool CvPlot::canTrain(UnitTypes eUnit, bool, bool) const
+bool CvPlot::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible) const
 {
 	CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eUnit);
 	if(pkUnitInfo == NULL)
@@ -13321,6 +13321,16 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool, bool) const
 	CvUnitEntry& thisUnitEntry = *pkUnitInfo;
 	DomainTypes thisUnitDomain = (DomainTypes) thisUnitEntry.GetDomainType();
 
+	CvCity* pCity = getPlotCity();
+	const CvPlot* pTrainingPlot = this;
+	if(pCity && thisUnitDomain == DOMAIN_SEA)
+	{
+		// Temporary crowding should not hide the unit or invalidate a queued order.
+		pTrainingPlot = pCity->GetUnitProductionPlot(eUnit, !bContinue && !bTestVisible);
+		if(!pTrainingPlot)
+			return false;
+	}
+
 	if(thisUnitEntry.IsPrereqResources())
 	{
 		if(thisUnitDomain == DOMAIN_SEA)
@@ -13329,7 +13339,7 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool, bool) const
 
 			for(int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
 			{
-				CvPlot* pLoopPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
+				CvPlot* pLoopPlot = plotDirection(pTrainingPlot->getX(), pTrainingPlot->getY(), ((DirectionTypes)iI));
 
 				if(pLoopPlot != NULL)
 				{
@@ -13358,22 +13368,10 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool, bool) const
 		}
 	}
 
-	if(isCity())
+	if(pCity)
 	{
-		if(thisUnitDomain == DOMAIN_SEA)
-		{
-			if(!isWater() && !isCoastalLand(thisUnitEntry.GetMinAreaSize()))
-			{
-				return false;
-			}
-		}
-		else
-		{
-			if(area()->getNumTiles() < thisUnitEntry.GetMinAreaSize())
-			{
-				return false;
-			}
-		}
+		if(thisUnitDomain != DOMAIN_SEA && area()->getNumTiles() < thisUnitEntry.GetMinAreaSize())
+			return false;
 	}
 	else
 	{

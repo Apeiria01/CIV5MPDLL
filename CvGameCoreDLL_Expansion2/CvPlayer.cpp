@@ -28548,7 +28548,12 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 		{
 			if(getAdvancedStartPoints() >= iCost)
 			{
-				CvUnit* pUnit = initUnit(eUnit, iX, iY);
+				CvCity* pCity = pPlot->getPlotCity();
+				CvPlot* pSpawn = pCity ? pCity->GetUnitProductionPlot(eUnit) : pPlot;
+				if(!pSpawn)
+					return;
+
+				CvUnit* pUnit = initUnit(eUnit, pSpawn->getX(), pSpawn->getY());
 				if(NULL != pUnit)
 				{
 					pUnit->finishMoves();

@@ -162,6 +162,7 @@ public:
 
 	bool canTrain(UnitTypes eUnit, bool bContinue = false, bool bTestVisible = false, bool bIgnoreCost = false, bool bWillPurchase = false, CvString* toolTipSink = NULL) const;
 	bool canTrain(UnitCombatTypes eUnitCombat) const;
+	CvPlot* GetUnitProductionPlot(UnitTypes eUnit, bool bCheckSpace = true) const;
 #if defined(MOD_API_EXTENSIONS)
 	bool canConstruct(BuildingTypes eBuilding, bool bContinue = false, bool bTestVisible = false, bool bIgnoreCost = false, bool bWillPurchase = false, CvString* toolTipSink = NULL) const;
 #else
@@ -1584,6 +1585,8 @@ public:
 	void SetDefendedAgainstSpreadUntilTurn(int iValue);
 
 protected:
+	CvPlot* FindNavalFort(int iMinWaterSize, UnitTypes eUnit = NO_UNIT) const;
+
 	FAutoArchiveClassContainer<CvCity> m_syncArchive;
 
 	FAutoVariable<CvString, CvCity> m_strNameIAmNotSupposedToBeUsedAnyMoreBecauseThisShouldNotBeCheckedAndWeNeedToPreserveSaveGameCompatibility;
