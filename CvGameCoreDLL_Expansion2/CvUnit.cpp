@@ -29418,7 +29418,7 @@ void CvUnit::GetMovablePlotListOpt(vector<CvPlot*>& plotData, CvPlot* plotTarget
 						{
 							pNode = NULL;
 							GC.GetTacticalAnalysisMapFinder().SetData(this);
-							if (GC.GetTacticalAnalysisMapFinder().GeneratePath(getX(), getY(), currentPlot->getX(), currentPlot->getY(), MOVE_UNITS_IGNORE_DANGER | MOVE_IGNORE_STACKING, false))
+							if (GC.GetTacticalAnalysisMapFinder().GeneratePath(getX(), getY(), currentPlot->getX(), currentPlot->getY(), MOVE_UNITS_IGNORE_DANGER | MOVE_IGNORE_STACKING, false, 0))
 							{
 								pNode = GC.GetTacticalAnalysisMapFinder().GetLastNode();
 							}

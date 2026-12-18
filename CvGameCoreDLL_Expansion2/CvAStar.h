@@ -83,7 +83,7 @@ public:
 	void DeInit();		// free memory
 
 	// Generates a path
-	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false);
+	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT);
 
 	// Gets the last node in the path (from the origin) - Traverse the parents to get full path (linked list starts at destination)
 	inline CvAStarNode* GetLastNode()
@@ -285,6 +285,7 @@ public:
 protected:
 
 	int     Step();
+	bool    HasOpenUnitMove(int iTurnLimit) const;
 	void    Reset()
 	{
 		m_pBest = NULL;
