@@ -112,7 +112,10 @@ enum RtMethod
 	                                   // engine's database there (BinaryIO::Save). ret: u32 ok, f64 seconds.
 	// ticket 4804 (speedup P2): one GameEvents raise in one crossing. The proxy makes the EXE's CreateArgs, the pushes,
 	// the Call* and DestroyArgs on the thread that waits in the raise. args and ret: proxy/include/vp_luaraise.h.
-	kRtE_LuaRaise = 0xFFF10008u
+	kRtE_LuaRaise = 0xFFF10008u,
+	// vp64 patch (2026-12-17): the 64-bit server's post-save check warning (srv_savecheck.cpp; the check and the 1 MB
+	// retry run in the server). args: str path (UTF-8), str why (UTF-8). ret: nothing. The proxy shows the warning box.
+	kRtE_SaveWarn = 0xFFF10009u
 };
 const uint32_t kRtTypeProxyToServer = 0xFFF0u;
 const uint32_t kRtTypeServerToProxy = 0xFFF1u;
@@ -163,8 +166,10 @@ const uint32_t kLuaMaxBytes = 4u * 1024u * 1024u;
 // FDataStream& parameters of generated methods (direction by method name: Read*/read* = in, Write*/write* = out):
 //   in:  args  u32 session id (from kRt_StreamOpen), u32 offset (bytes of the session already consumed)
 //        ret   (after the return value and the other out-parameters) u32 bytes consumed by this call
-//   out: args  nothing
-//        ret   (same place) bytes: what the DLL wrote; the proxy WriteIt()s them into the engine's stream
+//   out: args  u32 token (the proxy's registration of the engine stream; one per out-stream parameter)
+//        ret   (same place) u32 token, u32 total bytes. The bytes arrive in kRtE_StreamOutChunk calls made while the
+//              DLL writes the stream: a chunk call returns only after the proxy has written it into the engine
+//              stream, so the producer is held to the consumer's pace (vp64 patch 2026-12-17).
 // The proxy opens one session per engine stream and position (a load reads Game, Map, 64 teams, 64 players and the
 // supporting data from one stream: one transfer, decision D21 item 6) and reuses it while the stream's position equals
 // the session's start plus what was consumed.
@@ -195,6 +200,11 @@ enum ReturnStatus
 // A short answer is the stream's end. The proxy serves a buffered save body from absPos directly (no cursor), so the
 // bytes are right however the DLL's calls nest; a stream with no body is served exactly n bytes as before (want ignored).
 const uint32_t kRtE_StreamRead = 0xFFF10010u;
+// vp64 patch (2026-12-17, 4 MB stream-out): one chunk of an out stream. args: u32 token (from the calling method's
+// out-stream parameter), bytes data. ret: nothing. The proxy writes the bytes into the registered engine FDataStream
+// in the same 4 KB pieces as before. These calls are nested inside the call owning the stream: synchronous and
+// back-pressured. VPPROXY_STREAM_OUT_CHUNK sets the chunk size (default 4 MB).
+const uint32_t kRtE_StreamOutChunk = 0xFFF10011u;
 
 const uint32_t kRtTypeServerToProxyHuman = 0xFFF2u;
 enum RtHumanMethod

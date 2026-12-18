@@ -15,6 +15,7 @@ namespace SrvRemote { void SrvLuaDiagReport(); }	// vp64 diagnostic (temporary),
 // Exit codes: 0 orderly (kRt_Shutdown), 1 setup failed (attach, libraries), 2 an exception, 3 the engine went away
 // without kRt_Shutdown, 4 fail_on_unexpected and the DLL reached a method without remote treatment.
 #include "srv_remote.h"
+#include "srv_savecheck.h"           // vp64 patch (2026-12-17): pending check of an EXE-initiated save (ServiceThread)
 #include "vp_ids.gen.h"
 #include "server_hooks.gen.h"
 #include "vpipc/stl.h"
@@ -149,7 +150,8 @@ namespace
 		ch.set_handlers(&SrvRemote::OnCall, &SrvRemote::OnPost, NULL);
 		for(;;)
 		{
-			const vpipc::Status st = ch.serve(1000);
+			// vp64 patch (2026-12-17): while an EXE-initiated save waits for its file to close, poll often.
+			const vpipc::Status st = ch.serve(SrvSaveCheck::HasPendingExeSave() ? 20u : 1000u);
 			if(s_bShutdownDone)
 			{
 				// kRt_Shutdown: the report is written and the RETURN is sent; the server never outlives the engine.
@@ -160,7 +162,10 @@ namespace
 				TerminateProcess(GetCurrentProcess(), s_bFailed ? 2 : 0);
 			}
 			if(st == vpipc::Status::Ok || st == vpipc::Status::Timeout)
+			{
+				SrvSaveCheck::PollPendingExeSave((int)uChannel);
 				continue;
+			}
 			char sz[256];
 			sprintf_s(sz, "the engine is gone: channel %u serve() returned %s", uChannel, vpipc::status_name(st));
 			SrvRemote::ReportAndExit(3, sz);   // ticket 0418: ReportAndExit(3) checks the EXE's exit code first

@@ -46,6 +46,10 @@ enum
 // name ("EXCEPTION_ACCESS_VIOLATION", ...; "NTSTATUS error" for an unnamed one); "" when not a crash code.
 bool IsCrashCode(uint32_t code, const char** pName);
 
+// vp64 patch (2026-12-17): the player's folder (Documents\My Games\Sid Meier's Civilization 5), found as the proxy
+// finds it; empty when not found. *pHow (optional): how it was found. Used by the server's post-save check.
+std::wstring PlayerDir(std::string* pHow);
+
 void OnAttach(uint32_t uPeerPid);  // after attach_server: opens and keeps the peer's process handle; arms test_exe_kill
 void NoteBoot();                   // kRt_Boot
 void NoteLoad();                   // a save's read begins (srv_remote_savevariant.cpp, ICvGame1::Read)

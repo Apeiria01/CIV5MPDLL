@@ -639,10 +639,21 @@ class PStream(P):
         self.out = out
 
     def caller_enc(self, side):
-        return [] if self.out else ['ProxyRt::StreamInArg(vp_w, %s);' % self.n]
+        if self.out:
+            # vp64 patch (2026-12-17): an out stream is registered before the call and its token is sent as the
+            # parameter; the bytes come back as kRtE_StreamOutChunk calls while the DLL writes. Only engine -> DLL
+            # methods have out streams in the model (the generator raises otherwise).
+            if side != 'proxy':
+                raise RuntimeError('PStream out: only engine -> DLL calls have out streams (%s)' % self.n)
+            return ['ProxyRt::StreamOutArg(vp_w, %s);' % self.n]
+        return ['ProxyRt::StreamInArg(vp_w, %s);' % self.n]
 
     def callee_dec(self, side):
-        return ['FDataStream& %s = SrvRt::%s;' % (self.a, 'StreamOut()' if self.out else 'StreamIn(args)')]
+        if self.out:
+            if side != 'server':
+                raise RuntimeError('PStream out: only engine -> DLL calls have out streams (%s)' % self.a)
+            return ['FDataStream& %s = SrvRt::StreamOut(args.u32());' % self.a]
+        return ['FDataStream& %s = SrvRt::StreamIn(args);' % self.a]
 
     def callee_out(self, side):
         return ['SrvRt::%s(ret, %s);' % ('StreamOutRet' if self.out else 'StreamInRet', self.a)]

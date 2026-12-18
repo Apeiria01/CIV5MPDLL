@@ -205,6 +205,11 @@ std::string SrvNetSummary();
 bool SrvSaveRaw(ICvGameContext1* pContext, const char* szBase, std::string& why);
 bool SrvLoadRaw(ICvGameContext1* pContext, ICvDLLDatabaseUtility1* pDbUtil, const char* szPregame, const char* szBody, const char* szLoadFileName,
                 std::string& why);
+// vp64 patch (2026-12-17): one complete .Civ5Save at wszPath from the live game (the 64-bit fallback of the post-save
+// check, srv_savecheck.cpp): the existing file's header bytes when it has a valid header, else one built from the game;
+// pregame and body serialized here and packed with Civ5Pack. Written to <wszPath>.tmp and renamed over wszPath.
+bool SrvSaveCiv5SaveFile(ICvGameContext1* pContext, const wchar_t* wszPath, const char* szGameDir, const char* szDlcExclude,
+                         std::string& why);
 void SrvSetLoadedGame(bool b);	// ICvUserInterface1::IsLoadedGame
 
 // Turn signalling (engine-contract.md 6.3)

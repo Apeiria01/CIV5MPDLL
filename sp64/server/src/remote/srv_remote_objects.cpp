@@ -7,6 +7,7 @@
 // IsGameCoreExecuting (false). Everything else of the engine interfaces crosses (send* included: the engine loops
 // them back; the direct server's loopback does not run in remote mode).
 #include "srv_remote.h"
+#include "srv_savecheck.h"   // vp64 patch (2026-12-17): the post-save check and its 1 MB retry
 #include "srv_remote_feed.h"   // issue 3303: the renderer's event feed
 #include "feed/srv_feed.h"
 #include "vp_ids.gen.h"
@@ -430,6 +431,74 @@ namespace
 		{
 			SrvRemoteFeed::OnEraChanged((int)playerID, (int)newEra);
 			RemoteGen_ICvEngineUtility4::GameplayEraChanged(playerID, newEra);
+		}
+		// vp64 patch (2026-12-17): post-save check and its 1 MB retry, in this process (srv_savecheck.h). The check runs
+		// after the engine's save returned (the file is closed: header, pregame and the streamed body are on disk); on
+		// failure the same engine save is called again through the remote object with the out-stream chunk override at
+		// 1 MB, then the default is restored. The 32-bit proxy only runs the engine save and shows the warning box.
+		struct AutoSaveCtx
+		{
+			RemoteEngineUtility* self;
+			bool bInitial;
+			bool bPostTurn;
+		};
+		struct SaveGameCtx
+		{
+			RemoteEngineUtility* self;
+			SaveGameTypes eSaveGame;
+		};
+		static void RedoQuickSave(void* p)
+		{
+			// vp64 patch (2026-12-17): a retry is still a DLL-initiated save: its nested writes must not be taken for
+			// an EXE-initiated save (the post-save hooks schedule another check otherwise).
+			SrvSaveCheck::EngineSaveScope engineSave;
+			static_cast<RemoteEngineUtility*>(p)->RemoteGen_ICvEngineUtility4::QuickSave();
+		}
+		static void RedoAutoSave(void* p)
+		{
+			AutoSaveCtx* c = static_cast<AutoSaveCtx*>(p);
+			SrvSaveCheck::EngineSaveScope engineSave;
+			c->self->RemoteGen_ICvEngineUtility4::AutoSave(c->bInitial, c->bPostTurn);
+		}
+		static void RedoSaveGame(void* p)
+		{
+			SaveGameCtx* c = static_cast<SaveGameCtx*>(p);
+			SrvSaveCheck::EngineSaveScope engineSave;
+			c->self->RemoteGen_ICvEngineUtility4::SaveGame(c->eSaveGame);
+		}
+		void QuickSave() override
+		{
+			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;   // vp64 patch (2026-12-17): its nested writes are not an EXE save
+				RemoteGen_ICvEngineUtility4::QuickSave();
+			}
+			SrvSaveCheck::Run("QuickSave", t0, &RemoteEngineUtility::RedoQuickSave, this);
+		}
+		void AutoSave(bool bInitial, bool bPostTurn) override
+		{
+			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;
+				RemoteGen_ICvEngineUtility4::AutoSave(bInitial, bPostTurn);
+			}
+			AutoSaveCtx c;
+			c.self = this;
+			c.bInitial = bInitial;
+			c.bPostTurn = bPostTurn;
+			SrvSaveCheck::Run("AutoSave", t0, &RemoteEngineUtility::RedoAutoSave, &c);
+		}
+		void SaveGame(SaveGameTypes eSaveGame) override
+		{
+			const unsigned long long t0 = SrvSaveCheck::FileTimeNow();
+			{
+				SrvSaveCheck::EngineSaveScope engineSave;
+				RemoteGen_ICvEngineUtility4::SaveGame(eSaveGame);
+			}
+			SaveGameCtx c;
+			c.self = this;
+			c.eSaveGame = eSaveGame;
+			SrvSaveCheck::Run("SaveGame", t0, &RemoteEngineUtility::RedoSaveGame, &c);
 		}
 	};
 

@@ -29,6 +29,13 @@
 #include <FireWorks/FMemoryStream.h>
 #include <stdio.h>
 #include <algorithm>
+#include <zlib.h>
+#include <exception>
+#include <string.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
 namespace
 {
@@ -298,17 +305,195 @@ Civ5SaveHeader SrvBuildSaveHeader(ICvGameContext1* pContext, const char* szGameD
 	return h;
 }
 
-// Writes <base>.pregame.bin and <base>.body.bin (the DLL-written parts, uncompressed) and, with szGameDir set,
-// <base>.Civ5Save (header + pregame + u32 2 + the deflated body).
-bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* szGameDir, const char* szDlcExclude,
-                     std::string& why)
+// vp64 patch (2026-12-17): streaming sinks for the 64-bit self-save. It used to serialize into FMemoryStream and copy
+// the whole pregame and body into strings before Civ5Pack: a fallback started because a save ran out of memory then
+// made the same whole-body allocation again. These write the same bytes to the temporary FILE in bounded memory.
+static const unsigned int kSelfSavePiece = 64u * 1024u;
+
+class FileWriteStream : public FDataStream
 {
-	FMemoryStream pre;
+public:
+	explicit FileWriteStream(FILE* f) : m_f(f), m_ok(f != NULL), m_total(0) {}
+	unsigned int WriteIt(unsigned int byteCount, const void* buffer)
+	{
+		if(!m_ok)
+			return 0;
+		if(byteCount && fwrite(buffer, 1, byteCount, m_f) != byteCount)
+		{
+			m_ok = false;
+			return 0;
+		}
+		m_uiBytesRead += byteCount;
+		m_uiPosition += byteCount;
+		m_total += byteCount;
+		return byteCount;
+	}
+	unsigned int ReadIt(unsigned int, void*) { return 0; }
+	void Skip(unsigned int) {}
+	void Rewind() {}
+	bool AtEnd() const { return false; }
+	void FastFwd() {}
+	bool Ok() const { return m_ok; }
+	unsigned int Total() const { return m_total; }
+private:
+	FILE* m_f;
+	bool m_ok;
+	unsigned int m_total;
+};
+
+// Writes u32 2 then the zlib stream in 64 KiB pieces exactly as Civ5AppendBody does, but compresses each WriteIt as it
+// arrives: no raw body string is kept. A partial output buffer stays in m_buf until Finish's Z_SYNC_FLUSH drains it.
+class DeflatePieceStream : public FDataStream
+{
+public:
+	explicit DeflatePieceStream(FILE* f)
+		: m_f(f), m_ok(f != NULL), m_inited(false), m_finished(false), m_started(false), m_raw(0), m_fileBytes(0)
+	{
+		memset(&m_z, 0, sizeof(m_z));
+		if(m_ok && deflateInit(&m_z, Z_DEFAULT_COMPRESSION) == Z_OK)
+		{
+			m_inited = true;
+			m_z.next_out = &m_buf[0];
+			m_z.avail_out = (uInt)kSelfSavePiece;
+		}
+		else
+			m_ok = false;
+	}
+	~DeflatePieceStream()
+	{
+		if(m_inited)
+			deflateEnd(&m_z);
+	}
+	unsigned int WriteIt(unsigned int byteCount, const void* buffer)
+	{
+		if(!m_ok || m_finished || !EnsureMarker())
+		{
+			m_ok = false;
+			return 0;
+		}
+		m_z.next_in = (Bytef*)buffer;
+		m_z.avail_in = byteCount;
+		m_raw += byteCount;
+		m_uiBytesRead += byteCount;
+		m_uiPosition += byteCount;
+		while(m_z.avail_in > 0)
+		{
+			const int rc = deflate(&m_z, Z_NO_FLUSH);
+			if(rc != Z_OK && rc != Z_BUF_ERROR)
+			{
+				m_ok = false;
+				return 0;
+			}
+			if(m_z.avail_out == 0)
+			{
+				if(!WritePiece(kSelfSavePiece))
+					return 0;
+				m_z.next_out = &m_buf[0];
+				m_z.avail_out = (uInt)kSelfSavePiece;
+			}
+		}
+		if(m_z.avail_out == 0)
+		{
+			if(!WritePiece(kSelfSavePiece))
+				return 0;
+			m_z.next_out = &m_buf[0];
+			m_z.avail_out = (uInt)kSelfSavePiece;
+		}
+		return byteCount;
+	}
+	bool Finish()
+	{
+		if(m_finished)
+			return m_ok;
+		m_finished = true;
+		if(!m_ok || !EnsureMarker())
+			return false;
+		m_z.next_in = Z_NULL;
+		m_z.avail_in = 0;
+		for(;;)
+		{
+			const int rc = deflate(&m_z, Z_SYNC_FLUSH);
+			if(rc != Z_OK && rc != Z_BUF_ERROR)
+			{
+				m_ok = false;
+				break;
+			}
+			if(m_z.avail_out == 0)
+			{
+				if(!WritePiece(kSelfSavePiece))
+					break;
+				m_z.next_out = &m_buf[0];
+				m_z.avail_out = (uInt)kSelfSavePiece;
+				continue;
+			}
+			break;
+		}
+		if(m_ok)
+		{
+			const unsigned int used = kSelfSavePiece - m_z.avail_out;
+			if(used)
+				WritePiece(used);
+		}
+		if(m_inited)
+		{
+			deflateEnd(&m_z);
+			m_inited = false;
+		}
+		return m_ok;
+	}
+	unsigned int ReadIt(unsigned int, void*) { return 0; }
+	void Skip(unsigned int) {}
+	void Rewind() {}
+	bool AtEnd() const { return false; }
+	void FastFwd() {}
+	unsigned long long RawBytes() const { return m_raw; }
+	unsigned long long FileBytes() const { return m_fileBytes; }
+private:
+	bool EnsureMarker()
+	{
+		if(m_started)
+			return true;
+		m_started = true;
+		const unsigned char marker[4] = {2, 0, 0, 0};
+		if(fwrite(marker, 1, 4, m_f) != 4)
+		{
+			m_ok = false;
+			return false;
+		}
+		m_fileBytes += 4;
+		return true;
+	}
+	bool WritePiece(unsigned int len)
+	{
+		const unsigned char hdr[4] = {(unsigned char)(len & 255u), (unsigned char)((len >> 8) & 255u),
+		                              (unsigned char)((len >> 16) & 255u), (unsigned char)((len >> 24) & 255u)};
+		if(fwrite(hdr, 1, 4, m_f) != 4 || (len && fwrite(&m_buf[0], 1, len, m_f) != len))
+		{
+			m_ok = false;
+			return false;
+		}
+		m_fileBytes += 4 + len;
+		return true;
+	}
+	FILE* m_f;
+	bool m_ok;
+	bool m_inited;
+	bool m_finished;
+	bool m_started;
+	unsigned long long m_raw;
+	unsigned long long m_fileBytes;
+	z_stream m_z;
+	unsigned char m_buf[kSelfSavePiece];
+};
+
+// The DLL-written parts of a save: the pregame (ICvPreGame1::write) and the body (Game, Map, Team 0-63, Player 0-63,
+// supporting data), raw (uncompressed), as the DLL writes them into an FDataStream.
+static void SerializeSaveParts(ICvGameContext1* pContext, FDataStream& pre, FDataStream& body)
+{
 	ICvPreGame1* pPre = pContext->GetPreGame();
 	pPre->write(pre);
 	pPre->Destroy();
 
-	FMemoryStream body;
 	ICvGame1* pGame = pContext->GetGame();
 	pGame->Write(body);
 	ICvMap1* pMap = pContext->GetMap();
@@ -328,6 +513,16 @@ bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* 
 	}
 	pGame->WriteSupportingClassData(body);
 	pGame->Destroy();
+}
+
+// Writes <base>.pregame.bin and <base>.body.bin (the DLL-written parts, uncompressed) and, with szGameDir set,
+// <base>.Civ5Save (header + pregame + u32 2 + the deflated body).
+bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* szGameDir, const char* szDlcExclude,
+                     std::string& why)
+{
+	FMemoryStream pre;
+	FMemoryStream body;
+	SerializeSaveParts(pContext, pre, body);
 	const std::string base = szBase;
 	const std::string strPre = ToBytes(pre), strBody = ToBytes(body);
 	if(!WriteBytes(base + ".pregame.bin", strPre, why) || !WriteBytes(base + ".body.bin", strBody, why))
@@ -345,6 +540,114 @@ bool SrvSaveCiv5Save(ICvGameContext1* pContext, const char* szBase, const char* 
 		res += sz;
 	}
 	why = res;
+	return true;
+}
+
+// vp64 patch (2026-12-17): the 64-bit fallback of the post-save check (srv_savecheck.cpp): write one complete
+// .Civ5Save at wszPath from the live game, without the 32-bit engine's file stream. The header is the bytes the file
+// already there carries when they parse (the engine's own header: turn, DLC and mod lists, ...); otherwise it is built
+// from the game (SrvBuildSaveHeader). Pregame and body are serialized by the DLL here and streamed straight to the file
+// (zlib 1.2.3 deflate, the same pieces as Civ5Pack) in bounded memory. The file is written to <wszPath>.tmp and renamed
+// over wszPath, so a failure leaves the old file in place. On success why describes what was written.
+bool SrvSaveCiv5SaveFile(ICvGameContext1* pContext, const wchar_t* wszPath, const char* szGameDir, const char* szDlcExclude,
+                         std::string& why)
+{
+	std::string hb;
+	bool reusedHeader = false;
+	{
+		FILE* f = NULL;
+		if(_wfopen_s(&f, wszPath, L"rb") == 0 && f)
+		{
+			std::string head(1u << 20, '\0');
+			const size_t n = fread(&head[0], 1, head.size(), f);
+			fclose(f);
+			head.resize(n);
+			Civ5SaveHeader h;
+			size_t end = 0;
+			std::string whyHead;
+			if(Civ5ParseHeader(head, h, end, whyHead) && end > 0 && end <= head.size())
+			{
+				hb.assign(head.data(), end);
+				reusedHeader = true;
+			}
+		}
+	}
+	if(hb.empty())
+		hb = Civ5WriteHeader(SrvBuildSaveHeader(pContext, szGameDir, szDlcExclude));
+	// vp64 patch (2026-12-17): write the complete save in bounded memory: header, pregame stream, u32 2, then the
+	// deflated body pieces. This is the last fallback when both the 4 MB engine save and its 1 MB retry failed, so it
+	// must not allocate the whole body again. The temporary file is renamed only after every write succeeded.
+	const std::wstring tmp = std::wstring(wszPath) + L".tmp";
+	FILE* f = NULL;
+	if(_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || !f)
+	{
+		why = "cannot create the temporary save file next to the failed save";
+		return false;
+	}
+	bool wrote = false;
+	unsigned int preBytes = 0;
+	unsigned long long bodyBytes = 0, bodyFileBytes = 0;
+	std::string failWhy;
+	try
+	{
+		bool ok = hb.empty() || fwrite(hb.data(), 1, hb.size(), f) == hb.size();
+		if(!ok)
+			failWhy = "cannot write the save header to the temporary file";
+		if(ok)
+		{
+			FileWriteStream preOut(f);
+			DeflatePieceStream bodyOut(f);
+			SerializeSaveParts(pContext, preOut, bodyOut);
+			if(!preOut.Ok())
+				failWhy = "cannot write the pregame to the temporary file";
+			else if(!bodyOut.Finish())
+				failWhy = "cannot deflate or write the body to the temporary file";
+			else if(fflush(f) != 0)
+				failWhy = "cannot flush the temporary save file";
+			else
+			{
+				preBytes = preOut.Total();
+				bodyBytes = bodyOut.RawBytes();
+				bodyFileBytes = bodyOut.FileBytes();
+				wrote = true;
+			}
+		}
+	}
+	catch(const std::exception& e)
+	{
+		failWhy = std::string("save serialization threw: ") + e.what();
+		wrote = false;
+	}
+	catch(...)
+	{
+		failWhy = "save serialization threw";
+		wrote = false;
+	}
+	if(fclose(f) != 0 && wrote)
+	{
+		failWhy = "cannot close the temporary save file";
+		wrote = false;
+	}
+	if(!wrote)
+	{
+		DeleteFileW(tmp.c_str());
+		why = failWhy.empty() ? "cannot write the temporary save file next to the failed save" : failWhy;
+		return false;
+	}
+	if(!MoveFileExW(tmp.c_str(), wszPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		char sz[128];
+		sprintf_s(sz, "cannot replace the failed save (Windows error %lu)", (unsigned long)GetLastError());
+		DeleteFileW(tmp.c_str());
+		why = sz;
+		return false;
+	}
+	const size_t fileBytes = hb.size() + (size_t)preBytes + (size_t)bodyFileBytes;
+	char sz[320];
+	sprintf_s(sz, "header %zu bytes (%s), pregame %u, body %llu raw bytes -> %zu file bytes (streamed zlib %s)", hb.size(),
+	         reusedHeader ? "the file's own header" : "built from the game", preBytes, bodyBytes, fileBytes,
+	         Civ5ZlibVersion());
+	why = sz;
 	return true;
 }
 
