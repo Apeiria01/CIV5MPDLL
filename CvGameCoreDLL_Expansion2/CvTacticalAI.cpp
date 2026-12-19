@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarians.h"
 #include "FFastVector.h"
 #include "CvGameCoreUtils.h"
 #include "CvAStar.h"
@@ -372,6 +373,12 @@ void CvTacticalAI::CommandeerUnits()
 #else
 		if(pLoopUnit->TurnProcessed() || pLoopUnit->isDelayedDeath() || pLoopUnit->AI_getUnitAIType() == UNITAI_UNKNOWN ||  pLoopUnit->AI_getUnitAIType() == UNITAI_EXPLORE || !pLoopUnit->canMove() || pLoopUnit->isHuman())
 #endif
+		{
+			continue;
+		}
+
+		// A barbarian king guards his city (CvBarbarians::DoKings)
+		else if(CvBarbarians::GetKingCity(pLoopUnit.pointer()) != NULL)
 		{
 			continue;
 		}

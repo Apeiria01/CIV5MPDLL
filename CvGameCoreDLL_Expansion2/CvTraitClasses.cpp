@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarians.h"
 #include "CvGameCoreDLLUtil.h"
 #include "CvTraitClasses.h"
 #include "ICvDLLUserInterface.h"
@@ -5953,8 +5954,8 @@ bool CvPlayerTraits::ConvertBarbarianNavalUnit(UnitHandle pUnit)
 {
 	UnitHandle pGiftUnit;
 
-	// Has this unit already decided not to convert?
-	if(pUnit->IsNotConverting())
+	// Has this unit already decided not to convert? Kings never do, they have to be beaten.
+	if(pUnit->IsNotConverting() || CvBarbarians::IsKing(pUnit.pointer()))
 	{
 		return false;
 	}

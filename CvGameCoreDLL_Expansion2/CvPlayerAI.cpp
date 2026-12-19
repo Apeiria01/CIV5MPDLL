@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarians.h"
 #include "CvPlayerAI.h"
 #include "CvRandom.h"
 #include "CvGlobals.h"
@@ -260,13 +261,23 @@ void CvPlayerAI::AI_unitUpdate()
 	}
 	else
 	{
-		// Update tactical AI
-		GetTacticalAI()->CommandeerUnits();
+		// Barbarian kings stay by their cities. The tactical AI would send them across the map.
+		if(isBarbarian())
+		{
+			CvBarbarians::DoKings();
+		}
 
-		// Now let the tactical AI run.  Putting it after the operations update allows units who have
-		// just been handed off to the tactical AI to get a move in the same turn they switch between
-		// AI subsystems
-		GetTacticalAI()->Update();
+		// While a king is still fighting, the other barbarians wait for the next update
+		if(!isBarbarian() || !hasBusyUnitOrCity())
+		{
+			// Update tactical AI
+			GetTacticalAI()->CommandeerUnits();
+
+			// Now let the tactical AI run.  Putting it after the operations update allows units who have
+			// just been handed off to the tactical AI to get a move in the same turn they switch between
+			// AI subsystems
+			GetTacticalAI()->Update();
+		}
 
 		// Skip homeland AI processing if a barbarian
 		if(m_eID != BARBARIAN_PLAYER)

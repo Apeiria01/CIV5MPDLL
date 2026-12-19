@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 #include "CvCity.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarians.h"
 #include "CvUnit.h"
 #include "CvUnitCombat.h"
 #include "CvUnitMission.h"
@@ -385,6 +386,11 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 
 		bool bAdvance = true;
 		if(plot.getNumDefenders(pkDefender->getOwner()) > 1)
+		{
+			bAdvance = false;
+		}
+		// A beaten king surrenders where he stands (CvBarbarians::DoSurrenders), so the winner leaves him room
+		else if (CvBarbarians::IsKing(pkDefender))
 		{
 			bAdvance = false;
 		}
@@ -1676,8 +1682,9 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			}
 #endif
 
-			// Barb goes away after ransom
-			pkAttacker->kill(true, NO_PLAYER);
+			// Barb goes away after ransom, unless he is a king
+			if(!CvBarbarians::IsKing(pkAttacker))
+				pkAttacker->kill(true, NO_PLAYER);
 
 			// Treat this as a conquest
 			bCityConquered = true;

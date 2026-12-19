@@ -10,11 +10,17 @@
 #include "CvBarbarians.h"
 #include "CvGameCoreUtils.h"
 #include "CvTypes.h"
+#include "CvNotifications.h"
 
 //static 
 short* CvBarbarians::m_aiPlotBarbCampSpawnCounter = NULL;
 short* CvBarbarians::m_aiPlotBarbCampNumUnitsSpawned = NULL;
 FStaticVector<DirectionTypes, 6, true, c_eCiv5GameplayDLL, 0> CvBarbarians::m_aeValidBarbSpawnDirections;
+std::vector<CvBarbarianKingEntry*> CvBarbarians::m_vpKingInfos;
+std::vector<BuildingTypes> CvBarbarians::m_veCityBuildings;
+std::vector<bool> CvBarbarians::m_vbKingSeen;
+std::vector<CvBarbarians::KingBond> CvBarbarians::m_vKings;
+std::vector<CvBarbarians::KingSurrender> CvBarbarians::m_vSurrenders;
 
 //	---------------------------------------------------------------------------
 bool CvBarbarians::IsPlotValidForBarbCamp(CvPlot* pPlot)
@@ -185,6 +191,13 @@ void CvBarbarians::BeginTurn()
 	CvGame &kGame = GC.getGame();
 	const ImprovementTypes eCamp = kGame.GetBarbarianCampImprovementType();
 
+	// Forget kings who died without being beaten by a player
+	for (size_t i = m_vKings.size(); i-- > 0;)
+	{
+		if (GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vKings[i].iUnitID) == NULL)
+			m_vKings.erase(m_vKings.begin() + i);
+	}
+
 	CvMap& kMap = GC.getMap();
 	int iWorldNumPlots = kMap.numPlots();
 	for (int iPlotLoop = 0; iPlotLoop < iWorldNumPlots; iPlotLoop++)
@@ -217,6 +230,8 @@ void CvBarbarians::BeginTurn()
 //	--------------------------------------------------------------------------------
 void CvBarbarians::MapInit(int iWorldNumPlots)
 {
+	ResetKings();
+
 	if (m_aiPlotBarbCampSpawnCounter != NULL)
 	{
 		SAFE_DELETE_ARRAY(m_aiPlotBarbCampSpawnCounter);
@@ -252,6 +267,8 @@ void CvBarbarians::MapInit(int iWorldNumPlots)
 /// Uninit
 void CvBarbarians::Uninit()
 {
+	ResetKings();
+
 	if (m_aiPlotBarbCampSpawnCounter != NULL)
 	{
 		SAFE_DELETE_ARRAY(m_aiPlotBarbCampSpawnCounter);
@@ -278,6 +295,51 @@ void CvBarbarians::Read(FDataStream& kStream, uint uiParentVersion)
 
 	{ ArrayWrapper<short> w(iWorldNumPlots, m_aiPlotBarbCampSpawnCounter); kStream >> w; }
 	{ ArrayWrapper<short> w(iWorldNumPlots, m_aiPlotBarbCampNumUnitsSpawned); kStream >> w; }
+
+	// Kings are stored by the hash of their type, so that the table can grow or change its order
+	if (uiVersion >= 2)
+	{
+		std::map<uint, int> kRows;
+		for (size_t i = 0; i < m_vpKingInfos.size(); i++)
+		{
+			if (m_vpKingInfos[i] != NULL)
+				kRows[FString::Hash(m_vpKingInfos[i]->GetType())] = (int)i;
+		}
+
+		int iCount = 0;
+		uint uiHash = 0;
+		kStream >> iCount;
+		for (int i = 0; i < iCount; i++)
+		{
+			kStream >> uiHash;
+			if (kRows.count(uiHash) > 0)
+				m_vbKingSeen[kRows[uiHash]] = true;
+		}
+		kStream >> iCount;
+		for (int i = 0; i < iCount; i++)
+		{
+			KingBond kBond;
+			kStream >> uiHash >> kBond.iUnitID >> kBond.iCityID;
+			if (kRows.count(uiHash) > 0)
+			{
+				kBond.iKing = kRows[uiHash];
+				m_vKings.push_back(kBond);
+			}
+		}
+		kStream >> iCount;
+		for (int i = 0; i < iCount; i++)
+		{
+			KingSurrender kSurrender;
+			int iVictor = NO_PLAYER;
+			kStream >> uiHash >> iVictor >> kSurrender.iCityID >> kSurrender.iX >> kSurrender.iY >> kSurrender.iCombat >> kSurrender.iRangedCombat;
+			if (kRows.count(uiHash) > 0)
+			{
+				kSurrender.iKing = kRows[uiHash];
+				kSurrender.eVictor = (PlayerTypes)iVictor;
+				m_vSurrenders.push_back(kSurrender);
+			}
+		}
+	}
 }
 
 //	---------------------------------------------------------------------------
@@ -285,13 +347,39 @@ void CvBarbarians::Read(FDataStream& kStream, uint uiParentVersion)
 void CvBarbarians::Write(FDataStream& kStream)
 {
 	// Current version number
-	uint uiVersion = 1;
+	// 2: barbarian kings
+	uint uiVersion = 2;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
 	int iWorldNumPlots = GC.getMap().numPlots();
 	kStream << ArrayWrapper<short>(iWorldNumPlots, m_aiPlotBarbCampSpawnCounter);
 	kStream << ArrayWrapper<short>(iWorldNumPlots, m_aiPlotBarbCampNumUnitsSpawned);
+
+	std::vector<uint> vuiSeen;
+	for (size_t i = 0; i < m_vbKingSeen.size(); i++)
+	{
+		if (m_vbKingSeen[i])
+			vuiSeen.push_back(FString::Hash(m_vpKingInfos[i]->GetType()));
+	}
+	kStream << (int)vuiSeen.size();
+	for (size_t i = 0; i < vuiSeen.size(); i++)
+	{
+		kStream << vuiSeen[i];
+	}
+	kStream << (int)m_vKings.size();
+	for (size_t i = 0; i < m_vKings.size(); i++)
+	{
+		const KingBond& kBond = m_vKings[i];
+		kStream << FString::Hash(m_vpKingInfos[kBond.iKing]->GetType()) << kBond.iUnitID << kBond.iCityID;
+	}
+	kStream << (int)m_vSurrenders.size();
+	for (size_t i = 0; i < m_vSurrenders.size(); i++)
+	{
+		const KingSurrender& kSurrender = m_vSurrenders[i];
+		kStream << FString::Hash(m_vpKingInfos[kSurrender.iKing]->GetType()) << (int)kSurrender.eVictor << kSurrender.iCityID
+		        << kSurrender.iX << kSurrender.iY << kSurrender.iCombat << kSurrender.iRangedCombat;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -909,6 +997,564 @@ void CvBarbarians::DoSpawnBarbarianUnit(CvPlot* pPlot, bool bIgnoreMaxBarbarians
 				}
 #endif
 			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+//	BARBARIAN KINGS
+//	A camp can turn into a barbarian city, and every such city has a king of its own. Whoever beats the king in
+//	battle gets him and his city. Whoever takes the city gets the king.
+//	--------------------------------------------------------------------------------
+bool CvBarbarianKingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility)
+{
+	if(!CvBaseInfo::CacheResults(kResults, kUtility))
+		return false;
+
+	const char* szUnit = kResults.GetText("UnitType");
+	const char* szLine = kResults.GetText("LineUnitClassType");
+	const char* szPromotion = kResults.GetText("WildPromotionType");
+	if(szUnit) m_eUnit = (UnitTypes)GC.getInfoTypeForString(szUnit, true);
+	if(szLine) m_eLineUnitClass = (UnitClassTypes)GC.getInfoTypeForString(szLine, true);
+	if(szPromotion) m_eWildPromotion = (PromotionTypes)GC.getInfoTypeForString(szPromotion, true);
+	m_strCityName = kResults.GetText("CityName");
+	m_iLandWeight = kResults.GetInt("LandWeight");
+	m_iSeaWeight = kResults.GetInt("SeaWeight");
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarians::CacheCityBuildings()
+{
+	m_veCityBuildings.clear();
+	Database::Results kResults;
+	if(DB.Execute(kResults, "select Buildings.ID from BarbarianCity_FreeBuildings inner join Buildings on BuildingType = Buildings.Type order by Buildings.ID"))
+	{
+		while(kResults.Step())
+		{
+			m_veCityBuildings.push_back((BuildingTypes)kResults.GetInt(0));
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarians::ResetKings()
+{
+	m_vbKingSeen.assign(m_vpKingInfos.size(), false);
+	m_vKings.clear();
+	m_vSurrenders.clear();
+}
+
+//	--------------------------------------------------------------------------------
+/// Are barbarian cities and kings part of this game?
+bool CvBarbarians::IsKingsEnabled()
+{
+	const CvGame& kGame = GC.getGame();
+	return !m_vpKingInfos.empty() && !kGame.isOption(GAMEOPTION_NO_BARBARIANS) && kGame.isOption("GAMEOPTION_SP_BARBARIAN_KING");
+}
+
+//	--------------------------------------------------------------------------------
+int CvBarbarians::FindKing(const CvUnit* pUnit)
+{
+	if(pUnit != NULL && pUnit->getOwner() == BARBARIAN_PLAYER)
+	{
+		for(size_t i = 0; i < m_vKings.size(); i++)
+		{
+			if(m_vKings[i].iUnitID == pUnit->GetID())
+				return (int)i;
+		}
+	}
+	return -1;
+}
+
+//	--------------------------------------------------------------------------------
+/// Is this the unit of a king, whoever owns him now?
+bool CvBarbarians::IsKingUnitType(UnitTypes eUnit)
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		if(m_vpKingInfos[i] != NULL && eUnit != NO_UNIT && m_vpKingInfos[i]->GetUnitType() == eUnit)
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// The city a king guards. NULL for every other unit, and for a king whose city is gone.
+CvCity* CvBarbarians::GetKingCity(const CvUnit* pUnit)
+{
+	const int i = FindKing(pUnit);
+	return (i < 0) ? NULL : GET_PLAYER(BARBARIAN_PLAYER).getCity(m_vKings[i].iCityID);
+}
+
+//	--------------------------------------------------------------------------------
+/// The strongest unit of a king's line that barbarians know. False while they know none.
+static bool GetLineStrength(const CvBarbarianKingEntry& kKing, int& iCombat, int& iRangedCombat)
+{
+	iCombat = 0;
+	iRangedCombat = 0;
+	if(kKing.GetLineUnitClass() == NO_UNITCLASS)
+		return true;
+
+	const CvTeamTechs* pTechs = GET_TEAM(BARBARIAN_TEAM).GetTeamTechs();
+	const CvUnitEntry* pkFirst = NULL;
+	std::vector<bool> vbSeen(GC.getNumUnitClassInfos(), false);
+	std::vector<UnitClassTypes> veOpen(1, kKing.GetLineUnitClass());
+	vbSeen[kKing.GetLineUnitClass()] = true;
+	while(!veOpen.empty())
+	{
+		const CvUnitClassInfo* pkClass = GC.getUnitClassInfo(veOpen.back());
+		veOpen.pop_back();
+		const CvUnitEntry* pkUnit = (pkClass && pkClass->getDefaultUnitIndex() >= 0) ? GC.getUnitInfo((UnitTypes)pkClass->getDefaultUnitIndex()) : NULL;
+		if(pkUnit == NULL)
+			continue;
+		if(pkFirst == NULL)
+			pkFirst = pkUnit;
+		// Upgrades can lead into another line
+		if(pkUnit->GetUnitCombatType() != pkFirst->GetUnitCombatType() || pkUnit->GetDomainType() != pkFirst->GetDomainType())
+			continue;
+		const TechTypes eTech = (TechTypes)pkUnit->GetPrereqAndTech();
+		if(eTech != NO_TECH && !pTechs->HasTech(eTech))
+			continue;
+
+		iCombat = max(iCombat, pkUnit->GetCombat());
+		iRangedCombat = max(iRangedCombat, pkUnit->GetRangedCombat());
+		for(int i = 0; i < GC.getNumUnitClassInfos(); i++)
+		{
+			if(!vbSeen[i] && pkUnit->GetUpgradeUnitClass(i))
+			{
+				vbSeen[i] = true;
+				veOpen.push_back((UnitClassTypes)i);
+			}
+		}
+	}
+	return iCombat > 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Pick a king for a new city on this plot, or -1 if none is left for it
+int CvBarbarians::ChooseKing(const CvPlot* pPlot)
+{
+	const bool bCoastal = pPlot->isCoastalLand(GC.getMIN_WATER_SIZE_FOR_OCEAN());
+	std::vector<int> viWeights(m_vpKingInfos.size(), 0);
+	int iTotal = 0;
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const CvBarbarianKingEntry* pkKing = m_vpKingInfos[i];
+		int iCombat, iRangedCombat;
+		if(pkKing == NULL || pkKing->GetUnitType() == NO_UNIT || m_vbKingSeen[i] || !GetLineStrength(*pkKing, iCombat, iRangedCombat))
+			continue;
+		viWeights[i] = max(0, pkKing->GetWeight(bCoastal));
+		iTotal += viWeights[i];
+	}
+	if(iTotal <= 0)
+		return -1;
+
+	int iRoll = GC.getGame().getJonRandNum(iTotal, "Barbarian king of a new city");
+	for(size_t i = 0; i < viWeights.size(); i++)
+	{
+		iRoll -= viWeights[i];
+		if(iRoll < 0)
+			return (int)i;
+	}
+	return -1;
+}
+
+//	--------------------------------------------------------------------------------
+/// Every camp may turn into a city, as long as a king is left to rule it
+void CvBarbarians::DoCities()
+{
+	if(!IsKingsEnabled())
+		return;
+
+	CvGame& kGame = GC.getGame();
+	const CvGameSpeedInfo* pkSpeed = GC.getGameSpeedInfo(kGame.getGameSpeedType());
+	const int iSpeed = pkSpeed ? max(1, pkSpeed->getBarbPercent()) : 100;
+	const ImprovementTypes eCamp = kGame.GetBarbarianCampImprovementType();
+	if(eCamp == NO_IMPROVEMENT || kGame.getElapsedGameTurns() * 100 < GC.getBARBARIAN_CITY_START_TURN() * iSpeed)
+		return;
+	if(std::find(m_vbKingSeen.begin(), m_vbKingSeen.end(), false) == m_vbKingSeen.end())
+		return;
+
+	CvMap& kMap = GC.getMap();
+	for(int iPlotLoop = 0; iPlotLoop < kMap.numPlots(); iPlotLoop++)
+	{
+		CvPlot* pPlot = kMap.plotByIndexUnchecked(iPlotLoop);
+		if(pPlot->getImprovementType() != eCamp)
+			continue;
+		if(kGame.getJonRandNum(iSpeed * 100, "Barbarian camp becomes a city") >= GC.getBARBARIAN_CITY_CHANCE_PERCENT() * 100)
+			continue;
+		// Camps may stand closer to a city than another city may
+		if(!GET_PLAYER(BARBARIAN_PLAYER).canFound(pPlot->getX(), pPlot->getY()))
+			continue;
+		const int iKing = ChooseKing(pPlot);
+		if(iKing >= 0)
+			FoundCity(pPlot, iKing);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarians::FoundCity(CvPlot* pPlot, int iKing)
+{
+	const CvBarbarianKingEntry& kKing = *m_vpKingInfos[iKing];
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	const int iX = pPlot->getX();
+	const int iY = pPlot->getY();
+
+	// The camp was not cleared, so nobody is paid for it
+	pPlot->setImprovementType(NO_IMPROVEMENT);
+	m_aiPlotBarbCampSpawnCounter[pPlot->GetPlotIndex()] = -1;
+	m_aiPlotBarbCampNumUnitsSpawned[pPlot->GetPlotIndex()] = -1;
+
+	CvCity* pCity = kBarbarians.initCity(iX, iY, true, true, NO_RELIGION, kKing.GetCityName().empty() ? NULL : kKing.GetCityName().c_str());
+	if(pCity == NULL)
+		return;
+
+	pCity->setPopulation(max(pCity->getPopulation(), GC.getBARBARIAN_CITY_POPULATION()));
+	for(size_t i = 0; i < m_veCityBuildings.size(); i++)
+	{
+		if(pCity->GetCityBuildings()->GetNumBuilding(m_veCityBuildings[i]) <= 0)
+			pCity->GetCityBuildings()->SetNumRealBuilding(m_veCityBuildings[i], 1);
+	}
+
+	// The king takes the place of the camp's guard, who steps outside
+	std::vector<int> viGuards;
+	for(int i = 0; i < pPlot->getNumUnits(); i++)
+	{
+		const CvUnit* pGuard = pPlot->getUnitByIndex(i);
+		if(pGuard && pGuard->isBarbarian() && pGuard->IsCombatUnit())
+			viGuards.push_back(pGuard->GetID());
+	}
+	CvUnit* pKing = kBarbarians.initUnit(kKing.GetUnitType(), iX, iY, (UnitAITypes)GC.getUnitInfo(kKing.GetUnitType())->GetDefaultUnitAIType());
+	for(size_t i = 0; i < viGuards.size(); i++)
+	{
+		CvUnit* pGuard = kBarbarians.getUnit(viGuards[i]);
+		if(pGuard && !pGuard->jumpToNearestValidPlotWithinRange(2))
+			pGuard->kill(false);
+	}
+	m_vbKingSeen[iKing] = true;
+	if(pKing == NULL)
+		return;
+
+	int iCombat, iRangedCombat;
+	GetLineStrength(kKing, iCombat, iRangedCombat);
+	if(iCombat > pKing->GetBaseCombatStrength(true))
+		pKing->SetBaseCombatStrength(iCombat);
+	if(iRangedCombat > pKing->GetBaseRangedCombatStrength())
+		pKing->SetBaseRangedCombatStrength(iRangedCombat);
+	if(kKing.GetWildPromotion() != NO_PROMOTION)
+		pKing->setHasPromotion(kKing.GetWildPromotion(), true);
+	pKing->finishMoves();
+
+	KingBond kBond;
+	kBond.iKing = iKing;
+	kBond.iUnitID = pKing->GetID();
+	kBond.iCityID = pCity->GetID();
+	m_vKings.push_back(kBond);
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		CvPlayerAI& kPlayer = GET_PLAYER((PlayerTypes)iPlayerLoop);
+		CvNotifications* pNotifications = kPlayer.GetNotifications();
+		if(!kPlayer.isAlive() || pNotifications == NULL || !pPlot->isRevealed(kPlayer.getTeam()))
+			continue;
+		Localization::String strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_BARBARIAN_KING");
+		strMessage << pKing->getUnitInfo().GetTextKey() << pCity->getNameKey();
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_KING");
+		pNotifications->Add(NOTIFICATION_BARBARIAN, strMessage.toUTF8(), strSummary.toUTF8(), iX, iY, -1);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// A king's city is an army camp: it trains troops and builds nothing else
+void CvBarbarians::DoCityProduction(CvCity* pCity)
+{
+	const int iRange = 5;
+	int iNearby = 0;
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
+	{
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
+		{
+			const CvPlot* pPlot = plotXYWithRangeCheck(pCity->getX(), pCity->getY(), iDX, iDY, iRange);
+			for(int i = 0; pPlot != NULL && i < pPlot->getNumUnits(); i++)
+			{
+				const CvUnit* pUnit = pPlot->getUnitByIndex(i);
+				if(pUnit && pUnit->isBarbarian() && pUnit->IsCombatUnit())
+					iNearby++;
+			}
+		}
+	}
+	if(iNearby >= GC.getBARBARIAN_CITY_MAX_UNITS_NEARBY())
+		return;
+
+	// Land units and ships, weighted so that modern troops are far likelier than outdated ones
+	std::vector<std::pair<UnitTypes, int> > avChoices[2];
+	int aiTotals[2] = {0, 0};
+	for(int iUnitLoop = 0; iUnitLoop < GC.getNumUnitInfos(); iUnitLoop++)
+	{
+		const UnitTypes eUnit = (UnitTypes)iUnitLoop;
+		const CvUnitEntry* pkUnit = GC.getUnitInfo(eUnit);
+		if(pkUnit == NULL || pkUnit->GetCombat() <= 0 || !pCity->canTrain(eUnit))
+			continue;
+		const int iStrength = max(pkUnit->GetCombat(), pkUnit->GetRangedCombat());
+		const int iWeight = max(1, iStrength * iStrength / 10);
+		const int iSea = (pkUnit->GetDomainType() == DOMAIN_SEA) ? 1 : 0;
+		avChoices[iSea].push_back(std::make_pair(eUnit, iWeight));
+		aiTotals[iSea] += iWeight;
+	}
+
+	CvGame& kGame = GC.getGame();
+	const bool bShip = !avChoices[1].empty() && (avChoices[0].empty() || kGame.getJonRandNum(4, "Barbarian city trains a ship") == 0);
+	const std::vector<std::pair<UnitTypes, int> >& vChoices = avChoices[bShip ? 1 : 0];
+	if(vChoices.empty())
+		return;
+	int iRoll = kGame.getJonRandNum(aiTotals[bShip ? 1 : 0], "Barbarian city trains a unit");
+	for(size_t i = 0; i < vChoices.size(); i++)
+	{
+		iRoll -= vChoices[i].second;
+		if(iRoll < 0)
+		{
+			pCity->pushOrder(ORDER_TRAIN, vChoices[i].first, GC.getUnitInfo(vChoices[i].first)->GetDefaultUnitAIType(), false, true, false);
+			return;
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// The best enemy near his city that a king can strike now, or NULL
+static CvPlot* ChooseKingTarget(CvUnit* pKing, const CvPlot* pHome)
+{
+	const int iRange = GC.getBARBARIAN_KING_LEASH();
+	CvPlot* pBestPlot = NULL;
+	int iBestScore = 0;
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
+	{
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
+		{
+			CvPlot* pPlot = plotXYWithRangeCheck(pHome->getX(), pHome->getY(), iDX, iDY, iRange);
+			if(pPlot == NULL || pPlot->isCity() || !pPlot->isVisible(BARBARIAN_TEAM))
+				continue;
+			const CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, BARBARIAN_PLAYER, pKing, true).pointer();
+			if(pDefender == NULL)
+				continue;
+
+			int iDealt = 0;
+			int iTaken = 0;
+			if(pKing->IsCanAttackRanged())
+			{
+				if(!pKing->canRangeStrikeAt(pPlot->getX(), pPlot->getY()))
+					continue;
+				iDealt = pKing->GetRangeCombatDamage(pDefender, NULL, false);
+			}
+			else
+			{
+				if(!pKing->canMoveOrAttackInto(*pPlot) || TurnsToReachTarget(pKing, pPlot, false, false, false, 1) > 1)
+					continue;
+				const int iAttack = pKing->GetMaxAttackStrength(pKing->plot(), pPlot, pDefender);
+				const int iDefense = pDefender->GetMaxDefenseStrength(pPlot, pKing);
+				iDealt = pKing->getCombatDamage(iAttack, iDefense, pKing->getDamage(), false, false, false);
+				iTaken = pDefender->getCombatDamage(iDefense, iAttack, pDefender->getDamage(), false, false, false);
+			}
+
+			// He strikes when he wins the exchange, and never risks his last third
+			const bool bKills = iDealt >= pDefender->GetCurrHitPoints();
+			if((!bKills && iDealt < iTaken) || pKing->GetCurrHitPoints() - iTaken < pKing->GetMaxHitPoints() / 3)
+				continue;
+			const int iScore = 200 + 2 * iDealt - iTaken + (bKills ? 200 : 0);
+			if(iScore > iBestScore)
+			{
+				iBestScore = iScore;
+				pBestPlot = pPlot;
+			}
+		}
+	}
+	return pBestPlot;
+}
+
+//	--------------------------------------------------------------------------------
+/// Kings strike what comes close to their city and then return to it
+void CvBarbarians::DoKings()
+{
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	for(size_t i = 0; i < m_vKings.size(); i++)
+	{
+		const int iUnitID = m_vKings[i].iUnitID;
+		CvUnit* pKing = kBarbarians.getUnit(iUnitID);
+		const CvCity* pCity = kBarbarians.getCity(m_vKings[i].iCityID);
+		if(pKing == NULL || pCity == NULL || pKing->isDelayedDeath() || pKing->TurnProcessed())
+			continue;
+
+		CvPlot* pHome = pCity->plot();
+		for(int iStrike = 0; iStrike < 4 && pKing->canMove() && !pKing->isOutOfAttacks(); iStrike++)
+		{
+			const CvPlot* pTarget = ChooseKingTarget(pKing, pHome);
+			if(pTarget == NULL)
+				break;
+			pKing->PushMission(pKing->IsCanAttackRanged() ? CvTypes::getMISSION_RANGE_ATTACK() : CvTypes::getMISSION_MOVE_TO(), pTarget->getX(), pTarget->getY());
+			pKing = kBarbarians.getUnit(iUnitID);
+			if(pKing == NULL || pKing->isDelayedDeath())
+				break;
+			// The fight is still on screen. The next update carries on from here
+			if(pKing->isFighting() || pKing->IsBusy())
+				return;
+		}
+		if(pKing == NULL || pKing->isDelayedDeath())
+			continue;
+
+		if(pKing->canMove() && !pKing->atPlot(*pHome))
+		{
+			pKing->PushMission(CvTypes::getMISSION_MOVE_TO(), pHome->getX(), pHome->getY());
+			pKing = kBarbarians.getUnit(iUnitID);
+			if(pKing == NULL)
+				continue;
+		}
+		pKing->finishMoves();
+		pKing->SetTurnProcessed(true);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarians::AddSurrender(const KingBond& kBond, const CvUnit* pKing, PlayerTypes eVictor, int iCityID)
+{
+	KingSurrender kSurrender;
+	kSurrender.iKing = kBond.iKing;
+	kSurrender.eVictor = eVictor;
+	kSurrender.iCityID = iCityID;
+	kSurrender.iX = pKing->getX();
+	kSurrender.iY = pKing->getY();
+	kSurrender.iCombat = pKing->GetBaseCombatStrength(true);
+	kSurrender.iRangedCombat = pKing->GetBaseRangedCombatStrength();
+	m_vSurrenders.push_back(kSurrender);
+}
+
+//	--------------------------------------------------------------------------------
+/// A player killed this unit. If it was a king, he and his city surrender once the fight is over (DoSurrenders).
+void CvBarbarians::DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor)
+{
+	const int i = FindKing(pKing);
+	if(i < 0)
+		return;
+
+	const KingBond kBond = m_vKings[i];
+	m_vKings.erase(m_vKings.begin() + i);
+	// Only a civilization can hold a king. Beaten by a city-state he is gone, and his city fights on without him.
+	if(eVictor >= 0 && eVictor < MAX_MAJOR_CIVS)
+		AddSurrender(kBond, pKing, eVictor, kBond.iCityID);
+}
+
+//	--------------------------------------------------------------------------------
+/// A barbarian city changed hands. Its king goes with it.
+void CvBarbarians::DoCityTaken(int iCityID, PlayerTypes eNewOwner)
+{
+	for(size_t i = 0; i < m_vKings.size(); i++)
+	{
+		if(m_vKings[i].iCityID != iCityID)
+			continue;
+
+		const KingBond kBond = m_vKings[i];
+		m_vKings.erase(m_vKings.begin() + i);
+		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(kBond.iUnitID);
+		if(pKing != NULL && !pKing->isDelayedDeath())
+		{
+			if(eNewOwner >= 0 && eNewOwner < MAX_MAJOR_CIVS)
+				AddSurrender(kBond, pKing, eNewOwner, -1);
+			pKing->kill(true);
+		}
+		return;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Can a captured king be placed here without entering a fight or a full plot?
+static bool IsRoomForKing(const CvPlot& kPlot, TeamTypes eTeam, DomainTypes eDomain)
+{
+	const CvCity* pCity = kPlot.getPlotCity();
+	if(pCity != NULL && pCity->getTeam() != eTeam)
+		return false;
+	if(kPlot.isImpassable() || kPlot.isMountain() || kPlot.getImprovementType() == GC.getGame().GetBarbarianCampImprovementType())
+		return false;
+	if(eDomain == DOMAIN_SEA ? !(kPlot.isWater() || (pCity != NULL && pCity->isCoastal())) : kPlot.isWater())
+		return false;
+	if(kPlot.isOwned() && kPlot.getTeam() != eTeam && !GET_TEAM(eTeam).isAtWar(kPlot.getTeam()))
+		return false;
+	for(int i = 0; i < kPlot.getNumUnits(); i++)
+	{
+		const CvUnit* pUnit = kPlot.getUnitByIndex(i);
+		if(pUnit && !pUnit->isDelayedDeath() && (pUnit->getTeam() != eTeam || (pUnit->IsCombatUnit() && pUnit->getDomainType() == eDomain)))
+			return false;
+	}
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+/// Hand over beaten kings and their cities. This waits for the end of the fight: a captured unit that appears
+/// inside a city which has not fallen yet would conquer it.
+void CvBarbarians::DoSurrenders()
+{
+	if(m_vSurrenders.empty())
+		return;
+
+	std::vector<KingSurrender> vSurrenders;
+	vSurrenders.swap(m_vSurrenders);
+	for(size_t i = 0; i < vSurrenders.size(); i++)
+	{
+		const KingSurrender& kSurrender = vSurrenders[i];
+		CvPlayerAI& kVictor = GET_PLAYER(kSurrender.eVictor);
+		CvCity* pCity = GET_PLAYER(BARBARIAN_PLAYER).getCity(kSurrender.iCityID);
+		if(pCity != NULL && (pCity->isFighting() || pCity->IsBusy()))
+		{
+			m_vSurrenders.push_back(kSurrender);
+			continue;
+		}
+		if(!kVictor.isAlive())
+			continue;
+
+		CvString strCity;
+		if(pCity != NULL)
+		{
+			strCity = pCity->getNameKey();
+			kVictor.acquireCity(pCity, true, false);
+		}
+
+		const CvBarbarianKingEntry& kKing = *m_vpKingInfos[kSurrender.iKing];
+		CvUnitEntry* pkUnit = GC.getUnitInfo(kKing.GetUnitType());
+		const DomainTypes eDomain = (DomainTypes)pkUnit->GetDomainType();
+		CvPlot* pRoom = NULL;
+		for(int iRing = 0; iRing <= 5 && pRoom == NULL; iRing++)
+		{
+			for(int iDX = -iRing; iDX <= iRing && pRoom == NULL; iDX++)
+			{
+				for(int iDY = -iRing; iDY <= iRing && pRoom == NULL; iDY++)
+				{
+					CvPlot* pPlot = plotXYWithRangeCheck(kSurrender.iX, kSurrender.iY, iDX, iDY, iRing);
+					if(pPlot != NULL && plotDistance(kSurrender.iX, kSurrender.iY, pPlot->getX(), pPlot->getY()) == iRing && IsRoomForKing(*pPlot, kVictor.getTeam(), eDomain))
+						pRoom = pPlot;
+				}
+			}
+		}
+		if(pRoom == NULL && eDomain == DOMAIN_LAND && kVictor.getCapitalCity() != NULL)
+			pRoom = kVictor.getCapitalCity()->plot();
+		if(pRoom == NULL)
+			continue;
+
+		CvUnit* pUnit = kVictor.initUnit(kKing.GetUnitType(), pRoom->getX(), pRoom->getY(), (UnitAITypes)pkUnit->GetDefaultUnitAIType());
+		if(pUnit == NULL)
+			continue;
+		pUnit->SetBaseCombatStrength(kSurrender.iCombat);
+		if(kSurrender.iRangedCombat > 0)
+			pUnit->SetBaseRangedCombatStrength(kSurrender.iRangedCombat);
+		pUnit->setDamage(pUnit->GetMaxHitPoints() / 2);
+		pUnit->finishMoves();
+
+		CvNotifications* pNotifications = kVictor.GetNotifications();
+		if(pNotifications != NULL)
+		{
+			Localization::String strMessage = Localization::Lookup(strCity.empty() ? "TXT_KEY_NOTIFICATION_BARBARIAN_KING_CAPTURED" : "TXT_KEY_NOTIFICATION_BARBARIAN_KING_SURRENDERED");
+			strMessage << pUnit->getUnitInfo().GetTextKey();
+			if(!strCity.empty())
+				strMessage << strCity.c_str();
+			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_KING_CAPTURED");
+			pNotifications->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), pRoom->getX(), pRoom->getY(), -1);
 		}
 	}
 }

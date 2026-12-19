@@ -2130,6 +2130,14 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 
 	setMaxHitPointsChangeFromRazedCityPop(pUnit->getMaxHitPointsChangeFromRazedCityPop());
 
+	// A captured king can be stronger than the unit he is upgraded to, and must not lose that
+	if(bIsUpgrade && CvBarbarians::IsKingUnitType(pUnit->getUnitType()))
+	{
+		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
+		if(GetBaseRangedCombatStrength() > 0)
+			SetBaseRangedCombatStrength(std::max(GetBaseRangedCombatStrength(), pUnit->GetBaseRangedCombatStrength()));
+	}
+
 	SetCombatStrengthChangeFromKilledUnits(pUnit->GetCombatStrengthChangeFromKilledUnits());
 	SetRangedCombatStrengthChangeFromKilledUnits(pUnit->GetRangedCombatStrengthChangeFromKilledUnits());
 	// Transfer total kills (per-kill stacking bonuses are inheritable)
@@ -2254,6 +2262,8 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	// If a player killed this Unit...
 	if(ePlayer != NO_PLAYER)
 	{
+		CvBarbarians::DoKingBeaten(this, ePlayer);
+
 		if(!isBarbarian() && !GET_PLAYER(ePlayer).isBarbarian())
 		{
 			// Notify Diplo AI that damage has been done

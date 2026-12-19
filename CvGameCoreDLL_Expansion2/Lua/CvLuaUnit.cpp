@@ -14,6 +14,7 @@
 #include "CvLuaCity.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
+#include "../CvBarbarians.h"
 #include "../CvMinorCivAI.h"
 #include "../CvUnitCombat.h"
 #include <CvGameCoreUtils.h>
@@ -957,13 +958,22 @@ int CvLuaUnit::lUpgradeTo(lua_State* L)
 }
 #endif
 //------------------------------------------------------------------------------
+// Who killed or hurt a unit, from an optional script argument. Leaving it out has always meant player 0, and existing
+// rules may rely on that. A barbarian king changes sides when a player beats him, so for him it means nobody.
+static PlayerTypes GetCulprit(lua_State* L, int iArg, const CvUnit* pkUnit)
+{
+	if(lua_isnil(L, iArg) || (lua_isnone(L, iArg) && CvBarbarians::IsKing(pkUnit)))
+		return NO_PLAYER;
+	return (PlayerTypes)lua_tointeger(L, iArg);
+}
+
+//------------------------------------------------------------------------------
 //void kill(bool bDelay, PlayerTypes ePlayer = NO_PLAYER);
 int CvLuaUnit::lKill(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 	const bool bDelay = lua_toboolean(L, 2);
-	const PlayerTypes ePlayer
-	    = (lua_isnil(L, 3))? NO_PLAYER : (PlayerTypes)lua_tointeger(L, 3);
+	const PlayerTypes ePlayer = GetCulprit(L, 3, pkUnit);
 
 	pkUnit->kill(bDelay, ePlayer);
 	return 0;
@@ -5154,7 +5164,7 @@ int CvLuaUnit::lSetDamage(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 	const int iNewValue = lua_tointeger(L, 2);
-	const PlayerTypes ePlayer = (lua_isnil(L, 3))? NO_PLAYER : (PlayerTypes)lua_tointeger(L, 3);
+	const PlayerTypes ePlayer = GetCulprit(L, 3, pkUnit);
 	const bool bNotifyEntity = luaL_optint(L, 4, 1);
 
 #if defined(MOD_API_UNIT_STATS)
@@ -5171,7 +5181,7 @@ int CvLuaUnit::lChangeDamage(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 	const int iChange = lua_tointeger(L, 2);
-	const PlayerTypes ePlayer = (lua_isnil(L, 3))? NO_PLAYER : (PlayerTypes)lua_tointeger(L, 3);
+	const PlayerTypes ePlayer = GetCulprit(L, 3, pkUnit);
 #if defined(MOD_API_UNIT_STATS)
 	const int iUnit = (lua_isnil(L, 4))? -1 : lua_tointeger(L, 4);
 	

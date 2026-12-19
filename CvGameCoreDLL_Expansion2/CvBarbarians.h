@@ -11,6 +11,28 @@
 #pragma once
 
 #include "CvPlot.h"
+#include "CvInfos.h"
+
+//!  \brief One row of the BarbarianKings table: a king who appears at most once per game
+class CvBarbarianKingEntry : public CvBaseInfo
+{
+public:
+	virtual bool CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility);
+
+	UnitTypes GetUnitType() const { return m_eUnit; }
+	UnitClassTypes GetLineUnitClass() const { return m_eLineUnitClass; }
+	PromotionTypes GetWildPromotion() const { return m_eWildPromotion; }
+	const CvString& GetCityName() const { return m_strCityName; }
+	int GetWeight(bool bCoastal) const { return bCoastal ? m_iSeaWeight : m_iLandWeight; }
+
+private:
+	UnitTypes m_eUnit = NO_UNIT;
+	UnitClassTypes m_eLineUnitClass = NO_UNITCLASS;
+	PromotionTypes m_eWildPromotion = NO_PROMOTION;
+	CvString m_strCityName;
+	int m_iLandWeight = 0;
+	int m_iSeaWeight = 0;
+};
 
 class CvBarbarians
 {
@@ -23,6 +45,20 @@ public:
 	static void DoUnits();
 
 	static void DoSpawnBarbarianUnit(CvPlot* pPlot, bool bIgnoreMaxBarbarians, bool bFinishMoves);
+
+	// Barbarian cities and their kings (start option GAMEOPTION_SP_BARBARIAN_KING)
+	static bool IsKingsEnabled();
+	static std::vector<CvBarbarianKingEntry*>& GetKingInfos() { return m_vpKingInfos; }
+	static void CacheCityBuildings();
+	static void DoCities();
+	static void DoCityProduction(CvCity* pCity);
+	static void DoKings();
+	static void DoSurrenders();
+	static bool IsKing(const CvUnit* pUnit) { return FindKing(pUnit) >= 0; }
+	static bool IsKingUnitType(UnitTypes eUnit);
+	static CvCity* GetKingCity(const CvUnit* pUnit);
+	static void DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor);
+	static void DoCityTaken(int iCityID, PlayerTypes eNewOwner);
 
 	static void MapInit(int iWorldNumPlots);
 	static void Uninit();
@@ -45,6 +81,36 @@ public:
 #if defined(MOD_BUGFIX_BARB_CAMP_SPAWNING)
 private:
 #endif
+
+	// A living king and his city
+	struct KingBond
+	{
+		int iKing;
+		int iUnitID;
+		int iCityID;
+	};
+	// A beaten king on his way to a new owner
+	struct KingSurrender
+	{
+		int iKing;
+		PlayerTypes eVictor;
+		int iCityID;
+		int iX;
+		int iY;
+		int iCombat;
+		int iRangedCombat;
+	};
+	static int FindKing(const CvUnit* pUnit);
+	static int ChooseKing(const CvPlot* pPlot);
+	static void FoundCity(CvPlot* pPlot, int iKing);
+	static void AddSurrender(const KingBond& kBond, const CvUnit* pKing, PlayerTypes eVictor, int iCityID);
+	static void ResetKings();
+
+	static std::vector<CvBarbarianKingEntry*> m_vpKingInfos;
+	static std::vector<BuildingTypes> m_veCityBuildings;
+	static std::vector<bool> m_vbKingSeen;
+	static std::vector<KingBond> m_vKings;
+	static std::vector<KingSurrender> m_vSurrenders;
 
 	static short* m_aiPlotBarbCampSpawnCounter;
 	static short* m_aiPlotBarbCampNumUnitsSpawned;

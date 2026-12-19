@@ -11,6 +11,7 @@
 
 #include "CvCorruption.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarians.h"
 #include <tlhelp32.h>	// module names in the crash report
 #include "CvGlobals.h"
 #include "CvRandom.h"
@@ -2005,6 +2006,12 @@ CvGlobals::CvGlobals() :
 
 #if defined(MOD_GLOBAL_STACKING_RULES)
 	GD_INT_INIT(CITY_UNIT_LIMIT, 1),
+	GD_INT_INIT(BARBARIAN_CITY_START_TURN, 40),
+	GD_INT_INIT(BARBARIAN_CITY_CHANCE_PERCENT, 1),
+	GD_INT_INIT(BARBARIAN_CITY_POPULATION, 3),
+	GD_INT_INIT(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER, 200),
+	GD_INT_INIT(BARBARIAN_CITY_MAX_UNITS_NEARBY, 6),
+	GD_INT_INIT(BARBARIAN_KING_LEASH, 3),
 #endif
 	GD_INT_INIT(MAX_CITY_ATTACK_RANGE, 2),
 #if defined(MOD_UI_CITY_EXPANSION)
@@ -7172,6 +7179,12 @@ void CvGlobals::cacheGlobals()
 	GD_INT_CACHE(UNEMPLOYMENT_UNREST_PERCENT);
 	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_PERCENT);
 	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_TURNS);
+	GD_INT_CACHE(BARBARIAN_CITY_START_TURN);
+	GD_INT_CACHE(BARBARIAN_CITY_CHANCE_PERCENT);
+	GD_INT_CACHE(BARBARIAN_CITY_POPULATION);
+	GD_INT_CACHE(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER);
+	GD_INT_CACHE(BARBARIAN_CITY_MAX_UNITS_NEARBY);
+	GD_INT_CACHE(BARBARIAN_KING_LEASH);
 
 	// Great person rows are loaded after this and the previous generation may still be in the
 	// tables, so only drop them here; they rebuild lazily from the freshly loaded rows on the
@@ -7284,6 +7297,7 @@ void CvGlobals::deleteInfoArrays()
 	deleteInfoArray(m_paLeaderHeadInfo);
 	deleteInfoArray(m_paCivilizationInfo);
 	deleteInfoArray(m_paMinorCivInfo);
+	deleteInfoArray(CvBarbarians::GetKingInfos());
 #if defined(MOD_EVENTS_QUESTS)
 	deleteInfoArray(m_paQuestInfo);
 #endif
