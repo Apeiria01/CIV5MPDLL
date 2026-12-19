@@ -114,17 +114,15 @@ alter table Buildings add ReligiousUnrestModifier integer default 0;
 alter table Buildings add ClassDivideUnrestModifier integer default 0;
 alter table Buildings add EthnicConflictUnrestModifier integer default 0;
 
--- Barbarian kings (start option GAMEOPTION_SP_BARBARIAN_KING): a barbarian camp can turn into a city with a king.
--- One row per king. Each king appears at most once per game, so there are never more barbarian cities than kings.
+-- Barbarian kings: a barbarian camp can turn into a city with a king. The table is empty here, and a mod that wants kings
+-- adds one row for each. Every king appears at most once per game, so there are never more barbarian cities than kings.
 CREATE TABLE IF NOT EXISTS BarbarianKings (
     ID integer primary key autoincrement,
     Type text NOT NULL UNIQUE,
     UnitType text NOT NULL references Units(Type),
-    -- First unit class of his line. He appears once barbarians know its technology, as strong as the best unit
-    -- of the line they know by then. Empty = the strength in his own unit row.
+    -- First unit class of his line. While barbarians own him he is as strong as the best unit of the line they know, and
+    -- never weaker than his own unit row. Empty = always the strength in his unit row.
     LineUnitClassType text default NULL references UnitClasses(Type),
-    -- Held only while barbarians own him.
-    WildPromotionType text default NULL references UnitPromotions(Type),
     -- Name of his city. Empty = a random barbarian city name.
     CityName text default NULL,
     -- How likely he is, compared with the other kings, at an inland and at a coastal camp.
@@ -137,8 +135,8 @@ CREATE TABLE IF NOT EXISTS BarbarianCity_FreeBuildings (
     BuildingType text NOT NULL references Buildings(Type)
 );
 
--- Both are scaled by the game speed's BarbPercent: the first turn a camp can become a city, and the chance per camp and turn.
-INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 40);
+-- Both are scaled by the game speed's ConstructPercent: the first turn with a barbarian city, and the chance per camp and turn.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 10);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_CHANCE_PERCENT', 1);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_POPULATION', 3);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER', 200);

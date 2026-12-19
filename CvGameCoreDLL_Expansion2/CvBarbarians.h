@@ -21,14 +21,12 @@ public:
 
 	UnitTypes GetUnitType() const { return m_eUnit; }
 	UnitClassTypes GetLineUnitClass() const { return m_eLineUnitClass; }
-	PromotionTypes GetWildPromotion() const { return m_eWildPromotion; }
 	const CvString& GetCityName() const { return m_strCityName; }
 	int GetWeight(bool bCoastal) const { return bCoastal ? m_iSeaWeight : m_iLandWeight; }
 
 private:
 	UnitTypes m_eUnit = NO_UNIT;
 	UnitClassTypes m_eLineUnitClass = NO_UNITCLASS;
-	PromotionTypes m_eWildPromotion = NO_PROMOTION;
 	CvString m_strCityName;
 	int m_iLandWeight = 0;
 	int m_iSeaWeight = 0;
@@ -46,7 +44,7 @@ public:
 
 	static void DoSpawnBarbarianUnit(CvPlot* pPlot, bool bIgnoreMaxBarbarians, bool bFinishMoves);
 
-	// Barbarian cities and their kings (start option GAMEOPTION_SP_BARBARIAN_KING)
+	// Barbarian cities and their kings, part of every game whose mods fill the BarbarianKings table
 	static bool IsKingsEnabled();
 	static std::vector<CvBarbarianKingEntry*>& GetKingInfos() { return m_vpKingInfos; }
 	static void CacheCityBuildings();

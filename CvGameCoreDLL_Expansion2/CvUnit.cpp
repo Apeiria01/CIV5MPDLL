@@ -14334,6 +14334,10 @@ bool CvUnit::CanUpgradeInTerritory(bool bOnlyTestVisible) const
 UnitTypes CvUnit::GetUpgradeUnitType() const
 {
 	VALIDATE_OBJECT
+	// A barbarian king stays who he is and grows stronger instead (CvBarbarians::BeginTurn)
+	if(CvBarbarians::IsKing(this))
+		return NO_UNIT;
+
 	UnitTypes eUpgradeUnitType = NO_UNIT;
 	CvPlayerAI &kPlayer = GET_PLAYER(getOwner());
 

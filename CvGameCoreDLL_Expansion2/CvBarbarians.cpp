@@ -22,6 +22,8 @@ std::vector<bool> CvBarbarians::m_vbKingSeen;
 std::vector<CvBarbarians::KingBond> CvBarbarians::m_vKings;
 std::vector<CvBarbarians::KingSurrender> CvBarbarians::m_vSurrenders;
 
+static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing);
+
 //	---------------------------------------------------------------------------
 bool CvBarbarians::IsPlotValidForBarbCamp(CvPlot* pPlot)
 {
@@ -191,11 +193,14 @@ void CvBarbarians::BeginTurn()
 	CvGame &kGame = GC.getGame();
 	const ImprovementTypes eCamp = kGame.GetBarbarianCampImprovementType();
 
-	// Forget kings who died without being beaten by a player
+	// Forget kings who died without being beaten by a player. The others keep up with what barbarians know.
 	for (size_t i = m_vKings.size(); i-- > 0;)
 	{
-		if (GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vKings[i].iUnitID) == NULL)
+		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vKings[i].iUnitID);
+		if (pKing == NULL)
 			m_vKings.erase(m_vKings.begin() + i);
+		else
+			UpdateKingStrength(*pKing, *m_vpKingInfos[m_vKings[i].iKing]);
 	}
 
 	CvMap& kMap = GC.getMap();
@@ -1013,10 +1018,8 @@ bool CvBarbarianKingEntry::CacheResults(Database::Results& kResults, CvDatabaseU
 
 	const char* szUnit = kResults.GetText("UnitType");
 	const char* szLine = kResults.GetText("LineUnitClassType");
-	const char* szPromotion = kResults.GetText("WildPromotionType");
 	if(szUnit) m_eUnit = (UnitTypes)GC.getInfoTypeForString(szUnit, true);
 	if(szLine) m_eLineUnitClass = (UnitClassTypes)GC.getInfoTypeForString(szLine, true);
-	if(szPromotion) m_eWildPromotion = (PromotionTypes)GC.getInfoTypeForString(szPromotion, true);
 	m_strCityName = kResults.GetText("CityName");
 	m_iLandWeight = kResults.GetInt("LandWeight");
 	m_iSeaWeight = kResults.GetInt("SeaWeight");
@@ -1046,11 +1049,10 @@ void CvBarbarians::ResetKings()
 }
 
 //	--------------------------------------------------------------------------------
-/// Are barbarian cities and kings part of this game?
+/// Are barbarian cities and kings part of this game? They are when a mod brings kings along.
 bool CvBarbarians::IsKingsEnabled()
 {
-	const CvGame& kGame = GC.getGame();
-	return !m_vpKingInfos.empty() && !kGame.isOption(GAMEOPTION_NO_BARBARIANS) && kGame.isOption("GAMEOPTION_SP_BARBARIAN_KING");
+	return !m_vpKingInfos.empty() && !GC.getGame().isOption(GAMEOPTION_NO_BARBARIANS);
 }
 
 //	--------------------------------------------------------------------------------
@@ -1088,14 +1090,14 @@ CvCity* CvBarbarians::GetKingCity(const CvUnit* pUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// The strongest unit of a king's line that barbarians know. False while they know none.
-static bool GetLineStrength(const CvBarbarianKingEntry& kKing, int& iCombat, int& iRangedCombat)
+/// A wild king is as strong as the best unit of his line that barbarians know by now, and never weaker than his own unit row
+static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 {
-	iCombat = 0;
-	iRangedCombat = 0;
 	if(kKing.GetLineUnitClass() == NO_UNITCLASS)
-		return true;
+		return;
 
+	int iCombat = 0;
+	int iRangedCombat = 0;
 	const CvTeamTechs* pTechs = GET_TEAM(BARBARIAN_TEAM).GetTeamTechs();
 	const CvUnitEntry* pkFirst = NULL;
 	std::vector<bool> vbSeen(GC.getNumUnitClassInfos(), false);
@@ -1128,7 +1130,11 @@ static bool GetLineStrength(const CvBarbarianKingEntry& kKing, int& iCombat, int
 			}
 		}
 	}
-	return iCombat > 0;
+
+	if(iCombat > kUnit.GetBaseCombatStrength(true))
+		kUnit.SetBaseCombatStrength(iCombat);
+	if(iRangedCombat > kUnit.GetBaseRangedCombatStrength())
+		kUnit.SetBaseRangedCombatStrength(iRangedCombat);
 }
 
 //	--------------------------------------------------------------------------------
@@ -1141,8 +1147,7 @@ int CvBarbarians::ChooseKing(const CvPlot* pPlot)
 	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
 	{
 		const CvBarbarianKingEntry* pkKing = m_vpKingInfos[i];
-		int iCombat, iRangedCombat;
-		if(pkKing == NULL || pkKing->GetUnitType() == NO_UNIT || m_vbKingSeen[i] || !GetLineStrength(*pkKing, iCombat, iRangedCombat))
+		if(pkKing == NULL || pkKing->GetUnitType() == NO_UNIT || m_vbKingSeen[i])
 			continue;
 		viWeights[i] = max(0, pkKing->GetWeight(bCoastal));
 		iTotal += viWeights[i];
@@ -1168,10 +1173,10 @@ void CvBarbarians::DoCities()
 		return;
 
 	CvGame& kGame = GC.getGame();
-	const CvGameSpeedInfo* pkSpeed = GC.getGameSpeedInfo(kGame.getGameSpeedType());
-	const int iSpeed = pkSpeed ? max(1, pkSpeed->getBarbPercent()) : 100;
+	const int iSpeed = max(1, kGame.getGameSpeedInfo().getConstructPercent());
 	const ImprovementTypes eCamp = kGame.GetBarbarianCampImprovementType();
-	if(eCamp == NO_IMPROVEMENT || kGame.getElapsedGameTurns() * 100 < GC.getBARBARIAN_CITY_START_TURN() * iSpeed)
+	// Players see the city on the turn that is about to begin
+	if(eCamp == NO_IMPROVEMENT || (kGame.getElapsedGameTurns() + 1) * 100 < GC.getBARBARIAN_CITY_START_TURN() * iSpeed)
 		return;
 	if(std::find(m_vbKingSeen.begin(), m_vbKingSeen.end(), false) == m_vbKingSeen.end())
 		return;
@@ -1236,14 +1241,7 @@ void CvBarbarians::FoundCity(CvPlot* pPlot, int iKing)
 	if(pKing == NULL)
 		return;
 
-	int iCombat, iRangedCombat;
-	GetLineStrength(kKing, iCombat, iRangedCombat);
-	if(iCombat > pKing->GetBaseCombatStrength(true))
-		pKing->SetBaseCombatStrength(iCombat);
-	if(iRangedCombat > pKing->GetBaseRangedCombatStrength())
-		pKing->SetBaseRangedCombatStrength(iRangedCombat);
-	if(kKing.GetWildPromotion() != NO_PROMOTION)
-		pKing->setHasPromotion(kKing.GetWildPromotion(), true);
+	UpdateKingStrength(*pKing, kKing);
 	pKing->finishMoves();
 
 	KingBond kBond;
