@@ -82,14 +82,18 @@ public:
 
 	void DeInit();		// free memory
 
-	// Generates a path
-	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT);
+	// Generates a path. With iMaxCost the search gives up once no path can be that cheap. A heuristic that can exceed
+	// the real cost has to say by how many times at most, or cheaper paths would be missed.
+	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT, int iMaxCost = MAX_INT, int iHeuristicExcess = 1);
 
 	// Gets the last node in the path (from the origin) - Traverse the parents to get full path (linked list starts at destination)
 	inline CvAStarNode* GetLastNode()
 	{
 		return m_pBest;
 	}
+
+	// The same, but finishes a search that gave up at iMaxCost first
+	CvAStarNode* GetLastNodeAnyCost();
 
 	inline bool IsPathStart(int iX, int iY)
 	{
@@ -296,6 +300,7 @@ protected:
 
 	int     Step();
 	bool    HasOpenUnitMove(int iTurnLimit) const;
+	const CvAStarNode* FindOpenNodeWithin(int iMaxCost, int iHeuristicExcess) const;
 	void    Reset()
 	{
 		m_pBest = NULL;
@@ -360,6 +365,7 @@ protected:
 	bool m_bWrapX;
 	bool m_bWrapY;
 	bool m_bForceReset;
+	bool m_bGaveUpAtMaxCost;		// The last search can be continued by GetLastNodeAnyCost
 	bool m_bIsMPCacheSafe;
 	bool m_bDataChangeInvalidatesCache;
 

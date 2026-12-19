@@ -228,8 +228,25 @@ bool CvGameTrade::CanCreateTradeRoute(CvCity* pOriginCity, CvCity* pDestCity, Do
 }
 
 //	--------------------------------------------------------------------------------
+// For loops that test the paths of many pairs of cities with bInLoop. Most pairs are out of range, and those searches
+// stop as soon as that is certain. The game does not change during such a loop. Finishing the last search at the end
+// leaves the same path behind as without the limit, for code that reads it later (GetAvailableTR).
+struct TradePathLoop
+{
+	~TradePathLoop()
+	{
+		if (gDLL->IsGameCoreThread())
+		{
+			GC.GetInternationalTradeRouteLandFinder().GetLastNodeAnyCost();
+			GC.GetInternationalTradeRouteWaterFinder().GetLastNodeAnyCost();
+		}
+	}
+};
+
+//	--------------------------------------------------------------------------------
 bool CvGameTrade::CanCreateTradeRoute(PlayerTypes eOriginPlayer, PlayerTypes eDestPlayer, DomainTypes eDomainRestriction)
 {
+	TradePathLoop kLoop;
 	CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
 
 	int iOriginCityLoop;
@@ -260,7 +277,7 @@ bool CvGameTrade::CanCreateTradeRoute(PlayerTypes eOriginPlayer, PlayerTypes eDe
 					if (CanCreateTradeRoute(pOriginLoopCity, pDestLoopCity, eDomain, (TradeConnectionType)uiConnectionTypes, false, false))
 					{
 						// Check the path
-						if (pGameTrade->IsValidTradeRoutePath(pOriginLoopCity, pDestLoopCity, eDomain))
+						if (pGameTrade->IsValidTradeRoutePath(pOriginLoopCity, pDestLoopCity, eDomain, true /*bInLoop*/))
 							return true;
 
 						// else we can just break out of the loop
@@ -450,7 +467,7 @@ bool CvGameTrade::CreateTradeRoute(CvCity* pOriginCity, CvCity* pDestCity, Domai
 }
 
 //	--------------------------------------------------------------------------------
-bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain)
+bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, bool bStopOutOfRange)
 {
 	// AI_PERF_FORMAT("Trade-route-perf.csv", ("CvGameTrade::IsValidTradeRoutePath, Turn %03d, %s, %s, %d, %d, %s, %d, %d", GC.getGame().getElapsedGameTurns(), pOriginCity->GetPlayer()->getCivilizationShortDescription(), pOriginCity->getName().c_str(), pOriginCity->getX(), pOriginCity->getY(), pDestCity->getName().c_str(), pDestCity->getX(), pDestCity->getY()) );
 
@@ -460,6 +477,9 @@ bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity,
 	int iOriginY = pOriginCity->getY();
 	int iDestX = pDestCity->getX();
 	int iDestY = pDestCity->getY();
+	const int iRange = GET_PLAYER(eOriginPlayer).GetTrade()->GetTradeRouteRange(eDomain, pOriginCity) * 100 + 99; // adding 99 so that any movement penalties are ignored
+	// Allow one step more, because plotDistance is one too high for some plots half a map apart
+	const int iMaxCost = bStopOutOfRange ? iRange + 100 : MAX_INT;
 
 	bool bSuccess = false;
 	CvAStarNode* pPathfinderNode = NULL;
@@ -469,13 +489,14 @@ bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity,
 
 		if(pOriginCity->isCoastal(0) && pDestCity->isCoastal(0))	
 		{
-			bSuccess = GC.GetInternationalTradeRouteWaterFinder().GeneratePath(iOriginX, iOriginY, iDestX, iDestY, eOriginPlayer, false);
+			bSuccess = GC.GetInternationalTradeRouteWaterFinder().GeneratePath(iOriginX, iOriginY, iDestX, iDestY, eOriginPlayer, false, MAX_INT, iMaxCost);
 			pPathfinderNode = GC.GetInternationalTradeRouteWaterFinder().GetLastNode();
 		}
 	}
 	else if (eDomain == DOMAIN_LAND)
 	{
-		bSuccess = GC.GetInternationalTradeRouteLandFinder().GeneratePath(iOriginX, iOriginY, iDestX, iDestY, eOriginPlayer, false);
+		// TradeRouteLandPathCost charges half as much as the heuristic for moving along routes
+		bSuccess = GC.GetInternationalTradeRouteLandFinder().GeneratePath(iOriginX, iOriginY, iDestX, iDestY, eOriginPlayer, false, MAX_INT, iMaxCost, 2);
 		pPathfinderNode = GC.GetInternationalTradeRouteLandFinder().GetLastNode();
 	}
 
@@ -492,7 +513,6 @@ bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity,
 
 	// beyond the origin player's trade range
 	int iPathDistance = pPathfinderNode->m_iTotalCost;
-	int iRange = GET_PLAYER(eOriginPlayer).GetTrade()->GetTradeRouteRange(eDomain, pOriginCity) * 100 + 99; // adding 99 so that any movement penalties are ignored
 	if (iPathDistance > iRange)
 	{
 		return false;
@@ -506,7 +526,7 @@ bool CvGameTrade::ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity,
 // The A* and the trade-range test inside ComputeTradePathValid() are unchanged; only the
 // boolean is cached. The UI thread bypasses the cache so it never races the game core
 // thread's writes.
-bool CvGameTrade::IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain)
+bool CvGameTrade::IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, bool bInLoop)
 {
 	if (!gDLL->IsGameCoreThread())
 	{
@@ -543,7 +563,7 @@ bool CvGameTrade::IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity,
 		}
 	}
 
-	const bool bValid = ComputeTradePathValid(pOriginCity, pDestCity, eDomain);
+	const bool bValid = ComputeTradePathValid(pOriginCity, pDestCity, eDomain, bInLoop);
 	kCache[iOriginKey][iDestKey] = bValid;
 	return bValid;
 }
@@ -3438,6 +3458,7 @@ bool CvPlayerTrade::CanCreateTradeRoute(CvCity* pOriginCity, CvCity* pDestCity, 
 //	--------------------------------------------------------------------------------
 bool CvPlayerTrade::CanCreateTradeRoute(PlayerTypes eOtherPlayer, DomainTypes eDomain)
 {
+	TradePathLoop kLoop;
 	CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
 
 	int iCityLoop;
@@ -3454,7 +3475,7 @@ bool CvPlayerTrade::CanCreateTradeRoute(PlayerTypes eOtherPlayer, DomainTypes eD
 				if (CanCreateTradeRoute(pLoopCity, pLoopCity2, eDomain, (TradeConnectionType)uiConnectionTypes, false, false))
 				{
 					// Check the path
-					if (pGameTrade->IsValidTradeRoutePath(pLoopCity, pLoopCity2, eDomain))
+					if (pGameTrade->IsValidTradeRoutePath(pLoopCity, pLoopCity2, eDomain, true /*bInLoop*/))
 						return true;
 
 					// else we can just break out of the loop
@@ -3471,6 +3492,7 @@ bool CvPlayerTrade::CanCreateTradeRoute(PlayerTypes eOtherPlayer, DomainTypes eD
 //	Can the player create any trade routes in the domain, even with itself.
 bool CvPlayerTrade::CanCreateTradeRoute(DomainTypes eDomain)
 {
+	TradePathLoop kLoop;
 	CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
 
 	int iCityLoop;
@@ -3488,7 +3510,7 @@ bool CvPlayerTrade::CanCreateTradeRoute(DomainTypes eDomain)
 				if (CanCreateTradeRoute(pLoopCity, pLoopCity2, eDomain, (TradeConnectionType)uiConnectionTypes, false, false))
 				{
 					// Check the path
-					if (pGameTrade->IsValidTradeRoutePath(pLoopCity, pLoopCity2, eDomain))
+					if (pGameTrade->IsValidTradeRoutePath(pLoopCity, pLoopCity2, eDomain, true /*bInLoop*/))
 						return true;
 
 					// else we can just break out of the loop
@@ -3743,6 +3765,7 @@ bool CvPlayerTrade::IsPreviousTradeRoute(CvCity* pOriginCity, CvCity* pDestCity,
 //	--------------------------------------------------------------------------------
 int CvPlayerTrade::GetNumPotentialConnections (CvCity* pFromCity, DomainTypes eDomain)
 {
+	TradePathLoop kLoop;
 	CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
 
 	int iNumValid = 0;
@@ -3773,7 +3796,7 @@ int CvPlayerTrade::GetNumPotentialConnections (CvCity* pFromCity, DomainTypes eD
 					// Now test the path
 					if (bCheckPath)
 					{
-						bool bTradeAvailable = pGameTrade->IsValidTradeRoutePath(pFromCity, pLoopCity, eDomain);
+						bool bTradeAvailable = pGameTrade->IsValidTradeRoutePath(pFromCity, pLoopCity, eDomain, true /*bInLoop*/);
 						if (!bTradeAvailable)
 							break;		// If there is no path for this domain, just skip the rest of the connection tests.
 
@@ -4967,6 +4990,7 @@ void CvTradeAI::DoTurn()
 /// Get all available TR
 void CvTradeAI::GetAvailableTR(TradeConnectionList& aTradeConnectionList)
 {
+	TradePathLoop kLoop;
 	aTradeConnectionList.clear();
 
 	// build trade route list
@@ -5026,7 +5050,7 @@ void CvTradeAI::GetAvailableTR(TradeConnectionList& aTradeConnectionList)
 						// Now test the path
 						if (bCheckPath)
 						{
-							bTradeAvailable = pGameTrade->IsValidTradeRoutePath(pOriginCity, pDestCity, eDomain);
+							bTradeAvailable = pGameTrade->IsValidTradeRoutePath(pOriginCity, pDestCity, eDomain, true /*bInLoop*/);
 							if (!bTradeAvailable)
 								break;		// If there is no path for this domain, just skip the rest of the connection tests.
 
@@ -5043,14 +5067,15 @@ void CvTradeAI::GetAvailableTR(TradeConnectionList& aTradeConnectionList)
 						kConnection.m_eOriginOwner = pOriginCity->getOwner();
 						kConnection.m_eDestOwner = pDestCity->getOwner();
 
+						// If the path test was remembered from earlier this turn, this is the path last searched for other cities, in range or not
 						CvAStarNode* pNode = NULL;
 						if (eDomain ==  DOMAIN_LAND)
 						{
-							pNode = GC.GetInternationalTradeRouteLandFinder().GetLastNode();
+							pNode = GC.GetInternationalTradeRouteLandFinder().GetLastNodeAnyCost();
 						}
 						else if (eDomain == DOMAIN_SEA)
 						{
-							pNode = GC.GetInternationalTradeRouteWaterFinder().GetLastNode();
+							pNode = GC.GetInternationalTradeRouteWaterFinder().GetLastNodeAnyCost();
 						}
 
 						CvAssertMsg(pNode != NULL, "no path found for unit");

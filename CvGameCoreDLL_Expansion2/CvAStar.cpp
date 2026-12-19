@@ -117,6 +117,7 @@ CvAStar::CvAStar()
 
 	m_bIsMPCacheSafe = false;
 	m_bDataChangeInvalidatesCache = false;
+	m_bGaveUpAtMaxCost = false;
 }
 
 //	--------------------------------------------------------------------------------
@@ -222,7 +223,7 @@ void CvAStar::Initialize(int iColumns, int iRows, bool bWrapX, bool bWrapY, CvAP
 
 //	--------------------------------------------------------------------------------
 /// Generates a path from iXstart,iYstart to iXdest,iYdest
-bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo, bool bReuse, int iUnitTurnLimit)
+bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo, bool bReuse, int iUnitTurnLimit, int iMaxCost, int iHeuristicExcess)
 {
 	CvAStarNode* temp;
 	int retval;
@@ -239,6 +240,7 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 	m_iXstart = iXstart;
 	m_iYstart = iYstart;
 	m_iInfo = iInfo;
+	m_bGaveUpAtMaxCost = false;
 
 	// New search: invalidate the per-node cache data computed by previous searches
 	if(++m_iCurrentGenerationID == 0)
@@ -333,10 +335,25 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 	// The heap orders by cost, not arrival turn. Keep the original expansion and
 	// relaxation order until no open state can produce an in-budget arrival.
 	unsigned int iSteps = 0;
+	const CvAStarNode* pWithinCost = NULL;
 	retval = 0;
 
 	while(retval == 0)
 	{
+		// One open node that can arrive for iMaxCost is enough to go on. Look again after it has been expanded.
+		if(iMaxCost != MAX_INT && (pWithinCost == NULL || pWithinCost->m_iOpenIndex < 0))
+		{
+			pWithinCost = FindOpenNodeWithin(iMaxCost, iHeuristicExcess);
+			if(pWithinCost == NULL)
+			{
+				m_pBest = NULL;
+				ForceReset();
+				m_bGaveUpAtMaxCost = true;
+				retval = -1;
+				break;
+			}
+		}
+
 		retval = Step();
 		// Amortize the frontier check. Checking late only costs extra expansions.
 		if(iUnitTurnLimit != MAX_INT && retval == 0 && (++iSteps % 16) == 0 &&
@@ -378,6 +395,31 @@ bool CvAStar::HasOpenUnitMove(int iTurnLimit) const
 			return true;
 	}
 	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// The open node that will be expanded last of those that can still arrive for iMaxCost, or NULL
+const CvAStarNode* CvAStar::FindOpenNodeWithin(int iMaxCost, int iHeuristicExcess) const
+{
+	const OpenEntry* pLast = NULL;
+	for(uint i = 0; i < m_vOpenHeap.size(); ++i)
+	{
+		const OpenEntry& entry = m_vOpenHeap[i];
+		if((pLast == NULL || entry.uiKey > pLast->uiKey) && entry.pNode->m_iKnownCost + entry.pNode->m_iHeuristicCost / iHeuristicExcess <= iMaxCost)
+			pLast = &entry;
+	}
+	return pLast ? pLast->pNode : NULL;
+}
+
+//	--------------------------------------------------------------------------------
+CvAStarNode* CvAStar::GetLastNodeAnyCost()
+{
+	if(m_bGaveUpAtMaxCost)
+	{
+		m_bGaveUpAtMaxCost = false;
+		while(Step() == 0) {}
+	}
+	return m_pBest;
 }
 
 //	--------------------------------------------------------------------------------
