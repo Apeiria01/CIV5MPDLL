@@ -5123,7 +5123,9 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 		if (!targetPlot->IsFriendlyTerritory(ctx->pAttackerUnit->getOwner()))
 		{
 			// Hanoi CS UA: scaled by the attacker's fixed-damage scale.
-			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageChange() * ctx->iAttackerFixedDamageScale / 100;
+			int iDamage = ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			iDamage += ctx->pAttackerUnit->GetInflictDamageBonusFromPromotions();
+			*ctx->piAttackInflictDamage += iDamage * ctx->iAttackerFixedDamageScale / 100;
 		}
 	}
 	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
@@ -5131,7 +5133,9 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 		if (!targetPlot->IsFriendlyTerritory(ctx->pDefenderUnit->getOwner()))
 		{
 			// Hanoi CS UA: scaled by the defender's fixed-damage scale.
-			*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageChange() * ctx->iDefenderFixedDamageScale / 100;
+			int iDamage = ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			iDamage += ctx->pDefenderUnit->GetInflictDamageBonusFromPromotions();
+			*ctx->piDefenseInflictDamage += iDamage * ctx->iDefenderFixedDamageScale / 100;
 		}
 	}
 }

@@ -944,6 +944,9 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iHeavyChargeCollateralPercent = kResults.GetInt("HeavyChargeCollateralPercent");
 
 	m_iOutsideFriendlyLandsInflictDamageChange = kResults.GetInt("OutsideFriendlyLandsInflictDamageChange");
+	const char* szInflictDamageBonusFromPromotion = kResults.GetText("InflictDamageBonusFromPromotion");
+	m_iInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szInflictDamageBonusFromPromotion, true);
+	m_iInflictDamageBonusPercent = kResults.GetInt("InflictDamageBonusPercent");
 
 	m_iFixDamagePerPromotionMod = kResults.GetInt("FixDamagePerPromotionMod");
 	m_iFixReducePerPromotionMod = kResults.GetInt("FixReducePerPromotionMod");
@@ -4143,6 +4146,16 @@ int CvPromotionEntry::GetHeavyChargeCollateralPercent() const
 int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageChange() const
 {
 	return m_iOutsideFriendlyLandsInflictDamageChange;
+}
+
+PromotionTypes CvPromotionEntry::GetInflictDamageBonusFromPromotion() const
+{
+	return m_iInflictDamageBonusFromPromotion;
+}
+
+int CvPromotionEntry::GetInflictDamageBonusPercent() const
+{
+	return m_iInflictDamageBonusPercent;
 }
 
 int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const

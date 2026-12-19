@@ -1099,6 +1099,7 @@ public:
 	void ChangeHeavyChargeCollateralPercent(int iChange);
 
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
+	int GetInflictDamageBonusFromPromotions() const;
 	void ChangeOutsideFriendlyLandsInflictDamageChange(int iChange);
 
 	int getAmphibCount() const;

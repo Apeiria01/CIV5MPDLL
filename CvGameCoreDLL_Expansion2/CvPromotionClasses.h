@@ -543,6 +543,8 @@ public:
 	int GetHeavyChargeCollateralPercent() const;
 
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
+	PromotionTypes GetInflictDamageBonusFromPromotion() const;
+	int GetInflictDamageBonusPercent() const;
 
 	int GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const;
 	int GetExploreYield(YieldTypes eIndex) const;
@@ -1027,6 +1029,8 @@ protected:
 	int m_iHeavyChargeCollateralPercent = 0;
 
 	int m_iOutsideFriendlyLandsInflictDamageChange = 0;
+	PromotionTypes m_iInflictDamageBonusFromPromotion = NO_PROMOTION;
+	int m_iInflictDamageBonusPercent = 0;
 
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiInstantYieldPerReligionFollowerConverted;
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;

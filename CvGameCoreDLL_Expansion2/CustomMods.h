@@ -930,6 +930,7 @@
 // SOME BASE FOUNCTION
 #define MOD_TRAIN_ALL_CORE                             gCustomMods.isTRAIN_ALL_CORE()
 #define MOD_ROG_CORE                                   gCustomMods.isROG_CORE()
+#define MOD_HAN_MOD_OPTIONS                            gCustomMods.isHAN_MOD_OPTIONS()
 #define MOD_DISEASE_BREAK                                   gCustomMods.isDISEASE_BREAK()
 #define MOD_IMPROVEMENT_FUNCTION                       gCustomMods.isIMPROVEMENT_FUNCTION()
 #define MOD_BUILDING_IMPROVEMENT_RESOURCES              gCustomMods.isBUILDING_IMPROVEMENT_RESOURCES()
@@ -1781,6 +1782,7 @@ public:
 	MOD_OPT_DECL(ERA_EFFECTS_EXTENSIONS);
 	MOD_OPT_DECL(TRAIN_ALL_CORE);
 	MOD_OPT_DECL(ROG_CORE);
+	MOD_OPT_DECL(HAN_MOD_OPTIONS);
 	MOD_OPT_DECL(DISEASE_BREAK);
 	MOD_OPT_DECL(IMPROVEMENT_FUNCTION);
 	MOD_OPT_DECL(BUILDING_IMPROVEMENT_RESOURCES);

@@ -8,6 +8,8 @@ alter table UnitPromotions add SiegeInflictDamageChange integer default 0;
 alter table UnitPromotions add SiegeInflictDamageChangeMaxHPPercent integer default 0;
 
 alter table UnitPromotions add OutsideFriendlyLandsInflictDamageChange integer default 0;
+alter table UnitPromotions add InflictDamageBonusFromPromotion text default null;
+alter table UnitPromotions add InflictDamageBonusPercent integer default 0;
 
 alter table UnitPromotions add OriginalCapitalDamageFix integer default 0;
 alter table UnitPromotions add OriginalCapitalSpecialDamageFix integer default 0;

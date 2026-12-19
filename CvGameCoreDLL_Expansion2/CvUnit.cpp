@@ -33763,6 +33763,53 @@ int CvUnit::GetOutsideFriendlyLandsInflictDamageChange() const
 {
 	return m_iOutsideFriendlyLandsInflictDamageChange;
 }
+int CvUnit::GetInflictDamageBonusFromPromotions() const
+{
+	if (!MOD_HAN_MOD_OPTIONS)
+	{
+		return 0;
+	}
+
+	int iBonus = 0;
+	for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
+	{
+		const PromotionTypes ePromotion = static_cast<PromotionTypes>(i);
+		if (!isHasPromotion(ePromotion))
+		{
+			continue;
+		}
+
+		const CvPromotionEntry* pPromotion = GC.getPromotionInfo(ePromotion);
+		if (pPromotion == nullptr)
+		{
+			continue;
+		}
+
+		const PromotionTypes eSource = pPromotion->GetInflictDamageBonusFromPromotion();
+		const int iPercent = pPromotion->GetInflictDamageBonusPercent();
+		if (eSource == NO_PROMOTION || iPercent == 0)
+		{
+			continue;
+		}
+		if (!isHasPromotion(eSource))
+		{
+			continue;
+		}
+
+		const CvPromotionEntry* pSource = GC.getPromotionInfo(eSource);
+		if (pSource == nullptr)
+		{
+			continue;
+		}
+
+		const int iSourceDamage = pSource->GetOutsideFriendlyLandsInflictDamageChange();
+		if (iSourceDamage != 0)
+		{
+			iBonus += iSourceDamage * iPercent / 100;
+		}
+	}
+	return iBonus;
+}
 void CvUnit::ChangeOutsideFriendlyLandsInflictDamageChange(int iChange)
 {
 	m_iOutsideFriendlyLandsInflictDamageChange += iChange;

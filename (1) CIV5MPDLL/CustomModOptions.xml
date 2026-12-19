@@ -22,6 +22,9 @@
     <!--   The sql/xml changes for GLOBAL_STACKING_RULES can be found in DB/GLOBAL/SackingRules.sql/xml -->
     <!--   If these file(s) have been deleted, eg for compatibility with other mods, the option will be forced off -->
 
+    <!-- Han mod master switch; the Han mod provides the required database updates -->
+    <Row Class="2" Name="HAN_MOD_OPTIONS" Value="1" DbUpdates="1"/>
+
 	<!-- If A declares war on B that preempts a co-op war, A is locked into the war for the same number of turns as if they had agreed to the co-op war (v86) -->
     <!-- See also: "Global - Early Coop War Lock" -->
     
