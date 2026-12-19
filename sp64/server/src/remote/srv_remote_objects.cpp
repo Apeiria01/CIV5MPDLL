@@ -192,7 +192,7 @@ namespace
 				kStream.ReadIt(nBytes, &body[0]);
 			}
 			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendCitySyncCheck);
+			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility4_sendCitySyncCheck);
 			w.i32((int32_t)ePlayer);
 			w.i32((int32_t)iCityId);
 			w.u32(nBytes);
@@ -204,8 +204,8 @@ namespace
 				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
 			}
 			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendCitySyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendCitySyncCheck, r);
+			if(SrvRt::End(ch, kM_ICvEngineUtility4_sendCitySyncCheck, r))
+				SrvRt::DecodeCheck(kM_ICvEngineUtility4_sendCitySyncCheck, r);
 		}
 		void sendPlayerSyncCheck(PlayerTypes ePlayer, FMemoryStream& kStream,
 		                         const std::vector<std::pair<std::string, std::string> >& kPairs) const override
@@ -218,7 +218,7 @@ namespace
 				kStream.ReadIt(nBytes, &body[0]);
 			}
 			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendPlayerSyncCheck);
+			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility4_sendPlayerSyncCheck);
 			w.i32((int32_t)ePlayer);
 			w.u32(nBytes);
 			if(nBytes) w.bytes(&body[0], nBytes);
@@ -229,8 +229,8 @@ namespace
 				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
 			}
 			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendPlayerSyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendPlayerSyncCheck, r);
+			if(SrvRt::End(ch, kM_ICvEngineUtility4_sendPlayerSyncCheck, r))
+				SrvRt::DecodeCheck(kM_ICvEngineUtility4_sendPlayerSyncCheck, r);
 		}
 		void sendUnitSyncCheck(PlayerTypes ePlayer, int iUnitId, FMemoryStream& kStream,
 		                       const std::vector<std::pair<std::string, std::string> >& kPairs) const override
@@ -243,7 +243,7 @@ namespace
 				kStream.ReadIt(nBytes, &body[0]);
 			}
 			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendUnitSyncCheck);
+			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility4_sendUnitSyncCheck);
 			w.i32((int32_t)ePlayer);
 			w.i32((int32_t)iUnitId);
 			w.u32(nBytes);
@@ -255,8 +255,37 @@ namespace
 				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
 			}
 			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendUnitSyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendUnitSyncCheck, r);
+			if(SrvRt::End(ch, kM_ICvEngineUtility4_sendUnitSyncCheck, r))
+				SrvRt::DecodeCheck(kM_ICvEngineUtility4_sendUnitSyncCheck, r);
+		}
+
+
+		void sendPlotSyncCheck(PlayerTypes ePlayer, short iPlotX, short iPlotY, FMemoryStream& kStream,
+		                       const std::vector<std::pair<std::string, std::string> >& kPairs) const override
+		{
+			const uint32_t nBytes = (uint32_t)kStream.GetEOF();
+			std::vector<char> body(nBytes ? nBytes : 0);
+			if(nBytes)
+			{
+				kStream.Rewind();
+				kStream.ReadIt(nBytes, &body[0]);
+			}
+			vpipc::Channel& ch = SrvRt::Chan();
+			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility4_sendPlotSyncCheck);
+			w.i32((int32_t)ePlayer);
+			w.i32((int32_t)iPlotX);
+			w.i32((int32_t)iPlotY);
+			w.u32(nBytes);
+			if(nBytes) w.bytes(&body[0], nBytes);
+			w.u32((uint32_t)kPairs.size());
+			for(size_t i = 0; i < kPairs.size(); ++i)
+			{
+				w.str(kPairs[i].first.c_str(), (uint32_t)kPairs[i].first.size());
+				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
+			}
+			vpipc::Reader r;
+			if(SrvRt::End(ch, kM_ICvEngineUtility4_sendPlotSyncCheck, r))
+				SrvRt::DecodeCheck(kM_ICvEngineUtility4_sendPlotSyncCheck, r);
 		}
 
 		// Issue 3303 (epic 3300): the renderer's event feed. Each override hands the notification to the feed

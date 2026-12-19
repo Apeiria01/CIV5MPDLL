@@ -980,6 +980,7 @@ const char* const kMixedLobbyWords =
     "without the patch are not supported yet, so the game was ended. Play with the 64-bit patch on every machine or on "
     "none.";
 volatile LONG g_mixedLobby = 0;
+volatile LONG g_syncArchiveAbort = 0;  // a failed sync-archive mirror is ending the game
 void MixedLobbyRoute(const char* key, const char* what, vpipc::Handle h)
 {
 	if (InterlockedCompareExchange(&g_mixedLobby, 1, 0) != 0)
@@ -2745,6 +2746,31 @@ void ServerHung(const char* reason)   // ticket 0691
 void MixedLobbyStop(const char* key, const char* what, vpipc::Handle h)   // ticket 5367
 {
 	MixedLobbyRoute(key, what, h);
+	for (;;) Sleep(INFINITE);
+}
+
+// A sync-check archive bridge failure cannot return a value that is safe for the EXE's unchecked
+// loadDelta variable indexing: report the load as failed and end the game, as MixedLobbyRoute does.
+void SyncArchiveAbort(const char* why)
+{
+	if (InterlockedCompareExchange(&g_syncArchiveAbort, 1, 0) != 0)
+		for (;;) Sleep(INFINITE);  // another thread is ending the game
+	if (g_logFile == INVALID_HANDLE_VALUE) OpenLog();
+	LogErr("multiplayer: sync-archive bridge failed: %s", why ? why : "(no reason given)");
+	std::string sessionWhy;
+	ProxySession::SessionKind(ProxySession::ReadMasks(), &sessionWhy);
+	if (InterlockedCompareExchange(&g_reported, 1, 0) == 0)
+	{
+		char d[400];
+		_snprintf_s(d, sizeof(d), _TRUNCATE, "the 64-bit sync-check archive bridge failed: %s",
+		            why ? why : "(no reason given)");
+		SetFail("multiplayer", "sync-archive", d);
+		g_failSummary = "The 64-bit sync-check archive bridge failed, so the game was ended to avoid an invalid sync archive read.";
+		ReportFailure(ProxySession::kD33, sessionWhy);
+	}
+	else
+		LogErr("multiplayer: the report of this load of the proxy was written already: not a second one");
+	Fatal(3, "the 64-bit sync-check archive bridge failed");
 	for (;;) Sleep(INFINITE);
 }
 
