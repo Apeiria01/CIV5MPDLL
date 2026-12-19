@@ -397,12 +397,14 @@ public:
 	const c5r::decal::DecalLoaderCounters* decalLoaderCounters() const;
 
 	// ---- issue 4305: the tile styles (research/05-graphics-composition/terrain-surface.md 12.6) ----
-	// The plots' continent art types (PlotRecord::artType), the DLL's map row-major: plotsX = the field's plots in x,
-	// plotsY = its rows - 4 (the margin rows). The bake reads them through MapInputs::plotArtTypes (bake::tileStyle per
-	// tile: the tile's Sunlight / Shadowlight cubes and Terrain LUT) and the scene gives them to Renderer::setTileStyles
-	// (t6 / t7). Filled at onField from the feed's table when it has the field's size (else all 0, Generic, until such a
-	// table arrives); a new table generation fills them again; a changed plot's art type in play only with
-	// ResidencySourceConfig::followArtChanges. Every change re-bakes the tiles whose style changed (raiseTile).
+	// The plots' continent art types (PlotRecord::artType) in the field's grid frame: plotsX = the field's plots in x
+	// (the DLL's width + marginCols(wrapX), ticket 5093), plotsY = its rows - 4 (the margin rows). On a map that does
+	// not wrap the DLL's w x h table sits at columns marginLeft(wrapX) .. + w - 1; the margin columns are 0 (Generic).
+	// The bake reads them through MapInputs::plotArtTypes (bake::tileStyle per tile: the tile's Sunlight / Shadowlight
+	// cubes and Terrain LUT) and the scene gives them to Renderer::setTileStyles (t6 / t7). Filled at onField from the
+	// feed's table when it fits the field's grid (else all 0, Generic, until such a table arrives); a new table generation
+	// fills them again; a changed plot's art type in play only with ResidencySourceConfig::followArtChanges. Every change
+	// re-bakes the tiles whose style changed (raiseTile).
 	// False (out untouched) before a field or for a field of fewer than 5 rows.
 	bool artTypes(const uint8_t*& art, uint32_t& plotsX, uint32_t& plotsY, bool& wrapX) const;
 	// True once after the art types changed (the scene sets the renderer's styles again, then draws).
@@ -596,7 +598,9 @@ private:
 	uint32_t m_artLoadSeq = 0;
 	bool m_artStale = false;
 	uint32_t m_artPolledGen = 0;             // ticket 4555: the last generation onFeedGeneration copied
-	bool artFromTable();                      // m_art from m_rec when it has the map's size; true when m_art changed
+	bool artTableFits() const;                // ticket 5093: the feed's table fits the field's grid (margin columns)
+	uint32_t artIndex(size_t plot) const;     // ticket 5093: a DLL plot index in m_art (grid columns, marginLeft)
+	bool artFromTable();                      // m_art from m_rec when it fits the field's grid; true when m_art changed
 	void restyle(bool raise);                 // m_tileStyle from m_art; raise = re-bake the tiles whose style changed
 	std::vector<uint32_t> m_pass;
 	ResidencySourceConfig m_cfg;

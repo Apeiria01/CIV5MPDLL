@@ -59,8 +59,9 @@ struct OutlineStats
 extern const int kAxialDirs[6][2];
 
 // The ribbon of every edge between a visible plot and a neighbour that is revealed but out of sight (seen; not an unexplored one, which the fog's clouds cover), as a
-// triangle list (6 vertices per segment). states: w x h entries in plot order (index y * w + x); the grid's mapW must be
-// w and its mapH h + 4 (its 4 margin rows). Plot (x, y) sits at grid plot (x, y) with the grid's own placement
+// triangle list (6 vertices per segment). states: w x h entries in plot order (index y * w + x); the grid must fit the
+// map: c5r::heightfield::gridFitsMap (4 margin rows and, on a map that does not wrap, 4 margin columns; ticket 5093).
+// Plot (x, y) sits at grid plot (x + marginLeft(wrapX), y + 2) with the grid's own placement
 // (hexToWorld, sx, sy, ox, oy), as the fog and the arc place it. A map that wraps (grid.wrapX) joins column w - 1 to 0;
 // the ribbon is built at the visible plot's own place (the drawer repeats it one world width either side).
 // Errors (out and stats left empty): BadLayout for a null table with w * h > 0, w or h 0, a grid whose size, samples or

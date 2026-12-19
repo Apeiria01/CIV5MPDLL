@@ -221,8 +221,18 @@ Status MapFrame::fromConstantsBlock(const uint8_t* p, size_t n, MapFrame& out) {
     const int gw = i32(0xD91264), gh = i32(0xD91268);
     if (f.plotsW <= 0 || f.plotsH <= 0) return Status::fail(Err::BadLayout, "map frame: map size " + num(f.plotsW) + "x" + num(f.plotsH));
     if (f.plotsW > kMaxPlotsSide || f.plotsH > kMaxPlotsSide) return Status::fail(Err::Unsupported, "map frame: map larger than 256 plots");
-    if (gw != f.plotsW || gh != f.plotsH + 4)
-        return Status::fail(Err::BadLayout, "map frame: pattern grid " + num(gw) + "x" + num(gh) + " for a " + num(f.plotsW) + "x" + num(f.plotsH) + " map");
+    // ticket 5093: the EXE's grid is the DLL's map + 4 margin rows always and, on a map that does not wrap, 4 margin
+    // columns too (Europe.lua Huge 85x68 -> 89x72). The pattern matrix G carries that margin (cell x + marginLeft).
+    const int wantW = f.plotsW + (f.wrapX ? 0 : int(heightfield::marginCols(false)));
+    const int wantH = f.plotsH + int(heightfield::kMarginRows);
+    // A synthetic frame of the offline tests may omit the margin columns (gw == plotsW when not wrapping): the sizes
+    // parsed here drive gridW()/samplesX() either way, and the EXE's real block always has them.
+    const bool full = gw == wantW && gh == wantH;
+    const bool withoutMarginColumns = !f.wrapX && gw == f.plotsW && gh == wantH;
+    if (!full && !withoutMarginColumns)
+        return Status::fail(Err::BadLayout, "map frame: pattern grid " + num(gw) + "x" + num(gh) + " for a " + num(f.plotsW) + "x" + num(f.plotsH) +
+                            (f.wrapX ? " wrapping" : " not wrapping") + " map (expected " + num(wantW) + "x" + num(wantH) + ")");
+    f.gridColumns = gw; f.gridRows = gh;
     for (int i = 0; i < 16; ++i) f.h2w[i] = f32(0xD91030 + 4 * i);
     for (int c = 0; c < 4; ++c) for (int i = 0; i < 4; ++i) f.corner[c][i] = f32(0xD910F0 + 16 * c + 4 * i);
     for (int i = 0; i < 16; ++i) { f.G[i] = i32(0xD911D0 + 4 * i); f.Ginv[i] = i32(0xD91210 + 4 * i); }

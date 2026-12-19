@@ -1062,7 +1062,7 @@ bool Scene::decide(SceneFrame& out)
 	{   // issue 3954: the fog holds the frame until it can be drawn; never a game frame without it (srv_fow_scene.h admit)
 		const OverlayTapReader::State os = m_ovl ? m_ovl->state() : OverlayTapReader::State::Absent;
 		m_fow.setExePid(exePid());   // ticket 0339: the mask handed to the EXE's model draws (srv_fow_mask_pub.h)
-		if(!m_fow.admit(m_cam, m_grid.mapW, m_grid.mapH, m_ovl ? &os : nullptr, m_ovlHave ? &m_ovlFrame : nullptr, QpcToMs(Qpc())))
+		if(!m_fow.admit(m_cam, m_grid.mapW, m_grid.mapH, m_grid.wrapX, m_ovl ? &os : nullptr, m_ovlHave ? &m_ovlFrame : nullptr, QpcToMs(Qpc())))
 		{
 			if(m_res && m_rInit)   // ticket 0424: Scene::idle bakes this held camera's visible set (srv_residency_source.h)
 				m_res->noteHeldView(m_cam);
@@ -2423,7 +2423,7 @@ c5r::Status Scene::settle(ID3D11DeviceContext* ctx, const SceneFrame& f, uint32_
 bool Scene::fowAdmit(const VPShellCamera& cam, double nowMs)
 {
 	const OverlayTapReader::State os = m_ovl ? m_ovl->state() : OverlayTapReader::State::Absent;
-	return m_fow.admit(cam, m_grid.mapW, m_grid.mapH, m_ovl ? &os : nullptr, m_ovlHave ? &m_ovlFrame : nullptr, nowMs);
+	return m_fow.admit(cam, m_grid.mapW, m_grid.mapH, m_grid.wrapX, m_ovl ? &os : nullptr, m_ovlHave ? &m_ovlFrame : nullptr, nowMs);
 }
 
 bool Scene::cameraPending() const
