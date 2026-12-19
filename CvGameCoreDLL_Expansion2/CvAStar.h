@@ -282,11 +282,13 @@ public:
 
 	void* GetScratchBuffer() { return &m_ScratchBuffer[0]; }
 
-	// What the validity function has worked out about the node being expanded. It holds for each of its neighbours.
+	// What the validity function has worked out about the node being expanded. It holds for each of its neighbours:
+	// every step costs something, so linking them only changes nodes that cost more, never the path behind this one.
 	struct ExpansionCache
 	{
 		bool bPassageKnown;		// bCanPass is set
 		bool bCanPass;			// the unit may move on from this node's plot
+		bool bPathValid;		// the path behind this node has been checked back to the origin
 	};
 	ExpansionCache& GetExpansionCache() { return m_kExpansion; }
 	//--------------------------------------- PROTECTED FUNCTIONS -------------------------------------------

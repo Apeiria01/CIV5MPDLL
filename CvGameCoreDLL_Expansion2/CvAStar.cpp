@@ -1342,8 +1342,12 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
 	// These values only depend on (plot, unit, team, owner), all of which are fixed for the duration of
 	// one GeneratePath call, so compute them at most once per search instead of on every visit.
+	CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 	if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
 	{
+		if(node->m_eCvAStarListType != NO_CVASTARLIST)
+			kExpansion.bPathValid = false;	// Kept from an earlier call, so it may be on the path to parent
+
 		kToNodeCacheData.bPlotVisibleToTeam = pToPlot->isVisible(eUnitTeam);
 		kToNodeCacheData.iNumFriendlyUnitsOfType = pToPlot->getNumFriendlyUnitsOfType(pUnit);
 #if defined(MOD_GLOBAL_STACKING_RULES)
@@ -1434,6 +1438,8 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	// This validates the path with the inclusion of the new path node.  We must do this because of the rules of where a unit can finish a turn.
 	// Please note that this can be an expensive loop as the path gets longer and longer, do as little work as possible in validating each node.  
 	// If there is an invariant value that needs to be fetched from the plot or unit for the node, please do the calculation and put it in the node's data cache.
+	// The path behind parent is the same for all of its neighbours, so only the first one that gets that far has to walk it.
+	bool bSameForNeighbours = true;
 	while(pNode != NULL)
 	{
 		PREFETCH_FASTAR_NODE(pNode->m_pParent);
@@ -1461,9 +1467,13 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 						}
 
 #ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
-						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !(iFinderIgnoreStacking) && (!bIsHuman || bAIControl) && !pUnit->canFound(pToPlot))
+						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !(iFinderIgnoreStacking) && (!bIsHuman || bAIControl))
 						{
-							return FALSE;
+							if (!pUnit->canFound(pToPlot))
+							{
+								return FALSE;
+							}
+							bSameForNeighbours = false;	// canFound depends on pToPlot
 						}
 
 						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !kNodeCacheData.bCanEnterTerrain)
@@ -1523,6 +1533,10 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 			pNode = parent;
 			bFirstRun = false;
 		}
+		else if(pNode == parent && kExpansion.bPathValid)
+		{
+			break;
+		}
 		else
 		{
 			pNode = pNode->m_pParent;
@@ -1535,6 +1549,11 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 			iOldNumTurns = iNumTurns;
 			iNumTurns = pNode->m_iData2;
 		}
+	}
+
+	if(bSameForNeighbours)
+	{
+		kExpansion.bPathValid = true;
 	}
 
 	// slewis - moved this up so units can't move directly into the water. Not 100% sure this is the right solution.
@@ -1664,7 +1683,6 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || kFromNodeCacheData.bIsRevealedToTeam || pCacheData->isEmbarked() || !bIsHuman)
 	{
-		CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 		if(!kExpansion.bPassageKnown)
 		{
 			if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
@@ -3565,8 +3583,12 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 
 	// Cache only the destination attributes that stay fixed during this GeneratePath call.
 	CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
+	CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 	if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
 	{
+		if(node->m_eCvAStarListType != NO_CVASTARLIST)
+			kExpansion.bPathValid = false;	// Kept from an earlier call, so it may be on the path to parent
+
 		CvTeam& kUnitTeam = GET_TEAM(eUnitTeam);
 		CvTacticalAnalysisCell* pToPlotCell = pTAMap->GetCell(pToPlot->GetPlotIndex());
 		FAssert(pToPlotCell != NULL);
@@ -3668,6 +3690,7 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 	// This validates the path with the inclusion of the new path node.  We must do this because of the rules of where a unit can finish a turn.
 	// Please note that this can be an expensive loop as the path gets longer and longer, do as little work as possible in validating each node.  
 	// If there is an invariant value that needs to be fetched from the plot or unit for the node, please do the calculation and put it in the node's data cache.
+	// The path behind parent is the same for all of its neighbours, so only the first one that gets that far has to walk it.
 	while(pNode != NULL)
 	{
 		PREFETCH_FASTAR_NODE(pNode->m_pParent);
@@ -3758,6 +3781,10 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 			pNode = parent;
 			bFirstRun = false;
 		}
+		else if(pNode == parent && kExpansion.bPathValid)
+		{
+			break;
+		}
 		else
 		{
 			pNode = pNode->m_pParent;
@@ -3772,6 +3799,8 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 			iNumTurns = pNode->m_iData2;
 		}
 	}
+
+	kExpansion.bPathValid = true;
 
 	// slewis - moved this up so units can't move directly into the water. Not 100% sure this is the right solution.
 	if(unit_domain_type == DOMAIN_LAND)
@@ -3891,7 +3920,6 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || !bIsHuman || kFromNodeCacheData.bIsRevealedToTeam || pCacheData->isEmbarked())
 	{
-		CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 		if(!kExpansion.bPassageKnown)
 		{
 			if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
