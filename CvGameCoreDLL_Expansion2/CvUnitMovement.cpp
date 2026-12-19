@@ -164,7 +164,8 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 }
 
 //	---------------------------------------------------------------------------
-int CvUnitMovement::MovementCost(const CvUnit* pUnit, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iBaseMoves, int iMaxMoves, int iMovesRemaining /*= 0*/)
+/// Movement points for one step. Returns false if the step uses up the rest of the turn, whatever is left of it.
+bool CvUnitMovement::GetStepCost(const CvUnit* pUnit, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iBaseMoves, bool bZOC, int& iCost)
 {
 	int iRegularCost;
 	int iRouteCost;
@@ -174,52 +175,42 @@ int CvUnitMovement::MovementCost(const CvUnit* pUnit, const CvPlot* pFromPlot, c
 
 	if(ConsumesAllMoves(pUnit, pFromPlot, pToPlot))
 	{
-		if (iMovesRemaining > 0)
-			return iMovesRemaining;
-		else
-			return iMaxMoves;
+		return false;
 	}
 	else if(CostsOnlyOne(pUnit, pFromPlot, pToPlot))
 	{
-		return GC.getMOVE_DENOMINATOR();
+		iCost = GC.getMOVE_DENOMINATOR();
+		return true;
 	}
-	else if(IsSlowedByZOC(pUnit, pFromPlot, pToPlot))
+	else if(bZOC && IsSlowedByZOC(pUnit, pFromPlot, pToPlot))
 	{
-		if (iMovesRemaining > 0)
-			return iMovesRemaining;
-		else
-			return iMaxMoves;
+		return false;
 	}
 
 	GetCostsForMove(pUnit, pFromPlot, pToPlot, iBaseMoves, iRegularCost, iRouteCost, iRouteFlatCost);
 
-	return std::max(1, std::min(iRegularCost, std::min(iRouteCost, iRouteFlatCost)));
+	iCost = std::max(1, std::min(iRegularCost, std::min(iRouteCost, iRouteFlatCost)));
+	return true;
+}
+
+//	---------------------------------------------------------------------------
+int CvUnitMovement::MovementCost(const CvUnit* pUnit, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iBaseMoves, int iMaxMoves, int iMovesRemaining /*= 0*/)
+{
+	int iCost;
+	if(GetStepCost(pUnit, pFromPlot, pToPlot, iBaseMoves, true /*bZOC*/, iCost))
+		return iCost;
+
+	return (iMovesRemaining > 0) ? iMovesRemaining : iMaxMoves;
 }
 
 //	---------------------------------------------------------------------------
 int CvUnitMovement::MovementCostNoZOC(const CvUnit* pUnit, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iBaseMoves, int iMaxMoves, int iMovesRemaining /*= 0*/)
 {
-	int iRegularCost;
-	int iRouteCost;
-	int iRouteFlatCost;
+	int iCost;
+	if(GetStepCost(pUnit, pFromPlot, pToPlot, iBaseMoves, false /*bZOC*/, iCost))
+		return iCost;
 
-	CvAssertMsg(pToPlot->getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
-
-	if(ConsumesAllMoves(pUnit, pFromPlot, pToPlot))
-	{
-		if (iMovesRemaining > 0)
-			return iMovesRemaining;
-		else
-			return iMaxMoves;
-	}
-	else if(CostsOnlyOne(pUnit, pFromPlot, pToPlot))
-	{
-		return GC.getMOVE_DENOMINATOR();
-	}
-
-	GetCostsForMove(pUnit, pFromPlot, pToPlot, iBaseMoves, iRegularCost, iRouteCost, iRouteFlatCost);
-
-	return std::max(1, std::min(iRegularCost, std::min(iRouteCost, iRouteFlatCost)));
+	return (iMovesRemaining > 0) ? iMovesRemaining : iMaxMoves;
 }
 
 //	---------------------------------------------------------------------------

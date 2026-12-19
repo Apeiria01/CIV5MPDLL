@@ -281,6 +281,14 @@ public:
 	void  SetScratchPointer2(void* pPtr) { m_pScratchPtr1 = pPtr; }
 
 	void* GetScratchBuffer() { return &m_ScratchBuffer[0]; }
+
+	// What the validity function has worked out about the node being expanded. It holds for each of its neighbours.
+	struct ExpansionCache
+	{
+		bool bPassageKnown;		// bCanPass is set
+		bool bCanPass;			// the unit may move on from this node's plot
+	};
+	ExpansionCache& GetExpansionCache() { return m_kExpansion; }
 	//--------------------------------------- PROTECTED FUNCTIONS -------------------------------------------
 protected:
 
@@ -365,6 +373,8 @@ protected:
 	unsigned int m_uiOpenSerialGenerator;
 
 	CvAStarNode** m_ppaaNodes;
+
+	ExpansionCache m_kExpansion;	// Cleared by CreateChildren
 
 	// Per-node 6-neighbour table, indexed by (x * m_iRows + y) * 6. Entries point into m_ppaaNodes,
 	// or are NULL when the neighbour coordinate is off-map. Rebuilt by Initialize()/PrecalcNeighbors().
