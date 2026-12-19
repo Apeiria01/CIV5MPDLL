@@ -22,3 +22,7 @@ deps/protobuf-2.5.0.tar.gz
 
 __pycache__/
 *.pyc
+
+# Local review scratch and build logs
+_review_tmp/
+build-*.log
