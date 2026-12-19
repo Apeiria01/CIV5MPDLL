@@ -47,7 +47,7 @@ if KingTest then
     print(string.format("CHECK turn %d (allowed from %d): %s at %d,%d pop=%d free buildings=%d, king strength=%d moves=%d crown=%s trait=%s inside=%s others inside=%d camp left=%s, barbarians ride=%s",
         s.turn, first, s.name, s.x, s.y, s.pop, s.free, s.strength, s.moves, tostring(s.crown), tostring(s.trait), tostring(s.inside), s.others, tostring(s.camp), tostring(s.ride)))
     assert(s.name == "TXT_KEY_CITY_NAME_VISIGOTH", "wrong city name")
-    assert(s.pop >= GameDefines.BARBARIAN_CITY_POPULATION and s.free == 3, "wrong population or free buildings")
+    assert((T.resumed or s.pop == GameDefines.BARBARIAN_CITY_POPULATION) and s.free == 3, "wrong population or free buildings")
     assert(s.strength == s.expected and s.moves == 5 + HASTE, "wrong strength or movement")
     assert(s.crown and s.trait and not s.camp, "not the king of a barbarian city")
     assert(not s.upgrade, "a barbarian king should have nothing to upgrade to")
@@ -67,7 +67,7 @@ if KingTest then
         end
         assert(#kings(BARB) == 1 and barb:GetNumCities() == 1, "lost the king or the city")
         assert(T.farthest <= GameDefines.BARBARIAN_KING_LEASH, "the king left his city")
-        assert(T.attacks > 0, "the king never attacked")
+        assert(T.met and T.met.attacked, "the king did not strike an enemy whom he could reach")
         assert(T.home * 2 > T.turns, "the king should be in his city most of the time, whatever it has trained")
         assert(T.strength == GameInfo.Units.UNIT_KNIGHT.Combat, "the king did not keep up with the knights")
         assert(next(T.trained) and not next(T.constructed), "the city should train troops and construct nothing")
@@ -105,18 +105,23 @@ T.resumed, T.started = barb:GetNumCities() > 0, Game.GetGameTurn()
 local function free(p)
     return not (p:IsWater() or p:IsMountain() or p:IsImpassable() or p:IsCity()) and p:GetNumUnits() == 0 and p:GetImprovementType() == -1
 end
--- Free land up to this distance, with as much free land around it as possible, so that others can get there
-local function open(x, y, distance)
+-- Free land up to this distance (or at exactly this distance, with a free plot on the way to it), with as much free land
+-- around it as possible, so that others can get there
+local function open(x, y, distance, exactly)
     local best, most = nil, 0
     for i = 0, Map.GetNumPlots() - 1 do
         local p = Map.GetPlotByIndex(i)
-        if Map.PlotDistance(x, y, p:GetX(), p:GetY()) <= distance and free(p) then
-            local room = 1
+        local away = Map.PlotDistance(x, y, p:GetX(), p:GetY())
+        if away <= distance and (away == distance or not exactly) and free(p) then
+            local room, way = 1, away == 1
             for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
                 local next = Map.PlotDirection(p:GetX(), p:GetY(), direction)
-                if next and free(next) then room = room + 1 end
+                if next and free(next) then
+                    room = room + 1
+                    way = way or Map.PlotDistance(x, y, next:GetX(), next:GetY()) < away
+                end
             end
-            if room > most then best, most = p, room end
+            if room > most and (way or not exactly) then best, most = p, room end
         end
     end
     return best
@@ -185,10 +190,25 @@ if T.resumed then
     for city in barb:Cities() do T.spawn = observe(city) end
 end
 
+-- Once, nobody is in the king's way. The barbarians' turn begins, so the enemy has no time to leave either.
+-- Barbarians stay out of the land of others until turn 15 (20 on the easiest levels)
+local function meet(s)
+    local troops = {}
+    for unit in barb:Units() do
+        if unit:GetUnitType() ~= KING and Map.PlotDistance(s.x, s.y, unit:GetX(), unit:GetY()) <= GameDefines.BARBARIAN_KING_LEASH then troops[#troops + 1] = unit end
+    end
+    for _, unit in ipairs(troops) do unit:Kill() end
+    local spot = assert(open(s.x, s.y, 2, true) or open(s.x, s.y, 1, true), "no ground that the king can reach")
+    hero:InitUnit(id.UNIT_WARRIOR, spot:GetX(), spot:GetY())
+    T.met = {before = T.attacks}
+end
+
 GameEvents.PlayerDoTurn.Add(function(who)
     local turn = Game.GetGameTurn()
+    if who == BARB and T.scenario == "guard" and T.spawn and turn == T.spawn.turn + 17 and not T.met then meet(T.spawn) end
     if who ~= 0 or T.last == turn then return end
     T.last = turn
+    if T.met and T.met.attacked == nil then T.met.attacked = T.attacks > T.met.before end
     T.mostCities = math.max(T.mostCities, barb:GetNumCities())
     local s = T.spawn
     if not s then
@@ -256,7 +276,8 @@ GameEvents.PlayerDoTurn.Add(function(who)
             if not unit or unit:GetDamage() > 0 then T.struck = T.struck + 1 end
             T.bait = nil
         end
-        local spot = (turn - s.turn) % 4 == 3 and open(s.x, s.y, GameDefines.BARBARIAN_KING_LEASH)
+        -- His own troops may leave him no way to one of them
+        local spot = (turn - s.turn) % 4 == 3 and (open(s.x, s.y, T.baits % GameDefines.BARBARIAN_KING_LEASH + 1, true) or open(s.x, s.y, GameDefines.BARBARIAN_KING_LEASH))
         if spot then
             T.bait, T.baits = hero:InitUnit(id.UNIT_WARRIOR, spot:GetX(), spot:GetY()):GetID(), T.baits + 1
         end
