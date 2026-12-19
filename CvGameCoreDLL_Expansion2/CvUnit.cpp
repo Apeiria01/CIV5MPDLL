@@ -17144,19 +17144,8 @@ int CvUnit::GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* 
 					iModifier += iTempModifier;
 				}
 
-				// Attacking into Open Ground
-				if (pTargetPlot->isOpenGround())
-				{
-					iTempModifier = openAttackModifier();
-					iModifier += iTempModifier;
-				}
-
-				// Attacking into Rough Ground
-				if (pTargetPlot->isRoughGround())
-				{
-					iTempModifier = roughAttackModifier();
-					iModifier += iTempModifier;
-				}
+				// (Open Ground / Rough Ground attack modifiers are added below, together with the
+				//  ranged variants; adding them here too would count them twice.)
 
 				// Attacking into a Feature
 				if (pTargetPlot->getFeatureType() != NO_FEATURE)
