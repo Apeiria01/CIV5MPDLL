@@ -312,7 +312,6 @@ protected:
 	void UpdateParents(CvAStarNode* node);
 
 	// Open-heap helpers
-	bool OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const;
 	void OpenHeapSiftUp(int iIndex);
 	void OpenHeapSiftDown(int iIndex);
 
@@ -368,10 +367,20 @@ protected:
 	CvAStarNode* m_pBest;            // The best node
 	CvAStarNode* m_pStackHead;		// The Push/Pop stack head
 
-	// Open list: an indexed binary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
+	// Open list: an indexed 4-ary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
 	// Replaces the old sorted doubly-linked list; insert/pop/update are O(log n) instead of O(n).
 	// Ties on total cost pop in insertion order (FIFO), so results are MP-deterministic across machines.
-	std::vector<CvAStarNode*> m_vOpenHeap;
+	// No two nodes compare equal, so the next node does not depend on the shape of the heap. The order is kept as
+	// one number beside the pointer, which saves loading the nodes to compare them.
+	struct OpenEntry
+	{
+		explicit OpenEntry(CvAStarNode* pEntryNode) : pNode(pEntryNode) { UpdateKey(); }
+		inline void UpdateKey() { uiKey = ((unsigned long long)((unsigned int)pNode->m_iTotalCost ^ 0x80000000u) << 32) | pNode->m_uiOpenSerial; }
+
+		unsigned long long uiKey;
+		CvAStarNode* pNode;
+	};
+	std::vector<OpenEntry> m_vOpenHeap;
 	unsigned int m_uiOpenSerialGenerator;
 
 	CvAStarNode** m_ppaaNodes;

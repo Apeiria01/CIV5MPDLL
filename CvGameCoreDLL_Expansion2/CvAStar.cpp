@@ -262,7 +262,7 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 		// so clear the nodes themselves, not just the container.
 		for(uint i = 0; i < m_vOpenHeap.size(); i++)
 		{
-			m_vOpenHeap[i]->clear();
+			m_vOpenHeap[i].pNode->clear();
 		}
 		m_vOpenHeap.clear();
 		m_childNodes.clear();
@@ -370,7 +370,7 @@ bool CvAStar::HasOpenUnitMove(int iTurnLimit) const
 	const int iLastTurn = std::max(1, iTurnLimit);
 	for(uint i = 0; i < m_vOpenHeap.size(); ++i)
 	{
-		const CvAStarNode* pNode = m_vOpenHeap[i];
+		const CvAStarNode* pNode = m_vOpenHeap[i].pNode;
 		if(pNode->m_iData2 < iLastTurn)
 			return true;
 		if(pNode->m_iData2 == iLastTurn && (pNode->m_iData1 > 0 ||
@@ -414,9 +414,9 @@ CvAStarNode* CvAStar::GetBest()
 	}
 
 	// Pop the heap root: move the last element to the root and sift it down.
-	temp = m_vOpenHeap[0];
+	temp = m_vOpenHeap[0].pNode;
 
-	CvAStarNode* last = m_vOpenHeap.back();
+	const OpenEntry last = m_vOpenHeap.back();
 	m_vOpenHeap.pop_back();
 	if(!m_vOpenHeap.empty())
 	{
@@ -623,41 +623,29 @@ void CvAStar::AddChild(CvAStarNode* node, CvAStarNode* check)
 }
 
 //	--------------------------------------------------------------------------------
-/// Open-heap ordering: by total cost, ties by insertion serial (FIFO, deterministic).
-//	--------------------------------------------------------------------------------
-bool CvAStar::OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const
-{
-	if(a->m_iTotalCost != b->m_iTotalCost)
-	{
-		return a->m_iTotalCost < b->m_iTotalCost;
-	}
-	return a->m_uiOpenSerial < b->m_uiOpenSerial;
-}
-
-//	--------------------------------------------------------------------------------
 /// Sift the element at iIndex up towards the heap root.
 //	--------------------------------------------------------------------------------
 void CvAStar::OpenHeapSiftUp(int iIndex)
 {
-	CvAStarNode* node = m_vOpenHeap[iIndex];
+	OpenEntry* pHeap = &m_vOpenHeap[0];
+	const OpenEntry entry = pHeap[iIndex];
 
 	while(iIndex > 0)
 	{
-		const int iParent = (iIndex - 1) >> 1;
-		CvAStarNode* parent = m_vOpenHeap[iParent];
+		const int iParent = (iIndex - 1) >> 2;
 
-		if(!OpenNodeLess(node, parent))
+		if(entry.uiKey >= pHeap[iParent].uiKey)
 		{
 			break;
 		}
 
-		m_vOpenHeap[iIndex] = parent;
-		parent->m_iOpenIndex = iIndex;
+		pHeap[iIndex] = pHeap[iParent];
+		pHeap[iIndex].pNode->m_iOpenIndex = iIndex;
 		iIndex = iParent;
 	}
 
-	m_vOpenHeap[iIndex] = node;
-	node->m_iOpenIndex = iIndex;
+	pHeap[iIndex] = entry;
+	entry.pNode->m_iOpenIndex = iIndex;
 }
 
 //	--------------------------------------------------------------------------------
@@ -665,35 +653,39 @@ void CvAStar::OpenHeapSiftUp(int iIndex)
 //	--------------------------------------------------------------------------------
 void CvAStar::OpenHeapSiftDown(int iIndex)
 {
-	CvAStarNode* node = m_vOpenHeap[iIndex];
+	OpenEntry* pHeap = &m_vOpenHeap[0];
+	const OpenEntry entry = pHeap[iIndex];
 	const int iSize = (int)m_vOpenHeap.size();
 
 	for(;;)
 	{
-		int iChild = (iIndex << 1) + 1;
+		int iChild = (iIndex << 2) + 1;
 		if(iChild >= iSize)
 		{
 			break;
 		}
-		// pick the smaller of the two children
-		if(iChild + 1 < iSize && OpenNodeLess(m_vOpenHeap[iChild + 1], m_vOpenHeap[iChild]))
+		// pick the smallest of up to four children
+		const int iEnd = std::min(iChild + 4, iSize);
+		for(int iOther = iChild + 1; iOther < iEnd; iOther++)
 		{
-			iChild++;
+			if(pHeap[iOther].uiKey < pHeap[iChild].uiKey)
+			{
+				iChild = iOther;
+			}
 		}
 
-		CvAStarNode* child = m_vOpenHeap[iChild];
-		if(!OpenNodeLess(child, node))
+		if(pHeap[iChild].uiKey >= entry.uiKey)
 		{
 			break;
 		}
 
-		m_vOpenHeap[iIndex] = child;
-		child->m_iOpenIndex = iIndex;
+		pHeap[iIndex] = pHeap[iChild];
+		pHeap[iIndex].pNode->m_iOpenIndex = iIndex;
 		iIndex = iChild;
 	}
 
-	m_vOpenHeap[iIndex] = node;
-	node->m_iOpenIndex = iIndex;
+	pHeap[iIndex] = entry;
+	entry.pNode->m_iOpenIndex = iIndex;
 }
 
 //	--------------------------------------------------------------------------------
@@ -708,7 +700,7 @@ void CvAStar::AddToOpen(CvAStarNode* addnode)
 	const bool bWasEmpty = m_vOpenHeap.empty();
 	addnode->m_uiOpenSerial = m_uiOpenSerialGenerator++;
 	addnode->m_iOpenIndex = (int)m_vOpenHeap.size();
-	m_vOpenHeap.push_back(addnode);
+	m_vOpenHeap.push_back(OpenEntry(addnode));
 	OpenHeapSiftUp(addnode->m_iOpenIndex);
 
 	// Notify after the node is fully in the heap: the callback may reenter AddToOpen
@@ -735,6 +727,7 @@ void CvAStar::UpdateOpenNode(CvAStarNode* node)
 
 	if(node->m_iOpenIndex >= 0)
 	{
+		m_vOpenHeap[node->m_iOpenIndex].UpdateKey();
 		OpenHeapSiftUp(node->m_iOpenIndex);
 	}
 }
@@ -2125,7 +2118,15 @@ int IgnoreUnitsValid(CvAStarNode* parent, CvAStarNode* node, int data, const voi
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || (pFromPlot->isRevealed(eUnitTeam) || pCacheData->isEmbarked()) || !pCacheData->isHuman())
 	{
-		if(!pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE) || !pUnit->canEnterTerritory(eUnitTeam))
+		// Each plot is asked about from up to six sides, but the answer is the same for the whole search
+		CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
+		if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
+		{
+			kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE) && pUnit->canEnterTerritory(eUnitTeam);
+			kToNodeCacheData.iGenerationID = finder->GetCurrentGenerationID();
+		}
+
+		if(!kToNodeCacheData.bCanEnterTerrain)
 		{
 			return FALSE;
 		}
