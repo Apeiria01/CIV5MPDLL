@@ -13,6 +13,14 @@ alter table UnitPromotions add OutsideFriendlyLandsInflictDamageBonusPercent int
 alter table UnitPromotions add FortifyTurnsInflictDamageChange integer default 0;
 alter table UnitPromotions add FortifyTurnsInflictDamageChangeMax integer default 0;
 
+CREATE TABLE IF NOT EXISTS UnitPromotions_BuildingInflictDamage (
+    PromotionType text not null references UnitPromotions(Type),
+    BuildingType text not null references Buildings(Type),
+    DamagePerBuilding integer default 1,
+    MaxDamage integer default 0,
+    PRIMARY KEY (PromotionType, BuildingType)
+);
+
 alter table UnitPromotions add OriginalCapitalDamageFix integer default 0;
 alter table UnitPromotions add OriginalCapitalSpecialDamageFix integer default 0;
 

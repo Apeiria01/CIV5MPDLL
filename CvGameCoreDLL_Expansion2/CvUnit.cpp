@@ -33849,6 +33849,71 @@ int CvUnit::GetFortifyTurnsInflictDamageChange() const
 	}
 	return iBonus;
 }
+int CvUnit::GetBuildingInflictDamageFromPromotions() const
+{
+	const CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	std::vector<std::pair<BuildingTypes, int>> tBest;
+
+	for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
+	{
+		const PromotionTypes ePromotion = static_cast<PromotionTypes>(i);
+		if (!isHasPromotion(ePromotion))
+		{
+			continue;
+		}
+
+		const CvPromotionEntry* pPromotion = GC.getPromotionInfo(ePromotion);
+		if (pPromotion == nullptr)
+		{
+			continue;
+		}
+
+		for (const CvPromotionBuildingInflictDamage& entry : pPromotion->GetBuildingInflictDamage())
+		{
+			const int iCount = kPlayer.countNumBuildings(entry.eBuilding);
+			if (iCount <= 0)
+			{
+				continue;
+			}
+
+			int iBonus = iCount * entry.iDamagePerBuilding;
+			if (entry.iMaxDamage > 0 && iBonus > entry.iMaxDamage)
+			{
+				iBonus = entry.iMaxDamage;
+			}
+			if (iBonus <= 0)
+			{
+				continue;
+			}
+
+			// Several promotions can point at the same building; do not double count.
+			bool bFound = false;
+			for (std::pair<BuildingTypes, int>& best : tBest)
+			{
+				if (best.first == entry.eBuilding)
+				{
+					if (iBonus > best.second)
+					{
+						best.second = iBonus;
+					}
+					bFound = true;
+					break;
+				}
+			}
+			if (!bFound)
+			{
+				tBest.push_back(std::make_pair(entry.eBuilding, iBonus));
+			}
+		}
+	}
+
+	int iTotal = 0;
+	for (const std::pair<BuildingTypes, int>& best : tBest)
+	{
+		iTotal += best.second;
+	}
+	return iTotal;
+}
 void CvUnit::ChangeOutsideFriendlyLandsInflictDamageChange(int iChange)
 {
 	m_iOutsideFriendlyLandsInflictDamageChange += iChange;

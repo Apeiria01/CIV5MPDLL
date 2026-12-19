@@ -5154,6 +5154,19 @@ static void FortifyTurnsDamageIntervene(InflictDamageContext* ctx)
 	}
 }
 
+// Han A4: per-building fixed damage granted by promotions.
+static void BuildingInflictDamageIntervene(InflictDamageContext* ctx)
+{
+	if (ctx->pAttackerUnit && ctx->piAttackInflictDamage)
+	{
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetBuildingInflictDamageFromPromotions() * ctx->iAttackerFixedDamageScale / 100;
+	}
+	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
+	{
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetBuildingInflictDamageFromPromotions() * ctx->iDefenderFixedDamageScale / 100;
+	}
+}
+
 static void MilanDamageReductionIntervene(InflictDamageContext* ctx)
 {
 	// Milan CS UA: a unit takes Percent% less damage when the opposing side's team lacks the configured
@@ -5224,6 +5237,7 @@ void CvUnitCombat::InterveneInflictDamage(InflictDamageContext* ctx)
 	SiegeInflictDamageIntervene(ctx);
 	OutsideFriendlyLandsDamageIntervene(ctx);
 	FortifyTurnsDamageIntervene(ctx);
+	BuildingInflictDamageIntervene(ctx);
 
 #ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
 	DamageInterveneFromTraitReligion(ctx);

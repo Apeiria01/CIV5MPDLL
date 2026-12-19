@@ -23,6 +23,13 @@
 //!  - Used to be called CvPromotionInfo
 //!  - Populated from XML\Units\CIV5UnitPromotions.xml
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+struct CvPromotionBuildingInflictDamage
+{
+	BuildingTypes eBuilding;
+	int iDamagePerBuilding;
+	int iMaxDamage;
+};
+
 class CvPromotionEntry: public CvHotKeyInfo
 {
 public:
@@ -547,6 +554,7 @@ public:
 	int GetOutsideFriendlyLandsInflictDamageBonusPercent() const;
 	int GetFortifyTurnsInflictDamageChange() const;
 	int GetFortifyTurnsInflictDamageChangeMax() const;
+	const std::vector<CvPromotionBuildingInflictDamage>& GetBuildingInflictDamage() const;
 
 	int GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const;
 	int GetExploreYield(YieldTypes eIndex) const;
@@ -1035,6 +1043,7 @@ protected:
 	int m_iOutsideFriendlyLandsInflictDamageBonusPercent = 0;
 	int m_iFortifyTurnsInflictDamageChange = 0;
 	int m_iFortifyTurnsInflictDamageChangeMax = 0;
+	std::vector<CvPromotionBuildingInflictDamage> m_vBuildingInflictDamage;
 
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiInstantYieldPerReligionFollowerConverted;
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;
