@@ -37,15 +37,16 @@ private:
 struct MapFrame
 {
 	int plotsW = 0, plotsH = 0;
+	int gridColumns = 0, gridRows = 0;   // ticket 5093: 0 -> plotsW / plotsH + 4
 	bool wrapX = false;
 	float h2w[16] = {};
 	float corner[4][4] = {};
 	int32_t G[16] = {}, Ginv[16] = {};
-	int gridW() const { return plotsW; }
-	int gridH() const { return plotsH + 4; }
-	int samplesX() const { return plotsW * 64; }
-	int samplesY() const { return (plotsH + 4) * 64; }
-	// STUB: wrap from 0xD90FBC, the grid size from 0xD91264 / 0xD91268 (W, H + 4), as the real one names them.
+	int gridW() const { return gridColumns ? gridColumns : plotsW; }
+	int gridH() const { return gridRows ? gridRows : plotsH + 4; }
+	int samplesX() const { return gridW() * 64; }
+	int samplesY() const { return gridH() * 64; }
+	// STUB: wrap from 0xD90FBC, optional map size from 0xD911C4 / 0xD911C8, grid size from 0xD91264 / 0xD91268.
 	static Status fromConstantsBlock(const uint8_t* p, size_t n, MapFrame& out);
 };
 
