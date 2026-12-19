@@ -37,8 +37,6 @@ enum RtMethod
 	kRt_Shutdown = 0xFFF00002u,        // args: u32 reason (0 = orderly, after SetDLLIFace(NULL)). ret: str report path.
 	                                   // The server writes its report and exits after sending the RETURN.
 	kRt_Stats = 0xFFF00003u,           // args: none. ret: str (the server's counter table, TSV).
-	// SP64 sync archive bridge (srv_sync_archive.cpp): receive a peer sync-check delta inside the core.
-	kRt_SyncVarLoadDelta = 0xFFF00061u,  // args: handle, u32 kind, u32 index, u32 n, n bytes. ret: u32 bytes consumed.
 	kRt_LuaRegister = 0xFFF00010u,     // args: none, or (ticket 4804) u32 the proxy's Lua bridge version
 	                                   // (vp_luaraise.h vplr::kVersion; the server refuses another). ret: u32 n, then
 	                                   // n x (str global name, value): the globals the DLL's RegisterScriptLibraries

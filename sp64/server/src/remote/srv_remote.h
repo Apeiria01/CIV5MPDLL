@@ -88,9 +88,6 @@ long OutsideCount();
 void MaybeOutsideTest();
 bool LocalVerify();                              // ... with local_verify=1 (bit 1)
 
-// ---- srv_sync_archive.cpp ----
-bool HandleSyncArchiveRt(uint32_t method, vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch);
-
 // ---- srv_remote_lua.cpp ----
 bool HandleLuaRt(uint32_t method, vpipc::Reader& args, vpipc::Writer& ret, vpipc::Channel& ch);
 long LuaScratchErrors();

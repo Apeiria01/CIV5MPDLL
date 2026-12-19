@@ -595,8 +595,6 @@ bool HandleRt(uint32_t method, vpipc::Reader& args, vpipc::Writer& ret, vpipc::C
 		ret.u32(SrvRemote::StreamOpenPull(token, uAhead, uStartAbs));
 		return true;
 	}
-	case vpw::kRt_SyncVarLoadDelta:
-		return HandleSyncArchiveRt(method, args, ret, ch);
 	default:
 		return false;
 	}

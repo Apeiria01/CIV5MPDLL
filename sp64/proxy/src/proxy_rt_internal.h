@@ -29,9 +29,6 @@ void ServerHung(const char* reason);
 // object (what, h), the error report with the player's reason (stage multiplayer, code mixed-lobby), sp64helper
 // failed, then the end (exit code 3). Never returns; a second caller on another thread waits for the end.
 __declspec(noreturn) void MixedLobbyStop(const char* key, const char* what, vpipc::Handle h);
-// The sync-archive mirror could not be fetched or a peer value could not be applied. Returning an
-// empty or partly advanced mirror would let the EXE index its unchecked variable list, so the game ends.
-__declspec(noreturn) void SyncArchiveAbort(const char* why);
 // Seconds since the proxy's clock started (boot).
 double Now();
 

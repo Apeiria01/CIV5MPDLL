@@ -51,9 +51,6 @@ public:
 	void reset();
 
 	bool hasDeltas() const;
-	// SP64 sync archive bridge: read-only view of the variable list for the out-of-process receiver.
-	size_t variableCount() const { return m_contents.size(); }
-	FAutoVariableBase* variableAt(size_t i) const { return i < m_contents.size() ? m_contents[i] : 0; }
 	__forceinline void touch(FAutoVariableBase & dirtyVariable)
 	{
 #ifdef FAUTOARCHIVE_DEBUG
