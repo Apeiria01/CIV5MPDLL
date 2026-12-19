@@ -11,10 +11,13 @@
 --   "hazard"    a script hurts him to death without naming a culprit: the same
 --   "timing"    nothing but the first city, on the turn that BARBARIAN_CITY_START_TURN and the game speed allow
 --   "without"   a database without the mod: nothing happens
--- All but the last two also work on a save that already has the king and his city (--load).
+-- All but the last two also work on a save that already has the king and his city (--load). Give "guard" 20 steps then:
+-- if the barbarians know knights by now, the city needs up to 15 turns for one.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
 local KING, barb, hero = id.UNIT_BARBARIAN_KING_FRITIGERN, Players[BARB], Players[0]
-local FIRST = math.max(1, math.ceil(GameDefines.BARBARIAN_CITY_START_TURN * GameInfo.GameSpeeds[Game.GetGameSpeedType()].ConstructPercent / 100))
+local speed = GameInfo.GameSpeeds[Game.GetGameSpeedType()]
+local FIRST = math.max(1, math.ceil(GameDefines.BARBARIAN_CITY_START_TURN * speed.ConstructPercent / 100))
+local HASTE = speed.FreePromotion and GameInfo.UnitPromotions[speed.FreePromotion].MovesChange or 0   -- all units are faster on Quick
 
 local function kings(owner)
     local found = {}
@@ -40,14 +43,15 @@ if KingTest then
         return
     end
     assert(s, "no barbarian city appeared")
+    local first = math.max(FIRST, T.started + 1)
     print(string.format("CHECK turn %d (allowed from %d): %s at %d,%d pop=%d free buildings=%d, king strength=%d moves=%d crown=%s trait=%s inside=%s others inside=%d camp left=%s, barbarians ride=%s",
-        s.turn, FIRST, s.name, s.x, s.y, s.pop, s.free, s.strength, s.moves, tostring(s.crown), tostring(s.trait), tostring(s.inside), s.others, tostring(s.camp), tostring(s.ride)))
+        s.turn, first, s.name, s.x, s.y, s.pop, s.free, s.strength, s.moves, tostring(s.crown), tostring(s.trait), tostring(s.inside), s.others, tostring(s.camp), tostring(s.ride)))
     assert(s.name == "TXT_KEY_CITY_NAME_VISIGOTH", "wrong city name")
     assert(s.pop >= GameDefines.BARBARIAN_CITY_POPULATION and s.free == 3, "wrong population or free buildings")
-    assert(s.strength == GameInfo.Units.UNIT_HORSEMAN.Combat and s.moves == 5, "wrong strength or movement")
+    assert(s.strength == s.expected and s.moves == 5 + HASTE, "wrong strength or movement")
     assert(s.crown and s.trait and not s.camp, "not the king of a barbarian city")
     assert(not s.upgrade, "a barbarian king should have nothing to upgrade to")
-    assert(T.resumed or s.turn == FIRST, "wrong first turn")
+    assert(T.resumed or s.turn == first, "wrong first turn")
     if T.scenario == "timing" then return end
     assert(T.resumed or (s.inside and s.others == 0), "the king did not take over the camp")
     assert(T.mostCities == 1, "one king, but " .. T.mostCities .. " barbarian cities")
@@ -66,12 +70,14 @@ if KingTest then
         assert(T.damage > 0, "the king never fought")
         assert(T.strength == GameInfo.Units.UNIT_KNIGHT.Combat, "the king did not keep up with the knights")
         assert(next(T.trained) and not next(T.constructed), "the city should train troops and construct nothing")
+        assert(T.counted and not T.mourned, "the city paid for the losses of barbarians elsewhere")
+        assert(T.upkeep == 0, "barbarians should not pay for their units")
         return
     end
 
     local a = assert(T.after, "the scenario did not finish")
-    print(string.format("CHECK %s: barbarian kings=%d cities=%d, captor kings=%d, city owner=%d, strength=%s crown=%s trait=%s damage=%s, warmonger complaints=%d",
-        T.scenario, a.barbKings, a.barbCities, a.heroKings, a.cityOwner, tostring(a.strength), tostring(a.crown), tostring(a.trait), tostring(a.damage), a.complaints))
+    print(string.format("CHECK %s: barbarian kings=%d cities=%d, captor kings=%d, city owner=%d, was a capital=%s can be razed=%s, strength=%s crown=%s trait=%s damage=%s, warmonger complaints=%d",
+        T.scenario, a.barbKings, a.barbCities, a.heroKings, a.cityOwner, tostring(T.capital), tostring(a.razeable), tostring(a.strength), tostring(a.crown), tostring(a.trait), tostring(a.damage), a.complaints))
     assert(a.barbKings == 0, "the barbarians still have the king")
     if T.scenario == "bystander" or T.scenario == "script" or T.scenario == "hazard" then
         assert(a.heroKings == 0 and a.barbCities == 1 and a.cityOwner == BARB, "nobody should get the king or the city")
@@ -79,6 +85,7 @@ if KingTest then
         assert(a.heroKings == 1 and a.barbCities == 0 and a.cityOwner == 0, "the victor should have one king and the city")
         assert(a.strength == s.strength and a.trait and a.crown, "the captured king should keep his strength and both of his promotions")
         assert(a.complaints == 0, "taking a barbarian city should offend nobody")
+        assert(a.razeable, "a captured barbarian city can be razed, whether or not it was their capital")
         local u = a.upgraded
         if u then
             print("CHECK upgraded: " .. u.kind .. " strength=" .. u.strength .. " crown=" .. tostring(u.crown) .. " trait=" .. tostring(u.trait))
@@ -92,7 +99,7 @@ end
 KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, damage = 0, strength = 0, home = 0, turns = 0, output = 0}
 local T = KingTest
 assert((KING ~= nil) == (T.scenario ~= "without"), "the wrong database for this scenario")
-T.resumed = barb:GetNumCities() > 0
+T.resumed, T.started = barb:GetNumCities() > 0, Game.GetGameTurn()
 
 local function open(x, y, distance)
     for i = 0, Map.GetNumPlots() - 1 do
@@ -114,7 +121,8 @@ local function observe(city)
         if plot:GetUnit(i):IsCombatUnit() and plot:GetUnit(i):GetUnitType() ~= KING then others = others + 1 end
     end
     return {turn = Game.GetGameTurn(), x = city:GetX(), y = city:GetY(), name = city:GetNameKey(), pop = city:GetPopulation(), free = free,
-        strength = king:GetBaseCombatStrength(), moves = king:MaxMoves() / GameDefines.MOVE_DENOMINATOR, others = others,
+        strength = king:GetBaseCombatStrength(), expected = GameInfo.Units[Teams[barb:GetTeam()]:IsHasTech(id.TECH_CHIVALRY) and "UNIT_KNIGHT" or "UNIT_HORSEMAN"].Combat,
+        moves = king:MaxMoves() / GameDefines.MOVE_DENOMINATOR, others = others,
         crown = king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king:IsHasPromotion(id.PROMOTION_KING_FRITIGERN),
         upgrade = king:GetUpgradeUnitType() >= 0, ride = Teams[barb:GetTeam()]:IsHasTech(id.TECH_HORSEBACK_RIDING),
         inside = king:GetX() == city:GetX() and king:GetY() == city:GetY(), camp = plot:GetImprovementType() == id.IMPROVEMENT_BARBARIAN_CAMP}
@@ -182,6 +190,7 @@ GameEvents.PlayerDoTurn.Add(function(who)
             end
         end
         T.after = {barbKings = #kings(BARB), barbCities = barb:GetNumCities(), heroKings = #kings(0), cityOwner = now and now:GetOwner() or -1, complaints = complaints,
+            razeable = now and now:GetOwner() == 0 and hero:CanRaze(now),
             strength = king and king:GetBaseCombatStrength(), damage = king and king:GetDamage(),
             crown = king and king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king and king:IsHasPromotion(id.PROMOTION_KING_FRITIGERN)}
         if king and T.scenario == "battle" then
@@ -197,7 +206,9 @@ GameEvents.PlayerDoTurn.Add(function(who)
         for slot = 1, GameDefines.MAX_MAJOR_CIVS - 1 do
             if Players[slot]:IsAlive() then Teams[Players[slot]:GetTeam()]:Meet(hero:GetTeam(), true) end
         end
-        act[T.scenario](Map.GetPlot(s.x, s.y):GetPlotCity(), assert(kings(BARB)[1], "the king is gone"))
+        local city = Map.GetPlot(s.x, s.y):GetPlotCity()
+        T.capital = city:IsCapital()   -- Super Power's scripts give it a palace, when they are loaded
+        act[T.scenario](city, assert(kings(BARB)[1], "the king is gone"))
     elseif T.scenario == "guard" then
         local king = kings(BARB)[1]
         if king then
@@ -209,6 +220,16 @@ GameEvents.PlayerDoTurn.Add(function(who)
         -- Their horsemen become knights under Super Power's rules. The king must stay himself and become as strong as they are.
         if turn == s.turn + 5 then
             for _, tech in ipairs({"TECH_HORSEBACK_RIDING", "TECH_CHIVALRY"}) do Teams[barb:GetTeam()]:SetHasTech(id[tech], true, BARB, false, false) end
+        end
+        -- Super Power lets a city pay when its owner has lost many units. Barbarians lose them all over the world, and have no treasury either.
+        if turn == s.turn + 8 then
+            for city in barb:Cities() do
+                local before = city:GetPopulation()
+                barb:ChangeWarCasualtiesCounter(1000000)
+                T.counted = barb:CheckAndUpdateWarCasualtiesCounter()
+                T.mourned = city:GetPopulation() ~= before or city:IsResistance()
+            end
+            T.upkeep = barb:CalculateUnitCost()
         end
         if T.bait then
             local unit = hero:GetUnitByID(T.bait)

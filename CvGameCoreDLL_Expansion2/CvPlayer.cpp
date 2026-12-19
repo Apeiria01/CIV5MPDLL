@@ -4593,6 +4593,12 @@ bool CvPlayer::CanLiberatePlayer(PlayerTypes ePlayer)
 //	--------------------------------------------------------------------------------
 bool CvPlayer::CanLiberatePlayerCity(PlayerTypes ePlayer)
 {
+	// A city founded by barbarians has nobody to be given back to
+	if (GET_PLAYER(ePlayer).isBarbarian())
+	{
+		return false;
+	}
+
 	if (!GET_PLAYER(ePlayer).isAlive())
 	{
 		return CanLiberatePlayer(ePlayer);
@@ -5914,7 +5920,7 @@ void CvPlayer::doTurnPostDiplomacy()
 		}
 	}
 
-	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv())
+	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv() && !isBarbarian())
 	{
 		if (GetPlayerPolicies()->IsTimeToChooseIdeology() && GetPlayerPolicies()->GetLateGamePolicyTree() == NO_POLICY_BRANCH_TYPE)
 		{
@@ -21403,8 +21409,8 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 	{
 		if(pNewCapitalCity != NULL)
 		{
-			// Need to set our original capital x,y?
-			if(GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1)
+			// Need to set our original capital x,y? Barbarians have none, all of their cities can be razed
+			if((GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1) && !isBarbarian())
 			{
 				m_iOriginalCapitalX = pNewCapitalCity->getX();
 				m_iOriginalCapitalY = pNewCapitalCity->getY();
@@ -21471,8 +21477,8 @@ void CvPlayer::SetHasLostCapital(bool bValue, PlayerTypes eConqueror)
 		m_bLostCapital = bValue;
 		m_eConqueror = eConqueror;
 
-		// Don't really care if a City State lost its capital
-		if(!isMinorCiv())
+		// Don't really care if a City State or the barbarians lost their capital
+		if(!isMinorCiv() && !isBarbarian())
 		{
 			int iMostOriginalCapitals = 0;
 			TeamTypes eWinningTeam = NO_TEAM;
@@ -24682,6 +24688,9 @@ void CvPlayer::SetGetsScienceFromPlayer(PlayerTypes ePlayer, bool bNewValue)
 void CvPlayer::DoDeficit()
 {
 	if(GetPlayerTraits()->IsNoDoDeficit()) return;
+
+	// Barbarians have no treasury to look after, with a city or without
+	if(isBarbarian()) return;
 
 	int iNumMilitaryUnits = 0;
 
@@ -37790,6 +37799,12 @@ bool CvPlayer::CheckAndUpdateWarCasualtiesCounter()
 	}
 
 	this->SetWarCasualtiesCounter(0);
+
+	// Barbarians lose units all over the world, the few cities they have do not pay for that
+	if (this->isBarbarian())
+	{
+		return true;
+	}
 
 	// do population loss
 	CvCity *pCity = GetRandomCity();

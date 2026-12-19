@@ -3242,6 +3242,10 @@ bool CityStrategyAIHelpers::IsTestCityStrategy_CoastCity(CvCity* pCity)
 bool CityStrategyAIHelpers::IsTestCityStrategy_ManyTechsStolen(CvCity* pCity)
 {
 	PlayerTypes ePlayer = pCity->getOwner();
+	// The city's espionage lists have entries for major civilizations only, but city-states and barbarians own cities too
+	if (ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return false;
+
 	CvEspionageAI* pEspionageAI = GET_PLAYER(ePlayer).GetEspionageAI();
 	CvCityEspionage* pCityEspionage = pCity->GetCityEspionage();
 	float fRatio = 0.0;

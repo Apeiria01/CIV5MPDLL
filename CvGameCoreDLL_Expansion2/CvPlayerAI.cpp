@@ -1748,7 +1748,8 @@ CvPlot* CvPlayerAI::FindBestArtistTargetPlot(CvUnit* pGreatArtist, int& iResultS
 					break;
 				}
 			}
-			else
+			// nobody minds if the barbarians lose land
+			else if(!GET_PLAYER(eOtherPlayer).isBarbarian())
 			{
 				MajorCivApproachTypes eMajorApproach = GetDiplomacyAI()->GetMajorCivApproach(eOtherPlayer, true);
 				DisputeLevelTypes eLandDisputeLevel = GetDiplomacyAI()->GetLandDisputeLevel(eOtherPlayer);

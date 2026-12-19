@@ -12885,8 +12885,9 @@ void CvUnit::PerformCultureBomb(int iRadius)
 	}
 
 	// Keep track of got hit by this so we can figure the diplo ramifications later
-	FStaticVector<bool, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> vePlayersBombed;
-	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
+	// Barbarians can own land too, so they need an entry
+	FStaticVector<bool, MAX_PLAYERS, true, c_eCiv5GameplayDLL, 0> vePlayersBombed;
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_PLAYERS; iPlayerLoop++)
 	{
 		vePlayersBombed.push_back(false);
 	}
