@@ -947,6 +947,8 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	const char* szOutsideFriendlyLandsInflictDamageBonusFromPromotion = kResults.GetText("OutsideFriendlyLandsInflictDamageBonusFromPromotion");
 	m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szOutsideFriendlyLandsInflictDamageBonusFromPromotion, true);
 	m_iOutsideFriendlyLandsInflictDamageBonusPercent = kResults.GetInt("OutsideFriendlyLandsInflictDamageBonusPercent");
+	m_iFortifyTurnsInflictDamageChange = kResults.GetInt("FortifyTurnsInflictDamageChange");
+	m_iFortifyTurnsInflictDamageChangeMax = kResults.GetInt("FortifyTurnsInflictDamageChangeMax");
 
 	m_iFixDamagePerPromotionMod = kResults.GetInt("FixDamagePerPromotionMod");
 	m_iFixReducePerPromotionMod = kResults.GetInt("FixReducePerPromotionMod");
@@ -4156,6 +4158,16 @@ PromotionTypes CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusFromPr
 int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusPercent() const
 {
 	return m_iOutsideFriendlyLandsInflictDamageBonusPercent;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChange() const
+{
+	return m_iFortifyTurnsInflictDamageChange;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChangeMax() const
+{
+	return m_iFortifyTurnsInflictDamageChangeMax;
 }
 
 int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const

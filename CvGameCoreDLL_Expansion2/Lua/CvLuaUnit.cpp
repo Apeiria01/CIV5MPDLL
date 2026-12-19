@@ -3967,6 +3967,7 @@ int CvLuaUnit::lGetDamageFixValueToUnit(lua_State* L)
 		iResult += pkUnit->GetOutsideFriendlyLandsInflictDamageChange();
 		iResult += pkUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
 	}
+	iResult += pkUnit->GetFortifyTurnsInflictDamageChange();
 
 	int iInflictDamagePerCapturedHolyCity = kAttacker.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity();
 	if(iInflictDamagePerCapturedHolyCity != 0)
@@ -3993,6 +3994,7 @@ int CvLuaUnit::lGetDamageFixValueToCity(lua_State* L)
 	iResult += pkUnit->GetFixDamagePerPromotionTotal() * pkUnit->GetNumPromotions() / 100;
 	iResult += pkUnit->GetOutsideFriendlyLandsInflictDamageChange();
 	iResult += pkUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
+	iResult += pkUnit->GetFortifyTurnsInflictDamageChange();
 
 	int iInflictDamagePerCapturedHolyCity = kAttacker.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity();
 	if(iInflictDamagePerCapturedHolyCity != 0)

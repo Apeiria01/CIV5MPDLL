@@ -33810,6 +33810,45 @@ int CvUnit::GetOutsideFriendlyLandsInflictDamageBonusFromPromotions() const
 	}
 	return iBonus;
 }
+int CvUnit::GetFortifyTurnsInflictDamageChange() const
+{
+	if (!MOD_HAN_MOD_OPTIONS)
+	{
+		return 0;
+	}
+
+	int iBonus = 0;
+	const int iFortifyTurns = getFortifyTurns();
+	for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
+	{
+		const PromotionTypes ePromotion = static_cast<PromotionTypes>(i);
+		if (!isHasPromotion(ePromotion))
+		{
+			continue;
+		}
+
+		const CvPromotionEntry* pPromotion = GC.getPromotionInfo(ePromotion);
+		if (pPromotion == nullptr)
+		{
+			continue;
+		}
+
+		const int iChange = pPromotion->GetFortifyTurnsInflictDamageChange();
+		if (iChange == 0)
+		{
+			continue;
+		}
+
+		int iTurns = iFortifyTurns;
+		const int iMax = pPromotion->GetFortifyTurnsInflictDamageChangeMax();
+		if (iMax > 0 && iTurns > iMax)
+		{
+			iTurns = iMax;
+		}
+		iBonus += iTurns * iChange;
+	}
+	return iBonus;
+}
 void CvUnit::ChangeOutsideFriendlyLandsInflictDamageChange(int iChange)
 {
 	m_iOutsideFriendlyLandsInflictDamageChange += iChange;

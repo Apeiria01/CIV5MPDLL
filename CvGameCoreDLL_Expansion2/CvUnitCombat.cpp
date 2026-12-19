@@ -5140,6 +5140,20 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 	}
 }
 
+// Han A5: bonus fixed damage based on the unit's fortify turns.
+// Applies to both attacker and defender units, matching the wider fixed-damage scope.
+static void FortifyTurnsDamageIntervene(InflictDamageContext* ctx)
+{
+	if (ctx->pAttackerUnit && ctx->piAttackInflictDamage)
+	{
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFortifyTurnsInflictDamageChange() * ctx->iAttackerFixedDamageScale / 100;
+	}
+	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
+	{
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetFortifyTurnsInflictDamageChange() * ctx->iDefenderFixedDamageScale / 100;
+	}
+}
+
 static void MilanDamageReductionIntervene(InflictDamageContext* ctx)
 {
 	// Milan CS UA: a unit takes Percent% less damage when the opposing side's team lacks the configured
@@ -5209,6 +5223,7 @@ void CvUnitCombat::InterveneInflictDamage(InflictDamageContext* ctx)
 	BudapestWoundedFixedDamageIntervene(ctx);
 	SiegeInflictDamageIntervene(ctx);
 	OutsideFriendlyLandsDamageIntervene(ctx);
+	FortifyTurnsDamageIntervene(ctx);
 
 #ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
 	DamageInterveneFromTraitReligion(ctx);

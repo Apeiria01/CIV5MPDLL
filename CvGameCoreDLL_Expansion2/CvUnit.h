@@ -1100,6 +1100,7 @@ public:
 
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
 	int GetOutsideFriendlyLandsInflictDamageBonusFromPromotions() const;
+	int GetFortifyTurnsInflictDamageChange() const;
 	void ChangeOutsideFriendlyLandsInflictDamageChange(int iChange);
 
 	int getAmphibCount() const;

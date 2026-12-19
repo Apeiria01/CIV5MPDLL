@@ -545,6 +545,8 @@ public:
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
 	PromotionTypes GetOutsideFriendlyLandsInflictDamageBonusFromPromotion() const;
 	int GetOutsideFriendlyLandsInflictDamageBonusPercent() const;
+	int GetFortifyTurnsInflictDamageChange() const;
+	int GetFortifyTurnsInflictDamageChangeMax() const;
 
 	int GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const;
 	int GetExploreYield(YieldTypes eIndex) const;
@@ -1031,6 +1033,8 @@ protected:
 	int m_iOutsideFriendlyLandsInflictDamageChange = 0;
 	PromotionTypes m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = NO_PROMOTION;
 	int m_iOutsideFriendlyLandsInflictDamageBonusPercent = 0;
+	int m_iFortifyTurnsInflictDamageChange = 0;
+	int m_iFortifyTurnsInflictDamageChangeMax = 0;
 
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiInstantYieldPerReligionFollowerConverted;
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;
