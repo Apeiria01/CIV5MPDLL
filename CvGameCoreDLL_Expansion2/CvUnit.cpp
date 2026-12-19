@@ -4065,8 +4065,8 @@ bool CvUnit::canMoveInto(const CvPlot& plot, byte bMoveFlags) const
 		return false;
 	}
 
-	// Barbarians have special restrictions early in the game
-	if(isBarbarian() && (GC.getGame().getGameTurn() < GC.getGame().GetBarbarianReleaseTurn()) && (plot.isOwned()))
+	// Barbarians have special restrictions early in the game, but not around their own cities
+	if(isBarbarian() && (GC.getGame().getGameTurn() < GC.getGame().GetBarbarianReleaseTurn()) && (plot.isOwned()) && plot.getOwner() != getOwner())
 	{
 		return false;
 	}

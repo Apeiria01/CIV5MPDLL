@@ -1370,6 +1370,27 @@ static CvPlot* ChooseKingTarget(CvUnit* pKing, const CvPlot* pHome)
 }
 
 //	--------------------------------------------------------------------------------
+/// While a king is out, the troops that his city trains can fill it. One of them leaves when he returns
+static void MakeRoomForKing(const CvUnit* pKing, const CvPlot* pHome)
+{
+	for(int iI = pHome->getNumUnits() - 1; iI >= 0 && pHome->getNumFriendlyUnitsOfType(pKing) >= pHome->getUnitLimit(); iI--)
+	{
+		CvUnit* pLoopUnit = pHome->getUnitByIndex(iI);
+		if(pLoopUnit == NULL || pLoopUnit->isDelayedDeath() || !pLoopUnit->canMove() || !pLoopUnit->AreUnitsOfSameType(*pKing))
+			continue;
+		for(int iDirection = 0; iDirection < NUM_DIRECTION_TYPES; iDirection++)
+		{
+			const CvPlot* pPlot = plotDirection(pHome->getX(), pHome->getY(), (DirectionTypes)iDirection);
+			if(pPlot != NULL && pPlot->isWater() == (pLoopUnit->getDomainType() == DOMAIN_SEA) && pLoopUnit->canMoveInto(*pPlot, CvUnit::MOVEFLAG_DESTINATION))
+			{
+				pLoopUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pPlot->getX(), pPlot->getY());
+				break;
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
 /// Kings strike what comes close to their city and then return to it
 void CvBarbarians::DoKings()
 {
@@ -1401,6 +1422,7 @@ void CvBarbarians::DoKings()
 
 		if(pKing->canMove() && !pKing->atPlot(*pHome))
 		{
+			MakeRoomForKing(pKing, pHome);
 			pKing->PushMission(CvTypes::getMISSION_MOVE_TO(), pHome->getX(), pHome->getY());
 			pKing = kBarbarians.getUnit(iUnitID);
 			if(pKing == NULL)

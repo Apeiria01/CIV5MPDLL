@@ -6291,6 +6291,12 @@ void CvPlayer::RespositionInvalidUnits()
 			continue;
 		}
 
+		// A barbarian king stays in his city. If it is too full, one of the others has to go
+		if(CvBarbarians::IsKing(pLoopUnit))
+		{
+			continue;
+		}
+
 		CvPlot* pPlot = pLoopUnit->plot();
 		if(!pPlot)
 		{
