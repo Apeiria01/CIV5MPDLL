@@ -944,9 +944,9 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iHeavyChargeCollateralPercent = kResults.GetInt("HeavyChargeCollateralPercent");
 
 	m_iOutsideFriendlyLandsInflictDamageChange = kResults.GetInt("OutsideFriendlyLandsInflictDamageChange");
-	const char* szInflictDamageBonusFromPromotion = kResults.GetText("InflictDamageBonusFromPromotion");
-	m_iInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szInflictDamageBonusFromPromotion, true);
-	m_iInflictDamageBonusPercent = kResults.GetInt("InflictDamageBonusPercent");
+	const char* szOutsideFriendlyLandsInflictDamageBonusFromPromotion = kResults.GetText("OutsideFriendlyLandsInflictDamageBonusFromPromotion");
+	m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szOutsideFriendlyLandsInflictDamageBonusFromPromotion, true);
+	m_iOutsideFriendlyLandsInflictDamageBonusPercent = kResults.GetInt("OutsideFriendlyLandsInflictDamageBonusPercent");
 
 	m_iFixDamagePerPromotionMod = kResults.GetInt("FixDamagePerPromotionMod");
 	m_iFixReducePerPromotionMod = kResults.GetInt("FixReducePerPromotionMod");
@@ -4148,14 +4148,14 @@ int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageChange() const
 	return m_iOutsideFriendlyLandsInflictDamageChange;
 }
 
-PromotionTypes CvPromotionEntry::GetInflictDamageBonusFromPromotion() const
+PromotionTypes CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusFromPromotion() const
 {
-	return m_iInflictDamageBonusFromPromotion;
+	return m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion;
 }
 
-int CvPromotionEntry::GetInflictDamageBonusPercent() const
+int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusPercent() const
 {
-	return m_iInflictDamageBonusPercent;
+	return m_iOutsideFriendlyLandsInflictDamageBonusPercent;
 }
 
 int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const

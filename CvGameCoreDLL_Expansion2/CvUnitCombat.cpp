@@ -5124,7 +5124,7 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 		{
 			// Hanoi CS UA: scaled by the attacker's fixed-damage scale.
 			int iDamage = ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageChange();
-			iDamage += ctx->pAttackerUnit->GetInflictDamageBonusFromPromotions();
+			iDamage += ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
 			*ctx->piAttackInflictDamage += iDamage * ctx->iAttackerFixedDamageScale / 100;
 		}
 	}
@@ -5134,7 +5134,7 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 		{
 			// Hanoi CS UA: scaled by the defender's fixed-damage scale.
 			int iDamage = ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageChange();
-			iDamage += ctx->pDefenderUnit->GetInflictDamageBonusFromPromotions();
+			iDamage += ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
 			*ctx->piDefenseInflictDamage += iDamage * ctx->iDefenderFixedDamageScale / 100;
 		}
 	}

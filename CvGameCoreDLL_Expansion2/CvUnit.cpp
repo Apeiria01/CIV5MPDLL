@@ -33763,7 +33763,7 @@ int CvUnit::GetOutsideFriendlyLandsInflictDamageChange() const
 {
 	return m_iOutsideFriendlyLandsInflictDamageChange;
 }
-int CvUnit::GetInflictDamageBonusFromPromotions() const
+int CvUnit::GetOutsideFriendlyLandsInflictDamageBonusFromPromotions() const
 {
 	if (!MOD_HAN_MOD_OPTIONS)
 	{
@@ -33785,8 +33785,8 @@ int CvUnit::GetInflictDamageBonusFromPromotions() const
 			continue;
 		}
 
-		const PromotionTypes eSource = pPromotion->GetInflictDamageBonusFromPromotion();
-		const int iPercent = pPromotion->GetInflictDamageBonusPercent();
+		const PromotionTypes eSource = pPromotion->GetOutsideFriendlyLandsInflictDamageBonusFromPromotion();
+		const int iPercent = pPromotion->GetOutsideFriendlyLandsInflictDamageBonusPercent();
 		if (eSource == NO_PROMOTION || iPercent == 0)
 		{
 			continue;
