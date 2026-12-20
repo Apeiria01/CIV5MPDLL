@@ -1,5 +1,5 @@
-// srv_remote_sync.h - ticket 5438 (epic 5393 T7a, R1's send half; research/07-architecture-decisions/
-// design-2026-12-08-mp-real-sync-checks.md 3.2): the server's bodies of the DLL's four sync check sends,
+// srv_remote_sync.h - ticket 5438 (epic 5393 T7a, R1's send half; upstream knowledge base research/07-architecture-decisions/
+// design-2026-12-08-mp-real-sync-checks.md 3.2, not in this fork): the server's bodies of the DLL's four sync check sends,
 // ICvEngineUtility1::send{Unit,Plot,City,Player}SyncCheck. The DLL's Sync* (CvPlayer.cpp, CvCity.cpp, CvUnit.cpp) writes
 // an object's changed variables into an FMemoryStream and calls the send; RemoteEngineUtility (srv_remote_objects.cpp)
 // forwards each of the four here. With server.cfg mp_sync_send=1 the body takes the stream's bytes (the GetBuf word,

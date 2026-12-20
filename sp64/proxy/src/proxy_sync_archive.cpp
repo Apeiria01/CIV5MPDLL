@@ -1,7 +1,7 @@
 // proxy_sync_archive.cpp - the hand-written proxy hooks of the four GetSyncArchive() of ICvCity1, ICvPlayer1, ICvPlot1
 // and ICvUnit1 (generated for the newest interface of each chain: ICvCity1, ICvPlayer3, ICvPlot1, ICvUnit2) and, since
 // ticket 5439 (epic 5393 T7b), R1's receive half (form A) behind server.cfg mp_sync_send. What and why:
-// proxy_sync_archive.h; the design: research/07-architecture-decisions/design-2026-12-08-mp-real-sync-checks.md 3.1, 3.3.
+// proxy_sync_archive.h; the design: upstream knowledge base research/07-architecture-decisions/design-2026-12-08-mp-real-sync-checks.md 3.1, 3.3.
 //
 // Ticket 5367 (K68, fork #68; D118, D223) made the four end the game on the first call (R2, ProxyRtInt::MixedLobbyStop):
 // the EXE calls them only on the receive half of the out-of-sync check, and its compare reads the archive's variable

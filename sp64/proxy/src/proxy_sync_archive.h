@@ -1,5 +1,5 @@
-// proxy_sync_archive.h - ticket 5439 (epic 5393 T7b, R1's receive half, form A; research/07-architecture-decisions/
-// design-2026-12-08-mp-real-sync-checks.md 3.1, 3.3, 3.5): what the proxy hands the EXE for ICvCity1/ICvPlayer1/
+// proxy_sync_archive.h - ticket 5439 (epic 5393 T7b, R1's receive half, form A; upstream knowledge base research/07-architecture-decisions/
+// design-2026-12-08-mp-real-sync-checks.md 3.1, 3.3, 3.5, not in this fork): what the proxy hands the EXE for ICvCity1/ICvPlayer1/
 // ICvPlot1/ICvUnit1::GetSyncArchive() when another machine's out-of-sync check arrives, behind server.cfg mp_sync_send.
 //
 // The EXE's receive handler (research/03-dll-engine-boundary/sync-archives-multiplayer.md 3.1, 3.2 [C, 5366 and 5380])

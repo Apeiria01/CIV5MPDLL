@@ -1,6 +1,7 @@
 // srv_remote_sync.cpp - ticket 5438 (epic 5393 T7a, R1's send half): the server's bodies of the DLL's four sync check
 // sends. What and why: srv_remote_sync.h; the proxy's side: proxy/src/proxy_sync_send.cpp; the design:
-// research/07-architecture-decisions/design-2026-12-08-mp-real-sync-checks.md 3.2.
+// research/07-architecture-decisions/design-2026-12-08-mp-real-sync-checks.md 3.2 (the upstream knowledge base, not
+// carried in this fork).
 //
 // The crossing is a nested call on the calling thread's channel (kM_ICvEngineUtility4_send*SyncCheck), the way every
 // other 'post' row of proxy/model/policy-table.tsv crosses today: the EXE waits in the call that led the DLL to its Sync*,
@@ -381,7 +382,7 @@ __declspec(noreturn) void StopRecv(const std::string& why)
 }
 
 // FAutoArchive keeps its variables in the protected m_contents (FirePlace/include/FireWorks/FAutoArchive.h); a member
-// pointer taken through a derived class reads it without a copy (as srv_mp_digest.cpp's ArchivePeek).
+// pointer taken through a derived class reads it without a copy (as the upstream srv_mp_digest.cpp's ArchivePeek).
 struct ContentsOf : public FAutoArchive
 {
 	static const std::vector<FAutoVariableBase*>& Get(const FAutoArchive& a) { return a.*(&ContentsOf::m_contents); }

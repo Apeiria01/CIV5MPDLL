@@ -1,5 +1,5 @@
-// proxy_sync_send.cpp - ticket 5438 (epic 5393 T7a, R1's send half; research/07-architecture-decisions/
-// design-2026-12-08-mp-real-sync-checks.md 3.2): the proxy's hooks of the DLL's four sync check sends and their core.
+// proxy_sync_send.cpp - ticket 5438 (epic 5393 T7a, R1's send half; upstream knowledge base research/07-architecture-decisions/
+// design-2026-12-08-mp-real-sync-checks.md 3.2, not in this fork): the proxy's hooks of the DLL's four sync check sends and their core.
 // What and why: proxy_sync_send.h.
 //
 // The crossing is the one every other 'post' row of proxy/model/policy-table.tsv takes today (sendChat,

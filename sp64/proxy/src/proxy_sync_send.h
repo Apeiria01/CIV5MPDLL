@@ -1,5 +1,5 @@
-// proxy_sync_send.h - ticket 5438 (epic 5393 T7a, R1's send half; research/07-architecture-decisions/
-// design-2026-12-08-mp-real-sync-checks.md 3.2): the proxy's side of the DLL's four sync check sends,
+// proxy_sync_send.h - ticket 5438 (epic 5393 T7a, R1's send half; upstream knowledge base research/07-architecture-decisions/
+// design-2026-12-08-mp-real-sync-checks.md 3.2, not in this fork): the proxy's side of the DLL's four sync check sends,
 // ICvEngineUtility1::send{Unit,Plot,City,Player}SyncCheck. The server's bodies (server/src/remote/srv_remote_sync.cpp,
 // behind server.cfg mp_sync_send) hand the DLL's stream bytes, the object's ids and the call-stack pairs across; the
 // proxy's hooks (proxy_sync_send.cpp, EngHook_ICvEngineUtility4_send*SyncCheck) decode them, build the EXE an
