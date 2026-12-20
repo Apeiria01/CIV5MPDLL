@@ -15919,7 +15919,8 @@ int CvPlayer::GetAidPointCost(AidPointActionTypes eAction) const
 	return (iCost < 1) ? 1 : iCost;
 }
 
-/// City-state denounce cost with this player's policy discount applied
+/// City-state denounce baseline with this player's policy discount applied (no target influence ratio).
+/// The price actually charged is CvGame::GetMinorCivDenounceAidPointCost.
 int CvPlayer::GetAidPointCostDenounce() const
 {
 	return GetAidPointCost(AID_POINT_ACTION_DENOUNCE);

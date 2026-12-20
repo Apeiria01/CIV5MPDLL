@@ -12169,6 +12169,49 @@ int CvGame::GetMinorCivDenounceInfluenceLossPercent() const
 }
 
 //	--------------------------------------------------------------------------------
+// Super Power V11: actual aid-point cost of having city-state eMinor denounce eTarget for eMajor.
+// The payer's policy modifier and the influence-ratio modifier (target influence / payer
+// influence - 1, in percent) are added and the sum clamped to [-50%, +100%] before it is
+// applied to the base cost, with the same rounding and 1-point floor as CvPlayer::GetAidPointCost.
+// Both influence values are the effective integer values shown in the city-state UI, so every
+// client derives the same price from synced state. A non-positive payer influence has no ratio
+// to take, so it pays the maximum surcharge.
+int CvGame::GetMinorCivDenounceAidPointCost(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget)
+{
+	const int iBaseCost = GetAidPointBaseCost(AID_POINT_ACTION_DENOUNCE);
+	if(iBaseCost <= 0)
+		return 0;
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return 0;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return 0;
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == eMajor)
+		return 0;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return 0;
+
+	const int iPayerInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eMajor);
+	int iRatioPercent = 100;
+	if(iPayerInfluence > 0)
+	{
+		const int iTargetInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eTarget);
+		iRatioPercent = (iTargetInfluence - iPayerInfluence) * 100 / iPayerInfluence;
+	}
+
+	int iModifier = GET_PLAYER(eMajor).GetAidPointCostModifier(AID_POINT_ACTION_DENOUNCE) + iRatioPercent;
+	if(iModifier < -50)
+		iModifier = -50;
+	else if(iModifier > 100)
+		iModifier = 100;
+
+	const int iCost = iBaseCost * (100 + iModifier) / 100;
+	return (iCost < 1) ? 1 : iCost;
+}
+
+//	--------------------------------------------------------------------------------
 // Super Power V11: notification artwork class for a city-state denouncement. The
 // denounced target sees the "self" artwork; the payer and third parties see the
 // "others" artwork. Both are split into three era tiers to match the icon atlas.
@@ -12187,7 +12230,7 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 		return false;
 
 	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-	const int iCost = GET_PLAYER(eMajor).GetAidPointCostDenounce();
+	const int iCost = GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
 	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
 		return false;
 

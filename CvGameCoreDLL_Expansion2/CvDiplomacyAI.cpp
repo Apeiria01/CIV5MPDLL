@@ -26970,10 +26970,6 @@ static bool IsPlayerNearDiploVictory(PlayerTypes ePlayer)
 ///     otherwise 5% (hostile) / 0%; at most one purchase per target every 5 turns.
 void CvDiplomacyAI::DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUsed)
 {
-	const int iCost = m_pPlayer->GetAidPointCostDenounce();
-	if (iCost <= 0)
-		return;
-
 	const int iTurn = GC.getGame().getGameTurn();
 
 	// A rival this AI has not denounced may be pressed through city-states at most once per
@@ -27044,6 +27040,12 @@ void CvDiplomacyAI::DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUse
 
 			// Same cooldown the purchase itself enforces, checked first to save the call
 			if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
+				continue;
+
+			// The price depends on the target's influence with this city-state relative to the
+			// payer's, so it has to be looked up for every (target, city-state) pair.
+			const int iCost = GC.getGame().GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
+			if (iCost <= 0)
 				continue;
 
 			// Annexation outranks every other purchase, so its reserve stays untouched

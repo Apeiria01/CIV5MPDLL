@@ -666,6 +666,11 @@ public:
 	//! by world era: 3% (Ancient/Classical/Medieval), 5% (Renaissance/Industrial/Electric),
 	//! 7% after the Electric era.
 	int GetMinorCivDenounceInfluenceLossPercent() const;
+	//! Actual aid-point cost of having eMinor denounce eTarget for eMajor. The payer's existing
+	//! action cost modifier is added to the influence-ratio modifier (target influence / payer
+	//! influence - 1) and the sum is clamped to [-50%, +100%] before it is applied to the base
+	//! cost. Exposed to Lua as Game.GetMinorCivDenounceAidPointCost so the UI shows what is charged.
+	int GetMinorCivDenounceAidPointCost(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);
 	//! Rules-only check for DoBuyPermanentVoteWithAidPoints (ignores the aid-point balance).
 	bool CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
 	bool DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);

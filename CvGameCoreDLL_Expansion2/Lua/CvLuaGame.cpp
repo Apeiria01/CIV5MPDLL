@@ -164,6 +164,7 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(GetBullyGoldAidPointCost);
 	Method(GetMinorGiftUnitChoices);
 	Method(GetMinorCivDenounceInfluenceLossPercent);
+	Method(GetMinorCivDenounceAidPointCost);
 
 	Method(CanHandleAction);
 	Method(CanHandleActions);
@@ -2377,6 +2378,16 @@ int CvLuaGame::lGetAidPointCostDenounce(lua_State* L)
 int CvLuaGame::lGetMinorCivDenounceInfluenceLossPercent(lua_State* L)
 {
 	lua_pushinteger(L, GC.getGame().GetMinorCivDenounceInfluenceLossPercent());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetMinorCivDenounceAidPointCost(int iMajorCivID, int iMinorCivID, int iTargetCivID);
+int CvLuaGame::lGetMinorCivDenounceAidPointCost(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	const int iTarget = lua_tointeger(L, 3);
+	lua_pushinteger(L, GC.getGame().GetMinorCivDenounceAidPointCost((PlayerTypes)iMajor, (PlayerTypes)iMinor, (PlayerTypes)iTarget));
 	return 1;
 }
 //------------------------------------------------------------------------------

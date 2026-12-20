@@ -677,7 +677,10 @@ public:
 	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
 	// Cost of one aid-point action with this player's policy discount applied
 	int GetAidPointCost(AidPointActionTypes eAction) const;
-	// Convenience wrappers used by the current call sites
+	// Convenience wrappers used by the current call sites. GetAidPointCostDenounce() is the
+	// target-independent baseline (policy modifier only); the price actually charged for a
+	// city-state denouncement also includes the target influence ratio, see
+	// CvGame::GetMinorCivDenounceAidPointCost.
 	int GetAidPointCostDenounce() const;
 	int GetAidPointCostPermanentVote() const;
 	// Aid points granted on quest completion / contest victory, summed over adopted policies

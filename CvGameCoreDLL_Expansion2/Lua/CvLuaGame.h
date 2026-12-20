@@ -317,6 +317,7 @@ protected:
 	static int lGetBullyGoldAidPointCost(lua_State* L);
 	static int lGetMinorGiftUnitChoices(lua_State* L);
 	static int lGetMinorCivDenounceInfluenceLossPercent(lua_State* L);
+	static int lGetMinorCivDenounceAidPointCost(lua_State* L);
 	static int lGetCityStateFaithBeliefPurchaseCost(lua_State* L);
 	static int lIsCityStateFaithBeliefPurchased(lua_State* L);
 	static int lDoCityStateFaithBeliefPurchase(lua_State* L);
