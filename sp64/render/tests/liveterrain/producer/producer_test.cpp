@@ -183,6 +183,17 @@ C5R_TEST(frame_not_wrapping_5093) {
     MapFrame g;
     CHECK_EQ(MapFrame::fromConstantsBlock(bad.data(), bad.size(), g).code, Err::BadLayout);
     CHECK_EQ(g.plotsW, 0);
+    auto badH = frameBlock(85, 68, false, true);
+    put32(badH, 0xD91268 - 0xD90FBC, 73);   // neither the DLL's height + 4 margin rows
+    MapFrame h;
+    CHECK_EQ(MapFrame::fromConstantsBlock(badH.data(), badH.size(), h).code, Err::BadLayout);
+    CHECK_EQ(h.plotsW, 0);
+    // a map narrower than the 4 margin columns: the grid is W + 4 columns wide regardless
+    auto tiny = frameBlock(2, 2, false, true);
+    MapFrame t;
+    CHECK_OK(MapFrame::fromConstantsBlock(tiny.data(), tiny.size(), t));
+    CHECK_EQ(t.gridW(), 6); CHECK_EQ(t.gridH(), 6);
+    CHECK_EQ(t.samplesX(), 6 * 64); CHECK_EQ(t.samplesY(), 6 * 64);
 }
 C5R_TEST(frame_too_big) {
     auto b = frameBlock(300, 36, true);
@@ -888,6 +899,34 @@ C5R_TEST(lw_not_wrapping_5093) {
     CHECK_EQ(changedOutside(p, h0, m0, r, x.fr.samplesX()), uint64_t(0));
     for (const WindowRect& w : r.window)
         CHECK(w.x0 >= 0 && w.x0 + w.w <= x.fr.samplesX() && w.y0 >= 0 && w.y0 + w.h <= x.fr.samplesY());
+}
+// Ticket 5093: a land-to-water change on the leftmost (0, 8) or rightmost (19, 8) column of a non-wrapping map has
+// its window reach into the margin columns beside the map's own grid columns (grid x 2 .. W + 2); the window stays
+// inside the (W + 4) x (H + 4) field and every changed sample lies in it.
+C5R_TEST(lw_not_wrapping_edge_columns_5093) {
+    for (int px : {0, 19}) {
+        Fixture x(20, 16, false, true);
+        CHECK_EQ(x.fr.gridW(), 24); CHECK_EQ(x.fr.gridH(), 20);
+        Producer p;
+        CHECK_OK(Producer::create(x.lib, x.fr, x.plots, x.tap, 3, p));
+        CHECK_OK(p.enableLandWater(lwStyles(), lwMaterials(), 0x067F5502u));
+        const std::vector<uint16_t> h0 = p.currentHeights(); const std::vector<uint8_t> m0 = p.currentMaterials();
+        PlotTable after = x.plots;
+        after.plots[size_t(8) * 20 + px].base.terrain = 5;
+        ChangeResult r;
+        CHECK_OK(p.change(after, r, noProtect()));
+        CHECK(r.live);
+        CHECK(r.landWater);
+        CHECK_EQ(r.reason, WaitReason::None);
+        CHECK_EQ(r.samplesOutside, uint64_t(0));
+        CHECK_EQ(changedOutside(p, h0, m0, r, x.fr.samplesX()), uint64_t(0));
+        for (const WindowRect& w : r.window)
+            CHECK(w.x0 >= 0 && w.x0 + w.w <= x.fr.samplesX() && w.y0 >= 0 && w.y0 + w.h <= x.fr.samplesY());
+        bool reaches = false;
+        for (const WindowRect& w : r.window)
+            reaches = reaches || w.x0 < 2 * 64 || w.x0 + w.w > 22 * 64;
+        CHECK(reaches);
+    }
 }
 C5R_TEST(lw_too_large_waits_untouched) {
     // the whole map to water: the changed coast spans more than kMaxWindowPlots; it waits, nothing changes
