@@ -234,6 +234,8 @@ CREATE TABLE CityStateUAEffects (
     -- Ur: global happiness per world wonder owned by the ally/friend, accumulated in GetHappinessFromMinorCivs
     -- (basis points, 100 = +1 global happiness per world wonder). Ally = 200, friend = 100.
     WorldWonderHappiness integer DEFAULT 0,
+    -- Ur: cap on the nation-wide happiness above (plain happiness points, 50 = at most +50; 0 = uncapped).
+    WorldWonderHappinessCap integer DEFAULT 0,
     -- Quebec: when another civilization computes its culture-victory progress against the ally/friend, the
     -- target's lifetime culture is inflated by this percent (50 = +50%), lowering the computed influence
     -- percentage and thus making culture domination of the target harder. Plain percent; read by
@@ -716,13 +718,15 @@ create table CityStateUAEffect_ImmigrantCashReward (
     CashCapBase integer default 0
 );
 
--- CityState UA (Hormuz): each unit of surplus strategic resource grants trade-route gold %
--- (per ResourceType; Modifier in basis points (percent x 100), e.g. Modifier 400 = +4% gold per surplus oil;
---  surplus = max(0, getNumResourceAvailable), never negative)
+-- CityState UA (Hormuz): every ResourceUnitsPerStep units of surplus strategic resource grants
+-- trade-route gold % (per ResourceType; Modifier in basis points (percent x 100) per step, e.g.
+-- Modifier 100 with ResourceUnitsPerStep 2 = +1% gold per 2 non-traded surplus oil; surplus =
+-- max(0, getNumResourceAvailable - getResourceImport), excluding oil bought from other players)
 create table CityStateUAEffect_TradeRouteGoldPerSurplusResource (
     EffectType text references CityStateUAEffects(Type),
     ResourceType text references Resources(Type),
-    Modifier integer default 0
+    Modifier integer default 0,
+    ResourceUnitsPerStep integer default 1
 );
 
 -- CityState UA (Vancouver): each point of the player's net happiness grants a yield percentage

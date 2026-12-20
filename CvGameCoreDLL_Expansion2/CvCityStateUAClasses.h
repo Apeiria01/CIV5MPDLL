@@ -149,6 +149,15 @@ struct CityStateTradeRouteYieldModifierGlobalEntry {
 	int m_iYieldMod;
 };
 
+// Hormuz: every m_iUnitsPerStep units of surplus m_iResourceType grant m_iModifier basis points
+// (100 = +1%) of trade-route gold. m_iUnitsPerStep is 1 for per-unit bonuses and 2 for the current
+// "every 2 units +1%" balance. Kept as one entry per active effect so different divisors still add up.
+struct TradeRouteGoldPerSurplusResourceEntry {
+	int m_iResourceType;
+	int m_iModifier;
+	int m_iUnitsPerStep;
+};
+
 // Kabul: each international LAND trade route the ally runs grants trade-route gold %. YieldMod is a PLAIN
 // PERCENT (50 = +50%); when the origin city sits on hills, HillsBonus is added on top (50 = an extra +50%).
 struct LandTradeRouteGoldModifierEntry {
@@ -485,8 +494,10 @@ public:
 	int GetImprovementHappiness(int i) const;
 	// Ragusa: each owned building of the specified class grants flat local happiness
 	int GetBuildingClassHappiness(int i) const;
-	// Hormuz: each unit of surplus strategic resource grants trade-route gold %
+	// Hormuz: every N units of surplus strategic resource grants trade-route gold %
 	int GetTradeRouteGoldPerSurplusResource(int i) const;
+	// Hormuz: number of surplus resource units needed for one Modifier step (1 = per unit)
+	int GetTradeRouteGoldPerSurplusResourceUnits(int i) const;
 	// Load-time "is this sub-table present" flags for the fixed-size sub-tables above. The backing
 	// arrays are always allocated (Initialize2DArray / PopulateArrayByValue), so a NULL check cannot tell
 	// whether an effect actually carries data; ApplyEffect uses these flags to skip the whole-dimension
@@ -523,6 +534,7 @@ public:
 	int GetLeagueVotesPerDoF() const;
 	// Ur: global happiness per world wonder owned by the ally/friend (100 = +1 happiness per world wonder)
 	int GetWorldWonderHappiness() const;
+	int GetWorldWonderHappinessCap() const;
 	// Kathmandu: the first gold donation each turn refunds a % of the amount as faith to the ally
 	int GetFaithRefundPerDonationPercent() const;
 	// Geneva: diplomatic prestige per major civilization whose majority religion is the ally-led religion
@@ -713,6 +725,7 @@ private:
 	int* m_piBuildingClassHappiness;
 	// Hormuz
 	int* m_piTradeRouteGoldPerSurplusResource;
+	int* m_piTradeRouteGoldPerSurplusResourceUnits;
 	// Load-time presence flags for the fixed-size sub-tables above (see the matching Has* getters).
 	// The backing arrays are always allocated, so ApplyEffect needs these to tell whether an effect
 	// actually carries data before scanning the whole dimension.
@@ -777,6 +790,7 @@ private:
 	std::vector<LeagueVoteYieldModifierEntry> m_vLeagueVoteYieldModifiers;
 	// Ur
 	int m_iWorldWonderHappiness;
+	int m_iWorldWonderHappinessCap;
 	// Kuala Lumpur
 	std::vector<SpecialCityPopulationYieldModifierEntry> m_vSpecialCityPopulationYieldModifiers;
 	// Tyre
@@ -1019,7 +1033,7 @@ public:
 	int GetBuildingClassHappiness(BuildingClassTypes eBuildingClass) const;
 	bool HasBuildingClassHappiness() const;
 	// Hormuz
-	int GetTradeRouteGoldPerSurplusResource(ResourceTypes eResource) const;
+	const std::vector<TradeRouteGoldPerSurplusResourceEntry>& GetTradeRouteGoldPerSurplusResources() const;
 	bool HasTradeRouteGoldPerSurplusResource() const;
 	// Gangtok
 	int GetHappinessPerFollowingCity() const;
@@ -1178,6 +1192,8 @@ public:
 	// Ur: global happiness per world wonder owned by the ally/friend (100 = +1 happiness per world wonder).
 	// Shares the world-wonder count cached for Bucharest (GetCachedWorldWonderCount).
 	int GetWorldWonderHappiness() const;
+	// Cap on the world-wonder happiness above in plain happiness points (0 = uncapped).
+	int GetWorldWonderHappinessCap() const;
 
 	// Milan: each point of luxury happiness the player has grants a nation-wide yield % modifier per
 	// YieldType (YieldMod is basis points per point of luxury happiness, 50 = +0.5% per point).
@@ -1321,8 +1337,7 @@ protected:
 	std::vector<int> m_aiBuildingClassHappiness;
 	int m_iBuildingClassHappinessCount;
 	// Hormuz
-	std::vector<int> m_aiTradeRouteGoldPerSurplusResource;
-	int m_iTradeRouteGoldPerSurplusResourceCount;
+	std::vector<TradeRouteGoldPerSurplusResourceEntry> m_vTradeRouteGoldPerSurplusResources;
 	// Gangtok
 	int m_iHappinessPerFollowingCity;
 	int m_iFaithInfluencePurchaseCostDivisor;
@@ -1391,6 +1406,7 @@ protected:
 	int m_iCachedLeagueVotes;
 	// Ur: global happiness per world wonder owned by the ally/friend (100 = +1 happiness per world wonder)
 	int m_iWorldWonderHappiness;
+	int m_iWorldWonderHappinessCap;
 	// Kuala Lumpur
 	std::vector<SpecialCityPopulationYieldModifierEntry> m_vSpecialCityPopulationYieldModifiers;
 	// Cached population per special city type, plus the puppet count, refreshed once per doTurn

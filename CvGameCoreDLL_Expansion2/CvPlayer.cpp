@@ -15590,12 +15590,18 @@ int CvPlayer::GetHappinessFromMinorCivs() const
 	{
 		iHappiness += (m_pCityStateUA->GetCachedWorkedHolySites() * m_pCityStateUA->GetHolySiteHappiness()) / 100;
 	}
-	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder).
-	// Counted here so it shows up under "from City-States". Shares the per-turn cached world-wonder
-	// count with Bucharest's yield effect.
+	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder), capped
+	// at WorldWonderHappinessCap plain happiness points (0 = uncapped). Counted here so it shows up
+	// under "from City-States". Shares the per-turn cached world-wonder count with Bucharest's yield effect.
 	if (m_pCityStateUA && m_pCityStateUA->GetWorldWonderHappiness() > 0)
 	{
-		iHappiness += (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+		int iWonderHappiness = (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+		const int iWonderHappinessCap = m_pCityStateUA->GetWorldWonderHappinessCap();
+		if (iWonderHappinessCap > 0 && iWonderHappiness > iWonderHappinessCap)
+		{
+			iWonderHappiness = iWonderHappinessCap;
+		}
+		iHappiness += iWonderHappiness;
 	}
 #endif
 	return iHappiness;
@@ -19223,18 +19229,24 @@ int CvPlayer::GetCSUATradeRouteGoldModifier(const TradeConnection& kTradeConnect
 		}
 	}
 
-	// Hormuz UA: trade route gold percentage per surplus strategic resource
-	// (surplus = getNumResourceAvailable, clamped to >= 0; a deficit must never reduce route gold)
-	int iNumResources = GC.getNumResourceInfos();
-	for (int iRes = 0; iRes < iNumResources; iRes++)
+	// Hormuz UA: every N units of surplus strategic resource grants trade-route gold %.
+	// Surplus excludes resources purchased from other players (getResourceImport); city-state
+	// ally resource sharing is not a trade import and still counts. A deficit never reduces gold.
+	// Each active effect row keeps its own step so multiple divisors still add up.
+	if (m_pCityStateUA->HasTradeRouteGoldPerSurplusResource())
 	{
-		int iSurplusModifier = m_pCityStateUA->GetTradeRouteGoldPerSurplusResource((ResourceTypes)iRes);
-		if (iSurplusModifier != 0)
+		const std::vector<TradeRouteGoldPerSurplusResourceEntry>& vSurplus =
+			m_pCityStateUA->GetTradeRouteGoldPerSurplusResources();
+		for (size_t iEntry = 0; iEntry < vSurplus.size(); iEntry++)
 		{
-			int iSurplus = getNumResourceAvailable((ResourceTypes)iRes);
-			if (iSurplus > 0)
+			const TradeRouteGoldPerSurplusResourceEntry& kEntry = vSurplus[iEntry];
+			if (kEntry.m_iResourceType < 0 || kEntry.m_iResourceType >= GC.getNumResourceInfos()) continue;
+			const ResourceTypes eResource = (ResourceTypes)kEntry.m_iResourceType;
+			int iSurplus = getNumResourceAvailable(eResource) - getResourceImport(eResource);
+			if (iSurplus > 0 && kEntry.m_iModifier != 0)
 			{
-				iModifier += iSurplus * iSurplusModifier / 100;
+				const int iUnitsPerStep = (kEntry.m_iUnitsPerStep > 0) ? kEntry.m_iUnitsPerStep : 1;
+				iModifier += (iSurplus / iUnitsPerStep) * kEntry.m_iModifier / 100;
 			}
 		}
 	}

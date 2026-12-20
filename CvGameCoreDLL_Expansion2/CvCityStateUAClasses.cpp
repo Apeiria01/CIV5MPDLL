@@ -372,6 +372,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_iGoldenAgeBuildingMaintenanceMod(0)
 	, m_iGoldDonationAidPointDivisor(0)
 	, m_piTradeRouteGoldPerSurplusResource(nullptr)
+	, m_piTradeRouteGoldPerSurplusResourceUnits(nullptr)
 	, m_bHasBuildingClassYieldModifiers(false)
 	, m_bHasResourceYieldModifiers(false)
 	, m_bHasImprovementYieldModifiers(false)
@@ -407,6 +408,7 @@ CvCityStateUAEffectEntry::CvCityStateUAEffectEntry(void)
 	, m_iGreatPersonRateModifierPerNationalWonder(0)
 	, m_iLeagueVotesPerDoF(0)
 	, m_iWorldWonderHappiness(0)
+	, m_iWorldWonderHappinessCap(0)
 {
 }
 
@@ -425,6 +427,7 @@ CvCityStateUAEffectEntry::~CvCityStateUAEffectEntry(void)
 	SAFE_DELETE_ARRAY(m_piImprovementHappiness);
 	SAFE_DELETE_ARRAY(m_piBuildingClassHappiness);
 	SAFE_DELETE_ARRAY(m_piTradeRouteGoldPerSurplusResource);
+	SAFE_DELETE_ARRAY(m_piTradeRouteGoldPerSurplusResourceUnits);
 	SAFE_DELETE_ARRAY(m_piImmigrantYieldModifiers);
 	SAFE_DELETE_ARRAY(m_piHappinessYieldModifiers);
 	SAFE_DELETE_ARRAY(m_piHappinessYieldModifierCaps);
@@ -463,6 +466,7 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 	m_iGreatPersonRateModifierPerNationalWonder		= kResults.GetInt("GreatPersonRateModifierPerNationalWonder");
 	m_iLeagueVotesPerDoF							= kResults.GetInt("LeagueVotesPerDoF");
 	m_iWorldWonderHappiness							= kResults.GetInt("WorldWonderHappiness");
+	m_iWorldWonderHappinessCap						= kResults.GetInt("WorldWonderHappinessCap");
 	m_iCultureVictoryProgressModifier				= kResults.GetInt("CultureVictoryProgressModifier");
 
 	m_iGreatMusicianConcertGoldPercent				= kResults.GetInt("GreatMusicianConcertGoldPercent");
@@ -927,8 +931,9 @@ bool CvCityStateUAEffectEntry::CacheResults(Database::Results& kResults, CvDatab
 			m_vUnitBornYield.push_back(entry);
 		}
 	}
-	//Hormuz: each unit of surplus strategic resource grants trade-route gold % (per ResourceType)
+	//Hormuz: every N units of surplus strategic resource grants trade-route gold % (per ResourceType)
 	kUtility.PopulateArrayByValue(m_piTradeRouteGoldPerSurplusResource, "Resources", "CityStateUAEffect_TradeRouteGoldPerSurplusResource", "ResourceType", "EffectType", GetType(), "Modifier");
+	kUtility.PopulateArrayByValue(m_piTradeRouteGoldPerSurplusResourceUnits, "Resources", "CityStateUAEffect_TradeRouteGoldPerSurplusResource", "ResourceType", "EffectType", GetType(), "ResourceUnitsPerStep", 1);
 	m_bHasTradeRouteGoldPerSurplusResource = HasAnyNonZero(m_piTradeRouteGoldPerSurplusResource, GC.getNumResourceInfos());
 	//Vancouver: global happiness per coastal city (basis points, 100 = +1 happiness per coastal city)
 	m_iCoastalCityHappiness = kResults.GetInt("CoastalCityHappiness");
@@ -1521,6 +1526,15 @@ int CvCityStateUAEffectEntry::GetTradeRouteGoldPerSurplusResource(int i) const
 	return m_piTradeRouteGoldPerSurplusResource[i];
 }
 
+int CvCityStateUAEffectEntry::GetTradeRouteGoldPerSurplusResourceUnits(int i) const
+{
+	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	if (!m_piTradeRouteGoldPerSurplusResourceUnits || i < 0 || i >= GC.getNumResourceInfos())
+		return 1;
+	return m_piTradeRouteGoldPerSurplusResourceUnits[i];
+}
+
 int CvCityStateUAEffectEntry::GetHappinessPerFollowingCity() const { return m_iHappinessPerFollowingCity; }
 int CvCityStateUAEffectEntry::GetFaithInfluencePurchaseCostDivisor() const { return m_iFaithInfluencePurchaseCostDivisor; }
 int CvCityStateUAEffectEntry::GetFaithInfluencePurchasePerTurnLimit() const { return m_iFaithInfluencePurchasePerTurnLimit; }
@@ -1532,6 +1546,7 @@ int CvCityStateUAEffectEntry::GetGreatPersonRateModifierPerGreatWork() const { r
 int CvCityStateUAEffectEntry::GetGreatPersonRateModifierPerNationalWonder() const { return m_iGreatPersonRateModifierPerNationalWonder; }
 int CvCityStateUAEffectEntry::GetLeagueVotesPerDoF() const { return m_iLeagueVotesPerDoF; }
 int CvCityStateUAEffectEntry::GetWorldWonderHappiness() const { return m_iWorldWonderHappiness; }
+int CvCityStateUAEffectEntry::GetWorldWonderHappinessCap() const { return m_iWorldWonderHappinessCap; }
 int CvCityStateUAEffectEntry::GetFaithRefundPerDonationPercent() const { return m_iFaithRefundPerDonationPercent; }
 int CvCityStateUAEffectEntry::GetDiplomaticPrestigePerMajorityCiv() const { return m_iDiplomaticPrestigePerMajorityCiv; }
 int CvCityStateUAEffectEntry::GetInfluencePerTurnPerFollowCityMod() const { return m_iInfluencePerTurnPerFollowCityMod; }
@@ -1850,7 +1865,6 @@ CvPlayerCityStateUA::CvPlayerCityStateUA()
 	, m_iImprovementYieldModifierCount(0)
 	, m_iImprovementHappinessCount(0)
 	, m_iBuildingClassHappinessCount(0)
-	, m_iTradeRouteGoldPerSurplusResourceCount(0)
 	, m_iHappinessPerFollowingCity(0)
 	, m_iFaithInfluencePurchaseCostDivisor(0)
 	, m_iFaithInfluencePurchasePerTurnLimit(0)
@@ -1881,6 +1895,7 @@ CvPlayerCityStateUA::CvPlayerCityStateUA()
 	, m_iCachedLeagueVotes(0)
 	, m_iCachedPuppetCount(0)
 	, m_iWorldWonderHappiness(0)
+	, m_iWorldWonderHappinessCap(0)
 	, m_iUCSYieldConversionCount(0)
 {
 }
@@ -1990,8 +2005,7 @@ void CvPlayerCityStateUA::Reset()
 	m_aiImprovementHappiness.assign(GC.getNumImprovementInfos(), 0);
 	m_iBuildingClassHappinessCount = 0;
 	m_aiBuildingClassHappiness.assign(GC.getNumBuildingClassInfos(), 0);
-	m_iTradeRouteGoldPerSurplusResourceCount = 0;
-	m_aiTradeRouteGoldPerSurplusResource.assign(GC.getNumResourceInfos(), 0);
+	m_vTradeRouteGoldPerSurplusResources.clear();
 	m_iHappinessPerFollowingCity = 0;
 	m_iFaithInfluencePurchaseCostDivisor = 0;
 	m_iFaithInfluencePurchasePerTurnLimit = 0;
@@ -2036,6 +2050,7 @@ void CvPlayerCityStateUA::Reset()
 	m_iCachedNationalWonderCount = 0;
 	m_iCachedLeagueVotes = 0;
 	m_iWorldWonderHappiness = 0;
+	m_iWorldWonderHappinessCap = 0;
 	m_aiSpecialistPointRate.assign(GC.getNumSpecialistInfos(), 0);
 	m_vGreatWorkGreatPersonPoints.clear();
 	m_aiGreatPersonOneShotModifier.assign(GC.getNumUnitClassInfos(), 0);
@@ -2361,7 +2376,7 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 			}
 		}
 	}
-	//CityState UA (Hormuz): each unit of surplus strategic resource grants trade-route gold % (per ResourceType)
+	//CityState UA (Hormuz): every N units of surplus strategic resource grants trade-route gold % (per ResourceType)
 	if (pEffect->HasTradeRouteGoldPerSurplusResource())
 	{
 		for (int iRes = 0; iRes < GC.getNumResourceInfos(); iRes++)
@@ -2369,8 +2384,12 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 			int iTRMod = pEffect->GetTradeRouteGoldPerSurplusResource(iRes);
 			if (iTRMod != 0)
 			{
-				m_aiTradeRouteGoldPerSurplusResource[iRes] += iTRMod * iChange;
-				m_iTradeRouteGoldPerSurplusResourceCount += iChange;
+				TradeRouteGoldPerSurplusResourceEntry entry;
+				entry.m_iResourceType = iRes;
+				entry.m_iModifier = iTRMod * iChange;
+				entry.m_iUnitsPerStep = pEffect->GetTradeRouteGoldPerSurplusResourceUnits(iRes);
+				if (entry.m_iUnitsPerStep < 1) entry.m_iUnitsPerStep = 1;
+				m_vTradeRouteGoldPerSurplusResources.push_back(entry);
 			}
 		}
 	}
@@ -2492,6 +2511,7 @@ void CvPlayerCityStateUA::ApplyEffect(int iEffectID, int iChange)
 	m_iLeagueVotesPerDoF							+= pEffect->GetLeagueVotesPerDoF() * iChange;
 	//Ur: global happiness per world wonder owned by the ally/friend
 	m_iWorldWonderHappiness							+= pEffect->GetWorldWonderHappiness() * iChange;
+	m_iWorldWonderHappinessCap						+= pEffect->GetWorldWonderHappinessCap() * iChange;
 	//Kiev: each League vote held grants a yield % modifier per YieldType
 	{
 		const std::vector<LeagueVoteYieldModifierEntry>& vLVEntries = pEffect->GetLeagueVoteYieldModifiers();
@@ -2940,14 +2960,14 @@ bool CvPlayerCityStateUA::HasBuildingClassHappiness() const
 	return m_iBuildingClassHappinessCount > 0;
 }
 
-int CvPlayerCityStateUA::GetTradeRouteGoldPerSurplusResource(ResourceTypes eResource) const
+const std::vector<TradeRouteGoldPerSurplusResourceEntry>& CvPlayerCityStateUA::GetTradeRouteGoldPerSurplusResources() const
 {
-	return (eResource >= 0 && (int)eResource < (int)m_aiTradeRouteGoldPerSurplusResource.size()) ? m_aiTradeRouteGoldPerSurplusResource[(int)eResource] : 0;
+	return m_vTradeRouteGoldPerSurplusResources;
 }
 
 bool CvPlayerCityStateUA::HasTradeRouteGoldPerSurplusResource() const
 {
-	return m_iTradeRouteGoldPerSurplusResourceCount > 0;
+	return !m_vTradeRouteGoldPerSurplusResources.empty();
 }
 
 int CvPlayerCityStateUA::GetSpecialistPointRate(SpecialistTypes eSpecialist) const
@@ -3226,6 +3246,7 @@ int CvPlayerCityStateUA::GetLeagueVotesPerDoF() const { return m_iLeagueVotesPer
 bool CvPlayerCityStateUA::HasLeagueVotesPerDoF() const { return m_iLeagueVotesPerDoF != 0; }
 // Ur: global happiness per world wonder owned by the ally/friend (100 = +1 happiness per world wonder).
 int CvPlayerCityStateUA::GetWorldWonderHappiness() const { return m_iWorldWonderHappiness; }
+int CvPlayerCityStateUA::GetWorldWonderHappinessCap() const { return m_iWorldWonderHappinessCap; }
 bool CvPlayerCityStateUA::HasLeagueVoteYieldModifiers() const
 {
 	return !m_vLeagueVoteYieldModifiers.empty();
