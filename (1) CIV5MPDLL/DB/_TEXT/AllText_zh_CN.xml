@@ -1071,6 +1071,12 @@
 		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
 			<Text>铁路技术</Text>
 		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE">
+			<Text>新时代思想的传入激发了城邦国民的独立意识，维持盟友关系的代价上升了。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
+			<Text>独立意识浪潮</Text>
+		</Row>
 </Language_zh_CN>
 
 </GameData>

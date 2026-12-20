@@ -116,6 +116,11 @@ CvGame::CvGame() :
 	, m_iEconomicAidWorldEra(1)
 	, m_bEconomicAidActive(false)
 	, m_bMasterSpyQuestAwarded(false)
+	, m_iMinorCivAlliesThresholdEra(NO_ERA)
+	, m_iMinorCivAlliesThresholdRampStartTurn(-1)
+	, m_iMinorCivAlliesThresholdRampFromExtra(0)
+	, m_iMinorCivAlliesThresholdRampToExtra(0)
+	, m_iMinorCivAlliesThresholdNotifyTurn(-1)
 #endif
 	, m_eCurrentEraCache(NO_ERA)
 	, m_iCurrentEraCacheTurn(-1)
@@ -4764,6 +4769,129 @@ int CvGame::GetEconomicAidRoundTurnsLeft() const
 	int iTurnsLeft = iRoundLength - iElapsed;
 	return iTurnsLeft > 0 ? iTurnsLeft : 0;
 }
+
+//	--------------------------------------------------------------------------------
+// City-state alliance threshold ramp (Super Power V11).
+// The era-dependent part of the threshold is interpolated over ten turns after the
+// world era advances, so allies are not all lost on the first turn of a new era.
+int CvGame::GetMinorCivAlliesThresholdExtra() const
+{
+	EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
+	const int iCurrentExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
+
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return iCurrentExtra;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+		return iCurrentExtra;
+
+	int iElapsed = getGameTurn() - m_iMinorCivAlliesThresholdRampStartTurn + 1;
+	if (iElapsed < 1)
+		iElapsed = 1;
+	if (iElapsed >= 10)
+		return m_iMinorCivAlliesThresholdRampToExtra;
+
+	return m_iMinorCivAlliesThresholdRampFromExtra +
+		((m_iMinorCivAlliesThresholdRampToExtra - m_iMinorCivAlliesThresholdRampFromExtra) * iElapsed) / 10;
+}
+
+//	--------------------------------------------------------------------------------
+// Detect a world-era change and start (or restart) the ten-turn threshold ramp.
+// Called from deterministic game-logic paths only, never from UI.
+void CvGame::UpdateMinorCivAlliesThresholdRamp()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	if (eWorldEra == NO_ERA)
+		return;
+
+	CvEraInfo* pkEra = GC.getEraInfo(eWorldEra);
+	const int iTargetExtra = (pkEra != NULL) ? pkEra->getMinorCivAlliesThresholdExtra() : 0;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+	{
+		// First observation (new game or old save): settle on the current era without a ramp.
+		m_iMinorCivAlliesThresholdEra = (int)eWorldEra;
+		m_iMinorCivAlliesThresholdRampStartTurn = getGameTurn();
+		m_iMinorCivAlliesThresholdRampFromExtra = iTargetExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+		return;
+	}
+
+	if (m_iMinorCivAlliesThresholdEra == (int)eWorldEra)
+		return;
+
+	// Start a fresh ten-turn ramp from the threshold currently in effect.
+	const int iFromExtra = GetMinorCivAlliesThresholdExtra();
+	m_iMinorCivAlliesThresholdEra = (int)eWorldEra;
+	m_iMinorCivAlliesThresholdRampStartTurn = getGameTurn();
+	if (iTargetExtra > iFromExtra)
+	{
+		m_iMinorCivAlliesThresholdRampFromExtra = iFromExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+	}
+	else
+	{
+		// The world era can regress (e.g. the most advanced civilization is eliminated);
+		// follow it immediately rather than ramping downwards.
+		m_iMinorCivAlliesThresholdRampFromExtra = iTargetExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+// True on the ten turns of an active upward ramp (including the turn that reaches
+// the new era threshold).
+bool CvGame::IsMinorCivAlliesThresholdRamping() const
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return false;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+		return false;
+
+	if (m_iMinorCivAlliesThresholdRampToExtra <= m_iMinorCivAlliesThresholdRampFromExtra)
+		return false;
+
+	const int iElapsed = getGameTurn() - m_iMinorCivAlliesThresholdRampStartTurn;
+	return iElapsed >= 0 && iElapsed < 10;
+}
+
+//	--------------------------------------------------------------------------------
+// Once per game turn: refresh the ramp state and send one shared notification to
+// every human player while the ramp is active.
+void CvGame::DoMinorCivAlliesThresholdRampTurn()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	UpdateMinorCivAlliesThresholdRamp();
+	if (!IsMinorCivAlliesThresholdRamping())
+		return;
+
+	if (m_iMinorCivAlliesThresholdNotifyTurn == getGameTurn())
+		return;
+	m_iMinorCivAlliesThresholdNotifyTurn = getGameTurn();
+
+	Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE");
+	Localization::String strSummary = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY");
+
+	for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if (!kPlayer.isAlive() || !kPlayer.isHuman() || kPlayer.isObserver())
+			continue;
+
+		CvNotifications* pNotifications = kPlayer.GetNotifications();
+		if (pNotifications == NULL)
+			continue;
+
+		pNotifications->Add(NOTIFICATION_SP_INDEPENDENCE_WAVE, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+}
 #endif
 
 
@@ -8339,6 +8467,8 @@ void CvGame::doTurn()
 		}
 	}
 
+	DoMinorCivAlliesThresholdRampTurn();
+
 	incrementGameTurn();
 	incrementElapsedGameTurns();
 
@@ -10575,6 +10705,12 @@ void CvGame::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(164, kStream, m_iEconomicAidWorldEra, 1);
 	MOD_SERIALIZE_READ(164, kStream, m_bEconomicAidActive, false);
 	MOD_SERIALIZE_READ(164, kStream, m_bMasterSpyQuestAwarded, false);
+	// City-state alliance threshold ramp (Super Power V11) - version 171 gated
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdEra, (int)NO_ERA);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampStartTurn, -1);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampFromExtra, 0);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampToExtra, 0);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdNotifyTurn, -1);
 #endif
 	kStream >> m_iWinningTurn;
 	kStream >> m_iStartYear;
@@ -10843,6 +10979,11 @@ void CvGame::Write(FDataStream& kStream) const
 	kStream << m_iEconomicAidWorldEra;
 	kStream << m_bEconomicAidActive;
 	kStream << m_bMasterSpyQuestAwarded;
+	kStream << m_iMinorCivAlliesThresholdEra;
+	kStream << m_iMinorCivAlliesThresholdRampStartTurn;
+	kStream << m_iMinorCivAlliesThresholdRampFromExtra;
+	kStream << m_iMinorCivAlliesThresholdRampToExtra;
+	kStream << m_iMinorCivAlliesThresholdNotifyTurn;
 #endif
 	kStream << m_iWinningTurn;
 	kStream << m_iStartYear;

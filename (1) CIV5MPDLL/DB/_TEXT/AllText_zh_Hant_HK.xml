@@ -1065,5 +1065,11 @@
 		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
 			<Text>鐵路技術</Text>
 		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE">
+			<Text>新時代思想的傳入激發了城邦國民的獨立意識，維持盟友關係的代價上升了。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
+			<Text>獨立意識浪潮</Text>
+		</Row>
 </Language_zh_Hant_HK>
 </GameData>

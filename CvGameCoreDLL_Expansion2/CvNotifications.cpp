@@ -2027,6 +2027,12 @@ bool CvNotifications::IsNotificationTypeEndOfTurnExpired(NotificationTypes eNoti
 		return false;
 		break;
 
+	// Super Power V11: the ramp notice is added at the end of a turn for the
+	// upcoming turn; keep it until the player dismisses it.
+	case NOTIFICATION_SP_INDEPENDENCE_WAVE:
+		return false;
+		break;
+
 	// These multiplayer notifications expire at the end of the next turn.
 	case NOTIFICATION_PLAYER_RECONNECTED:
 	case NOTIFICATION_PLAYER_DISCONNECTED:

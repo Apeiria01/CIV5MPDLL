@@ -18,6 +18,8 @@ class CvPlayer;
 #define NOTIFICATION_PLAYER_KICKED (NotificationTypes)0xABD3C7BA 
 #define NOTIFICATION_LEAGUE_PROJECT_COMPLETE ((NotificationTypes)0x0611623D)
 #define NOTIFICATION_LEAGUE_PROJECT_PROGRESS ((NotificationTypes)0x66774058)
+// Super Power V11: city-state alliance threshold ramp (hash of the DB Notifications row)
+#define NOTIFICATION_SP_INDEPENDENCE_WAVE ((NotificationTypes)0x8897FF69)
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  CLASS:      CvNotifications

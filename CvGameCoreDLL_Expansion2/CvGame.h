@@ -185,6 +185,13 @@ public:
 	int GetEconomicAidWorldEra() const;
 	int GetEconomicAidRoundTurnsLeft() const;
 
+	// City-state alliance threshold ramp (Super Power V11): the world-era threshold is
+	// approached over ten turns instead of jumping when the world era advances.
+	int GetMinorCivAlliesThresholdExtra() const;
+	void UpdateMinorCivAlliesThresholdRamp();
+	void DoMinorCivAlliesThresholdRampTurn();
+	bool IsMinorCivAlliesThresholdRamping() const;
+
 	// SP extended quests: the master spy reward for the capture-original-capital quest
 	// is unique for the whole game, so the first player to finish it claims it
 	bool IsMasterSpyQuestAwarded() const;
@@ -826,6 +833,11 @@ protected:
 	int m_iEconomicAidWorldEra;
 	bool m_bEconomicAidActive;
 	bool m_bMasterSpyQuestAwarded;
+	int m_iMinorCivAlliesThresholdEra;
+	int m_iMinorCivAlliesThresholdRampStartTurn;
+	int m_iMinorCivAlliesThresholdRampFromExtra;
+	int m_iMinorCivAlliesThresholdRampToExtra;
+	int m_iMinorCivAlliesThresholdNotifyTurn;
 #endif
 	mutable EraTypes m_eCurrentEraCache;
 	mutable int m_iCurrentEraCacheTurn;

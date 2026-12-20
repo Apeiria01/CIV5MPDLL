@@ -7904,6 +7904,13 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 
 		m_eCurrentEra = eNewValue;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		if (GC.getGame().isFinalInitialized())
+		{
+			GC.getGame().UpdateMinorCivAlliesThresholdRamp();
+		}
+#endif
+
 		if(GC.getGame().getActiveTeam() != NO_TEAM)
 		{
 			for(iI = 0; iI < GC.getMap().numPlots(); iI++)

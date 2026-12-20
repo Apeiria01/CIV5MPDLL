@@ -33933,9 +33933,7 @@ void CvPlayer::ChangeNumCityStateAllies(int iChange)
 	int CvPlayer::GetMinorCivAlliesThreshold() const
 	{
 		int iBase = GC.getFRIENDSHIP_THRESHOLD_ALLIES();
-		EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
-		CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
-		int iExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
+		int iExtra = GC.getGame().GetMinorCivAlliesThresholdExtra();
 		int iMod = GetMinorCivAlliesThresholdModifier();
 		int iRaw = iBase + iExtra;
 		return (iRaw * (100 + iMod)) / 100;
