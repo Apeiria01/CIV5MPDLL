@@ -140,10 +140,38 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 10);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_CHANCE_PERCENT', 1);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_POPULATION', 3);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER', 200);
--- A barbarian city trains nothing while this many barbarian units are within five tiles.
+-- A barbarian city trains nothing while this many barbarian units are within the muster range.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_MAX_UNITS_NEARBY', 6);
 -- How far from his city a king attacks.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_LEASH', 3);
+-- Barbarian units this close to his city follow him.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_MUSTER_RANGE', 5);
+-- HP that barbarian units in or next to his city regain each turn. They heal nowhere else.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_CITY_HEAL', 10);
+
+-- Raids of a king's troops. Turns are scaled by the game speed's ConstructPercent, strength is that of the units, less for the wounded.
+-- Cities of civilizations this close to his own can be raided. 0 = no raids, and only the king himself stays by his city.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_RANGE', 12);
+-- A raid needs so many units, and so many others stay at home.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_MIN_UNITS', 3);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_GUARDS', 2);
+-- The defense is the strength of the city and of its owner's units within this range. It is also how far around the city raiders pillage.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_DEFENSE_RANGE', 3);
+-- With this percentage of the defense raiders storm the city. If they have not got it after so many turns they go to pillage.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_ASSAULT_PERCENT', 150);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_WAIT_TURNS', 10);
+-- They meet this far from the city, and wait there for the others at most so many turns once half of them have come.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_MEETING_DISTANCE', 4);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_MEETING_TURNS', 3);
+-- They go home after so many turns of fighting, when this percentage of their strength is lost, or when the city paid a ransom. The next
+-- raid waits so many turns after that.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_TURNS', 10);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_LOSS_PERCENT', 50);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_PAUSE_TURNS', 8);
+-- With this percentage of the defense the king comes along (0 = never) if he has this percentage of his HP. He leaves at the other one.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_KING_PERCENT', 200);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_KING_HEALTH_PERCENT', 75);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAID_KING_RETREAT_PERCENT', 50);
 
 -- What kings can do. Nothing here is limited to them.
 -- Base combat strength grows by this percentage of the summed base strength of all visible enemy units within this range.

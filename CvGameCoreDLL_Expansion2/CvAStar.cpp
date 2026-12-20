@@ -1331,6 +1331,12 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 		return TRUE;
 	}
 
+	// MOVEFLAG_STAY_ON_LAND below only counts for water in sight, so on the shore a unit may find its way blocked and turn back
+	if ((finder->GetInfo() & CvUnit::MOVEFLAG_NO_WATER_ON_PATH) && kToNodeCacheData.bIsWater)
+	{
+		return FALSE;
+	}
+
 	CvPlot* pFromPlot = theMap.plotUnchecked(parent->m_iX, parent->m_iY);
 	PREFETCH_FASTAR_CVPLOT(reinterpret_cast<char*>(pFromPlot));
 

@@ -4,7 +4,7 @@
 -- single row in BarbarianKings. It can be any of the kings.
 -- Pass this file twice: --setup barbarian_king.lua --check barbarian_king.lua --steps 24
 -- An earlier --setup file can set KING_SCENARIO:
---   "guard"     (default) the king stays by his city and strikes what comes close, the city trains troops only
+--   "guard"     (default) the king stays by his city unless he joins a raid, and strikes what comes close. The city trains troops only
 --   "battle"    a civilization beats him in the field, and gets him and his city
 --   "crowded"   the same for a civilization with more troops than Super Power allows (load Super Power's scripts as well)
 --   "siege"     a civilization storms the city while he is inside, and gets both
@@ -87,8 +87,8 @@ if KingTest then
     assert(T.mostCities == 1, "one king, but " .. T.mostCities .. " barbarian cities")
 
     if T.scenario == "guard" then
-        print(string.format("CHECK guard: farthest from home=%d, at home in %d of %d turns, baits=%d struck=%d, king's attacks=%d, damage=%d, strength=%d, trained: %s, constructed: %s, production=%.1f per turn",
-            T.farthest, T.home, T.turns, T.baits, T.struck, T.attacks, T.damage, T.strength, list(T.trained), list(T.constructed), T.output / math.max(1, T.turns)))
+        print(string.format("CHECK guard: farthest from home=%d, at home in %d of %d turns, turns on raids=%d, baits=%d struck=%d, king's attacks=%d, damage=%d, strength=%d, trained: %s, constructed: %s, production=%.1f per turn",
+            T.farthest, T.home, T.turns, T.raided, T.baits, T.struck, T.attacks, T.damage, T.strength, list(T.trained), list(T.constructed), T.output / math.max(1, T.turns + T.raided)))
         for slot = 0, GameDefines.MAX_CIV_PLAYERS - 1 do
             if #kings(slot) > 0 then
                 local now = Map.GetPlot(s.x, s.y):GetPlotCity()
@@ -128,7 +128,7 @@ if KingTest then
 end
 
 -- ------------------------------------------------------------------ first pass: set the scene
-KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, attacks = 0, damage = 0, strength = 0, home = 0, turns = 0, output = 0}
+KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, attacks = 0, damage = 0, strength = 0, home = 0, turns = 0, raided = 0, output = 0}
 local T = KingTest
 assert(T.scenario == "all" and #ROWS > 1 or T.scenario == "without" and #ROWS == 0 or #ROWS == 1, "the wrong database for this scenario")
 T.everyone = {}
@@ -310,8 +310,14 @@ GameEvents.PlayerDoTurn.Add(function(who)
         local king = kings(BARB)[1]
         if king then
             local away = Map.PlotDistance(s.x, s.y, king:GetX(), king:GetY())
-            T.farthest, T.damage, T.turns, T.strength = math.max(T.farthest, away), math.max(T.damage, king:GetDamage()), T.turns + 1, king:GetBaseCombatStrength()
-            if away == 0 then T.home = T.home + 1 end
+            T.damage, T.strength = math.max(T.damage, king:GetDamage()), king:GetBaseCombatStrength()
+            -- He is out from the first turn of a raid that he joins until he is back in his city
+            local joined = Game.GetBarbarianKings()[1].KingJoined
+            if joined or away == 0 then T.out = joined end
+            if T.out then T.raided = T.raided + 1 else
+                T.farthest, T.turns = math.max(T.farthest, away), T.turns + 1
+                if away == 0 then T.home = T.home + 1 end
+            end
         end
         for city in barb:Cities() do T.output = T.output + city:GetCurrentProductionDifferenceTimes100(false, false) / 100 end
         -- More units than the city can hold: the game must remove one of the others, never the king

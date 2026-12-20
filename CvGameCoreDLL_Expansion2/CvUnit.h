@@ -131,6 +131,7 @@ public:
 	    MOVEFLAG_PRETEND_UNEMBARKED			  = 0x040, // to check movement as if the unit was unembarked
 	    MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE = 0x080, // check to see if the unit can move into the tile in an embarked or unembarked state
 		MOVEFLAG_STAY_ON_LAND                 = 0x100, // don't embark, even if you can
+		MOVEFLAG_NO_WATER_ON_PATH             = 0x200, // like the one above, but also where the unit does not see the water yet
 	};
 
 	DestructionNotification<UnitHandle>& getDestructionNotification();

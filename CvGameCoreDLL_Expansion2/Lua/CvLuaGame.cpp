@@ -25,6 +25,7 @@
 #include "CvLuaLeague.h"
 #include "CvLuaExtraScript.h"
 
+#include "../CvBarbarians.h"
 #include "../CvGame.h"
 #include "../CvGameCoreUtils.h"
 #include "../CvInternalGameCoreUtils.h"
@@ -291,6 +292,7 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(GetNumWorldWonders);
 
 	Method(GetAIAutoPlay);
+	Method(GetBarbarianKings);
 	Method(SetAIAutoPlay);
 
 	Method(IsScoreDirty);
@@ -1426,6 +1428,44 @@ int CvLuaGame::lGetNumWorldWonders(lua_State* L)
 int CvLuaGame::lGetAIAutoPlay(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvGame::getAIAutoPlay);
+}
+//------------------------------------------------------------------------------
+// table Game.GetBarbarianKings()
+// The kings whom nobody has beaten yet, and what their troops are doing. Phase: 0 = they gather, 1 = the raiders are on their
+// way or wait for each other, 2 = they attack, 3 = they go home
+int CvLuaGame::lGetBarbarianKings(lua_State* L)
+{
+	const std::vector<CvBarbarians::KingBond>& vKings = CvBarbarians::GetKings();
+	lua_createtable(L, (int)vKings.size(), 0);
+	for(size_t i = 0; i < vKings.size(); i++)
+	{
+		const CvBarbarians::KingRaid& kRaid = vKings[i].kRaid;
+		const std::pair<const char*, int> akNumbers[] = {
+			std::make_pair("UnitID", vKings[i].iUnitID), std::make_pair("CityID", vKings[i].iCityID), std::make_pair("Phase", (int)kRaid.ePhase),
+			std::make_pair("TargetPlayer", (int)kRaid.eTarget), std::make_pair("TargetCityID", kRaid.iTargetCityID),
+			std::make_pair("LandMeeting", kRaid.iLandMeeting), std::make_pair("SeaMeeting", kRaid.iSeaMeeting), std::make_pair("Strength", kRaid.iStrength),
+			std::make_pair("PhaseTurn", kRaid.iPhaseTurn), std::make_pair("ReadyTurn", kRaid.iReadyTurn), std::make_pair("NextTurn", kRaid.iNextTurn),
+		};
+		lua_createtable(L, 0, 14);
+		for(size_t j = 0; j < sizeof(akNumbers) / sizeof(akNumbers[0]); j++)
+		{
+			lua_pushinteger(L, akNumbers[j].second);
+			lua_setfield(L, -2, akNumbers[j].first);
+		}
+		lua_pushboolean(L, kRaid.bAssault);
+		lua_setfield(L, -2, "Assault");
+		lua_pushboolean(L, kRaid.bKing);
+		lua_setfield(L, -2, "KingJoined");
+		lua_createtable(L, (int)kRaid.vRaiders.size(), 0);
+		for(size_t j = 0; j < kRaid.vRaiders.size(); j++)
+		{
+			lua_pushinteger(L, kRaid.vRaiders[j].iUnitID);
+			lua_rawseti(L, -2, (int)j + 1);
+		}
+		lua_setfield(L, -2, "Raiders");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
 }
 //------------------------------------------------------------------------------
 //void setAIAutoPlay(int iNewValue);

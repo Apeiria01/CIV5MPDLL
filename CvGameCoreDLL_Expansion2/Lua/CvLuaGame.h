@@ -165,6 +165,7 @@ protected:
 	static int lGetNumWorldWonders(lua_State* L);
 
 	static int lGetAIAutoPlay(lua_State* L);
+	static int lGetBarbarianKings(lua_State* L);
 	static int lSetAIAutoPlay(lua_State* L);
 
 	static int lIsScoreDirty(lua_State* L);

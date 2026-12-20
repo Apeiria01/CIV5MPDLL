@@ -377,8 +377,8 @@ void CvTacticalAI::CommandeerUnits()
 			continue;
 		}
 
-		// A barbarian king guards his city (CvBarbarians::DoKings)
-		else if(CvBarbarians::GetKingCity(pLoopUnit.pointer()) != NULL)
+		// Barbarian kings and their troops get their orders in CvBarbarians::DoKings
+		else if(CvBarbarians::FindCommander(pLoopUnit.pointer()) >= 0)
 		{
 			continue;
 		}

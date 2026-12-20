@@ -1,0 +1,6 @@
+{
+  "map": {"script": "Assets/Maps/Continents.lua", "size": "WORLDSIZE_DUEL"},
+  "speed": "GAMESPEED_STANDARD", "era": "ERA_ANCIENT", "difficulty": "HANDICAP_PRINCE",
+  "majors": 3, "cityStates": 1, "maxTurns": 2000, "victories": [],
+  "seeds": {"map": 30017, "sync": 40017}
+}

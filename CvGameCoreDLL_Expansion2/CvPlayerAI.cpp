@@ -261,7 +261,7 @@ void CvPlayerAI::AI_unitUpdate()
 	}
 	else
 	{
-		// Barbarian kings stay by their cities. The tactical AI would send them across the map.
+		// Barbarian kings and the troops around their cities. The tactical AI would scatter them across the map.
 		if(isBarbarian())
 		{
 			CvBarbarians::DoKings();

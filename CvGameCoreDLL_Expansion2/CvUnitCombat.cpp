@@ -1682,6 +1682,8 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			}
 #endif
 
+			CvBarbarians::DoCityRansomed(pkDefender);
+
 			// Barb goes away after ransom, unless he is a king
 			if(!CvBarbarians::IsKing(pkAttacker))
 				pkAttacker->kill(true, NO_PLAYER);

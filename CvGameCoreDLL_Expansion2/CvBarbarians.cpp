@@ -23,6 +23,7 @@ std::vector<CvBarbarians::KingBond> CvBarbarians::m_vKings;
 std::vector<CvBarbarians::KingSurrender> CvBarbarians::m_vSurrenders;
 
 static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing);
+static void HealTroops(const CvCity& kCity);
 
 //	---------------------------------------------------------------------------
 bool CvBarbarians::IsPlotValidForBarbCamp(CvPlot* pPlot)
@@ -198,9 +199,14 @@ void CvBarbarians::BeginTurn()
 	{
 		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vKings[i].iUnitID);
 		if (pKing == NULL)
+		{
 			m_vKings.erase(m_vKings.begin() + i);
-		else
-			UpdateKingStrength(*pKing, *m_vpKingInfos[m_vKings[i].iKing]);
+			continue;
+		}
+		UpdateKingStrength(*pKing, *m_vpKingInfos[m_vKings[i].iKing]);
+		const CvCity* pCity = GET_PLAYER(BARBARIAN_PLAYER).getCity(m_vKings[i].iCityID);
+		if (pCity != NULL)
+			HealTroops(*pCity);
 	}
 
 	CvMap& kMap = GC.getMap();
@@ -286,6 +292,35 @@ void CvBarbarians::Uninit()
 }
 
 //	---------------------------------------------------------------------------
+static void ReadRaid(FDataStream& kStream, CvBarbarians::KingRaid& kRaid)
+{
+	int iPhase = CvBarbarians::RAID_NONE;
+	int iTarget = NO_PLAYER;
+	int iCount = 0;
+	kStream >> iPhase >> kRaid.bAssault >> kRaid.bKing >> iTarget >> kRaid.iTargetCityID >> kRaid.iLandMeeting >> kRaid.iSeaMeeting >> kRaid.iStrength;
+	kStream >> kRaid.iPhaseTurn >> kRaid.iMeetingTurn >> kRaid.iReadyTurn >> kRaid.iNextTurn >> kRaid.iPlannedTurn >> iCount;
+	kRaid.ePhase = (CvBarbarians::RaidPhase)iPhase;
+	kRaid.eTarget = (PlayerTypes)iTarget;
+	for (int i = 0; i < iCount; i++)
+	{
+		CvBarbarians::Raider kRaider;
+		kStream >> kRaider.iUnitID >> kRaider.iPlot;
+		kRaid.vRaiders.push_back(kRaider);
+	}
+}
+
+//	---------------------------------------------------------------------------
+static void WriteRaid(FDataStream& kStream, const CvBarbarians::KingRaid& kRaid)
+{
+	kStream << (int)kRaid.ePhase << kRaid.bAssault << kRaid.bKing << (int)kRaid.eTarget << kRaid.iTargetCityID << kRaid.iLandMeeting << kRaid.iSeaMeeting << kRaid.iStrength;
+	kStream << kRaid.iPhaseTurn << kRaid.iMeetingTurn << kRaid.iReadyTurn << kRaid.iNextTurn << kRaid.iPlannedTurn << (int)kRaid.vRaiders.size();
+	for (size_t i = 0; i < kRaid.vRaiders.size(); i++)
+	{
+		kStream << kRaid.vRaiders[i].iUnitID << kRaid.vRaiders[i].iPlot;
+	}
+}
+
+//	---------------------------------------------------------------------------
 /// Serialization Read
 void CvBarbarians::Read(FDataStream& kStream, uint uiParentVersion)
 {
@@ -325,6 +360,8 @@ void CvBarbarians::Read(FDataStream& kStream, uint uiParentVersion)
 		{
 			KingBond kBond;
 			kStream >> uiHash >> kBond.iUnitID >> kBond.iCityID;
+			if (uiVersion >= 3)
+				ReadRaid(kStream, kBond.kRaid);
 			if (kRows.count(uiHash) > 0)
 			{
 				kBond.iKing = kRows[uiHash];
@@ -353,7 +390,8 @@ void CvBarbarians::Write(FDataStream& kStream)
 {
 	// Current version number
 	// 2: barbarian kings
-	uint uiVersion = 2;
+	// 3: their raids
+	uint uiVersion = 3;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -377,6 +415,7 @@ void CvBarbarians::Write(FDataStream& kStream)
 	{
 		const KingBond& kBond = m_vKings[i];
 		kStream << FString::Hash(m_vpKingInfos[kBond.iKing]->GetType()) << kBond.iUnitID << kBond.iCityID;
+		WriteRaid(kStream, kBond.kRaid);
 	}
 	kStream << (int)m_vSurrenders.size();
 	for (size_t i = 0; i < m_vSurrenders.size(); i++)
@@ -1082,11 +1121,70 @@ bool CvBarbarians::IsKingUnitType(UnitTypes eUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// The city a king guards. NULL for every other unit, and for a king whose city is gone.
-CvCity* CvBarbarians::GetKingCity(const CvUnit* pUnit)
+CvBarbarians::KingBond* CvBarbarians::FindBond(int iKing)
 {
-	const int i = FindKing(pUnit);
-	return (i < 0) ? NULL : GET_PLAYER(BARBARIAN_PLAYER).getCity(m_vKings[i].iCityID);
+	for(size_t i = 0; i < m_vKings.size(); i++)
+	{
+		if(m_vKings[i].iKing == iKing)
+			return &m_vKings[i];
+	}
+	return NULL;
+}
+
+//	--------------------------------------------------------------------------------
+/// The king whose orders a barbarian follows, or -1. A king with a city commands himself, his raiders, and everyone who is
+/// closer to that city than to another king's. Only the guards of camps stay where they are.
+int CvBarbarians::FindCommander(const CvUnit* pUnit)
+{
+	if(pUnit == NULL || pUnit->getOwner() != BARBARIAN_PLAYER || m_vKings.empty())
+		return -1;
+
+	const CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	const int iKing = FindKing(pUnit);
+	if(iKing >= 0)
+		return (kBarbarians.getCity(m_vKings[iKing].iCityID) != NULL) ? iKing : -1;
+	if(GC.getBARBARIAN_RAID_RANGE() <= 0 || !pUnit->IsCombatUnit() || pUnit->IsImmobile() || pUnit->isDelayedDeath())
+		return -1;
+
+	int iBest = -1;
+	int iBestDistance = GC.getBARBARIAN_KING_MUSTER_RANGE() + 1;
+	for(size_t i = 0; i < m_vKings.size(); i++)
+	{
+		// A king who died without an enemy's doing is on this list until the next turn, but gives no more orders
+		const CvCity* pCity = kBarbarians.getCity(m_vKings[i].iCityID);
+		if(pCity == NULL || kBarbarians.getUnit(m_vKings[i].iUnitID) == NULL)
+			continue;
+		if(m_vKings[i].kRaid.HasUnit(pUnit->GetID()))
+			return (int)i;
+		// Ships are of no use to a king without a harbor
+		const int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+		if(iDistance < iBestDistance && (pUnit->getDomainType() != DOMAIN_SEA || pCity->isCoastal()))
+		{
+			iBest = (int)i;
+			iBestDistance = iDistance;
+		}
+	}
+	return (pUnit->plot()->getImprovementType() == GC.getGame().GetBarbarianCampImprovementType()) ? -1 : iBest;
+}
+
+//	--------------------------------------------------------------------------------
+/// Barbarians heal in and beside the city of a king, and nowhere else
+static void HealTroops(const CvCity& kCity)
+{
+	const int iHeal = GC.getBARBARIAN_KING_CITY_HEAL();
+	for(int iDX = -1; iDX <= 1 && iHeal > 0; iDX++)
+	{
+		for(int iDY = -1; iDY <= 1; iDY++)
+		{
+			const CvPlot* pPlot = plotXYWithRangeCheck(kCity.getX(), kCity.getY(), iDX, iDY, 1);
+			for(int i = 0; pPlot != NULL && i < pPlot->getNumUnits(); i++)
+			{
+				CvUnit* pUnit = pPlot->getUnitByIndex(i);
+				if(pUnit != NULL && pUnit->isBarbarian() && pUnit->IsCombatUnit() && !pUnit->isDelayedDeath() && pUnit->getDamage() > 0)
+					pUnit->changeDamage(-min(iHeal, pUnit->getDamage()));
+			}
+		}
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -1267,7 +1365,7 @@ void CvBarbarians::FoundCity(CvPlot* pPlot, int iKing)
 /// A king's city is an army camp: it trains troops and builds nothing else
 void CvBarbarians::DoCityProduction(CvCity* pCity)
 {
-	const int iRange = 5;
+	const int iRange = GC.getBARBARIAN_KING_MUSTER_RANGE();
 	int iNearby = 0;
 	for(int iDX = -iRange; iDX <= iRange; iDX++)
 	{
@@ -1319,46 +1417,171 @@ void CvBarbarians::DoCityProduction(CvCity* pCity)
 }
 
 //	--------------------------------------------------------------------------------
-/// The best enemy near his city that a king can strike now, or NULL
-static CvPlot* ChooseKingTarget(CvUnit* pKing, const CvPlot* pHome)
+//	KINGS' TROOPS
+//	The barbarians around a king's city are his troops. They gather there until enough of them can leave for a raid: they
+//	meet near a city of a civilization, storm it or pillage the land around it, and come home to heal. The tactical AI has
+//	no part in this (CvTacticalAI::CommandeerUnits).
+//	--------------------------------------------------------------------------------
+
+/// A number of turns at Standard speed, converted to the speed of this game
+static int ScaledTurns(int iTurns)
 {
-	const int iRange = GC.getBARBARIAN_KING_LEASH();
+	return (iTurns * GC.getGame().getGameSpeedInfo().getConstructPercent() + 50) / 100;
+}
+
+//	--------------------------------------------------------------------------------
+/// The troops at home wait this close to the city
+static int GetHomeRange()
+{
+	return min(3, GC.getBARBARIAN_KING_MUSTER_RANGE());
+}
+
+//	--------------------------------------------------------------------------------
+/// Strength of a unit in hundredths, less if it is wounded
+static int StrengthOf(const CvUnit& kUnit)
+{
+	const int iBase = max(kUnit.GetBaseCombatStrength(true), kUnit.GetBaseRangedCombatStrength());
+	return iBase * 100 * kUnit.GetCurrHitPoints() / max(1, kUnit.GetMaxHitPoints());
+}
+
+//	--------------------------------------------------------------------------------
+/// All plots whose distance from a place is within these bounds
+static void AddRing(const CvPlot& kPlace, int iMin, int iMax, std::vector<CvPlot*>& vpPlots)
+{
+	for(int iDX = -iMax; iDX <= iMax; iDX++)
+	{
+		for(int iDY = -iMax; iDY <= iMax; iDY++)
+		{
+			CvPlot* pPlot = plotXYWithRangeCheck(kPlace.getX(), kPlace.getY(), iDX, iDY, iMax);
+			if(pPlot != NULL && plotDistance(kPlace.getX(), kPlace.getY(), pPlot->getX(), pPlot->getY()) >= iMin)
+				vpPlots.push_back(pPlot);
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Strength of a city and of its owner's units around it, in hundredths
+static int DefenseOf(const CvCity& kCity)
+{
+	int iDefense = kCity.getStrengthValue();
+	std::vector<CvPlot*> vpPlots;
+	AddRing(*kCity.plot(), 0, GC.getBARBARIAN_RAID_DEFENSE_RANGE(), vpPlots);
+	for(size_t i = 0; i < vpPlots.size(); i++)
+	{
+		for(int iUnit = 0; iUnit < vpPlots[i]->getNumUnits(); iUnit++)
+		{
+			const CvUnit* pUnit = vpPlots[i]->getUnitByIndex(iUnit);
+			if(pUnit != NULL && pUnit->getOwner() == kCity.getOwner() && pUnit->IsCombatUnit() && !pUnit->isDelayedDeath())
+				iDefense += StrengthOf(*pUnit);
+		}
+	}
+	return max(1, iDefense);
+}
+
+//	--------------------------------------------------------------------------------
+/// An improvement of this player that troops on land can pillage
+static bool IsLoot(const CvPlot& kPlot, PlayerTypes eOwner)
+{
+	const ImprovementTypes eImprovement = kPlot.getImprovementType();
+	if(kPlot.getOwner() != eOwner || eImprovement == NO_IMPROVEMENT || kPlot.IsImprovementPillaged() || kPlot.isWater() || kPlot.isCity())
+		return false;
+	const CvImprovementEntry* pkImprovement = GC.getImprovementInfo(eImprovement);
+	return pkImprovement != NULL && !pkImprovement->IsPermanent() && !pkImprovement->IsGoody() && eImprovement != (ImprovementTypes)GC.getRUINS_IMPROVEMENT();
+}
+
+//	--------------------------------------------------------------------------------
+static bool HasLoot(const CvCity& kCity)
+{
+	std::vector<CvPlot*> vpPlots;
+	AddRing(*kCity.plot(), 1, GC.getBARBARIAN_RAID_DEFENSE_RANGE(), vpPlots);
+	for(size_t i = 0; i < vpPlots.size(); i++)
+	{
+		if(IsLoot(*vpPlots[i], kCity.getOwner()))
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Is a worker, a settler or another unit here that cannot fight? Only of interest where nobody defends it
+static bool HasPrey(const CvPlot& kPlot)
+{
+	for(int i = 0; i < kPlot.getNumUnits(); i++)
+	{
+		const CvUnit* pUnit = kPlot.getUnitByIndex(i);
+		if(pUnit != NULL && !pUnit->IsCombatUnit() && !pUnit->isTrade() && !pUnit->isDelayedDeath() && pUnit->getDomainType() != DOMAIN_AIR
+		    && !pUnit->isInvisible(BARBARIAN_TEAM, false) && GET_TEAM(BARBARIAN_TEAM).isAtWar(pUnit->getTeam()))
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Troops on land do not embark
+static int GetRouteFlags(const CvUnit& kUnit, const CvPlot& kGoal)
+{
+	return (kUnit.getDomainType() == DOMAIN_SEA || kUnit.plot()->isWater() || kGoal.isWater()) ? 0 : CvUnit::MOVEFLAG_NO_WATER_ON_PATH;
+}
+
+//	--------------------------------------------------------------------------------
+/// Can the unit move to this plot, or attack it, before its turn ends?
+static bool CanReachNow(const CvUnit& kUnit, CvPlot* pPlot)
+{
+	int iTurns = 0;
+	return kUnit.GetTurnsToReachTargetEstimate(pPlot, 0, 1) <= 1 && kUnit.GeneratePath(pPlot, GetRouteFlags(kUnit, *pPlot), false, &iTurns) && iTurns <= 1;
+}
+
+//	--------------------------------------------------------------------------------
+/// The best enemy around a place that a unit can strike now, or NULL. With bCatch it also catches workers and the like. It
+/// leaves alone who is within two tiles of pShun.
+static CvPlot* ChooseTarget(CvUnit* pUnit, const CvPlot& kPlace, int iRange, bool bCatch, const CvPlot* pShun)
+{
 	CvPlot* pBestPlot = NULL;
 	int iBestScore = 0;
 	for(int iDX = -iRange; iDX <= iRange; iDX++)
 	{
 		for(int iDY = -iRange; iDY <= iRange; iDY++)
 		{
-			CvPlot* pPlot = plotXYWithRangeCheck(pHome->getX(), pHome->getY(), iDX, iDY, iRange);
+			CvPlot* pPlot = plotXYWithRangeCheck(kPlace.getX(), kPlace.getY(), iDX, iDY, iRange);
 			if(pPlot == NULL || pPlot->isCity() || !pPlot->isVisible(BARBARIAN_TEAM))
 				continue;
-			const CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, BARBARIAN_PLAYER, pKing, true).pointer();
-			if(pDefender == NULL)
+			if(pShun != NULL && plotDistance(pPlot->getX(), pPlot->getY(), pShun->getX(), pShun->getY()) <= 2)
 				continue;
 
-			int iDealt = 0;
-			int iTaken = 0;
-			if(pKing->IsCanAttackRanged())
+			int iScore = 0;
+			const CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, BARBARIAN_PLAYER, pUnit, true).pointer();
+			if(pDefender == NULL)
 			{
-				if(!pKing->canRangeStrikeAt(pPlot->getX(), pPlot->getY()))
+				if(!bCatch || !HasPrey(*pPlot) || !pUnit->canMoveOrAttackInto(*pPlot) || !CanReachNow(*pUnit, pPlot))
 					continue;
-				iDealt = pKing->GetRangeCombatDamage(pDefender, NULL, false);
+				iScore = 300;
 			}
 			else
 			{
-				if(!pKing->canMoveOrAttackInto(*pPlot) || TurnsToReachTarget(pKing, pPlot, false, false, false, 1) > 1)
-					continue;
-				const int iAttack = pKing->GetMaxAttackStrength(pKing->plot(), pPlot, pDefender);
-				const int iDefense = pDefender->GetMaxDefenseStrength(pPlot, pKing);
-				iDealt = pKing->getCombatDamage(iAttack, iDefense, pKing->getDamage(), false, false, false);
-				iTaken = pDefender->getCombatDamage(iDefense, iAttack, pDefender->getDamage(), false, false, false);
-			}
+				int iDealt = 0;
+				int iTaken = 0;
+				if(pUnit->IsCanAttackRanged())
+				{
+					if(!pUnit->canRangeStrikeAt(pPlot->getX(), pPlot->getY()))
+						continue;
+					iDealt = pUnit->GetRangeCombatDamage(pDefender, NULL, false);
+				}
+				else
+				{
+					if(!pUnit->canMoveOrAttackInto(*pPlot) || !CanReachNow(*pUnit, pPlot))
+						continue;
+					const int iAttack = pUnit->GetMaxAttackStrength(pUnit->plot(), pPlot, pDefender);
+					const int iDefense = pDefender->GetMaxDefenseStrength(pPlot, pUnit);
+					iDealt = pUnit->getCombatDamage(iAttack, iDefense, pUnit->getDamage(), false, false, false);
+					iTaken = pDefender->getCombatDamage(iDefense, iAttack, pDefender->getDamage(), false, false, false);
+				}
 
-			// He strikes when he wins the exchange, and never risks his last third
-			const bool bKills = iDealt >= pDefender->GetCurrHitPoints();
-			if((!bKills && iDealt < iTaken) || pKing->GetCurrHitPoints() - iTaken < pKing->GetMaxHitPoints() / 3)
-				continue;
-			const int iScore = 200 + 2 * iDealt - iTaken + (bKills ? 200 : 0);
+				// A unit strikes when it wins the exchange, and never risks its last third
+				const bool bKills = iDealt >= pDefender->GetCurrHitPoints();
+				if((!bKills && iDealt < iTaken) || pUnit->GetCurrHitPoints() - iTaken < pUnit->GetMaxHitPoints() / 3)
+					continue;
+				iScore = 200 + 2 * iDealt - iTaken + (bKills ? 200 : 0);
+			}
 			if(iScore > iBestScore)
 			{
 				iBestScore = iScore;
@@ -1367,6 +1590,556 @@ static CvPlot* ChooseKingTarget(CvUnit* pKing, const CvPlot* pHome)
 		}
 	}
 	return pBestPlot;
+}
+
+//	--------------------------------------------------------------------------------
+/// Strike the best enemy around a place. False = there is none
+static bool Strike(CvUnit* pUnit, const CvPlot& kPlace, int iRange, bool bCatch, const CvPlot* pShun = NULL)
+{
+	const CvPlot* pPlot = ChooseTarget(pUnit, kPlace, iRange, bCatch, pShun);
+	if(pPlot == NULL)
+		return false;
+
+	if(pUnit->IsCanAttackRanged() && pPlot->getBestDefender(NO_PLAYER, BARBARIAN_PLAYER, pUnit, true).pointer() != NULL)
+		pUnit->PushMission(CvTypes::getMISSION_RANGE_ATTACK(), pPlot->getX(), pPlot->getY());
+	else
+		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pPlot->getX(), pPlot->getY(), GetRouteFlags(*pUnit, *pPlot));
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+/// Can the unit hurt a city without dying for nothing?
+static bool CanStorm(const CvUnit& kUnit, const CvCity& kCity)
+{
+	const int iLeft = kCity.GetMaxHitPoints() - kCity.getDamage();
+	// Shots never take the last hit point
+	if(kUnit.IsCanAttackRanged())
+		return iLeft > 1;
+	if(!kUnit.IsCanAttackWithMove())
+		return false;
+	const int iAttack = kUnit.GetMaxAttackStrength(kUnit.plot(), kCity.plot(), NULL);
+	const int iDefense = kCity.getStrengthValue();
+	return kUnit.getCombatDamage(iDefense, iAttack, kCity.getDamage(), false, true, false) < kUnit.GetCurrHitPoints()
+	    || kUnit.getCombatDamage(iAttack, iDefense, kUnit.getDamage(), false, false, true) >= iLeft;
+}
+
+//	--------------------------------------------------------------------------------
+/// Shoot at a city or storm it. False = not possible from here
+static bool StrikeCity(CvUnit* pUnit, const CvCity& kCity)
+{
+	CvPlot* pPlot = kCity.plot();
+	if(pUnit->IsCanAttackRanged())
+	{
+		if(pUnit->canEverRangeStrikeAt(pPlot->getX(), pPlot->getY()) && pUnit->canSetUpForRangedAttack(NULL))
+			pUnit->setSetUpForRangedAttack(true);
+		if(!pUnit->canRangeStrikeAt(pPlot->getX(), pPlot->getY()))
+			return false;
+		pUnit->PushMission(CvTypes::getMISSION_RANGE_ATTACK(), pPlot->getX(), pPlot->getY());
+		return true;
+	}
+	if(!pUnit->canMoveOrAttackInto(*pPlot) || !CanReachNow(*pUnit, pPlot))
+		return false;
+	pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pPlot->getX(), pPlot->getY(), GetRouteFlags(*pUnit, *pPlot));
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+/// Send a unit towards the closest of these plots where it can stay. False = it did not move
+static bool GoToClosest(CvUnit* pUnit, const std::vector<CvPlot*>& vpGoals)
+{
+	const bool bShip = pUnit->getDomainType() == DOMAIN_SEA;
+	std::vector<std::pair<int, int> > vOrder;
+	for(size_t i = 0; i < vpGoals.size(); i++)
+	{
+		const CvPlot& kPlot = *vpGoals[i];
+		if(kPlot.isWater() == bShip && !kPlot.isCity() && pUnit->canMoveInto(kPlot, CvUnit::MOVEFLAG_DESTINATION | CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE))
+			vOrder.push_back(std::make_pair(plotDistance(pUnit->getX(), pUnit->getY(), kPlot.getX(), kPlot.getY()), kPlot.GetPlotIndex()));
+	}
+	std::sort(vOrder.begin(), vOrder.end());
+
+	// A failed search is slow, so a unit that cannot reach the first few stays where it is
+	for(size_t i = 0; i < vOrder.size() && i < 5; i++)
+	{
+		const CvPlot* pGoal = GC.getMap().plotByIndex(vOrder[i].second);
+		const int iFlags = GetRouteFlags(*pUnit, *pGoal);
+		if(!pUnit->GeneratePath(pGoal, iFlags))
+			continue;
+		const int iUnitID = pUnit->GetID();
+		const CvPlot* pFrom = pUnit->plot();
+		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pGoal->getX(), pGoal->getY(), iFlags);
+		pUnit = GET_PLAYER(BARBARIAN_PLAYER).getUnit(iUnitID);
+		return pUnit != NULL && pUnit->plot() != pFrom;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Steps from a king's city to every plot that troops like this unit can get to, or -1. Cities of others are where a way ends
+static void MeasureWays(const CvPlot& kHome, const CvUnit& kUnit, int iMaxSteps, std::vector<int>& viSteps)
+{
+	CvMap& kMap = GC.getMap();
+	const bool bShip = kUnit.getDomainType() == DOMAIN_SEA;
+	viSteps.assign(kMap.numPlots(), -1);
+	viSteps[kHome.GetPlotIndex()] = 0;
+	std::vector<int> viOpen(1, kHome.GetPlotIndex());
+	for(size_t i = 0; i < viOpen.size(); i++)
+	{
+		const CvPlot* pPlot = kMap.plotByIndex(viOpen[i]);
+		const int iSteps = viSteps[viOpen[i]] + 1;
+		if(iSteps > iMaxSteps || (pPlot->isCity() && pPlot->getOwner() != BARBARIAN_PLAYER))
+			continue;
+		for(int iDirection = 0; iDirection < NUM_DIRECTION_TYPES; iDirection++)
+		{
+			const CvPlot* pNext = plotDirection(pPlot->getX(), pPlot->getY(), (DirectionTypes)iDirection);
+			if(pNext == NULL || viSteps[pNext->GetPlotIndex()] >= 0)
+				continue;
+			if(!pNext->isCity() && (pNext->isWater() != bShip || !kUnit.canEnterTerrain(*pNext)))
+				continue;
+			viSteps[pNext->GetPlotIndex()] = iSteps;
+			viOpen.push_back(pNext->GetPlotIndex());
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Follow the way from a city back to the king's city until it is far enough away for troops to meet there
+static int FindMeetingPlot(const std::vector<int>& viSteps, const CvPlot& kCity)
+{
+	const CvPlot* pPlot = &kCity;
+	while(pPlot != NULL && viSteps[pPlot->GetPlotIndex()] > 0 && plotDistance(pPlot->getX(), pPlot->getY(), kCity.getX(), kCity.getY()) < GC.getBARBARIAN_RAID_MEETING_DISTANCE())
+	{
+		const CvPlot* pNext = NULL;
+		for(int iDirection = 0; iDirection < NUM_DIRECTION_TYPES && pNext == NULL; iDirection++)
+		{
+			const CvPlot* pLoopPlot = plotDirection(pPlot->getX(), pPlot->getY(), (DirectionTypes)iDirection);
+			if(pLoopPlot != NULL && viSteps[pLoopPlot->GetPlotIndex()] == viSteps[pPlot->GetPlotIndex()] - 1 && (!pLoopPlot->isCity() || pLoopPlot->getOwner() == BARBARIAN_PLAYER))
+				pNext = pLoopPlot;
+		}
+		pPlot = pNext;
+	}
+	return (pPlot != NULL) ? pPlot->GetPlotIndex() : -1;
+}
+
+//	--------------------------------------------------------------------------------
+static const CvPlot* GetMeetingPlot(const CvBarbarians::KingRaid& kRaid, const CvUnit& kUnit)
+{
+	return GC.getMap().plotByIndex((kUnit.getDomainType() == DOMAIN_SEA) ? kRaid.iSeaMeeting : kRaid.iLandMeeting);
+}
+
+//	--------------------------------------------------------------------------------
+static bool IsAtMeeting(const CvBarbarians::KingRaid& kRaid, const CvUnit& kUnit)
+{
+	const CvPlot* pMeeting = GetMeetingPlot(kRaid, kUnit);
+	return pMeeting != NULL && plotDistance(kUnit.getX(), kUnit.getY(), pMeeting->getX(), pMeeting->getY()) <= 2;
+}
+
+//	--------------------------------------------------------------------------------
+/// Go to a place behind the front line, at least so far from the city that is raided
+static bool GoBehindFront(CvUnit* pUnit, const CvPlot& kPlace, const CvPlot& kCity, int iMinDistance)
+{
+	std::vector<CvPlot*> vpPlots;
+	std::vector<CvPlot*> vpGoals;
+	AddRing(kPlace, 0, 2, vpPlots);
+	for(size_t i = 0; i < vpPlots.size(); i++)
+	{
+		if(plotDistance(vpPlots[i]->getX(), vpPlots[i]->getY(), kCity.getX(), kCity.getY()) >= iMinDistance)
+			vpGoals.push_back(vpPlots[i]);
+	}
+	return GoToClosest(pUnit, vpGoals);
+}
+
+//	--------------------------------------------------------------------------------
+/// The raiders go home, and the next raid has to wait
+static void EndRaid(CvBarbarians::KingRaid& kRaid)
+{
+	const int iTurn = GC.getGame().getGameTurn();
+	kRaid.ePhase = CvBarbarians::RAID_RETURN;
+	kRaid.bKing = false;
+	kRaid.iPhaseTurn = iTurn;
+	kRaid.iReadyTurn = -1;
+	kRaid.iNextTurn = iTurn + ScaledTurns(GC.getBARBARIAN_RAID_PAUSE_TURNS());
+}
+
+//	--------------------------------------------------------------------------------
+/// Is another king already after this player?
+static bool IsRaided(PlayerTypes ePlayer)
+{
+	const std::vector<CvBarbarians::KingBond>& vKings = CvBarbarians::GetKings();
+	for(size_t i = 0; i < vKings.size(); i++)
+	{
+		if(vKings[i].kRaid.IsActive() && vKings[i].kRaid.eTarget == ePlayer)
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+static bool IsRaider(int iUnitID)
+{
+	const std::vector<CvBarbarians::KingBond>& vKings = CvBarbarians::GetKings();
+	for(size_t i = 0; i < vKings.size(); i++)
+	{
+		if(vKings[i].kRaid.HasUnit(iUnitID))
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Send raiders to the city that they outmatch most, if there is one for them
+static void StartRaid(CvBarbarians::KingBond& kBond, const std::vector<int>& viTroops)
+{
+	CvGame& kGame = GC.getGame();
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	CvBarbarians::KingRaid& kRaid = kBond.kRaid;
+	const int iTurn = kGame.getGameTurn();
+	const int iGuards = GC.getBARBARIAN_RAID_GUARDS();
+	const int iMinUnits = max(1, GC.getBARBARIAN_RAID_MIN_UNITS());
+	if((int)viTroops.size() < iGuards + iMinUnits)
+		return;
+	if(kRaid.iReadyTurn < 0)
+		kRaid.iReadyTurn = iTurn;
+	// Until the release turn no barbarian can enter the land of a civilization
+	if(iTurn < kRaid.iNextTurn || iTurn < kGame.GetBarbarianReleaseTurn())
+		return;
+
+	const CvPlot& kHome = *kBarbarians.getCity(kBond.iCityID)->plot();
+	std::vector<CvCity*> vpCities;
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		CvPlayerAI& kPlayer = GET_PLAYER((PlayerTypes)iPlayerLoop);
+		if(!kPlayer.isAlive() || !GET_TEAM(BARBARIAN_TEAM).isAtWar(kPlayer.getTeam()) || IsRaided((PlayerTypes)iPlayerLoop))
+			continue;
+		int iLoop = 0;
+		for(CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			if(plotDistance(kHome.getX(), kHome.getY(), pCity->getX(), pCity->getY()) <= GC.getBARBARIAN_RAID_RANGE())
+				vpCities.push_back(pCity);
+		}
+	}
+	if(vpCities.empty())
+		return;
+
+	// The strongest go first, and the ways on land [0] and at sea [1] are the same for all of them
+	std::vector<std::pair<int, int> > vTroops;
+	std::vector<int> aviSteps[2];
+	for(size_t i = 0; i < viTroops.size(); i++)
+	{
+		const CvUnit* pUnit = kBarbarians.getUnit(viTroops[i]);
+		const bool bShip = pUnit->getDomainType() == DOMAIN_SEA;
+		vTroops.push_back(std::make_pair(-StrengthOf(*pUnit), pUnit->GetID()));
+		if(aviSteps[bShip ? 1 : 0].empty() && !pUnit->isEmbarked())
+			MeasureWays(kHome, *pUnit, 2 * GC.getBARBARIAN_RAID_RANGE(), aviSteps[bShip ? 1 : 0]);
+	}
+	std::sort(vTroops.begin(), vTroops.end());
+
+	const bool bPillage = iTurn >= kRaid.iReadyTurn + ScaledTurns(GC.getBARBARIAN_RAID_WAIT_TURNS());
+	const CvCity* pTarget = NULL;
+	int iBestRatio = 0;
+	int iBestDistance = 0;
+	for(size_t iCity = 0; iCity < vpCities.size(); iCity++)
+	{
+		const CvCity* pCity = vpCities[iCity];
+		const int iCityPlot = pCity->plot()->GetPlotIndex();
+		const int iDistance = plotDistance(kHome.getX(), kHome.getY(), pCity->getX(), pCity->getY());
+		// Either everyone storms the city, or those on land pillage. Barbarian ships cannot
+		for(int iTry = 0; iTry < 2; iTry++)
+		{
+			const bool bAssault = iTry == 0;
+			if(!bAssault && (!bPillage || !HasLoot(*pCity)))
+				break;
+
+			std::vector<std::pair<int, int> > vUnits;
+			for(size_t i = 0; i < vTroops.size(); i++)
+			{
+				const CvUnit* pUnit = kBarbarians.getUnit(vTroops[i].second);
+				const int iSea = (pUnit->getDomainType() == DOMAIN_SEA) ? 1 : 0;
+				const std::vector<int>& viSteps = aviSteps[iSea];
+				if((bAssault || iSea == 0) && !viSteps.empty() && viSteps[iCityPlot] >= 0 && viSteps[pUnit->plot()->GetPlotIndex()] >= 0)
+					vUnits.push_back(vTroops[i]);
+			}
+			// Those who cannot go there are the first guards, and the weakest of the others are the next
+			const int iMore = max(0, iGuards - (int)(vTroops.size() - vUnits.size()));
+			if((int)vUnits.size() < iMinUnits + iMore)
+				continue;
+			vUnits.resize(vUnits.size() - iMore);
+			int iStrength = 0;
+			for(size_t i = 0; i < vUnits.size(); i++)
+			{
+				iStrength -= vUnits[i].first;
+			}
+			const int iRatio = (int)((__int64)iStrength * 100 / DefenseOf(*pCity));
+			if(bAssault && iRatio < GC.getBARBARIAN_RAID_ASSAULT_PERCENT())
+				continue;
+
+			if(pTarget == NULL || iRatio > iBestRatio || (iRatio == iBestRatio && iDistance < iBestDistance))
+			{
+				pTarget = pCity;
+				iBestRatio = iRatio;
+				iBestDistance = iDistance;
+				kRaid.bAssault = bAssault;
+				kRaid.iStrength = iStrength;
+				kRaid.vRaiders.clear();
+				for(size_t i = 0; i < vUnits.size(); i++)
+				{
+					const CvBarbarians::Raider kRaider = { vUnits[i].second, -1 };
+					kRaid.vRaiders.push_back(kRaider);
+				}
+			}
+			break;
+		}
+	}
+	if(pTarget == NULL)
+		return;
+
+	kRaid.ePhase = CvBarbarians::RAID_MARCH;
+	kRaid.eTarget = pTarget->getOwner();
+	kRaid.iTargetCityID = pTarget->GetID();
+	kRaid.iPhaseTurn = iTurn;
+	kRaid.iMeetingTurn = -1;
+	kRaid.iLandMeeting = -1;
+	kRaid.iSeaMeeting = -1;
+	for(size_t i = 0; i < kRaid.vRaiders.size(); i++)
+	{
+		const bool bShip = kBarbarians.getUnit(kRaid.vRaiders[i].iUnitID)->getDomainType() == DOMAIN_SEA;
+		int& iMeeting = bShip ? kRaid.iSeaMeeting : kRaid.iLandMeeting;
+		if(iMeeting < 0)
+			iMeeting = FindMeetingPlot(aviSteps[bShip ? 1 : 0], *pTarget->plot());
+	}
+
+	// The king goes only where he is sure to win, and not alone on land or at sea
+	const CvUnit* pKing = kBarbarians.getUnit(kBond.iUnitID);
+	kRaid.bKing = GC.getBARBARIAN_RAID_KING_PERCENT() > 0 && iBestRatio >= GC.getBARBARIAN_RAID_KING_PERCENT() && GetMeetingPlot(kRaid, *pKing) != NULL
+	              && pKing->GetCurrHitPoints() * 100 >= pKing->GetMaxHitPoints() * GC.getBARBARIAN_RAID_KING_HEALTH_PERCENT();
+
+	CvNotifications* pNotifications = GET_PLAYER(kRaid.eTarget).GetNotifications();
+	if(pNotifications != NULL)
+	{
+		Localization::String strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_BARBARIAN_RAID");
+		strMessage << pKing->getUnitInfo().GetTextKey() << pTarget->getNameKey();
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_RAID");
+		pNotifications->Add(NOTIFICATION_BARBARIAN, strMessage.toUTF8(), strSummary.toUTF8(), pTarget->getX(), pTarget->getY(), -1);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// When barbarians learn a technology, Super Power's scripts kill their outdated units and put new ones in the same places.
+/// Those take over from the raiders who stood there
+static void ReplaceRaiders(CvBarbarians::KingRaid& kRaid)
+{
+	for(size_t i = 0; i < kRaid.vRaiders.size(); i++)
+	{
+		CvBarbarians::Raider& kRaider = kRaid.vRaiders[i];
+		const CvUnit* pUnit = GET_PLAYER(BARBARIAN_PLAYER).getUnit(kRaider.iUnitID);
+		const CvPlot* pPlot = GC.getMap().plotByIndex(kRaider.iPlot);
+		for(int iUnit = 0; (pUnit == NULL || pUnit->isDelayedDeath()) && pPlot != NULL && iUnit < pPlot->getNumUnits(); iUnit++)
+		{
+			const CvUnit* pLoopUnit = pPlot->getUnitByIndex(iUnit);
+			if(pLoopUnit != NULL && pLoopUnit->isBarbarian() && pLoopUnit->IsCombatUnit() && !pLoopUnit->isDelayedDeath()
+			    && pLoopUnit->getGameTurnCreated() == GC.getGame().getGameTurn() && !IsRaider(pLoopUnit->GetID()))
+			{
+				kRaider.iUnitID = pLoopUnit->GetID();
+				pUnit = pLoopUnit;
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Once per turn a king decides whether his troops gather, leave, fight or come home
+static void PlanRaid(CvBarbarians::KingBond& kBond, const std::vector<int>& viTroops)
+{
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	CvBarbarians::KingRaid& kRaid = kBond.kRaid;
+	const int iTurn = GC.getGame().getGameTurn();
+	if(kRaid.iPlannedTurn == iTurn)
+		return;
+	kRaid.iPlannedTurn = iTurn;
+
+	// No way is longer than twice the range, so whoever needs more turns than that is stuck. Raiders are home when they are with
+	// the other troops: from farther away the rest of the way could lead around water or mountains, and out of their king's reach
+	const CvPlot& kHome = *kBarbarians.getCity(kBond.iCityID)->plot();
+	const bool bStuck = iTurn >= kRaid.iPhaseTurn + 2 * GC.getBARBARIAN_RAID_RANGE();
+	int iStrength = 0;
+	int iArrived = 0;
+	for(size_t i = kRaid.vRaiders.size(); i-- > 0;)
+	{
+		const CvUnit* pUnit = kBarbarians.getUnit(kRaid.vRaiders[i].iUnitID);
+		if(pUnit == NULL || pUnit->isDelayedDeath()
+		    || (!kRaid.IsActive() && (bStuck || plotDistance(pUnit->getX(), pUnit->getY(), kHome.getX(), kHome.getY()) <= GetHomeRange())))
+		{
+			kRaid.vRaiders.erase(kRaid.vRaiders.begin() + i);
+			continue;
+		}
+		iStrength += StrengthOf(*pUnit);
+		if(IsAtMeeting(kRaid, *pUnit))
+			iArrived++;
+	}
+
+	if(!kRaid.IsActive())
+	{
+		if(kRaid.vRaiders.empty())
+			kRaid.ePhase = CvBarbarians::RAID_NONE;
+		if(kRaid.ePhase == CvBarbarians::RAID_NONE)
+			StartRaid(kBond, viTroops);
+		return;
+	}
+
+	const CvCity* pTarget = GET_PLAYER(kRaid.eTarget).getCity(kRaid.iTargetCityID);
+	if(pTarget == NULL || kRaid.vRaiders.empty() || iStrength * 100 <= kRaid.iStrength * (100 - GC.getBARBARIAN_RAID_LOSS_PERCENT()))
+	{
+		EndRaid(kRaid);
+		return;
+	}
+	const CvUnit* pKing = kBarbarians.getUnit(kBond.iUnitID);
+	if(pKing->GetCurrHitPoints() * 100 <= pKing->GetMaxHitPoints() * GC.getBARBARIAN_RAID_KING_RETREAT_PERCENT())
+		kRaid.bKing = false;
+
+	if(kRaid.ePhase == CvBarbarians::RAID_MARCH)
+	{
+		const int iUnits = (int)kRaid.vRaiders.size();
+		if(kRaid.iMeetingTurn < 0 && iArrived * 2 >= iUnits)
+			kRaid.iMeetingTurn = iTurn;
+		if(iArrived == iUnits || (kRaid.iMeetingTurn >= 0 && iTurn >= kRaid.iMeetingTurn + ScaledTurns(GC.getBARBARIAN_RAID_MEETING_TURNS())))
+		{
+			kRaid.ePhase = CvBarbarians::RAID_ATTACK;
+			kRaid.iPhaseTurn = iTurn;
+		}
+		else if(bStuck)
+		{
+			EndRaid(kRaid);
+		}
+	}
+	else if(iTurn >= kRaid.iPhaseTurn + ScaledTurns(GC.getBARBARIAN_RAID_TURNS()) || (!kRaid.bAssault && !HasLoot(*pTarget)))
+	{
+		EndRaid(kRaid);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// One move or strike of a raider. False = nothing is left for him to do this turn
+static bool StepRaider(CvUnit* pUnit, const CvBarbarians::KingRaid& kRaid, const CvPlot& kHome)
+{
+	std::vector<CvPlot*> vpGoals;
+	const CvCity* pCity = kRaid.IsActive() ? GET_PLAYER(kRaid.eTarget).getCity(kRaid.iTargetCityID) : NULL;
+	const CvPlot* pMeeting = GetMeetingPlot(kRaid, *pUnit);
+	if(pCity == NULL || pMeeting == NULL)
+	{
+		if(plotDistance(pUnit->getX(), pUnit->getY(), kHome.getX(), kHome.getY()) <= GetHomeRange())
+			return false;
+		AddRing(kHome, 1, GetHomeRange(), vpGoals);
+		return GoToClosest(pUnit, vpGoals);
+	}
+
+	const CvPlot& kCity = *pCity->plot();
+	const CvPlot& kHere = *pUnit->plot();
+	const bool bAttack = kRaid.ePhase == CvBarbarians::RAID_ATTACK;
+	const bool bStorm = bAttack && kRaid.bAssault && CanStorm(*pUnit, *pCity);
+	if(bStorm && StrikeCity(pUnit, *pCity))
+		return true;
+	// Pillaging heals, so in an assault it is for those who are too weak to storm the city
+	if(bAttack && !bStorm && IsLoot(kHere, kRaid.eTarget) && pUnit->canPillage(&kHere))
+	{
+		pUnit->PushMission(CvTypes::getMISSION_PILLAGE());
+		return true;
+	}
+	if(Strike(pUnit, kHere, max(pUnit->GetRange(), pUnit->baseMoves()), true))
+		return true;
+
+	if(bStorm)
+	{
+		const int iDistance = plotDistance(kHere.getX(), kHere.getY(), kCity.getX(), kCity.getY());
+		const int iRange = pUnit->IsCanAttackRanged() ? pUnit->GetRange() : 1;
+		if(pUnit->IsCanAttackRanged() ? pUnit->canEverRangeStrikeAt(kCity.getX(), kCity.getY()) : iDistance <= 1)
+			return false;
+		AddRing(kCity, 1, iRange, vpGoals);
+		// He needs a clear shot, but cannot tell before he sees the city
+		for(size_t i = vpGoals.size(); i-- > 0 && pUnit->IsCanAttackRanged() && kCity.isVisible(BARBARIAN_TEAM);)
+		{
+			if(!pUnit->canEverRangeStrikeAt(kCity.getX(), kCity.getY(), vpGoals[i]))
+				vpGoals.erase(vpGoals.begin() + i);
+		}
+		if(GoToClosest(pUnit, vpGoals))
+			return true;
+		// Others are in the way
+		if(iDistance <= iRange + 1)
+			return false;
+		vpGoals.clear();
+		AddRing(kCity, iRange + 1, iRange + 1, vpGoals);
+		return GoToClosest(pUnit, vpGoals);
+	}
+	if(bAttack)
+	{
+		std::vector<CvPlot*> vpPlots;
+		AddRing(kCity, 1, GC.getBARBARIAN_RAID_DEFENSE_RANGE(), vpPlots);
+		for(size_t i = 0; i < vpPlots.size(); i++)
+		{
+			if((pUnit->getUnitInfo().IsPillage() && IsLoot(*vpPlots[i], kRaid.eTarget)) || (vpPlots[i]->isVisible(BARBARIAN_TEAM) && HasPrey(*vpPlots[i])))
+				vpGoals.push_back(vpPlots[i]);
+		}
+		if(GoToClosest(pUnit, vpGoals))
+			return true;
+	}
+	return !IsAtMeeting(kRaid, *pUnit) && GoBehindFront(pUnit, *pMeeting, kCity, GC.getBARBARIAN_RAID_MEETING_DISTANCE() - 1);
+}
+
+//	--------------------------------------------------------------------------------
+/// One move or strike of a unit that stays by the king's city. False = nothing is left for it to do this turn
+static bool StepGuard(CvUnit* pUnit, const CvPlot& kHome)
+{
+	if(Strike(pUnit, kHome, GC.getBARBARIAN_KING_MUSTER_RANGE(), true))
+		return true;
+
+	// The places next to the city are for the wounded, who heal there. The city itself is the king's
+	const bool bHurt = pUnit->getDamage() > 0 && GC.getBARBARIAN_KING_CITY_HEAL() > 0;
+	const int iMin = bHurt ? 1 : min(2, GetHomeRange());
+	const int iMax = bHurt ? 1 : GetHomeRange();
+	const int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), kHome.getX(), kHome.getY());
+	if(iDistance >= iMin && iDistance <= iMax)
+		return false;
+	std::vector<CvPlot*> vpGoals;
+	AddRing(kHome, iMin, iMax, vpGoals);
+	if(GoToClosest(pUnit, vpGoals))
+		return true;
+	if(iDistance >= 1 && iDistance <= GetHomeRange())
+		return false;
+	vpGoals.clear();
+	AddRing(kHome, 1, GetHomeRange(), vpGoals);
+	return GoToClosest(pUnit, vpGoals);
+}
+
+//	--------------------------------------------------------------------------------
+/// Orders for one of a king's troops. False = a fight is on screen, and the next update carries on from here
+bool CvBarbarians::DoTroop(int iKing, int iUnitID)
+{
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	CvUnit* pUnit = kBarbarians.getUnit(iUnitID);
+	if(pUnit == NULL || pUnit->isDelayedDeath() || pUnit->TurnProcessed())
+		return true;
+
+	for(int iStep = 0; iStep < 8 && pUnit->canMove(); iStep++)
+	{
+		const KingBond* pBond = FindBond(iKing);
+		const CvCity* pCity = (pBond != NULL) ? kBarbarians.getCity(pBond->iCityID) : NULL;
+		if(pCity == NULL)
+			return true;
+		if(!(pBond->kRaid.HasUnit(iUnitID) ? StepRaider(pUnit, pBond->kRaid, *pCity->plot()) : StepGuard(pUnit, *pCity->plot())))
+			break;
+		pUnit = kBarbarians.getUnit(iUnitID);
+		if(pUnit == NULL || pUnit->isDelayedDeath())
+			return true;
+		if(pUnit->isFighting() || pUnit->isInCombat())
+			return false;
+	}
+
+	if(!pUnit->hasMoved() && pUnit->canFortify(pUnit->plot()))
+	{
+		pUnit->PushMission(CvTypes::getMISSION_FORTIFY());
+		pUnit->SetFortifiedThisTurn(true);
+	}
+	pUnit->finishMoves();
+	pUnit->SetTurnProcessed(true);
+	return true;
 }
 
 //	--------------------------------------------------------------------------------
@@ -1391,45 +2164,128 @@ static void MakeRoomForKing(const CvUnit* pKing, const CvPlot* pHome)
 }
 
 //	--------------------------------------------------------------------------------
-/// Kings strike what comes close to their city and then return to it
+/// Where a king who came along on a raid belongs: with the last of the raiders, and at the meeting place while they attack.
+/// NULL = he is not on a raid
+static const CvPlot* GetKingPost(const CvBarbarians::KingRaid& kRaid, const CvUnit& kKing)
+{
+	const CvPlot* pMeeting = GetMeetingPlot(kRaid, kKing);
+	if(!kRaid.bKing || !kRaid.IsActive() || pMeeting == NULL)
+		return NULL;
+
+	const CvPlot* pPost = pMeeting;
+	for(size_t i = 0; i < kRaid.vRaiders.size() && kRaid.ePhase == CvBarbarians::RAID_MARCH; i++)
+	{
+		const CvUnit* pUnit = GET_PLAYER(BARBARIAN_PLAYER).getUnit(kRaid.vRaiders[i].iUnitID);
+		if(pUnit != NULL && (pUnit->getDomainType() == DOMAIN_SEA) == (kKing.getDomainType() == DOMAIN_SEA)
+		    && plotDistance(pUnit->getX(), pUnit->getY(), pMeeting->getX(), pMeeting->getY()) > plotDistance(pPost->getX(), pPost->getY(), pMeeting->getX(), pMeeting->getY()))
+			pPost = pUnit->plot();
+	}
+	return pPost;
+}
+
+//	--------------------------------------------------------------------------------
+/// A king strikes what comes close, and then returns to his city or to his place behind the raiders. False = as in DoTroop
+bool CvBarbarians::DoKing(int iKing)
+{
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	const KingBond* pBond = FindBond(iKing);
+	const int iUnitID = (pBond != NULL) ? pBond->iUnitID : -1;
+	const CvCity* pCity = (pBond != NULL) ? kBarbarians.getCity(pBond->iCityID) : NULL;
+	CvUnit* pKing = kBarbarians.getUnit(iUnitID);
+	if(pKing == NULL || pCity == NULL || pKing->isDelayedDeath() || pKing->TurnProcessed())
+		return true;
+
+	const CvPlot* pHome = pCity->plot();
+	const CvPlot* pPost = GetKingPost(pBond->kRaid, *pKing);
+	const CvPlot* pFront = (pPost != NULL) ? GET_PLAYER(pBond->kRaid.eTarget).getCity(pBond->kRaid.iTargetCityID)->plot() : NULL;
+	for(int iStrike = 0; iStrike < 4 && pKing->canMove() && !pKing->isOutOfAttacks(); iStrike++)
+	{
+		if(!Strike(pKing, (pPost != NULL) ? *pKing->plot() : *pHome, GC.getBARBARIAN_KING_LEASH(), false, pFront))
+			break;
+		pKing = kBarbarians.getUnit(iUnitID);
+		if(pKing == NULL || pKing->isDelayedDeath())
+			return true;
+		if(pKing->isFighting() || pKing->IsBusy())
+			return false;
+	}
+
+	if(pKing->canMove() && pPost != NULL)
+	{
+		const int iMinDistance = GC.getBARBARIAN_RAID_MEETING_DISTANCE();
+		if(plotDistance(pKing->getX(), pKing->getY(), pPost->getX(), pPost->getY()) > 2 || plotDistance(pKing->getX(), pKing->getY(), pFront->getX(), pFront->getY()) < iMinDistance)
+			GoBehindFront(pKing, *pPost, *pFront, iMinDistance);
+	}
+	else if(pKing->canMove() && !pKing->atPlot(*pHome))
+	{
+		MakeRoomForKing(pKing, pHome);
+		// At sea he would be easy prey, so he embarks only if there is no way on land
+		const int iFlags = GetRouteFlags(*pKing, *pHome);
+		pKing->PushMission(CvTypes::getMISSION_MOVE_TO(), pHome->getX(), pHome->getY(), pKing->GeneratePath(pHome, iFlags) ? iFlags : 0);
+	}
+	pKing = kBarbarians.getUnit(iUnitID);
+	if(pKing != NULL)
+	{
+		pKing->finishMoves();
+		pKing->SetTurnProcessed(true);
+	}
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+/// Every king makes his plans, and then his raiders, the troops at home and he himself act
 void CvBarbarians::DoKings()
 {
 	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	std::vector<int> viKings;
+	std::vector<std::vector<int> > vviTroops(m_vKings.size());
 	for(size_t i = 0; i < m_vKings.size(); i++)
 	{
-		const int iUnitID = m_vKings[i].iUnitID;
-		CvUnit* pKing = kBarbarians.getUnit(iUnitID);
-		const CvCity* pCity = kBarbarians.getCity(m_vKings[i].iCityID);
-		if(pKing == NULL || pCity == NULL || pKing->isDelayedDeath() || pKing->TurnProcessed())
-			continue;
+		viKings.push_back(m_vKings[i].iKing);
+		ReplaceRaiders(m_vKings[i].kRaid);
+	}
+	int iLoop = 0;
+	for(const CvUnit* pLoopUnit = kBarbarians.firstUnit(&iLoop); pLoopUnit != NULL && !viKings.empty(); pLoopUnit = kBarbarians.nextUnit(&iLoop))
+	{
+		const int iCommander = FindCommander(pLoopUnit);
+		if(iCommander >= 0 && m_vKings[iCommander].iUnitID != pLoopUnit->GetID())
+			vviTroops[iCommander].push_back(pLoopUnit->GetID());
+	}
 
-		CvPlot* pHome = pCity->plot();
-		for(int iStrike = 0; iStrike < 4 && pKing->canMove() && !pKing->isOutOfAttacks(); iStrike++)
+	for(size_t i = 0; i < viKings.size(); i++)
+	{
+		KingBond* pBond = FindBond(viKings[i]);
+		if(pBond == NULL || kBarbarians.getUnit(pBond->iUnitID) == NULL || kBarbarians.getCity(pBond->iCityID) == NULL)
+			continue;
+		PlanRaid(*pBond, vviTroops[i]);
+
+		// First the raiders who shoot, then the others, the closest to the target first. At home the healthy ones make room for the wounded
+		const CvCity* pTarget = pBond->kRaid.IsActive() ? GET_PLAYER(pBond->kRaid.eTarget).getCity(pBond->kRaid.iTargetCityID) : NULL;
+		std::vector<std::pair<int, int> > vOrder;
+		for(size_t iTroop = 0; iTroop < vviTroops[i].size(); iTroop++)
 		{
-			const CvPlot* pTarget = ChooseKingTarget(pKing, pHome);
-			if(pTarget == NULL)
-				break;
-			pKing->PushMission(pKing->IsCanAttackRanged() ? CvTypes::getMISSION_RANGE_ATTACK() : CvTypes::getMISSION_MOVE_TO(), pTarget->getX(), pTarget->getY());
-			pKing = kBarbarians.getUnit(iUnitID);
-			if(pKing == NULL || pKing->isDelayedDeath())
-				break;
-			// The fight is still on screen. The next update carries on from here
-			if(pKing->isFighting() || pKing->IsBusy())
+			const CvUnit* pUnit = kBarbarians.getUnit(vviTroops[i][iTroop]);
+			if(pUnit == NULL)
+				continue;
+			int iOrder = 2000 + pUnit->getDamage();
+			if(pBond->kRaid.HasUnit(pUnit->GetID()))
+				iOrder = (pUnit->IsCanAttackRanged() ? 0 : 1000) + ((pTarget != NULL) ? plotDistance(pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY()) : 0);
+			vOrder.push_back(std::make_pair(iOrder, pUnit->GetID()));
+		}
+		std::sort(vOrder.begin(), vOrder.end());
+		for(size_t iTroop = 0; iTroop < vOrder.size(); iTroop++)
+		{
+			if(!DoTroop(viKings[i], vOrder[iTroop].second))
 				return;
 		}
-		if(pKing == NULL || pKing->isDelayedDeath())
-			continue;
-
-		if(pKing->canMove() && !pKing->atPlot(*pHome))
+		pBond = FindBond(viKings[i]);
+		for(size_t iRaider = 0; pBond != NULL && iRaider < pBond->kRaid.vRaiders.size(); iRaider++)
 		{
-			MakeRoomForKing(pKing, pHome);
-			pKing->PushMission(CvTypes::getMISSION_MOVE_TO(), pHome->getX(), pHome->getY());
-			pKing = kBarbarians.getUnit(iUnitID);
-			if(pKing == NULL)
-				continue;
+			const CvUnit* pUnit = kBarbarians.getUnit(pBond->kRaid.vRaiders[iRaider].iUnitID);
+			if(pUnit != NULL)
+				pBond->kRaid.vRaiders[iRaider].iPlot = pUnit->plot()->GetPlotIndex();
 		}
-		pKing->finishMoves();
-		pKing->SetTurnProcessed(true);
+		if(!DoKing(viKings[i]))
+			return;
 	}
 }
 
@@ -1481,6 +2337,18 @@ void CvBarbarians::DoCityTaken(int iCityID, PlayerTypes eNewOwner)
 			pKing->kill(true);
 		}
 		return;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// A city bought itself free, so nobody raids it any more
+void CvBarbarians::DoCityRansomed(const CvCity* pCity)
+{
+	for(size_t i = 0; i < m_vKings.size(); i++)
+	{
+		KingRaid& kRaid = m_vKings[i].kRaid;
+		if(kRaid.IsActive() && kRaid.eTarget == pCity->getOwner() && kRaid.iTargetCityID == pCity->GetID())
+			EndRaid(kRaid);
 	}
 }
 
