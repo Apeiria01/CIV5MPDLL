@@ -1071,6 +1071,27 @@
 		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
 			<Text>Wave of Independence</Text>
 		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED">
+			<Text>{1} has denounced you. Your international influence has fallen by {2_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED">
+			<Text>Denounced by a City-State</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>You had {1} denounce {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD">
+			<Text>{1} has denounced {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY">
+			<Text>[NEWLINE]Intelligence analysis indicates that {1} forced this denouncement.</Text>
+		</Row>
 </Language_en_US>
 
 </GameData>

@@ -662,6 +662,10 @@ public:
 	bool DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
 	//! Rules-only check for the purchase above (ignores the aid-point balance and the price).
 	bool CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Share of current influence removed from the target by a city-state denouncement,
+	//! by world era: 3% (Ancient/Classical/Medieval), 5% (Renaissance/Industrial/Electric),
+	//! 7% after the Electric era.
+	int GetMinorCivDenounceInfluenceLossPercent() const;
 	//! Rules-only check for DoBuyPermanentVoteWithAidPoints (ignores the aid-point balance).
 	bool CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
 	bool DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);

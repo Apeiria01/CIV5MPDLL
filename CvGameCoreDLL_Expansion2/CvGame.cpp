@@ -12150,6 +12150,37 @@ bool CvGame::CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eM
 	return true;
 }
 
+//	--------------------------------------------------------------------------------
+// Super Power V11: share of current influence removed from the target by a bought
+// city-state denouncement. Uses the same world-era definition as the World Congress
+// trigger: 3% through the Medieval era, 5% from the Renaissance through the Electric
+// era (ERA_MODERN), 7% after the Electric era (World War and later).
+int CvGame::GetMinorCivDenounceInfluenceLossPercent() const
+{
+	const EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	const EraTypes eModern = (EraTypes) GC.getInfoTypeForString("ERA_MODERN", true);
+	const EraTypes eRenaissance = (EraTypes) GC.getInfoTypeForString("ERA_RENAISSANCE", true);
+
+	if(eModern != NO_ERA && eWorldEra > eModern)
+		return 7;
+	if(eRenaissance != NO_ERA && eWorldEra >= eRenaissance)
+		return 5;
+	return 3;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: notification artwork class for a city-state denouncement. The
+// denounced target sees the "self" artwork; the payer and third parties see the
+// "others" artwork. Both are split into three era tiers to match the icon atlas.
+static NotificationTypes GetCityStateDenounceNotificationType(int iLossPercent, bool bSelf)
+{
+	if(iLossPercent >= 7)
+		return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_OTHERS;
+	if(iLossPercent >= 5)
+		return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_OTHERS;
+	return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_OTHERS;
+}
+
 bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce)
 {
 	if(!CanMinorCivDenounceWithAidPoints(eMajor, eMinor, eTarget, bRequirePayerDenounce))
@@ -12163,7 +12194,8 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
 	pMinorAI->SetTurnLastAidPointDenounce(eTarget, GC.getGame().getGameTurn());
 
-	// Lose 5% of the target's current influence with every city-state it has met.
+	// Lose the era-dependent share of the target's current influence with every city-state it has met.
+	const int iLossPercent = GetMinorCivDenounceInfluenceLossPercent();
 	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
 		PlayerTypes eLoopMinor = (PlayerTypes)iMinorLoop;
@@ -12179,7 +12211,7 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 		const int iInfluence = pLoopAI->GetEffectiveFriendshipWithMajor(eTarget);
 		if(iInfluence > 0)
 		{
-			int iLoss = iInfluence * 5 / 100;
+			int iLoss = iInfluence * iLossPercent / 100;
 			if(iLoss < 1)
 				iLoss = 1;
 			pLoopAI->ChangeFriendshipWithMajor(eTarget, -iLoss);
@@ -12190,6 +12222,13 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 	// every major that has met either the city-state or the target are informed.
 	const TeamTypes eMinorTeam = GET_PLAYER(eMinor).getTeam();
 	const TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+
+	// Clicking a denouncement notification focuses the camera on the denouncing
+	// city-state's capital. City-states have a single city, so fall back to it if the
+	// capital lookup ever comes back empty.
+	CvCity* pMinorCapital = GET_PLAYER(eMinor).getCapitalCity();
+	if(pMinorCapital == NULL)
+		pMinorCapital = GET_PLAYER(eMinor).getCity(0);
 
 	for(int iCurPlayer = 0; iCurPlayer < MAX_MAJOR_CIVS; iCurPlayer++)
 	{
@@ -12203,37 +12242,40 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 
 		const bool bFromMe = (eCurPlayer == eMajor);
 		const bool bAtMe = (eCurPlayer == eTarget);
+		const bool bKnowsMinor = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam);
+		const bool bKnowsTarget = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam);
 
 		if(!bFromMe && !bAtMe)
 		{
-			const bool bKnowsMinor = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam);
-			const bool bKnowsTarget = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam);
-
 			if(!bKnowsMinor && !bKnowsTarget)
 				continue;
 		}
 
 		Localization::String strText;
 		Localization::String strSummary;
+		Localization::String strSpy;
+		bool bHasSpy = false;
 
 		if(bFromMe)
 		{
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR");
 			strText << GET_PLAYER(eMinor).getName();
 			strText << GET_PLAYER(eTarget).getName();
+			strText << iLossPercent;
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR");
 		}
 		else if(bAtMe)
 		{
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED");
 			strText << GET_PLAYER(eMinor).getName();
+			strText << iLossPercent;
 
 			CvCity* pMinorCity = GET_PLAYER(eMinor).getCity(0);
 			if(pMinorCity != NULL && GET_PLAYER(eTarget).GetEspionage()->GetSpyIndexInCity(pMinorCity) != -1)
 			{
-				Localization::String strSpy = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY");
+				strSpy = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY");
 				strSpy << GET_PLAYER(eMajor).getName();
-				strText << strSpy;
+				bHasSpy = true;
 			}
 
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED");
@@ -12243,20 +12285,40 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD");
 
 			// Do not name a city-state or a civilization this player has not met yet
-			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam))
+			if(bKnowsMinor)
 				strText << GET_PLAYER(eMinor).getName();
 			else
 				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
 
-			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam))
+			if(bKnowsTarget)
 				strText << GET_PLAYER(eTarget).getName();
 			else
 				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
 
+			strText << iLossPercent;
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD");
 		}
 
-		pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+		// The espionage addendum is not referenced by the base text; append it after composition
+		// instead of pushing it as an extra argument (which would be dropped).
+		std::string strMessage = strText.toUTF8();
+		if(bHasSpy)
+			strMessage += strSpy.toUTF8();
+
+		// The denounced target gets the self artwork; the payer and third parties get the other artwork.
+		const NotificationTypes eNotificationType = GetCityStateDenounceNotificationType(iLossPercent, bAtMe);
+
+		// The coordinate makes the notification clickable (CvNotifications::Activate's default
+		// branch looks the camera at iX/iY). Hide it from third parties that have not met the
+		// city-state, matching the masked name in their text.
+		int iNotifyX = -1;
+		int iNotifyY = -1;
+		if(pMinorCapital != NULL && (bFromMe || bAtMe || bKnowsMinor))
+		{
+			iNotifyX = pMinorCapital->getX();
+			iNotifyY = pMinorCapital->getY();
+		}
+		pNotifications->Add(eNotificationType, strMessage.c_str(), strSummary.toUTF8(), iNotifyX, iNotifyY, -1);
 	}
 
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
