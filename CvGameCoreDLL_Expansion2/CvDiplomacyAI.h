@@ -667,6 +667,8 @@ public:
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer = NO_PLAYER);
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer, const Localization::String& strOptionalKey1);
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer, const Localization::String& strOptionalKey1, const Localization::String& strOptionalKey2);
+	// Super Power V11: response key for an AI-initiated Trade Agreement / Non-Aggression Pact offer.
+	const char* GetAgreementOfferResponseKey(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer) const;
 	
 	void DoFromUIDiploEvent(PlayerTypes eFromPlayer, FromUIDiploEventTypes eEvent, int iArg1, int iArg2);
 
