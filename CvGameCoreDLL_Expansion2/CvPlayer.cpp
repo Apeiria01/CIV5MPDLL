@@ -20122,6 +20122,8 @@ bool CvPlayer::IsLackingTroops(DomainTypes eIndex) const
 int CvPlayer::GetDomainTroopsActive(DomainTypes eIndex) const
 {
 	if(!MOD_TROOPS_AND_CROPS_FOR_SP || GC.getGame().isOption(GAMEOPTION_SP_CORPS_MODE_DISABLE)) return 0;
+	// Scripts remove new units of a player with a capital and too many troops. A king's city must not limit barbarians everywhere
+	if(isBarbarian() && CvBarbarians::IsKingsEnabled()) return 0;
 	return GetDomainTroopsTotal(eIndex) - GetDomainTroopsUsed(eIndex);
 }
 //	--------------------------------------------------------------------------------

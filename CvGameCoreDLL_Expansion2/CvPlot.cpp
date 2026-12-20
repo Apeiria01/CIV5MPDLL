@@ -4252,7 +4252,12 @@ bool CvPlot::isFriendlyCityOrPassableImprovement(PlayerTypes ePlayer, bool, cons
 		// Not a city or a fort
 		return false;
 	}
-	
+
+	// Barbarians have no friendly territory, but their ships can still use their own cities
+	if (pPlotCity && ePlayer == BARBARIAN_PLAYER && pPlotCity->getOwner() == ePlayer) {
+		return true;
+	}
+
 	if (IsFriendlyTerritory(ePlayer)) {
 		// In friendly lands (ours, an allied CS or a major with open borders)
 
