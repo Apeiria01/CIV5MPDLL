@@ -144,3 +144,37 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_MAX_UNITS_NEARBY', 6);
 -- How far from his city a king attacks.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_LEASH', 3);
+
+-- What kings can do. Nothing here is limited to them.
+-- Base combat strength grows by this percentage of the summed base strength of all visible enemy units within this range.
+ALTER TABLE UnitPromotions ADD NearbyEnemyStrengthPercent INTEGER DEFAULT 0;
+ALTER TABLE UnitPromotions ADD NearbyEnemyStrengthRange INTEGER DEFAULT 0;
+-- Base ranged strength is at least this percentage of base combat strength. Needs a RangeChange to shoot with.
+ALTER TABLE UnitPromotions ADD RangedStrengthFromCombatPercent INTEGER DEFAULT 0;
+-- After every tile moved, a random enemy unit next to the unit takes this percentage of its ranged damage.
+ALTER TABLE UnitPromotions ADD MoveShotDamagePercent INTEGER DEFAULT 0;
+-- Killing a unit gives all its promotions, except those that its unit type has for free, that expire or that CannotBeTaken.
+ALTER TABLE UnitPromotions ADD TakePromotionsFromKills BOOLEAN DEFAULT 0;
+ALTER TABLE UnitPromotions ADD CannotBeTaken BOOLEAN DEFAULT 0;
+-- Lost after the unit's next attack.
+ALTER TABLE UnitPromotions ADD RemoveAfterAttack BOOLEAN DEFAULT 0;
+-- A melee attack on a city pillages this many random improvements of the city, with the usual gold and healing.
+ALTER TABLE UnitPromotions ADD CityAttackPillagePlots INTEGER DEFAULT 0;
+-- A city captured by the unit keeps 1 population, and the capital receives this percentage of the population lost.
+ALTER TABLE UnitPromotions ADD CapturedPopulationToCapitalPercent INTEGER DEFAULT 0;
+-- A fortress, that is a unit bound to the improvement on this tile, regains this many HP each turn while the unit is in it.
+ALTER TABLE UnitPromotions ADD GarrisonedFortHeal INTEGER DEFAULT 0;
+-- Never disbanded for lack of gold or by a computer player who has better units, and scripts cannot remove it while it is upgraded.
+ALTER TABLE UnitPromotions ADD NoAutoDisband BOOLEAN DEFAULT 0;
+
+-- Entering a tile with the feature costs this percentage of 1 movement, whatever else is there, or the usual cost if 0.
+ALTER TABLE UnitPromotions_Features ADD MoveCostPercent INTEGER DEFAULT 0;
+-- A unit that starts its turn on the feature receives this promotion.
+ALTER TABLE UnitPromotions_Features ADD TurnStartPromotionType TEXT DEFAULT NULL;
+
+-- The improvement can also be built on unowned land and on the land of enemies.
+ALTER TABLE Builds ADD OutsideBorders BOOLEAN DEFAULT 0;
+-- The builder receives this promotion, and cannot use the build again while he has it.
+ALTER TABLE Builds ADD CooldownPromotionType TEXT DEFAULT NULL;
+-- A unit of this class appears with the improvement, unless a unit bound to the improvement is already there.
+ALTER TABLE Builds ADD GarrisonUnitClassType TEXT DEFAULT NULL;

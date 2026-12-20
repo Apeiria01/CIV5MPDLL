@@ -1131,7 +1131,7 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 		}
 	}
 
-	if(iCombat > kUnit.GetBaseCombatStrength(true))
+	if(iCombat > kUnit.GetOwnBaseCombatStrength())
 		kUnit.SetBaseCombatStrength(iCombat);
 	if(iRangedCombat > kUnit.GetBaseRangedCombatStrength())
 		kUnit.SetBaseRangedCombatStrength(iRangedCombat);
@@ -1442,7 +1442,7 @@ void CvBarbarians::AddSurrender(const KingBond& kBond, const CvUnit* pKing, Play
 	kSurrender.iCityID = iCityID;
 	kSurrender.iX = pKing->getX();
 	kSurrender.iY = pKing->getY();
-	kSurrender.iCombat = pKing->GetBaseCombatStrength(true);
+	kSurrender.iCombat = pKing->GetOwnBaseCombatStrength();
 	kSurrender.iRangedCombat = pKing->GetBaseRangedCombatStrength();
 	m_vSurrenders.push_back(kSurrender);
 }

@@ -1685,6 +1685,8 @@ if (MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
 	m_iMeleeAttackCityReduceDamage = 0;
 	m_iMeleeAttackUnitReduceDamage = 0;
 
+	m_kPromotionEffects = PromotionEffects();
+
 	m_iHeavyChargeAddMoves = 0;
 	m_iHeavyChargeExtraDamage = 0;
 	m_iHeavyChargeCollateralFixed = 0;
@@ -2130,12 +2132,16 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 
 	setMaxHitPointsChangeFromRazedCityPop(pUnit->getMaxHitPointsChangeFromRazedCityPop());
 
+	// Scripts may have removed this new unit at once, such as to merge it into a corps
+	if(bIsUpgrade && pUnit->IsNoAutoDisband())
+		m_bDeathDelay = false;
+
 	// A captured king can be stronger than the unit he is upgraded to, and must not lose that
 	if(bIsUpgrade && CvBarbarians::IsKingUnitType(pUnit->getUnitType()))
 	{
 		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
-		if(GetBaseRangedCombatStrength() > 0)
-			SetBaseRangedCombatStrength(std::max(GetBaseRangedCombatStrength(), pUnit->GetBaseRangedCombatStrength()));
+		if(m_iBaseRangedCombat > 0)
+			SetBaseRangedCombatStrength(std::max(m_iBaseRangedCombat, pUnit->m_iBaseRangedCombat));
 	}
 
 	SetCombatStrengthChangeFromKilledUnits(pUnit->GetCombatStrengthChangeFromKilledUnits());
@@ -3080,6 +3086,7 @@ void CvUnit::doTurn()
 #ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
 	RemoveDebuffWhenDoTurn();
 #endif
+	DoTurnStartPromotions();
 
 	// Only increase our Fortification level if we've actually been told to Fortify
 	if(IsFortifiedThisTurn())
@@ -4648,7 +4655,14 @@ void CvUnit::move(CvPlot& targetPlot, bool bShow)
 		setMoves(GC.getUNIT_MOVES_AFTER_DISEMBARK());
 	}
 #endif
+	const IDInfo kThis = GetIDInfo();
+	const bool bMoveShot = GetMoveShotDamagePercent() > 0;
 	setXY(targetPlot.getX(), targetPlot.getY(), true, true, bShow && targetPlot.isVisibleToWatchingHuman(), bShow);
+
+	// Entering a tile can be the end of a unit, so look it up again
+	CvUnit* pShooter = bMoveShot ? ::getUnit(kThis) : NULL;
+	if(pShooter != NULL)
+		CvUnitCombat::DoMoveShot(*pShooter);
 }
 
 
@@ -8576,6 +8590,8 @@ void CvUnit::DoAttrition()
 {
 	CvPlot* pPlot = plot();
 	CvString strAppendText;
+	// Repairs come first, so a fortress cannot fall to losses that its garrison makes up for
+	int iRepairs = GetFortressHeal();
 
 	if(!IsInFriendlyTerritory())
 	{
@@ -8584,10 +8600,12 @@ void CvUnit::DoAttrition()
 			if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e22).mix(GetID()).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) < getEnemyDamageChance())
 			{
 				strAppendText =  GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION");
+				const int iLoss = std::max(0, getEnemyDamage() - iRepairs);
+				iRepairs = std::max(0, iRepairs - getEnemyDamage());
 #if defined(MOD_API_UNIT_STATS)
-				changeDamage(getEnemyDamage(), NO_PLAYER, -1, 0.0, &strAppendText);
+				changeDamage(iLoss, NO_PLAYER, -1, 0.0, &strAppendText);
 #else
-				changeDamage(getEnemyDamage(), NO_PLAYER, 0.0, &strAppendText);
+				changeDamage(iLoss, NO_PLAYER, 0.0, &strAppendText);
 #endif
 			}
 		}
@@ -8596,14 +8614,19 @@ void CvUnit::DoAttrition()
 			if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e23).mix(GetID()).mix(plot()->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) < getNeutralDamageChance())
 			{
 				strAppendText =  GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DAMAGED_ATTRITION");
+				const int iLoss = std::max(0, getNeutralDamage() - iRepairs);
+				iRepairs = std::max(0, iRepairs - getNeutralDamage());
 #if defined(MOD_API_UNIT_STATS)
-				changeDamage(getNeutralDamage(), NO_PLAYER, -1, 0.0, &strAppendText);
+				changeDamage(iLoss, NO_PLAYER, -1, 0.0, &strAppendText);
 #else
-				changeDamage(getNeutralDamage(), NO_PLAYER, 0.0, &strAppendText);
+				changeDamage(iLoss, NO_PLAYER, 0.0, &strAppendText);
 #endif
 			}
 		}
 	}
+
+	if(iRepairs > 0)
+		changeDamage(-std::min(iRepairs, getDamage()));
 
 #if defined(MOD_API_PLOT_BASED_DAMAGE)
 	if (MOD_API_PLOT_BASED_DAMAGE) {
@@ -10616,10 +10639,61 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 
 
 //	--------------------------------------------------------------------------------
+/// Gold for pillaging the improvement on this tile
+void CvUnit::DoPillageGold(CvPlot& kPlot)
+{
+	VALIDATE_OBJECT
+	const ImprovementTypes eImprovement = kPlot.getImprovementType();
+	CvImprovementEntry* pkImprovement = GC.getImprovementInfo(eImprovement);
+	if(pkImprovement == NULL)
+		return;
+
+	// TODO: add scripting support for "doPillageGold"
+	int iPillageGold = GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e24).mix(GetID()).mix(kPlot.GetPseudoRandomSeed()));
+	iPillageGold += GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e25).mix(GetID()).mix(kPlot.GetPseudoRandomSeed()));
+
+#if defined(MOD_EVENTS_UNIT_ACTIONS)
+	if (MOD_EVENTS_UNIT_ACTIONS) {
+		int iValue = 0;
+		if (GAMEEVENTINVOKE_VALUE(iValue, GAMEEVENT_UnitPillageGold, getOwner(), GetID(), eImprovement, pkImprovement->GetPillageGold()) == GAMEEVENTRETURN_VALUE) {
+			iPillageGold = iValue;
+			CUSTOMLOG("Pillage gold is %i", iPillageGold);
+		}
+	}
+#endif
+
+	iPillageGold += (getPillageChange() * iPillageGold) / 100;
+
+#if defined(MOD_API_EXTENSIONS)
+	// Trust the modder if they set negative gold
+	if (iPillageGold != 0)
+#else
+	if (iPillageGold > 0)
+#endif
+	{
+		CvString strBuffer;
+		GET_PLAYER(getOwner()).GetTreasury()->ChangeGold(iPillageGold);
+
+		if(getOwner() == GC.getGame().getActivePlayer())
+		{
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_PLUNDERED_GOLD_FROM_IMP", iPillageGold, pkImprovement->GetTextKey());
+			DLLUI->AddUnitMessage(0, GetIDInfo(), getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, m_pUnitInfo->GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pPlot->getX(), pPlot->getY()*/);
+			MILITARYLOG(getOwner(), strBuffer.c_str(), plot(), plot()->getOwner());
+		}
+
+		if(kPlot.isOwned() && kPlot.getOwner() == GC.getGame().getActivePlayer())
+		{
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_IMP_DESTROYED", pkImprovement->GetTextKey(), getNameKey(), getVisualCivAdjective(kPlot.getTeam()));
+			DLLUI->AddPlotMessage(0, kPlot.GetPlotIndex(), kPlot.getOwner(), false, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, "AS2D_PILLAGED", MESSAGE_TYPE_INFO, m_pUnitInfo->GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_RED"), pPlot->getX(), pPlot->getY(), true, true*/);
+			MILITARYLOG(kPlot.getOwner(), strBuffer.c_str(), &kPlot, plot()->getOwner());
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
 bool CvUnit::pillage()
 {
 	VALIDATE_OBJECT
-	CvString strBuffer;
 
 	ImprovementTypes eTempImprovement = NO_IMPROVEMENT;
 
@@ -10715,47 +10789,7 @@ bool CvUnit::pillage()
 				}
 			}
 #endif
-				int iPillageGold = 0;
-
-				// TODO: add scripting support for "doPillageGold"
-				iPillageGold = GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e24).mix(GetID()).mix(plot()->GetPseudoRandomSeed()));
-				iPillageGold += GC.getGame().randRangeExclusive(0, pkImprovement->GetPillageGold(), CvSeeder::fromRaw(0x1a5c9e25).mix(GetID()).mix(plot()->GetPseudoRandomSeed()));
-
-#if defined(MOD_EVENTS_UNIT_ACTIONS)
-				if (MOD_EVENTS_UNIT_ACTIONS) {
-					int iValue = 0;
-					if (GAMEEVENTINVOKE_VALUE(iValue, GAMEEVENT_UnitPillageGold, getOwner(), GetID(), eTempImprovement, pkImprovement->GetPillageGold()) == GAMEEVENTRETURN_VALUE) {
-						iPillageGold = iValue;
-						CUSTOMLOG("Pillage gold is %i", iPillageGold);
-					}
-				}
-#endif
-
-				iPillageGold += (getPillageChange() * iPillageGold) / 100;
-
-#if defined(MOD_API_EXTENSIONS)
-				// Trust the modder if they set negative gold
-				if (iPillageGold != 0)
-#else
-				if (iPillageGold > 0)
-#endif
-				{
-					GET_PLAYER(getOwner()).GetTreasury()->ChangeGold(iPillageGold);
-
-					if(getOwner() == GC.getGame().getActivePlayer())
-					{
-						strBuffer = GetLocalizedText("TXT_KEY_MISC_PLUNDERED_GOLD_FROM_IMP", iPillageGold, pkImprovement->GetTextKey());
-						DLLUI->AddUnitMessage(0, GetIDInfo(), getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, m_pUnitInfo->GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pPlot->getX(), pPlot->getY()*/);
-						MILITARYLOG(getOwner(), strBuffer.c_str(), plot(), plot()->getOwner());
-					}
-
-					if(pPlot->isOwned() && pPlot->getOwner() == GC.getGame().getActivePlayer())
-					{
-						strBuffer = GetLocalizedText("TXT_KEY_MISC_IMP_DESTROYED", pkImprovement->GetTextKey(), getNameKey(), getVisualCivAdjective(pPlot->getTeam()));
-						DLLUI->AddPlotMessage(0, pPlot->GetPlotIndex(), pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, "AS2D_PILLAGED", MESSAGE_TYPE_INFO, m_pUnitInfo->GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_RED"), pPlot->getX(), pPlot->getY(), true, true*/);
-						MILITARYLOG(pPlot->getOwner(), strBuffer.c_str(), pPlot, plot()->getOwner());
-					}
-				}
+				DoPillageGold(*pPlot);
 			}
 
 #if !defined(NO_ACHIEVEMENTS)
@@ -13519,6 +13553,12 @@ bool CvUnit::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible,
 		}
  	}
 
+	// The promotion tells the player why this is missing. A button that is only greyed out would blame the border
+	if(pkBuildInfo->GetCooldownPromotion() != NO_PROMOTION && isHasPromotion((PromotionTypes)pkBuildInfo->GetCooldownPromotion()))
+	{
+		return false;
+	}
+
 	if(!bTestVisible)
 	{
 		// check for any other units working in this plot
@@ -13776,6 +13816,21 @@ bool CvUnit::build(BuildTypes eBuild)
 			if(GC.getLogging() && GC.getAILogging())
 			{
 				LogWorkerEvent(eBuild, false);
+			}
+		}
+
+		if(pkBuildInfo && pkBuildInfo->GetCooldownPromotion() != NO_PROMOTION)
+		{
+			setHasPromotion((PromotionTypes)pkBuildInfo->GetCooldownPromotion(), true);
+		}
+
+		// Scripts may have put a fortress here when the improvement was finished
+		if(pkBuildInfo && pkBuildInfo->GetGarrisonUnitClass() != NO_UNITCLASS && pPlot->GetFortress() == NULL)
+		{
+			const UnitTypes eGarrison = (UnitTypes)kPlayer.getCivilizationInfo().getCivilizationUnits(pkBuildInfo->GetGarrisonUnitClass());
+			if(eGarrison != NO_UNIT)
+			{
+				kPlayer.initUnit(eGarrison, pPlot->getX(), pPlot->getY());
 			}
 		}
 
@@ -15648,6 +15703,14 @@ int CvUnit::GetBaseCombatStrength(bool bIgnoreEmbarked) const
 		return GetEmbarkedUnitDefense() / 100;
 	}
 
+	return GetOwnBaseCombatStrength() + GetNearbyEnemyStrengthBonus();
+}
+
+//	--------------------------------------------------------------------------------
+/// Base combat strength without what nearby enemies add to it, and the same on land and at sea
+int CvUnit::GetOwnBaseCombatStrength() const
+{
+	VALIDATE_OBJECT
 	int iBase = m_iBaseCombat + m_iCombatStrengthChangeFromKilledUnits;
 	// Per Kill base combat is a flat addition: kills * promotionValue / 100
 	iBase += GetPerKillBaseCombatBonus();
@@ -16816,6 +16879,8 @@ int CvUnit::GetBaseRangedCombatStrength() const
 		int iBase = m_iBaseRangedCombat + m_iRangedCombatStrengthChangeFromKilledUnits;
 		// Per Kill ranged combat is a flat addition: kills * promotionValue / 100
 		iBase += GetPerKillRangedCombatBonus();
+		if(m_kPromotionEffects.iRangedStrengthFromCombatPercent > 0)
+			iBase = std::max(iBase, GetOwnBaseCombatStrength() * m_kPromotionEffects.iRangedStrengthFromCombatPercent / 100);
 		return iBase;
 	}
 #else
@@ -28125,6 +28190,8 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue)
 		{
 			ChangeUnitCombatsPromotionValid((UnitCombatTypes)iCombatType, iChange);
 		}
+		if(thisPromotion.IsUnitEffects())
+			UpdatePromotionEffects();
 
 #if defined(MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
 		if (MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
@@ -28314,6 +28381,7 @@ void CvUnit::read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(73, kStream, m_iStatsKilled, 0);
 #endif
 	m_Promotions.Read(kStream);
+	UpdatePromotionEffects();
 	m_pUnitInfo = (NO_UNIT != m_eUnitType) ? GC.getUnitInfo(m_eUnitType) : NULL;
 	kStream >> m_combatUnit.eOwner;
 	kStream >> m_combatUnit.iID;
@@ -33750,6 +33818,238 @@ int CvUnit::GetMeleeAttackUnitReduceDamage() const
 void CvUnit::ChangeMeleeAttackUnitReduceDamage(int iChange)
 {
 	m_iMeleeAttackUnitReduceDamage += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+/// Add up what the unit's promotions do. The sums are not saved, so this also runs when the unit is loaded.
+void CvUnit::UpdatePromotionEffects()
+{
+	VALIDATE_OBJECT
+	PromotionEffects kEffects;
+	const int iNumFeatures = GC.getNumFeatureInfos();
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)iI);
+		if(pkPromotion == NULL || !pkPromotion->IsUnitEffects() || !isHasPromotion((PromotionTypes)iI))
+			continue;
+
+		kEffects.iNearbyEnemyStrengthPercent += pkPromotion->GetNearbyEnemyStrengthPercent();
+		kEffects.iNearbyEnemyStrengthRange = std::max(kEffects.iNearbyEnemyStrengthRange, pkPromotion->GetNearbyEnemyStrengthRange());
+		kEffects.iRangedStrengthFromCombatPercent = std::max(kEffects.iRangedStrengthFromCombatPercent, pkPromotion->GetRangedStrengthFromCombatPercent());
+		kEffects.iMoveShotDamagePercent += pkPromotion->GetMoveShotDamagePercent();
+		kEffects.iCityAttackPillagePlots += pkPromotion->GetCityAttackPillagePlots();
+		kEffects.iCapturedPopulationToCapitalPercent = std::max(kEffects.iCapturedPopulationToCapitalPercent, pkPromotion->GetCapturedPopulationToCapitalPercent());
+		kEffects.iGarrisonedFortHeal += pkPromotion->GetGarrisonedFortHeal();
+		kEffects.bTakePromotionsFromKills = kEffects.bTakePromotionsFromKills || pkPromotion->IsTakePromotionsFromKills();
+		kEffects.bNoAutoDisband = kEffects.bNoAutoDisband || pkPromotion->IsNoAutoDisband();
+		if(pkPromotion->IsRemoveAfterAttack())
+			kEffects.viRemoveAfterAttack.push_back(iI);
+
+		for(int iFeature = 0; iFeature < iNumFeatures; iFeature++)
+		{
+			const int iCost = pkPromotion->GetFeatureMoveCostPercent(iFeature);
+			if(iCost > 0)
+			{
+				kEffects.viFeatureMoveCostPercent.resize(iNumFeatures, 0);
+				const int iOldCost = kEffects.viFeatureMoveCostPercent[iFeature];
+				kEffects.viFeatureMoveCostPercent[iFeature] = (iOldCost > 0) ? std::min(iOldCost, iCost) : iCost;
+			}
+			if(pkPromotion->GetFeatureTurnStartPromotion(iFeature) != NO_PROMOTION)
+			{
+				kEffects.viTurnStartPromotions.resize(iNumFeatures, NO_PROMOTION);
+				kEffects.viTurnStartPromotions[iFeature] = pkPromotion->GetFeatureTurnStartPromotion(iFeature);
+			}
+		}
+	}
+	m_kPromotionEffects = kEffects;
+}
+
+//	--------------------------------------------------------------------------------
+/// What the enemies that we see around this unit add to its base combat strength
+int CvUnit::GetNearbyEnemyStrengthBonus() const
+{
+	VALIDATE_OBJECT
+	if(m_kPromotionEffects.iNearbyEnemyStrengthPercent == 0 || plot() == NULL)
+		return 0;
+
+	int iEnemyStrength = 0;
+	const int iRange = m_kPromotionEffects.iNearbyEnemyStrengthRange;
+	for(int iDX = -iRange; iDX <= iRange; iDX++)
+	{
+		for(int iDY = -iRange; iDY <= iRange; iDY++)
+		{
+			const CvPlot* pPlot = plotXYWithRangeCheck(getX(), getY(), iDX, iDY, iRange);
+			if(pPlot == NULL || !pPlot->isVisible(getTeam()))
+				continue;
+			for(int iI = 0; iI < pPlot->getNumUnits(); iI++)
+			{
+				const CvUnit* pLoopUnit = pPlot->getUnitByIndex(iI);
+				if(pLoopUnit != NULL && pLoopUnit->IsCombatUnit() && !pLoopUnit->isDelayedDeath() && isEnemy(pLoopUnit->getTeam(), pPlot) && !pLoopUnit->isInvisible(getTeam(), false))
+					iEnemyStrength += pLoopUnit->GetOwnBaseCombatStrength();
+			}
+		}
+	}
+	return iEnemyStrength * m_kPromotionEffects.iNearbyEnemyStrengthPercent / 100;
+}
+
+//	--------------------------------------------------------------------------------
+/// Percentage of 1 movement that entering this feature costs the unit, or 0 for the usual cost
+int CvUnit::GetFeatureMoveCostPercent(FeatureTypes eFeature) const
+{
+	VALIDATE_OBJECT
+	return (eFeature == NO_FEATURE || m_kPromotionEffects.viFeatureMoveCostPercent.empty()) ? 0 : m_kPromotionEffects.viFeatureMoveCostPercent[eFeature];
+}
+
+//	--------------------------------------------------------------------------------
+/// Some units have a promotion in every turn that they start on a certain feature
+void CvUnit::DoTurnStartPromotions()
+{
+	VALIDATE_OBJECT
+	if(m_kPromotionEffects.viTurnStartPromotions.empty())
+		return;
+
+	const std::vector<int> viPromotions = m_kPromotionEffects.viTurnStartPromotions;	// a copy, as every change of a promotion can rebuild the original
+	const FeatureTypes eFeature = plot()->getFeatureType();
+	const int eHere = (eFeature != NO_FEATURE) ? viPromotions[eFeature] : NO_PROMOTION;
+	for(size_t i = 0; i < viPromotions.size(); i++)
+	{
+		if(viPromotions[i] != NO_PROMOTION && viPromotions[i] != eHere)
+			setHasPromotion((PromotionTypes)viPromotions[i], false);
+	}
+	if(eHere != NO_PROMOTION)
+		setHasPromotion((PromotionTypes)eHere, true);
+}
+
+//	--------------------------------------------------------------------------------
+/// Some promotions are good for a single attack
+void CvUnit::DoRemovePromotionsAfterAttack()
+{
+	VALIDATE_OBJECT
+	if(m_kPromotionEffects.viRemoveAfterAttack.empty())
+		return;
+
+	const std::vector<int> viPromotions = m_kPromotionEffects.viRemoveAfterAttack;	// a copy, see above
+	for(size_t i = 0; i < viPromotions.size(); i++)
+		setHasPromotion((PromotionTypes)viPromotions[i], false);
+}
+
+//	--------------------------------------------------------------------------------
+/// Percentage of the ranged damage that a random enemy next to the unit takes after every tile moved
+int CvUnit::GetMoveShotDamagePercent() const
+{
+	VALIDATE_OBJECT
+	return m_kPromotionEffects.iMoveShotDamagePercent;
+}
+
+//	--------------------------------------------------------------------------------
+/// Does the unit take over the promotions of the units that it kills?
+bool CvUnit::IsTakePromotionsFromKills() const
+{
+	VALIDATE_OBJECT
+	return m_kPromotionEffects.bTakePromotionsFromKills;
+}
+
+//	--------------------------------------------------------------------------------
+/// Take the promotions that a killed unit had earned: not what its type has for free, what expires or what cannot be taken
+void CvUnit::DoTakePromotions(const CvUnit& kLoser)
+{
+	VALIDATE_OBJECT
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const PromotionTypes ePromotion = (PromotionTypes)iI;
+		CvPromotionEntry* pkPromotion = GC.getPromotionInfo(ePromotion);
+		if(pkPromotion == NULL || !kLoser.isHasPromotion(ePromotion) || isHasPromotion(ePromotion) || kLoser.getUnitInfo().GetFreePromotions(iI) || pkPromotion->IsCannotBeTaken())
+			continue;
+#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+		if(pkPromotion->CanAutoRemove())
+			continue;
+#endif
+
+		setHasPromotion(ePromotion, true);
+		if(getOwner() == GC.getGame().getActivePlayer())
+		{
+			CvString strText;
+			strText.Format("[COLOR_POSITIVE_TEXT]+%s[ENDCOLOR]", pkPromotion->GetDescription());
+			SHOW_PLOT_POPUP(plot(), getOwner(), strText, 0.0);
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Pillage random improvements around a city that this unit attacks, from where it stands
+void CvUnit::DoPillageCityPlots(CvCity& kCity)
+{
+	VALIDATE_OBJECT
+	if(m_kPromotionEffects.iCityAttackPillagePlots <= 0)
+		return;
+
+	std::vector<CvPlot*> vpPlots;
+	for(int iI = 1; iI < kCity.GetNumWorkablePlots(); iI++)	// 0 is the city
+	{
+		CvPlot* pPlot = kCity.GetCityCitizens()->GetCityPlotFromIndex(iI);
+		if(pPlot == NULL || pPlot->getOwner() != kCity.getOwner() || pPlot->getWorkingCity() != &kCity || pPlot->getImprovementType() == NO_IMPROVEMENT || pPlot->IsImprovementPillaged())
+			continue;
+		CvImprovementEntry* pkImprovement = GC.getImprovementInfo(pPlot->getImprovementType());
+		if(pkImprovement != NULL && !pkImprovement->IsPermanent() && pPlot->getImprovementType() != (ImprovementTypes)GC.getRUINS_IMPROVEMENT() && pPlot->GetFortress() == NULL)
+			vpPlots.push_back(pPlot);
+	}
+
+	for(int iLeft = m_kPromotionEffects.iCityAttackPillagePlots; iLeft > 0 && !vpPlots.empty(); iLeft--)
+	{
+		const int i = GC.getGame().randRangeExclusive(0, vpPlots.size(), CvSeeder::fromRaw(0x1a5c9e26).mix(GetID()).mix(kCity.plot()->GetPseudoRandomSeed()).mix(iLeft));
+		CvPlot& kPlot = *vpPlots[i];
+		vpPlots.erase(vpPlots.begin() + i);
+
+		DoPillageGold(kPlot);
+		if(GC.getImprovementInfo(kPlot.getImprovementType())->IsDestroyedWhenPillaged())
+			kPlot.setImprovementType(NO_IMPROVEMENT);
+		else
+			kPlot.SetImprovementPillaged(true);
+		changeDamage(-(hasHealOnPillage() ? getDamage() : std::min(getDamage(), GC.getPILLAGE_HEAL_AMOUNT())));
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Percentage of the population lost in a city that this unit captures that moves to our capital
+int CvUnit::GetCapturedPopulationToCapitalPercent() const
+{
+	VALIDATE_OBJECT
+	return m_kPromotionEffects.iCapturedPopulationToCapitalPercent;
+}
+
+//	--------------------------------------------------------------------------------
+/// Is this unit the fortress that belongs to the improvement here?
+bool CvUnit::IsFortress() const
+{
+	VALIDATE_OBJECT
+	const CvPlot* pPlot = plot();
+	return pPlot != NULL && pPlot->getImprovementType() != NO_IMPROVEMENT && pPlot->getImprovementType() == (pPlot->isWater() ? GetBoundWaterImprovement() : GetBoundLandImprovement());
+}
+
+//	--------------------------------------------------------------------------------
+/// HP that the garrison of this fortress repairs each turn
+int CvUnit::GetFortressHeal() const
+{
+	VALIDATE_OBJECT
+	int iHeal = 0;
+	if(IsFortress())
+	{
+		for(int iI = 0; iI < plot()->getNumUnits(); iI++)
+		{
+			const CvUnit* pLoopUnit = plot()->getUnitByIndex(iI);
+			if(pLoopUnit != NULL && pLoopUnit != this && pLoopUnit->getOwner() == getOwner())
+				iHeal = std::max(iHeal, pLoopUnit->m_kPromotionEffects.iGarrisonedFortHeal);
+		}
+	}
+	return iHeal;
+}
+
+//	--------------------------------------------------------------------------------
+/// Is this unit too precious to be disbanded by anybody but its owner?
+bool CvUnit::IsNoAutoDisband() const
+{
+	VALIDATE_OBJECT
+	return m_kPromotionEffects.bNoAutoDisband;
 }
 
 int CvUnit::GetHeavyChargeAddMoves() const

@@ -1,23 +1,39 @@
 -- Barbarian kings, with the game's own AI playing every side. A mod brings them along, so this needs a database with
 -- Super Power and the Barbarian King mod, and these two Defines changed so that the first camp converts at once:
--- BARBARIAN_CITY_START_TURN = 0, BARBARIAN_CITY_CHANCE_PERCENT = 100.
+-- BARBARIAN_CITY_START_TURN = 0, BARBARIAN_CITY_CHANCE_PERCENT = 100. All scenarios but "all" also need a database with a
+-- single row in BarbarianKings. It can be any of the kings.
 -- Pass this file twice: --setup barbarian_king.lua --check barbarian_king.lua --steps 24
 -- An earlier --setup file can set KING_SCENARIO:
 --   "guard"     (default) the king stays by his city and strikes what comes close, the city trains troops only
 --   "battle"    a civilization beats him in the field, and gets him and his city
+--   "crowded"   the same for a civilization with more troops than Super Power allows (load Super Power's scripts as well)
 --   "siege"     a civilization storms the city while he is inside, and gets both
 --   "bystander" a city-state kills him: he is gone, and the city stays barbarian
 --   "script"    a script removes him without naming a killer: the same, nobody gets him
 --   "hazard"    a script hurts him to death without naming a culprit: the same
 --   "timing"    nothing but the first city, on the turn that BARBARIAN_CITY_START_TURN and the game speed allow
+--   "all"       a database with all kings: each of them comes once, with a city of his own, and ships only by the sea
 --   "without"   a database without the mod: nothing happens
--- All but the last two also work on a save that already has the king and his city (--load). Give "guard" 20 steps then:
+-- All but the last three also work on a save that already has the king and his city (--load). Give "guard" 20 steps then:
 -- if the barbarians know knights by now, the city needs up to 15 turns for one.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
-local KING, barb, hero = id.UNIT_BARBARIAN_KING_FRITIGERN, Players[BARB], Players[0]
+local barb, hero, ROWS = Players[BARB], Players[0], {}
+for row in GameInfo.BarbarianKings() do ROWS[#ROWS + 1] = row end
+local ROW = ROWS[1]
+local KING, TRAIT, LINE, NEXT, SEA   -- his unit and promotion, the unit he is as strong as, the one after that, at sea?
+if ROW then
+    KING, TRAIT = id[ROW.UnitType], id["PROMOTION_KING_" .. ROW.Type:gsub("^BARBARIAN_KING_", "")]
+    LINE = GameInfo.Units[GameInfo.UnitClasses[ROW.LineUnitClassType].DefaultUnit]
+    NEXT = GameInfo.Units[GameInfo.UnitClasses[GameInfo.Unit_ClassUpgrades{UnitType = LINE.Type}().UnitClassType].DefaultUnit]
+    SEA = GameInfo.Units[KING].Domain == "DOMAIN_SEA"
+end
 local speed = GameInfo.GameSpeeds[Game.GetGameSpeedType()]
 local FIRST = math.max(1, math.ceil(GameDefines.BARBARIAN_CITY_START_TURN * speed.ConstructPercent / 100))
-local HASTE = speed.FreePromotion and GameInfo.UnitPromotions[speed.FreePromotion].MovesChange or 0   -- all units are faster on Quick
+-- Movement: all units are faster on Quick, and some kings are faster than others. ENEMIES: enemies near him make him stronger
+local MOVES = ROW and GameInfo.Units[KING].Moves + GameInfo.UnitPromotions[TRAIT].MovesChange + (speed.FreePromotion and GameInfo.UnitPromotions[speed.FreePromotion].MovesChange or 0)
+local ENEMIES = ROW and GameInfo.UnitPromotions[TRAIT].NearbyEnemyStrengthPercent > 0
+-- A king who shoots does not leave his city for that, and one with 2 moves cannot cross rough ground and strike
+local CLOSE = ROW and (GameInfo.Units[KING].Moves <= 2 or GameInfo.Units[KING].RangedCombat > 0 or GameInfo.UnitPromotions[TRAIT].RangedStrengthFromCombatPercent > 0)
 
 local function kings(owner)
     local found = {}
@@ -37,6 +53,20 @@ end
 -- ------------------------------------------------------------------ second pass: judge the result
 if KingTest then
     local T, s = KingTest, KingTest.spawn
+    if T.scenario == "all" then
+        local kinds, names, cities = {}, {}, 0
+        for _, k in ipairs(T.everyone) do
+            print(string.format("CHECK all: turn %d %s in %s at %d,%d, %s", k.turn, k.kind, k.name, k.x, k.y, k.coast and "coast" or "inland"))
+            assert(not kinds[k.kind] and not names[k.name], "the same king or city twice: " .. k.kind .. " " .. k.name)
+            kinds[k.kind], names[k.name] = true, true
+            assert(k.coast or not k.sea, "a king with a ship, but no sea: " .. k.kind)
+            assert(k.home and k.name == k.wanted and k.crown and k.trait, "not the king of this city: " .. k.kind)
+        end
+        for _ in barb:Cities() do cities = cities + 1 end
+        assert(#T.everyone == #ROWS and #ROWS > 1, #T.everyone .. " of " .. #ROWS .. " kings came")
+        assert(cities <= #ROWS, "more cities than kings")
+        return
+    end
     if T.scenario == "without" then
         assert(not s and barb:GetNumCities() == 0, "a barbarian city appeared although there are no kings")
         print("CHECK without: no barbarian city in " .. Game.GetGameTurn() .. " turns")
@@ -46,9 +76,9 @@ if KingTest then
     local first = math.max(FIRST, T.started + 1)
     print(string.format("CHECK turn %d (allowed from %d): %s at %d,%d pop=%d free buildings=%d, king strength=%d moves=%d crown=%s trait=%s inside=%s others inside=%d camp left=%s, barbarians ride=%s",
         s.turn, first, s.name, s.x, s.y, s.pop, s.free, s.strength, s.moves, tostring(s.crown), tostring(s.trait), tostring(s.inside), s.others, tostring(s.camp), tostring(s.ride)))
-    assert(s.name == "TXT_KEY_CITY_NAME_VISIGOTH", "wrong city name")
+    assert(s.name == ROW.CityName, "wrong city name")
     assert((T.resumed or s.pop == GameDefines.BARBARIAN_CITY_POPULATION) and s.free == 3, "wrong population or free buildings")
-    assert(s.strength == s.expected and s.moves == 5 + HASTE, "wrong strength or movement")
+    assert(s.strength >= s.expected and (ENEMIES or s.strength == s.expected) and s.moves == MOVES, "wrong strength or movement")
     assert(s.crown and s.trait and not s.camp, "not the king of a barbarian city")
     assert(not s.upgrade, "a barbarian king should have nothing to upgrade to")
     assert(T.resumed or s.turn == first, "wrong first turn")
@@ -69,7 +99,7 @@ if KingTest then
         assert(T.farthest <= GameDefines.BARBARIAN_KING_LEASH, "the king left his city")
         assert(T.met and T.met.attacked, "the king did not strike an enemy whom he could reach")
         assert(T.home * 2 > T.turns, "the king should be in his city most of the time, whatever it has trained")
-        assert(T.strength == GameInfo.Units.UNIT_KNIGHT.Combat, "the king did not keep up with the knights")
+        assert(T.strength >= NEXT.Combat and (ENEMIES or T.strength == NEXT.Combat), "the king did not keep up with " .. NEXT.Type)
         assert(next(T.trained) and not next(T.constructed), "the city should train troops and construct nothing")
         assert(T.counted and not T.mourned, "the city paid for the losses of barbarians elsewhere")
         assert(T.upkeep == 0, "barbarians should not pay for their units")
@@ -84,13 +114,14 @@ if KingTest then
         assert(a.heroKings == 0 and a.barbCities == 1 and a.cityOwner == BARB, "nobody should get the king or the city")
     else
         assert(a.heroKings == 1 and a.barbCities == 0 and a.cityOwner == 0, "the victor should have one king and the city")
-        assert(a.strength == s.strength and a.trait and a.crown, "the captured king should keep his strength and both of his promotions")
+        assert((a.strength == s.strength or ENEMIES and a.strength >= LINE.Combat) and a.trait and a.crown, "the captured king should keep his strength and both of his promotions")
+        assert(T.scenario ~= "crowded" or T.room < 0, "the captor should have had too many troops, but had room for " .. tostring(T.room))
         assert(a.complaints == 0, "taking a barbarian city should offend nobody")
         assert(a.razeable, "a captured barbarian city can be razed, whether or not it was their capital")
         local u = a.upgraded
         if u then
             print("CHECK upgraded: " .. u.kind .. " strength=" .. u.strength .. " crown=" .. tostring(u.crown) .. " trait=" .. tostring(u.trait))
-            assert(u.kind == "UNIT_KNIGHT" and u.strength == 55 and u.crown and u.trait, "the upgraded king lost his strength or a promotion")
+            assert(u.kind == NEXT.Type and u.strength >= NEXT.Combat + 15 and (ENEMIES or u.strength == NEXT.Combat + 15) and u.crown and u.trait, "the upgraded king lost his strength or a promotion")
         end
     end
     return
@@ -99,24 +130,27 @@ end
 -- ------------------------------------------------------------------ first pass: set the scene
 KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, attacks = 0, damage = 0, strength = 0, home = 0, turns = 0, output = 0}
 local T = KingTest
-assert((KING ~= nil) == (T.scenario ~= "without"), "the wrong database for this scenario")
+assert(T.scenario == "all" and #ROWS > 1 or T.scenario == "without" and #ROWS == 0 or #ROWS == 1, "the wrong database for this scenario")
+T.everyone = {}
 T.resumed, T.started = barb:GetNumCities() > 0, Game.GetGameTurn()
 
-local function free(p)
-    return not (p:IsWater() or p:IsMountain() or p:IsImpassable() or p:IsCity()) and p:GetNumUnits() == 0 and p:GetImprovementType() == -1
+local function free(p, sea)
+    if p:IsMountain() or p:IsImpassable() or p:IsCity() or p:GetNumUnits() > 0 or p:GetImprovementType() ~= -1 then return false end
+    return p:IsWater() == sea and not p:IsLake() and (not sea or p:GetFeatureType() == -1)
 end
--- Free land up to this distance (or at exactly this distance, with a free plot on the way to it), with as much free land
--- around it as possible, so that others can get there
-local function open(x, y, distance, exactly)
+-- Free land (or sea) up to this distance (or at exactly this distance, with a free plot on the way to it), with as much of it
+-- around as possible, so that others can get there
+local function open(x, y, distance, exactly, sea)
+    sea = sea or false
     local best, most = nil, 0
     for i = 0, Map.GetNumPlots() - 1 do
         local p = Map.GetPlotByIndex(i)
         local away = Map.PlotDistance(x, y, p:GetX(), p:GetY())
-        if away <= distance and (away == distance or not exactly) and free(p) then
+        if away <= distance and (away == distance or not exactly) and free(p, sea) then
             local room, way = 1, away == 1
             for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
                 local next = Map.PlotDirection(p:GetX(), p:GetY(), direction)
-                if next and free(next) then
+                if next and free(next, sea) then
                     room = room + 1
                     way = way or Map.PlotDistance(x, y, next:GetX(), next:GetY()) < away
                 end
@@ -137,26 +171,26 @@ local function observe(city)
         if plot:GetUnit(i):IsCombatUnit() and plot:GetUnit(i):GetUnitType() ~= KING then others = others + 1 end
     end
     return {turn = Game.GetGameTurn(), x = city:GetX(), y = city:GetY(), name = city:GetNameKey(), pop = city:GetPopulation(), free = free,
-        strength = king:GetBaseCombatStrength(), expected = GameInfo.Units[Teams[barb:GetTeam()]:IsHasTech(id.TECH_CHIVALRY) and "UNIT_KNIGHT" or "UNIT_HORSEMAN"].Combat,
+        strength = king:GetBaseCombatStrength(), expected = (Teams[barb:GetTeam()]:IsHasTech(id[NEXT.PrereqTech]) and NEXT or LINE).Combat,
         moves = king:MaxMoves() / GameDefines.MOVE_DENOMINATOR, others = others,
-        crown = king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king:IsHasPromotion(id.PROMOTION_KING_FRITIGERN),
+        crown = king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king:IsHasPromotion(TRAIT),
         upgrade = king:GetUpgradeUnitType() >= 0, ride = Teams[barb:GetTeam()]:IsHasTech(id.TECH_HORSEBACK_RIDING),
         inside = king:GetX() == city:GetX() and king:GetY() == city:GetY(), camp = plot:GetImprovementType() == id.IMPROVEMENT_BARBARIAN_CAMP}
 end
 
 -- A strong unit of player 0 attacks the plot from next to it.
-local function attack(x, y)
-    local from = assert(open(x, y, 1), "no room next to " .. x .. "," .. y)
-    local unit = hero:InitUnit(id.UNIT_INFANTRY, from:GetX(), from:GetY())
+local function attack(x, y, sea)
+    local from = assert(open(x, y, 1, false, sea), "no room next to " .. x .. "," .. y)
+    local unit = hero:InitUnit(sea and id.UNIT_DESTROYER or id.UNIT_INFANTRY, from:GetX(), from:GetY())
     unit:PushMission(MissionTypes.MISSION_MOVE_TO, x, y)
 end
 
 local act = {
     battle = function(city, king)
-        local spot = assert(open(city:GetX(), city:GetY(), GameDefines.BARBARIAN_KING_LEASH), "no open ground near the city")
+        local spot = assert(open(city:GetX(), city:GetY(), GameDefines.BARBARIAN_KING_LEASH, false, SEA), "no open ground near the city")
         king:SetXY(spot:GetX(), spot:GetY())
         king:SetDamage(king:GetMaxHitPoints() - 20)
-        attack(spot:GetX(), spot:GetY())
+        attack(spot:GetX(), spot:GetY(), SEA)
     end,
     siege = function(city)
         city:SetDamage(city:GetMaxHitPoints() - 1)
@@ -172,6 +206,17 @@ local act = {
     script = function(_, king) king:Kill() end,
     hazard = function(_, king) king:ChangeDamage(1000) end,
 }
+-- Super Power's scripts remove new units of a civilization that has too many already. Here it has too many before the battle.
+function act.crowded(city, king)
+    local home = assert(hero:GetCapitalCity(), "no capital")
+    for _ = 1, 200 do
+        if hero:GetDomainTroopsActive() < 0 then break end
+        local spot = open(home:GetX(), home:GetY(), 12)
+        if spot then hero:InitUnit(id.UNIT_WARRIOR, spot:GetX(), spot:GetY()) end
+    end
+    act.battle(city, king)
+    T.room = hero:GetDomainTroopsActive()
+end
 
 local function count(into, info, owner, item)
     if owner == BARB and item then into[info[item].Type] = (into[info[item].Type] or 0) + 1 end
@@ -186,7 +231,7 @@ GameEvents.BattleJoined.Add(function(owner, unit, role, isCity)
     if king and king:GetID() == unit then T.attacks = T.attacks + 1 end
 end)
 
-if T.resumed then
+if T.resumed and T.scenario ~= "all" then
     for city in barb:Cities() do T.spawn = observe(city) end
 end
 
@@ -198,8 +243,8 @@ local function meet(s)
         if unit:GetUnitType() ~= KING and Map.PlotDistance(s.x, s.y, unit:GetX(), unit:GetY()) <= GameDefines.BARBARIAN_KING_LEASH then troops[#troops + 1] = unit end
     end
     for _, unit in ipairs(troops) do unit:Kill() end
-    local spot = assert(open(s.x, s.y, 2, true) or open(s.x, s.y, 1, true), "no ground that the king can reach")
-    hero:InitUnit(id.UNIT_WARRIOR, spot:GetX(), spot:GetY())
+    local spot = assert(not CLOSE and open(s.x, s.y, 2, true, SEA) or open(s.x, s.y, 1, true, SEA), "no ground that the king can reach")
+    hero:InitUnit(SEA and id.UNIT_NAVAL_MILITIA or id.UNIT_WARRIOR, spot:GetX(), spot:GetY())
     T.met = {before = T.attacks}
 end
 
@@ -208,6 +253,22 @@ GameEvents.PlayerDoTurn.Add(function(who)
     if who == BARB and T.scenario == "guard" and T.spawn and turn == T.spawn.turn + 17 and not T.met then meet(T.spawn) end
     if who ~= 0 or T.last == turn then return end
     T.last = turn
+    if T.scenario == "all" then
+        for city in barb:Cities() do
+            local seen = false
+            for _, k in ipairs(T.everyone) do seen = seen or (k.x == city:GetX() and k.y == city:GetY()) end
+            for unit in barb:Units() do
+                for _, row in ipairs(ROWS) do
+                    if not seen and unit:GetUnitType() == id[row.UnitType] and unit:GetX() == city:GetX() and unit:GetY() == city:GetY() then
+                        T.everyone[#T.everyone + 1] = {turn = turn, kind = row.Type, name = city:GetNameKey(), wanted = row.CityName, x = city:GetX(), y = city:GetY(), home = true,
+                            coast = city:IsCoastal(GameDefines.MIN_WATER_SIZE_FOR_OCEAN), sea = GameInfo.Units[row.UnitType].Domain == "DOMAIN_SEA",
+                            crown = unit:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = unit:IsHasPromotion(id["PROMOTION_KING_" .. row.Type:gsub("^BARBARIAN_KING_", "")])}
+                    end
+                end
+            end
+        end
+        return
+    end
     if T.met and T.met.attacked == nil then T.met.attacked = T.attacks > T.met.before end
     T.mostCities = math.max(T.mostCities, barb:GetNumCities())
     local s = T.spawn
@@ -226,14 +287,14 @@ GameEvents.PlayerDoTurn.Add(function(who)
         T.after = {barbKings = #kings(BARB), barbCities = barb:GetNumCities(), heroKings = #kings(0), cityOwner = now and now:GetOwner() or -1, complaints = complaints,
             razeable = now and now:GetOwner() == 0 and hero:CanRaze(now),
             strength = king and king:GetBaseCombatStrength(), damage = king and king:GetDamage(),
-            crown = king and king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king and king:IsHasPromotion(id.PROMOTION_KING_FRITIGERN)}
+            crown = king and king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king and king:IsHasPromotion(TRAIT)}
         if king and T.scenario == "battle" then
             -- A king captured late is stronger than the next unit of his line, and keeps that when he is upgraded.
-            Teams[hero:GetTeam()]:SetHasTech(id.TECH_CHIVALRY, true, 0, false, false)
-            king:SetBaseCombatStrength(55)
+            Teams[hero:GetTeam()]:SetHasTech(id[NEXT.PrereqTech], true, 0, false, false)
+            king:SetBaseCombatStrength(NEXT.Combat + 15)
             local veteran = king:Upgrade(true)
             T.after.upgraded = {kind = GameInfo.Units[veteran:GetUnitType()].Type, strength = veteran:GetBaseCombatStrength(),
-                crown = veteran:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = veteran:IsHasPromotion(id.PROMOTION_KING_FRITIGERN)}
+                crown = veteran:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = veteran:IsHasPromotion(TRAIT)}
         end
     elseif act[T.scenario] and not T.acted and turn >= s.turn + 2 then
         local king = assert(kings(BARB)[1], "the king is gone")
@@ -259,7 +320,7 @@ GameEvents.PlayerDoTurn.Add(function(who)
         end
         -- Their horsemen become knights under Super Power's rules. The king must stay himself and become as strong as they are.
         if turn == s.turn + 5 then
-            for _, tech in ipairs({"TECH_HORSEBACK_RIDING", "TECH_CHIVALRY"}) do Teams[barb:GetTeam()]:SetHasTech(id[tech], true, BARB, false, false) end
+            for _, tech in ipairs({LINE.PrereqTech, NEXT.PrereqTech}) do Teams[barb:GetTeam()]:SetHasTech(id[tech], true, BARB, false, false) end
         end
         -- Super Power lets a city pay when its owner has lost many units. Barbarians lose them all over the world, and have no treasury either.
         if turn == s.turn + 8 then
@@ -277,9 +338,9 @@ GameEvents.PlayerDoTurn.Add(function(who)
             T.bait = nil
         end
         -- His own troops may leave him no way to one of them
-        local spot = (turn - s.turn) % 4 == 3 and (open(s.x, s.y, T.baits % GameDefines.BARBARIAN_KING_LEASH + 1, true) or open(s.x, s.y, GameDefines.BARBARIAN_KING_LEASH))
+        local spot = (turn - s.turn) % 4 == 3 and (open(s.x, s.y, T.baits % GameDefines.BARBARIAN_KING_LEASH + 1, true, SEA) or open(s.x, s.y, GameDefines.BARBARIAN_KING_LEASH, false, SEA))
         if spot then
-            T.bait, T.baits = hero:InitUnit(id.UNIT_WARRIOR, spot:GetX(), spot:GetY()):GetID(), T.baits + 1
+            T.bait, T.baits = hero:InitUnit(SEA and id.UNIT_NAVAL_MILITIA or id.UNIT_WARRIOR, spot:GetX(), spot:GetY()):GetID(), T.baits + 1
         end
     end
 end)

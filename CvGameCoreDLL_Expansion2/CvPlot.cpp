@@ -2938,8 +2938,16 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 				// Gifts for minors can ignore borders requirements
 				if(bTestPlotOwner)
 				{
+					// Some builds work outside our lands whatever the improvement says, also in the lands of our enemies
+					if(thisBuildInfo.IsOutsideBorders())
+					{
+						if (getTeam() != eTeam && getTeam() != NO_TEAM && !GET_TEAM(eTeam).isAtWar(getTeam()))
+						{
+							return false;
+						}
+					}
 					// Outside Borders - Can be built in or outside our lands, but not in other lands
-					if(pkImprovement->IsOutsideBorders())
+					else if(pkImprovement->IsOutsideBorders())
 					{
 						if (getTeam() != eTeam && getTeam() != NO_TEAM)
 						{
@@ -12092,6 +12100,19 @@ CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 	{
 		return NULL;
 	}
+}
+
+//	---------------------------------------------------------------------------
+/// The unit that belongs to the improvement here, such as the guns of a citadel
+CvUnit* CvPlot::GetFortress() const
+{
+	for(int iI = 0; iI < getNumUnits(); iI++)
+	{
+		CvUnit* pUnit = getUnitByIndex(iI);
+		if(pUnit != NULL && !pUnit->isDelayedDeath() && pUnit->IsFortress())
+			return pUnit;
+	}
+	return NULL;
 }
 
 //	---------------------------------------------------------------------------

@@ -4070,6 +4070,10 @@ bool CvBuildInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	const char* szEntityEvent = kResults.GetText("EntityEvent");
 	m_iEntityEvent = GC.getInfoTypeForString(szEntityEvent, true);
 
+	m_bOutsideBorders = kResults.GetBool("OutsideBorders");
+	m_iCooldownPromotion = GC.getInfoTypeForString(kResults.GetText("CooldownPromotionType"), true);
+	m_iGarrisonUnitClass = GC.getInfoTypeForString(kResults.GetText("GarrisonUnitClassType"), true);
+
 	//NOTE: Why isn't this really a struct? o_O
 	//HACK: Temporary until the stored proc system is finished
 	//FeatureStructs

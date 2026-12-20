@@ -3606,7 +3606,7 @@ UnitHandle CvMilitaryAI::FindBestUnitToScrap(bool bLand, bool bDeficitForcedDisb
 	{
 		bool bSkipThisOne = false;
 
-		if(!pLoopUnit->IsCombatUnit())
+		if(!pLoopUnit->IsCombatUnit() || pLoopUnit->IsNoAutoDisband())
 		{
 			continue;
 		}

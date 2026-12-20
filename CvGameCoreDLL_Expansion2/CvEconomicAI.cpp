@@ -2447,7 +2447,7 @@ void CvEconomicAI::DisbandLongObsoleteUnits()
 	int iLoop = 0;
 	for(CvUnit* pUnit = m_pPlayer->firstUnit(&iLoop); pUnit != NULL; pUnit = m_pPlayer->nextUnit(&iLoop))
 	{
-		if (!pUnit) continue;
+		if (!pUnit || pUnit->IsNoAutoDisband()) continue;
 
 		int ArmyId = pUnit->getArmyID();
 		if (ArmyId == -1) continue;

@@ -114,6 +114,13 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 		iRouteFlatCost = INT_MAX;
 	}
 
+	// Some units pass a feature at a fixed cost, whatever terrain and rivers are there
+	const int iFeatureCostPercent = pUnit->GetFeatureMoveCostPercent(eFeature);
+	if(iFeatureCostPercent > 0)
+	{
+		iRouteFlatCost = std::min(iRouteFlatCost, iMoveDenominator * iFeatureCostPercent / 100);
+	}
+
 	TeamTypes eTeam = pToPlot->getTeam();
 	if(eTeam != NO_TEAM)
 	{

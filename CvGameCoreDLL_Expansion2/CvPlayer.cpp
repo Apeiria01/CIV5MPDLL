@@ -3178,6 +3178,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	}
 
 	// Population change for capturing a city
+	int iPopulationToCapital = 0;
 	if(!bRecapture && bConquest)	// Don't drop it if we're recapturing our own City
 	{
 		int iPercentPopulationRetained = /*50*/ GC.getCITY_CAPTURE_POPULATION_PERCENT();
@@ -3187,9 +3188,33 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		iPercentPopulationRetained -= GC.getGame().GetGameLeagues()->GetGlobalWarCasualtiesChanges();
 		iPercentPopulationRetained = iPercentPopulationRetained > 100 ? 100 : iPercentPopulationRetained;
 		iPopulation = max(1, iPopulation * iPercentPopulationRetained / 100);
+
+		// Some units leave a single citizen in a foreign city and bring part of the others home
+		int iPercentToCapital = 0;
+		for(int iUnit = 0; iUnit < pCityPlot->getNumUnits(); iUnit++)
+		{
+			const CvUnit* pConqueror = pCityPlot->getUnitByIndex(iUnit);
+			if(pConqueror != NULL && pConqueror->getOwner() == GetID())
+				iPercentToCapital = max(iPercentToCapital, pConqueror->GetCapturedPopulationToCapitalPercent());
+		}
+		if(iPercentToCapital > 0 && eOriginalOwner != GetID())
+		{
+			iPopulation = 1;
+			iPopulationToCapital = (iOldPopulation - 1) * iPercentToCapital / 100;
+		}
 	}
 
 	pNewCity->setPopulation(iPopulation);
+	if(iPopulationToCapital > 0 && getCapitalCity() != NULL && getCapitalCity() != pNewCity)
+	{
+		getCapitalCity()->changePopulation(iPopulationToCapital);
+		if(GetID() == GC.getGame().getActivePlayer())
+		{
+			CvString strText;
+			strText.Format("[COLOR_POSITIVE_TEXT]+%d[ENDCOLOR][ICON_CITIZEN]", iPopulationToCapital);
+			SHOW_PLOT_POPUP(getCapitalCity()->plot(), GetID(), strText, 0.0);
+		}
+	}
 	pNewCity->setHighestPopulation(iHighestPopulation);
 	pNewCity->setName(strName);
 	pNewCity->setNeverLost(false);

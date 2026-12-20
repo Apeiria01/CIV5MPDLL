@@ -1685,6 +1685,8 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			// Barb goes away after ransom, unless he is a king
 			if(!CvBarbarians::IsKing(pkAttacker))
 				pkAttacker->kill(true, NO_PLAYER);
+			else
+				pkAttacker->DoPillageCityPlots(*pkDefender);
 
 			// Treat this as a conquest
 			bCityConquered = true;
@@ -1758,6 +1760,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			pkAttacker->changeMoves(-GC.getMOVE_DENOMINATOR());
 
 			ApplyPostCityCombatEffects(pkAttacker, pkDefender, iAttackerDamageInflicted);
+			pkAttacker->DoPillageCityPlots(*pkDefender);
 		}
 	}
 
@@ -3729,10 +3732,12 @@ void CvUnitCombat::ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID
 	CvUnit* pAttacker = kInfo.getUnit(BATTLE_UNIT_ATTACKER);
 
 	const TeamTypes eActiveTeam = GC.getGame().getActiveTeam();
+	IDInfo kAttackerID;
 
 	if(pAttacker)
 	{
 		eAttackingPlayer = pAttacker->getOwner();
+		kAttackerID = pAttacker->GetIDInfo();
 		auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pAttacker));
 		gDLL->GameplayUnitVisibility(pDllUnit.get(), !pAttacker->isInvisible(eActiveTeam, false));
 	}
@@ -3811,6 +3816,11 @@ void CvUnitCombat::ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID
 			}
 		}
 	}
+
+	// The attacker can be gone by now, so look him up again
+	pAttacker = ::getUnit(kAttackerID);
+	if(pAttacker != NULL)
+		pAttacker->DoRemovePromotionsAfterAttack();
 
 	// Clear popup blocking after combat resolves
 	if(eAttackingPlayer == GC.getGame().getActivePlayer())
@@ -4707,6 +4717,9 @@ void CvUnitCombat::ApplyPostCombatTraitEffects(CvUnit* pkWinner, CvUnit* pkLoser
 			}
 		}
 	}
+
+	if(pkWinner->IsTakePromotionsFromKills())
+		pkWinner->DoTakePromotions(*pkLoser);
 
 	kPlayer.DoCombatStrengthChangeFromKill(pkWinner, pkLoser, pkLoser->getX(), pkLoser->getY(), iExistingDelay);
 
@@ -5937,6 +5950,87 @@ void CvUnitCombat::DoAddEnemyPromotions(const CvCombatInfo& kCombatInfo)
 	DoAddEnemyPromotionsInner(pDefenderUnit, pAttackerUnit, BATTLE_UNIT_DEFENDER, kCombatInfo);
 }
 #endif
+
+//	---------------------------------------------------------------------------
+/// After every tile it moves, a unit with MoveShotDamagePercent hits a random enemy next to it with part of its ranged damage.
+/// This is not one of its attacks: it costs nothing and gives no experience.
+void CvUnitCombat::DoMoveShot(CvUnit& kShooter)
+{
+	if(kShooter.isDelayedDeath() || kShooter.IsDead() || kShooter.isEmbarked() || !kShooter.IsCanAttackRanged())
+		return;
+
+	std::vector<CvUnit*> vpTargets;
+	for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
+	{
+		CvPlot* pLoopPlot = plotDirection(kShooter.getX(), kShooter.getY(), (DirectionTypes)iI);
+		if(pLoopPlot == NULL || pLoopPlot->isCity() || !kShooter.canEverRangeStrikeAt(pLoopPlot->getX(), pLoopPlot->getY()))
+			continue;
+		CvUnit* pLoopTarget = kShooter.airStrikeTarget(*pLoopPlot, false);
+#if defined(MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
+		if(pLoopTarget != NULL && pLoopTarget->IsCannotBeRangedAttacked())
+			continue;
+#endif
+		if(pLoopTarget != NULL)
+			vpTargets.push_back(pLoopTarget);
+	}
+	if(vpTargets.empty())
+		return;
+
+	CvGame& kGame = GC.getGame();
+	CvPlot* pShooterPlot = kShooter.plot();
+	CvUnit* pTarget = vpTargets[kGame.randRangeExclusive(0, vpTargets.size(), CvSeeder::fromRaw(0x1a5c9e27).mix(kShooter.GetID()).mix(pShooterPlot->GetPseudoRandomSeed()).mix(kShooter.getMoves()))];
+	CvPlot* pTargetPlot = pTarget->plot();
+
+	CvCombatInfo kCombatInfo;
+	GenerateRangedCombatInfo(kShooter, pTarget, *pTargetPlot, &kCombatInfo);
+	const int iDamage = kCombatInfo.getDamageInflicted(BATTLE_UNIT_ATTACKER) * kShooter.GetMoveShotDamagePercent() / 100;
+	const bool bKilled = iDamage >= pTarget->GetCurrHitPoints();
+
+	if(kShooter.getOwner() == kGame.getActivePlayer())
+	{
+		CvString strBuffer;
+		if(bKilled)
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ATTACK_BY_AIR_AND_DEATH", kShooter.getNameKey(), pTarget->getNameKey());
+		else
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ATTACK_BY_AIR", kShooter.getNameKey(), pTarget->getNameKey(), iDamage);
+		GC.GetEngineUserInterface()->AddMessage(0, kShooter.getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+		MILITARYLOG(kShooter.getOwner(), strBuffer.c_str(), pTargetPlot, pTarget->getOwner());
+	}
+	if(pTarget->getOwner() == kGame.getActivePlayer())
+	{
+		CvString strBuffer;
+		if(bKilled)
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ARE_ATTACKED_BY_AIR_AND_DEATH", pTarget->getNameKey(), kShooter.getNameKey());
+		else
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ARE_ATTACKED_BY_AIR", pTarget->getNameKey(), kShooter.getNameKey(), iDamage);
+		GC.GetEngineUserInterface()->AddMessage(0, pTarget->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+		MILITARYLOG(pTarget->getOwner(), strBuffer.c_str(), pTargetPlot, kShooter.getOwner());
+	}
+
+	if(bKilled)
+	{
+#if defined(MOD_ROG_CORE)
+		pTarget->DoAdjacentPlotDamage(pTargetPlot, pTarget->getAOEDamageOnKill());
+#endif
+		ApplyPostCombatTraitEffects(&kShooter, pTarget);
+		if(pTarget->isBarbarian())
+			pTarget->DoTestBarbarianThreatToMinorsWithThisUnitsDeath(kShooter.getOwner());
+	}
+	else if(!CvUnitMission::IsHeadMission(pTarget, CvTypes::getMISSION_WAIT_FOR()))
+		pTarget->ClearMissionQueue();
+
+#if defined(MOD_API_UNIT_STATS)
+	pTarget->changeDamage(iDamage, kShooter.getOwner(), kShooter.GetID());
+#else
+	pTarget->changeDamage(iDamage, kShooter.getOwner());
+#endif
+	BATTLE_FINISHED(false);
+
+#ifdef MOD_PROMOTION_ADD_ENEMY_PROMOTIONS
+	if(MOD_PROMOTION_ADD_ENEMY_PROMOTIONS && !bKilled && ShouldDoNewBattleEffects(kCombatInfo))
+		DoAddEnemyPromotionsInner(&kShooter, pTarget, BATTLE_UNIT_ATTACKER, kCombatInfo);
+#endif
+}
 
 #ifdef MOD_PROMOTION_CITY_DESTROYER
 void CvUnitCombat::DoDestroyBuildings(const CvCombatInfo& kInfo)

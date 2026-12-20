@@ -362,6 +362,7 @@ public:
 
 	bool canPillage(const CvPlot* pPlot) const;
 	bool pillage();
+	void DoPillageGold(CvPlot& kPlot);
 
 	bool canFound(const CvPlot* pPlot, bool bTestVisible = false) const;
 #ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
@@ -570,6 +571,7 @@ public:
 
 	void SetBaseCombatStrength(int iCombat);
 	int GetBaseCombatStrength(bool bIgnoreEmbarked = false) const;
+	int GetOwnBaseCombatStrength() const;
 	int GetBaseCombatStrengthConsideringDamage() const;
 
 	int GetCombatStrengthChangeFromKilledUnits() const;
@@ -1088,6 +1090,20 @@ public:
 	void ChangeMeleeAttackCityReduceDamage(int iChange);
 	int GetMeleeAttackUnitReduceDamage() const;
 	void ChangeMeleeAttackUnitReduceDamage(int iChange);
+
+	void UpdatePromotionEffects();
+	int GetNearbyEnemyStrengthBonus() const;
+	int GetFeatureMoveCostPercent(FeatureTypes eFeature) const;
+	void DoTurnStartPromotions();
+	void DoRemovePromotionsAfterAttack();
+	int GetMoveShotDamagePercent() const;
+	bool IsTakePromotionsFromKills() const;
+	void DoTakePromotions(const CvUnit& kLoser);
+	void DoPillageCityPlots(CvCity& kCity);
+	int GetCapturedPopulationToCapitalPercent() const;
+	bool IsFortress() const;
+	int GetFortressHeal() const;
+	bool IsNoAutoDisband() const;
 
 	int GetHeavyChargeAddMoves() const;
 	int GetHeavyChargeExtraDamage() const;
@@ -2758,6 +2774,24 @@ protected:
 	int m_iNumRangeBackWhenDefense = 0;
 	int m_iMeleeAttackCityReduceDamage = 0;
 	int m_iMeleeAttackUnitReduceDamage = 0;
+
+	// What the unit's promotions add up to. Not saved: UpdatePromotionEffects() adds it up again when the unit is loaded.
+	struct PromotionEffects
+	{
+		int iNearbyEnemyStrengthPercent = 0;
+		int iNearbyEnemyStrengthRange = 0;
+		int iRangedStrengthFromCombatPercent = 0;
+		int iMoveShotDamagePercent = 0;
+		int iCityAttackPillagePlots = 0;
+		int iCapturedPopulationToCapitalPercent = 0;
+		int iGarrisonedFortHeal = 0;
+		bool bTakePromotionsFromKills = false;
+		bool bNoAutoDisband = false;
+		std::vector<int> viRemoveAfterAttack;			// promotions
+		std::vector<int> viFeatureMoveCostPercent;		// by feature, or empty
+		std::vector<int> viTurnStartPromotions;			// by feature, or empty
+	};
+	PromotionEffects m_kPromotionEffects;
 
 	int m_iHeavyChargeAddMoves = 0;
 	int m_iHeavyChargeExtraDamage = 0;
