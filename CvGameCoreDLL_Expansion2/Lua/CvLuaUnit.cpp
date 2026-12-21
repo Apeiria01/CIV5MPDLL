@@ -484,6 +484,7 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(CanConvertPromotionRank);
 	Method(ConvertPromotionRank);
 	Method(GrantPromotionRank);
+	Method(RevokePromotionRank);
 	Method(GetPromotionRankLadderType);
 	Method(AddPromotionRankPoints);
 	Method(GetFixDamagePerPromotionTotalMod);
@@ -7174,6 +7175,15 @@ int CvLuaUnit::lGrantPromotionRank(lua_State* L)
 	const char* szLadder = luaL_checkstring(L, 2);
 	const int iRank = luaL_checkint(L, 3);
 	lua_pushboolean(L, PromotionRank::GrantRank(*pkUnit, szLadder, iRank, PromotionRank::REASON_GRANT) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lRevokePromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushboolean(L, PromotionRank::RevokeRank(*pkUnit, szLadder, iRank, PromotionRank::REASON_REVOKE) ? 1 : 0);
 	return 1;
 }
 //----------------------------------------------------------------------------

@@ -88,6 +88,7 @@ CvPromotionRank.cpp
 CvBuildingCityAura.cpp
 CvPlayerChronicle.cpp
 CvPolicySlots.cpp
+CvPlayerFief.cpp
 CvRandom.cpp
 CvReligionClasses.cpp
 CvReplayInfo.cpp

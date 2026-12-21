@@ -20,6 +20,7 @@
 #include "../CvBuildingCityAura.h"
 #include "../CvPlayerChronicle.h"
 #include "../CvPolicySlots.h"
+#include "../CvPlayerFief.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1086,6 +1087,13 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(ResetPolicySlotSet);
 	Method(SyncPolicySlotPromotions);
 	Method(ApplyPolicySlotTurnEffects);
+	Method(GetFiefMaxSlots);
+	Method(GetFiefCount);
+	Method(GetFiefSlots);
+	Method(GetFiefSlot);
+	Method(SetFiefSlot);
+	Method(ClearFiefSlot);
+	Method(FindFiefSlotByFounder);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -15476,4 +15484,115 @@ int CvLuaPlayer::lApplyPolicySlotTurnEffects(lua_State* L)
 	CvPlayerAI* pkPlayer = GetInstance(L);
 	PolicySlots::ApplyTurnEffects(*pkPlayer);
 	return 0;
+}
+//----------------------------------------------------------------------------
+static void PushFiefSlotInfo(lua_State* L, const PlayerFief::SlotInfo& kSlot)
+{
+	lua_newtable(L);
+	lua_pushinteger(L, kSlot.iSlot);
+	lua_setfield(L, -2, "slot");
+	lua_pushstring(L, kSlot.sCountyKey.c_str());
+	lua_setfield(L, -2, "countyKey");
+	lua_pushstring(L, kSlot.sJunKey.c_str());
+	lua_setfield(L, -2, "junKey");
+	lua_pushinteger(L, kSlot.iPlotX);
+	lua_setfield(L, -2, "plotX");
+	lua_pushinteger(L, kSlot.iPlotY);
+	lua_setfield(L, -2, "plotY");
+	lua_pushinteger(L, kSlot.iFounder);
+	lua_setfield(L, -2, "founder");
+	lua_pushinteger(L, kSlot.iFounderType);
+	lua_setfield(L, -2, "founderType");
+	lua_pushstring(L, kSlot.sState.c_str());
+	lua_setfield(L, -2, "state");
+	lua_pushinteger(L, kSlot.iLostTurn);
+	lua_setfield(L, -2, "lostTurn");
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefMaxSlots(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerFief::GetMaxSlots(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefCount(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerFief::GetCount(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefSlots(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<PlayerFief::SlotInfo> vSlots = PlayerFief::GetSlots(*pkPlayer, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vSlots.size(); ++i)
+	{
+		lua_pushinteger(L, vSlots[i].iSlot);
+		PushFiefSlotInfo(L, vSlots[i]);
+		lua_settable(L, -3);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefSlot(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	PlayerFief::SlotInfo kSlot;
+	if (PlayerFief::GetSlot(*pkPlayer, szType, iSlot, kSlot))
+	{
+		PushFiefSlotInfo(L, kSlot);
+	}
+	else
+	{
+		lua_pushnil(L);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetFiefSlot(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	const char* szCounty = luaL_checkstring(L, 4);
+	const char* szJun = luaL_checkstring(L, 5);
+	PlayerFief::SlotInfo kSlot;
+	kSlot.iSlot = iSlot;
+	kSlot.sCountyKey = szCounty ? szCounty : "";
+	kSlot.sJunKey = szJun ? szJun : "";
+	kSlot.iPlotX = luaL_optint(L, 6, -1);
+	kSlot.iPlotY = luaL_optint(L, 7, -1);
+	kSlot.iFounder = luaL_optint(L, 8, -1);
+	kSlot.iFounderType = luaL_optint(L, 9, -1);
+	const char* szState = luaL_optstring(L, 10, "NORMAL");
+	kSlot.sState = szState ? szState : "NORMAL";
+	kSlot.iLostTurn = luaL_optint(L, 11, 0);
+	lua_pushboolean(L, PlayerFief::SetSlot(*pkPlayer, szType, kSlot) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lClearFiefSlot(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerFief::ClearSlot(*pkPlayer, szType, iSlot) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lFindFiefSlotByFounder(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iUnit = luaL_checkint(L, 3);
+	lua_pushinteger(L, PlayerFief::FindSlotByFounder(*pkPlayer, szType, iUnit));
+	return 1;
 }

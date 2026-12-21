@@ -501,6 +501,7 @@ protected:
 	static int lCanConvertPromotionRank(lua_State* L);
 	static int lConvertPromotionRank(lua_State* L);
 	static int lGrantPromotionRank(lua_State* L);
+	static int lRevokePromotionRank(lua_State* L);
 	static int lGetPromotionRankLadderType(lua_State* L);
 	static int lAddPromotionRankPoints(lua_State* L);
 	static int lGetFixDamagePerPromotionTotalMod(lua_State* L);

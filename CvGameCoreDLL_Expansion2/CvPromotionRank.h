@@ -17,7 +17,8 @@ namespace PromotionRank
 		REASON_GRANT = 3,
 		REASON_BIRTH = 4,
 		REASON_MIGRATION = 5,
-		REASON_UPGRADE = 6
+		REASON_UPGRADE = 6,
+		REASON_REVOKE = 7
 	};
 
 	void ResetCache();
@@ -32,6 +33,7 @@ namespace PromotionRank
 	bool CanConvertRank(CvUnit& kUnit, const char* szLadderFrom, const char* szLadderTo);
 	bool ConvertRank(CvUnit& kUnit, const char* szLadderFrom, const char* szLadderTo);
 	bool GrantRank(CvUnit& kUnit, const char* szLadder, int iRank, int iReason = REASON_GRANT);
+	bool RevokeRank(CvUnit& kUnit, const char* szLadder, int iRank, int iReason = REASON_REVOKE);
 	void AddPoints(CvUnit& kUnit, const char* szLadder, int iPoints, int iReason);
 
 	int GetCounter(CvPlayer& kPlayer, const char* szCounter);

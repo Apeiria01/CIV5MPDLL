@@ -1854,6 +1854,8 @@ public:
 	void setPlayerChronicleState(const std::string& szNewValue);
 	std::string getPolicySlotState() const;
 	void setPolicySlotState(const std::string& szNewValue);
+	std::string getPlayerFiefState() const;
+	void setPlayerFiefState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3550,6 +3552,8 @@ protected:
 	FAutoVariable<CvString, CvPlayer> m_strPlayerChronicleState;
 	// Serialized per-player policy-slot state; appended to the sync archive.
 	FAutoVariable<CvString, CvPlayer> m_strPolicySlotState;
+	// Serialized per-player fief/holding state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerFiefState;
 };
 
 extern bool CancelActivePlayerEndTurn();

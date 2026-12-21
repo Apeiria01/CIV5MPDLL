@@ -79,7 +79,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 19;
+const int g_CurrentCvPlayerVersion = 20;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -616,6 +616,7 @@ CvPlayer::CvPlayer() :
 	, m_strPromotionRankState("CvPlayer::m_strPromotionRankState", m_syncArchive)
 	, m_strPlayerChronicleState("CvPlayer::m_strPlayerChronicleState", m_syncArchive)
 	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
+	, m_strPlayerFiefState("CvPlayer::m_strPlayerFiefState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1641,6 +1642,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_strPromotionRankState = "";
 	m_strPlayerChronicleState = "";
 	m_strPolicySlotState = "";
+	m_strPlayerFiefState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -28438,6 +28440,18 @@ void CvPlayer::setPolicySlotState(const std::string& szNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerFiefState() const
+{
+	return m_strPlayerFiefState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerFiefState(const std::string& szNewValue)
+{
+	m_strPlayerFiefState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32236,6 +32250,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		kStream >> m_strPolicySlotState;
 	}
+	if (uiVersion >= 20)
+	{
+		kStream >> m_strPlayerFiefState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -33007,6 +33025,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_strPromotionRankState;
 	kStream << m_strPlayerChronicleState;
 	kStream << m_strPolicySlotState;
+	kStream << m_strPlayerFiefState;
 }
 
 //	--------------------------------------------------------------------------------

@@ -1067,6 +1067,48 @@ bool PromotionRank::GrantRank(CvUnit& kUnit, const char* szLadder, int iRank, in
 	return true;
 }
 
+bool PromotionRank::RevokeRank(CvUnit& kUnit, const char* szLadder, int iRank, int iReason)
+{
+	EnsureCache();
+	const LadderDef* pLadder = FindLadder(szLadder);
+	if (!pLadder || !UnitAllowed(kUnit, *pLadder))
+	{
+		return false;
+	}
+	if (!FindRank(*pLadder, iRank))
+	{
+		return false;
+	}
+	const int iOldRank = GetRankRaw(kUnit, *pLadder);
+	bool bRemoved = false;
+	for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
+	{
+		const RankRow& kRow = pLadder->vRanks[i];
+		if (kRow.iRankOrder >= iRank && kRow.ePromotion != NO_PROMOTION && kUnit.isHasPromotion(kRow.ePromotion))
+		{
+			kUnit.setHasPromotion(kRow.ePromotion, false);
+			bRemoved = true;
+		}
+	}
+	const int iNewRank = GetRankRaw(kUnit, *pLadder);
+	if (iNewRank != iOldRank)
+	{
+		PromotionTypes eTopPromotion = NO_PROMOTION;
+		for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
+		{
+			const RankRow& kRow = pLadder->vRanks[i];
+			if (kRow.iRankOrder == iNewRank)
+			{
+				eTopPromotion = kRow.ePromotion;
+				break;
+			}
+		}
+		GAMEEVENTINVOKE_HOOK(GAMEEVENT_PromotionRankChanged,
+			(int)kUnit.getOwner(), kUnit.GetID(), pLadder->iID, iOldRank, iNewRank, (int)eTopPromotion, iReason);
+	}
+	return bRemoved || iNewRank < iOldRank;
+}
+
 void PromotionRank::AddPoints(CvUnit& kUnit, const char* szLadder, int iPoints, int iReason)
 {
 	if (iPoints <= 0)

@@ -919,6 +919,13 @@ protected:
 	static int lResetPolicySlotSet(lua_State* L);
 	static int lSyncPolicySlotPromotions(lua_State* L);
 	static int lApplyPolicySlotTurnEffects(lua_State* L);
+	static int lGetFiefMaxSlots(lua_State* L);
+	static int lGetFiefCount(lua_State* L);
+	static int lGetFiefSlots(lua_State* L);
+	static int lGetFiefSlot(lua_State* L);
+	static int lSetFiefSlot(lua_State* L);
+	static int lClearFiefSlot(lua_State* L);
+	static int lFindFiefSlotByFounder(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 

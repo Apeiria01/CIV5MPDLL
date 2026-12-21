@@ -21,6 +21,7 @@
 #include "CvBuildingCityAura.h"
 #include "CvPlayerChronicle.h"
 #include "CvPolicySlots.h"
+#include "CvPlayerFief.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -214,6 +215,7 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	BuildingCityAura::ResetCache();
 	PlayerChronicle::ResetCache();
 	PolicySlots::ResetCache();
+	PlayerFief::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();
