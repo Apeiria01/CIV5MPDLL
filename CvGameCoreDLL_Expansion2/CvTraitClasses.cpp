@@ -5608,6 +5608,30 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_bCanDiplomaticMarriage;
 	kStream >> m_bWLKDCityNoResearchCost;
 	kStream >> m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Trait-derived CSUA flags (Rome GainConqueredCityStateUA / Austria GainAnnexedCityStateUA).
+	// Serialized from DLL version 171 on so they survive save/load.
+	MOD_SERIALIZE_READ(171, kStream, m_bGainConqueredCityStateUA, false);
+	MOD_SERIALIZE_READ(171, kStream, m_bGainAnnexedCityStateUA, false);
+
+	// Saves written before 171 predate these fields: rebuild them from the leader traits.
+	if (uiDllSaveVersion < 171)
+	{
+		for (int iI = 0; iI < GC.getNumTraitInfos(); iI++)
+		{
+			if (!HasTrait((TraitTypes)iI))
+				continue;
+			CvTraitEntry* pTrait = GC.getTraitInfo((TraitTypes)iI);
+			if (!pTrait)
+				continue;
+			if (pTrait->IsGainConqueredCityStateUA())
+				m_bGainConqueredCityStateUA = true;
+			if (pTrait->IsGainAnnexedCityStateUA())
+				m_bGainAnnexedCityStateUA = true;
+		}
+	}
+#endif
 }
 
 /// Serialization write
@@ -5928,6 +5952,12 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_bCanDiplomaticMarriage;
 	kStream << m_bWLKDCityNoResearchCost;
 	kStream << m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Must stay positionally paired with the version-gated reads at the end of Read().
+	MOD_SERIALIZE_WRITE(kStream, m_bGainConqueredCityStateUA);
+	MOD_SERIALIZE_WRITE(kStream, m_bGainAnnexedCityStateUA);
+#endif
 }
 
 // PRIVATE METHODS
