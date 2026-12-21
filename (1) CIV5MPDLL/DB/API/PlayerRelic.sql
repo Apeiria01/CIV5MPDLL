@@ -41,9 +41,10 @@ CREATE TABLE IF NOT EXISTS PlayerRelic_Yields (
 );
 
 CREATE TABLE IF NOT EXISTS PlayerRelic_Effects (
-    RelicType  text not null references PlayerRelics(Type),
-    Scope      text not null,
-    EffectType text not null,
-    Value      integer not null default 0,
-    PRIMARY KEY (RelicType, Scope, EffectType)
+    RelicType                    text not null references PlayerRelics(Type),
+    Scope                        text not null,
+    ExtraHappiness               integer not null default 0,
+    GreatPeopleRateModifier      integer not null default 0,
+    BuildingClassTourismModifier integer not null default 0,
+    PRIMARY KEY (RelicType, Scope)
 );

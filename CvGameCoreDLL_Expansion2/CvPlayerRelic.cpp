@@ -58,11 +58,14 @@ namespace
 	struct EffectDef
 	{
 		std::string sScope;
-		std::string sEffectType;
-		int iValue;
+		int iExtraHappiness;
+		int iGreatPeopleRateModifier;
+		int iBuildingClassTourismModifier;
 
 		EffectDef()
-			: iValue(0)
+			: iExtraHappiness(0)
+			, iGreatPeopleRateModifier(0)
+			, iBuildingClassTourismModifier(0)
 		{
 		}
 	};
@@ -257,9 +260,10 @@ namespace
 				}
 				EffectDef kEffect;
 				kEffect.sScope = GetTextOrEmpty(kEffects, "Scope");
-				kEffect.sEffectType = GetTextOrEmpty(kEffects, "EffectType");
-				kEffect.iValue = kEffects.GetInt("Value");
-				if (!kEffect.sScope.empty() && !kEffect.sEffectType.empty())
+				kEffect.iExtraHappiness = kEffects.GetInt("ExtraHappiness");
+				kEffect.iGreatPeopleRateModifier = kEffects.GetInt("GreatPeopleRateModifier");
+				kEffect.iBuildingClassTourismModifier = kEffects.GetInt("BuildingClassTourismModifier");
+				if (!kEffect.sScope.empty())
 				{
 					g_cache.vRelics[iRelic].vEffects.push_back(kEffect);
 				}
@@ -590,7 +594,7 @@ namespace
 		}
 	}
 
-	static int GetPlayerEffectSum(const CvPlayer& kPlayer, const char* szEffectType)
+	static int GetPlayerEffectSum(const CvPlayer& kPlayer, int EffectDef::*pField)
 	{
 		if (kPlayer.getPlayerRelicState().empty())
 		{
@@ -614,13 +618,9 @@ namespace
 			for (size_t e = 0; e < kDef.vEffects.size(); ++e)
 			{
 				const EffectDef& kEffect = kDef.vEffects[e];
-				if (kEffect.sEffectType != szEffectType)
-				{
-					continue;
-				}
 				if (IsScopeActive(kDef, it->second, kEffect.sScope))
 				{
-					iTotal += kEffect.iValue;
+					iTotal += kEffect.*pField;
 				}
 			}
 		}
@@ -1101,12 +1101,12 @@ bool PlayerRelic::CanStoreType(const CvCity& kCity, BuildingClassTypes eBuilding
 
 int PlayerRelic::GetHappiness(const CvPlayer& kPlayer)
 {
-	return GetPlayerEffectSum(kPlayer, "HAPPINESS");
+	return GetPlayerEffectSum(kPlayer, &EffectDef::iExtraHappiness);
 }
 
 int PlayerRelic::GetGreatPeopleRateModifier(const CvPlayer& kPlayer)
 {
-	return GetPlayerEffectSum(kPlayer, "GREAT_PERSON_RATE");
+	return GetPlayerEffectSum(kPlayer, &EffectDef::iGreatPeopleRateModifier);
 }
 
 int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, BuildingClassTypes eBuildingClass)
@@ -1133,7 +1133,7 @@ int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, Buildi
 		for (size_t e = 0; e < kDef.vEffects.size(); ++e)
 		{
 			const EffectDef& kEffect = kDef.vEffects[e];
-			if (kEffect.sEffectType != "BUILDING_TOURISM")
+			if (kEffect.iBuildingClassTourismModifier == 0)
 			{
 				continue;
 			}
@@ -1157,7 +1157,7 @@ int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, Buildi
 			}
 			if (bMatch)
 			{
-				iTotal += kEffect.iValue;
+				iTotal += kEffect.iBuildingClassTourismModifier;
 			}
 		}
 	}
