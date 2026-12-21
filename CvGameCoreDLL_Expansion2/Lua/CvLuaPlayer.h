@@ -869,6 +869,12 @@ protected:
 
 	static int lGetScriptData(lua_State* L);
 	static int lSetScriptData(lua_State* L);
+	static int lGetPromotionRankCounter(lua_State* L);
+	static int lSetPromotionRankCounter(lua_State* L);
+	static int lChangePromotionRankCounter(lua_State* L);
+	static int lGetPromotionRankGatePoints(lua_State* L);
+	static int lGetPromotionRankMaxCount(lua_State* L);
+	static int lCountPromotionRankUnits(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 

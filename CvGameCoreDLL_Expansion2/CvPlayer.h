@@ -1848,6 +1848,8 @@ public:
 	// Arbitrary Script Data
 	std::string getScriptData() const;
 	void setScriptData(std::string szNewValue);
+	std::string getPromotionRankState() const;
+	void setPromotionRankState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3538,6 +3540,8 @@ protected:
 	int m_iBossLevel = 0;
 	int m_iNumGreatPersonSincePolicy = 0;
 	int m_iNumSpaceshipPartPurchased = 0;
+	// Serialized promotion-rank counters (gate points, player stats); appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPromotionRankState;
 };
 
 extern bool CancelActivePlayerEndTurn();
@@ -3551,4 +3555,3 @@ void ClearPlayerDeltas();
 
 
 #endif
-

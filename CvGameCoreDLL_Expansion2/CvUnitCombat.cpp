@@ -9,6 +9,7 @@
 #include "CvGameCoreDLLPCH.h"
 #include "CvUnit.h"
 #include "CvUnitCombat.h"
+#include "CvPromotionRank.h"
 #include "CvUnitMission.h"
 #include "CvGameCoreUtils.h"
 #include "ICvDLLUserInterface.h"
@@ -743,6 +744,7 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bDefenderDead);
 	}
 
+	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead || kCombatInfo.getDefenderCaptured());
 	BATTLE_FINISHED(kCombatInfo.getDefenderCaptured());
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 }
@@ -1426,6 +1428,7 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bTargetDied);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, false, bTargetDied);
 	BATTLE_FINISHED(false);
 
 	DoNewBattleEffects(kCombatInfo, iDamage);
@@ -2395,6 +2398,7 @@ void CvUnitCombat::ResolveAirUnitVsCombat(const CvCombatInfo& kCombatInfo, uint 
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bTargetDied);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, pkAttacker != NULL && pkAttacker->IsDead(), bTargetDied);
 	BATTLE_FINISHED(false);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
@@ -2938,6 +2942,7 @@ void CvUnitCombat::ResolveAirSweep(const CvCombatInfo& kCombatInfo, uint uiParen
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bDefenderDead);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead);
 	BATTLE_FINISHED(false);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)

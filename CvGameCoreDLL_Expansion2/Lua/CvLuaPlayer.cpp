@@ -16,6 +16,7 @@
 #include "CvLuaSupport.h"
 #include "CvLuaCity.h"
 #include "CvLuaPlayer.h"
+#include "../CvPromotionRank.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1032,6 +1033,12 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(SetReplayDataValue);
 
 	Method(GetScriptData);
+	Method(GetPromotionRankCounter);
+	Method(SetPromotionRankCounter);
+	Method(ChangePromotionRankCounter);
+	Method(GetPromotionRankGatePoints);
+	Method(GetPromotionRankMaxCount);
+	Method(CountPromotionRankUnits);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -14714,5 +14721,57 @@ int CvLuaPlayer::lGetBorderPromiseTurnLeft(lua_State* L)
 	return 1;
 }
 
-
+//----------------------------------------------------------------------------
+// Promotion rank API
+int CvLuaPlayer::lGetPromotionRankCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szCounter = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PromotionRank::GetCounter(*pkPlayer, szCounter));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetPromotionRankCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szCounter = luaL_checkstring(L, 2);
+	const int iValue = luaL_checkint(L, 3);
+	PromotionRank::SetCounter(*pkPlayer, szCounter, iValue);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lChangePromotionRankCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szCounter = luaL_checkstring(L, 2);
+	const int iDelta = luaL_checkint(L, 3);
+	PromotionRank::ChangeCounter(*pkPlayer, szCounter, iDelta);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetPromotionRankGatePoints(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PromotionRank::GetGatePoints(*pkPlayer, szLadder));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetPromotionRankMaxCount(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushinteger(L, PromotionRank::GetMaxCount(*pkPlayer, szLadder, iRank));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lCountPromotionRankUnits(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushinteger(L, PromotionRank::CountUnitsAtRank(*pkPlayer, szLadder, iRank));
+	return 1;
+}
 

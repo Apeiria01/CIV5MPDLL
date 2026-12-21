@@ -33,6 +33,7 @@
 #include "FStlContainerSerialization.h"
 #include "CvUnitMission.h"
 #include "CvUnitCombat.h"
+#include "CvPromotionRank.h"
 #include "CvEconomicAI.h"
 #include "CvAchievementUnlocker.h"
 #include "CvMilitaryAI.h"
@@ -599,6 +600,7 @@ CvUnit::CvUnit() :
 	, m_iNumGoodyHutsPopped(0)
 	, m_iLastGameTurnAtFullHealth(-1)
 	, m_iRouteMovementChanges("CvUnit::m_iRouteMovementChanges", m_syncArchive)
+	, m_strPromotionRankState("CvUnit::m_strPromotionRankState", m_syncArchive)
 {
 	initPromotions();
 	OBJECT_ALLOCATED
@@ -1171,6 +1173,8 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 #endif
 
 	kPlayer.DoInstantResearchFromFriendlyGreatScientist(this, getX(), getY());
+
+	PromotionRank::OnUnitCreated(*this);
 		
 #if defined(MOD_EVENTS_UNIT_CREATED)
 	if (MOD_EVENTS_UNIT_CREATED) {
@@ -1618,6 +1622,7 @@ if (MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
 	m_iTourismBlastStrength = 0;
 	m_strNameIAmNotSupposedToBeUsedAnyMoreBecauseThisShouldNotBeCheckedAndWeNeedToPreserveSaveGameCompatibility = "";
 	m_strScriptData ="";
+	m_strPromotionRankState = "";
 	m_iScenarioData = 0;
 
 	m_unitMoveLocs.clear();
@@ -14536,7 +14541,9 @@ CvUnit* CvUnit::DoUpgradeTo(UnitTypes eUnitType, bool bFree)
 #if defined(MOD_EVENTS_UNIT_UPGRADES)
 		}
 #endif
+		PromotionRank::OnUnitUpgraded(*this, *pNewUnit);
 		pNewUnit->convert(this, true);
+		PromotionRank::RefreshRankPromotions(*pNewUnit);
 		pNewUnit->setupGraphical();
 	
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
@@ -21795,6 +21802,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 					GET_PLAYER(eNewOwner).acquireCity(pNewCity, true, false); // will delete the pointer
 					pNewCity = NULL;
+					PromotionRank::OnCityCaptured(*this, iX, iY);
 				}
 			}
 		}
@@ -26849,6 +26857,20 @@ void CvUnit::setScriptData(std::string strNewValue)
 {
 	VALIDATE_OBJECT
 	m_strScriptData = strNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvUnit::getPromotionRankState() const
+{
+	VALIDATE_OBJECT
+	return m_strPromotionRankState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvUnit::setPromotionRankState(const std::string& szNewValue)
+{
+	VALIDATE_OBJECT
+	m_strPromotionRankState = szNewValue;
 }
 
 //	--------------------------------------------------------------------------------

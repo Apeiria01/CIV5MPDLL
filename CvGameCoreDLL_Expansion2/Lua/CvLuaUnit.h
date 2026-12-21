@@ -491,6 +491,18 @@ protected:
 #endif
 	static int lGetDamageFixValueToUnit(lua_State* L);
 	static int lGetDamageFixValueToCity(lua_State* L);
+	static int lGetPromotionRankPoints(lua_State* L);
+	static int lGetPromotionRank(lua_State* L);
+	static int lGetPromotionRankNextPoints(lua_State* L);
+	static int lGetPromotionRankPurchaseCost(lua_State* L);
+	static int lGetPromotionRankGateRequired(lua_State* L);
+	static int lCanBuyPromotionRank(lua_State* L);
+	static int lBuyPromotionRank(lua_State* L);
+	static int lCanConvertPromotionRank(lua_State* L);
+	static int lConvertPromotionRank(lua_State* L);
+	static int lGrantPromotionRank(lua_State* L);
+	static int lGetPromotionRankLadderType(lua_State* L);
+	static int lAddPromotionRankPoints(lua_State* L);
 	static int lGetFixDamagePerPromotionTotalMod(lua_State* L);
 	static int lGetFixReducePerPromotionTotalMod(lua_State* L);
 	static int lGetDamageCombatModifier(lua_State* L);
@@ -829,4 +841,3 @@ protected:
 
 
 #endif //CVLUAUNIT_H
-

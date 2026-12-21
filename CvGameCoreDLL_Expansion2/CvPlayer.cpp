@@ -8,6 +8,7 @@
 
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvPromotionRank.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -77,7 +78,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 16;
+const int g_CurrentCvPlayerVersion = 17;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -611,6 +612,7 @@ CvPlayer::CvPlayer() :
 	, m_iFaithPurchaseIndex(0)
 	, m_bProcessedAutoMoves(false)
 	, m_kPlayerAchievements(*this)
+	, m_strPromotionRankState("CvPlayer::m_strPromotionRankState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1633,6 +1635,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 
 	m_strReligionKey = "";
 	m_strScriptData = "";
+	m_strPromotionRankState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -8256,7 +8259,9 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 			}
 #endif
 
+				PromotionRank::OnUnitUpgraded(*pUnit, *pNewUnit);
 				pNewUnit->convert(pUnit, true);
+				PromotionRank::RefreshRankPromotions(*pNewUnit);
 				pNewUnit->setupGraphical();
 			}
 			else
@@ -28391,6 +28396,18 @@ void CvPlayer::setScriptData(std::string strNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPromotionRankState() const
+{
+	return m_strPromotionRankState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPromotionRankState(const std::string& szNewValue)
+{
+	m_strPromotionRankState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32177,6 +32194,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	if(m_bTurnActive)
 		GC.getGame().changeNumGameTurnActive(1, std::string("setTurnActive() [loading save game] for player ") + getName());
 
+	if (uiVersion >= 17)
+	{
+		kStream >> m_strPromotionRankState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -32945,6 +32966,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
 #endif
 	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
+	kStream << m_strPromotionRankState;
 }
 
 //	--------------------------------------------------------------------------------

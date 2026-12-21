@@ -17,6 +17,7 @@
 #include <algorithm>
 #include "CvDLLDatabaseUtility.h"
 #include "CvDllContext.h"
+#include "CvPromotionRank.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -206,6 +207,7 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	//Updates performed here are done AFTER the database has been built or read
 	//from cache.
 	Database::Connection* db = GC.GetGameDatabase();
+	PromotionRank::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();
@@ -1152,4 +1154,3 @@ void CvDllDatabaseUtility::LogMsg(const char* format, ...) const
 
 	LOGFILEMGR.GetLog("xml.log", uiFlags)->Msg(buf);
 }
-

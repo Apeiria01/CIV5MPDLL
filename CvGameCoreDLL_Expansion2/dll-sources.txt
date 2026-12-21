@@ -84,6 +84,7 @@ CvProcessProductionAI.cpp
 CvProjectClasses.cpp
 CvProjectProductionAI.cpp
 CvPromotionClasses.cpp
+CvPromotionRank.cpp
 CvRandom.cpp
 CvReligionClasses.cpp
 CvReplayInfo.cpp

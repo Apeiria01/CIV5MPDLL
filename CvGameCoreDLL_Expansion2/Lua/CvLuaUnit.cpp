@@ -16,6 +16,7 @@
 #include "CvLuaUnit.h"
 #include "../CvMinorCivAI.h"
 #include "../CvUnitCombat.h"
+#include "../CvPromotionRank.h"
 #include <CvGameCoreUtils.h>
 #include "NetworkMessageUtil.h"
 #include "CvDllUnit.h"
@@ -473,6 +474,18 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 #endif
 	Method(GetDamageFixValueToUnit);
 	Method(GetDamageFixValueToCity);
+	Method(GetPromotionRankPoints);
+	Method(GetPromotionRank);
+	Method(GetPromotionRankNextPoints);
+	Method(GetPromotionRankPurchaseCost);
+	Method(GetPromotionRankGateRequired);
+	Method(CanBuyPromotionRank);
+	Method(BuyPromotionRank);
+	Method(CanConvertPromotionRank);
+	Method(ConvertPromotionRank);
+	Method(GrantPromotionRank);
+	Method(GetPromotionRankLadderType);
+	Method(AddPromotionRankPoints);
 	Method(GetFixDamagePerPromotionTotalMod);
 	Method(GetFixReducePerPromotionTotalMod);
 
@@ -7073,5 +7086,110 @@ int CvLuaUnit::lSetGraphicalFortify(lua_State* L)
 	bool bFortify = lua_toboolean(L, 2);
 	auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pkUnit));
 	gDLL->GameplayUnitFortify(pDllUnit.get(), bFortify);
+	return 0;
+}
+//----------------------------------------------------------------------------
+// Promotion rank API
+int CvLuaUnit::lGetPromotionRankPoints(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PromotionRank::GetPoints(*pkUnit, szLadder));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PromotionRank::GetRank(*pkUnit, szLadder));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetPromotionRankNextPoints(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PromotionRank::GetNextPoints(*pkUnit, szLadder));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetPromotionRankPurchaseCost(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushinteger(L, PromotionRank::GetPurchaseCost(*pkUnit, szLadder, iRank));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetPromotionRankGateRequired(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushinteger(L, PromotionRank::GetGateRequired(*pkUnit, szLadder, iRank));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lCanBuyPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushboolean(L, PromotionRank::CanBuyRank(*pkUnit, szLadder, iRank) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lBuyPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushboolean(L, PromotionRank::BuyRank(*pkUnit, szLadder, iRank) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lCanConvertPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szFrom = luaL_checkstring(L, 2);
+	const char* szTo = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PromotionRank::CanConvertRank(*pkUnit, szFrom, szTo) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lConvertPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szFrom = luaL_checkstring(L, 2);
+	const char* szTo = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PromotionRank::ConvertRank(*pkUnit, szFrom, szTo) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGrantPromotionRank(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iRank = luaL_checkint(L, 3);
+	lua_pushboolean(L, PromotionRank::GrantRank(*pkUnit, szLadder, iRank, PromotionRank::REASON_GRANT) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetPromotionRankLadderType(lua_State* L)
+{
+	const int iLadderID = luaL_checkint(L, 2);
+	const char* szType = PromotionRank::GetLadderTypeByID(iLadderID);
+	lua_pushstring(L, szType ? szType : "");
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lAddPromotionRankPoints(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szLadder = luaL_checkstring(L, 2);
+	const int iPoints = luaL_checkint(L, 3);
+	PromotionRank::AddPoints(*pkUnit, szLadder, iPoints, PromotionRank::REASON_POINTS);
 	return 0;
 }
