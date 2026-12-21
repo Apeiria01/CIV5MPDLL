@@ -45,6 +45,46 @@ int CvLuaFormulaXMLEntries::GetNumEntries()
 }
 
 namespace lua {
+	void PopulateEvaluatorGlobals(lua_State* l)
+	{
+		if (l == nullptr)
+		{
+			return;
+		}
+		lua_newtable(l); // GameInfo
+		lua_newtable(l); // Units
+		const int iNumUnits = GC.getNumUnitInfos();
+		for (int i = 0; i < iNumUnits; ++i)
+		{
+			CvUnitEntry* pUnitInfo = GC.getUnitInfo((UnitTypes)i);
+			if (!pUnitInfo)
+			{
+				continue;
+			}
+			lua_newtable(l);
+			lua_pushstring(l, pUnitInfo->GetType());
+			lua_setfield(l, -2, "Type");
+			const ProjectTypes eProject = (ProjectTypes)pUnitInfo->GetProjectPrereq();
+			const char* szProject = "";
+			if (eProject != NO_PROJECT)
+			{
+				CvProjectEntry* pProjectInfo = GC.getProjectInfo(eProject);
+				if (pProjectInfo)
+				{
+					szProject = pProjectInfo->GetType();
+				}
+			}
+			lua_pushstring(l, szProject);
+			lua_setfield(l, -2, "ProjectPrereq");
+			lua_pushinteger(l, i);
+			lua_pushvalue(l, -2);
+			lua_settable(l, -4);
+			lua_pop(l, 1);
+		}
+		lua_setfield(l, -2, "Units");
+		lua_setglobal(l, "GameInfo");
+	}
+
 	Evaluator* EvaluatorManager::GetEvaluator(const char* type)
 	{
 		if (m_pGlobal == nullptr)
