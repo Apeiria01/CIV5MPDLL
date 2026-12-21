@@ -511,6 +511,9 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT">
 			<Text>不結盟運動：所有城邦的盟友影響力門檻+{1_Threshold}%；所有玩家對城邦的影響力衰減速度+{2_Decay}%。</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_DIPLOMATIC_ISOLATION">
+			<Text>外交孤立：{1_Civ}被城邦譴責時[ICON_INFLUENCE]影響力損失比例額外+{2_Loss}個百分點；其成為城邦盟友所需的[ICON_INFLUENCE]影響力門檻+{3_Threshold}%。</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>戰爭公約</Text>
 		</Row>

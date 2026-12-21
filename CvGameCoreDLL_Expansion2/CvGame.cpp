@@ -12155,17 +12155,28 @@ bool CvGame::CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eM
 // city-state denouncement. Uses the same world-era definition as the World Congress
 // trigger: 3% through the Medieval era, 5% from the Renaissance through the Electric
 // era (ERA_MODERN), 7% after the Electric era (World War and later).
-int CvGame::GetMinorCivDenounceInfluenceLossPercent() const
+int CvGame::GetMinorCivDenounceInfluenceLossPercent(PlayerTypes eTarget) const
 {
 	const EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
 	const EraTypes eModern = (EraTypes) GC.getInfoTypeForString("ERA_MODERN", true);
 	const EraTypes eRenaissance = (EraTypes) GC.getInfoTypeForString("ERA_RENAISSANCE", true);
 
+	int iLossPercent = 3;
 	if(eModern != NO_ERA && eWorldEra > eModern)
-		return 7;
-	if(eRenaissance != NO_ERA && eWorldEra >= eRenaissance)
-		return 5;
-	return 3;
+		iLossPercent = 7;
+	else if(eRenaissance != NO_ERA && eWorldEra >= eRenaissance)
+		iLossPercent = 5;
+
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP && eTarget != NO_PLAYER)
+	{
+		CvGameLeagues* pGameLeagues = GC.getGame().GetGameLeagues();
+		if (pGameLeagues != NULL)
+			iLossPercent += pGameLeagues->GetDiplomaticIsolationDenounceInfluenceLossBonus(eTarget);
+	}
+#endif
+
+	return iLossPercent;
 }
 
 //	--------------------------------------------------------------------------------
@@ -12238,7 +12249,7 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 	pMinorAI->SetTurnLastAidPointDenounce(eTarget, GC.getGame().getGameTurn());
 
 	// Lose the era-dependent share of the target's current influence with every city-state it has met.
-	const int iLossPercent = GetMinorCivDenounceInfluenceLossPercent();
+	const int iLossPercent = GetMinorCivDenounceInfluenceLossPercent(eTarget);
 	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
 		PlayerTypes eLoopMinor = (PlayerTypes)iMinorLoop;

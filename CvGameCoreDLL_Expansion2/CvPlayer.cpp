@@ -33935,6 +33935,9 @@ void CvPlayer::ChangeNumCityStateAllies(int iChange)
 		// Non-Aligned Movement: global ally threshold percentage modifier
 		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
 			iMod += GC.getGame().GetGameLeagues()->GetNonAlignedMovementAlliesThresholdModifier();
+		// Diplomatic Isolation: the targeted civilization's ally threshold is raised while active
+		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+			iMod += GC.getGame().GetGameLeagues()->GetDiplomaticIsolationAlliesThresholdModifier(GetID());
 #endif
 		// Cap reduction at 50% so the allies threshold never falls below the friends threshold (FRIENDSHIP_THRESHOLD_FRIENDS)
 		return max(iMod, -50);

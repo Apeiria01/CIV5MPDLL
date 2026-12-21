@@ -140,6 +140,9 @@ struct CvResolutionEffects
 	// Non-Aligned Movement: global ally threshold / influence decay modifiers
 	int iNonAlignedMovementAlliesThresholdModifier;
 	int iNonAlignedMovementInfluenceDecayModifier;
+	// Diplomatic Isolation: target-specific denouncement loss and ally threshold penalties
+	int iDiplomaticIsolationDenounceInfluenceLossBonus;
+	int iDiplomaticIsolationAlliesThresholdModifier;
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	bool bPermanentAlly;
@@ -598,6 +601,10 @@ public:
 #if defined(MOD_API_EXTENSIONS)
 	bool IsPlayerEmbargoed(PlayerTypes ePlayer);
 #endif
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	int GetDiplomaticIsolationDenounceInfluenceLossBonus(PlayerTypes ePlayer);
+	int GetDiplomaticIsolationAlliesThresholdModifier(PlayerTypes ePlayer);
+#endif
 	bool IsCityStateUnderInternationalProtection(PlayerTypes eMinor);
 	bool IsLuxuryHappinessBanned(ResourceTypes eLuxury);
 	int GetResearchMod(TechTypes eTech);
@@ -792,6 +799,8 @@ public:
 	void ChangeNonAlignedMovementAlliesThresholdModifier(int iChange);
 	int GetNonAlignedMovementInfluenceDecayModifier() const;
 	void ChangeNonAlignedMovementInfluenceDecayModifier(int iChange);
+	int GetDiplomaticIsolationDenounceInfluenceLossBonus(PlayerTypes ePlayer);
+	int GetDiplomaticIsolationAlliesThresholdModifier(PlayerTypes ePlayer);
 #endif
 
 	// General Logging
@@ -1342,6 +1351,9 @@ public:
 	bool IsIMOForbidWeakPlunder() const;
 	int GetNonAlignedMovementAlliesThresholdModifier() const;
 	int GetNonAlignedMovementInfluenceDecayModifier() const;
+	int GetDiplomaticIsolationDenounceInfluenceLossBonus() const;
+	int GetDiplomaticIsolationAlliesThresholdModifier() const;
+	bool IsDiplomaticIsolation() const;
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int GetVassalTaxPercent() const;
@@ -1413,6 +1425,8 @@ protected:
 	bool m_bIMOForbidWeakPlunder;
 	int m_iNonAlignedMovementAlliesThresholdModifier;
 	int m_iNonAlignedMovementInfluenceDecayModifier;
+	int m_iDiplomaticIsolationDenounceInfluenceLossBonus;
+	int m_iDiplomaticIsolationAlliesThresholdModifier;
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int m_iVassalTaxPercent;
