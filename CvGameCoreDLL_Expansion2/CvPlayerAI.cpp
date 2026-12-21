@@ -1465,7 +1465,7 @@ CvPlot* CvPlayerAI::FindBestMerchantTargetPlot(CvUnit* pGreatMerchant, bool bOnl
 		return NULL;
 	}
 
-	int iBestScore = -1;
+	long long iBestScore = -1;
 	CvPlot* pBestTargetPlot = NULL;
 	int iPathTurns;
 	UnitHandle pMerchant = UnitHandle(pGreatMerchant);
@@ -1530,10 +1530,26 @@ CvPlot* CvPlayerAI::FindBestMerchantTargetPlot(CvUnit* pGreatMerchant, bool bOnl
 						if(iPathTurns > 0)
 						{
 							// Trade mission value: influence x2 weight (influence is the primary value) plus gold,
-							// normalized to per-turn gain so the AI weighs value against travel distance.
+							// weighted by the city-state's UA desirability and normalized to per-turn gain.
 							int iInf = pGreatMerchant->getTradeInfluence(pAdjacentPlot);
 							int iGold = pGreatMerchant->getTradeGold(pAdjacentPlot);
-							int iScore = ((iGold + iInf * 2) * 100) / iPathTurns;
+							int iCityStateScore = 100;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+							if (MOD_SP_UNIQUE_CITYSTATE)
+							{
+								iCityStateScore = GetDiplomacyAI()->GetCSUAAIDesirability(kPlayer.GetID());
+
+								// A trade mission that closes the remaining influence gap to alliance
+								// makes this city-state 50% more attractive.
+								CvMinorCivAI* pMinorCivAI = kPlayer.GetMinorCivAI();
+								int iAllyGap = max(0, pMinorCivAI->GetAlliesThresholdForPlayer(GetID()) - pMinorCivAI->GetEffectiveFriendshipWithMajor(GetID()));
+								if (iInf > iAllyGap)
+								{
+									iCityStateScore = iCityStateScore * 3 / 2;
+								}
+							}
+#endif
+							long long iScore = (((long long)iGold + (long long)iInf * 2) * iCityStateScore) / iPathTurns;
 							if(iScore > iBestScore)
 							{
 								iBestScore = iScore;
