@@ -459,8 +459,9 @@ bool CvUnitMovement::IsSlowedByZOC(const CvUnit* pUnit, const CvPlot* pFromPlot,
 			{
 				// The mover's own units cannot impose ZOC on it, so skip them before the
 				// GET_PLAYER lookup. Barbarians are the exception: their team is handled
-				// specially below, so their units must still be examined
-				if(pAdjUnitNode->eOwner == pUnit->getOwner() && pUnit->getTeam() != BARBARIAN_TEAM)
+				// specially below, so their units must still be examined. But the troops
+				// of a king do not get in each other's way
+				if(pAdjUnitNode->eOwner == pUnit->getOwner() && (pUnit->getTeam() != BARBARIAN_TEAM || pUnit->GetBarbarianTribe() >= 0))
 				{
 					pAdjUnitNode = pAdjPlot->nextUnitNode(pAdjUnitNode);
 					continue;

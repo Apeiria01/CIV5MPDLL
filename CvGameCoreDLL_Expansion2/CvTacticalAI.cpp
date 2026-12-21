@@ -6,7 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 #include "FFastVector.h"
 #include "CvGameCoreUtils.h"
 #include "CvAStar.h"
@@ -377,8 +377,8 @@ void CvTacticalAI::CommandeerUnits()
 			continue;
 		}
 
-		// Barbarian kings and their troops get their orders in CvBarbarians::DoKings
-		else if(CvBarbarians::FindCommander(pLoopUnit.pointer()) >= 0)
+		// Barbarian tribes get their orders in CvBarbarianTribeAI
+		else if(CvBarbarianTribes::IsCommanded(pLoopUnit.pointer()))
 		{
 			continue;
 		}

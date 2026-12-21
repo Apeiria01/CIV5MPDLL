@@ -28,6 +28,8 @@ CvArea.cpp
 CvArmyAI.cpp
 CvAStar.cpp
 CvBarbarians.cpp
+CvBarbarianTribeAI.cpp
+CvBarbarianTribes.cpp
 CvBeliefClasses.cpp
 CvBuilderTaskingAI.cpp
 CvBuildingClasses.cpp

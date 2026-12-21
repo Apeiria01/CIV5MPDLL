@@ -1,0 +1,867 @@
+-- The tribes of the barbarian kings at war, measured on a flat map that this script makes of a new game before its first turn.
+-- Needs a database with the Barbarian King mod whose only kings are THEODORIC, VERCINGETORIX and ARMINIUS (or only ROLLO, for the tests
+-- with ships). There are no barbarians but those of this script if these Defines are changed: BARBARIAN_CITY_START_TURN=0,
+-- BARBARIAN_CITY_CHANCE_PERCENT=100, BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER=0, BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING=0. The capitals
+-- of the civilizations are out of reach with BARBARIAN_INVASION_RANGE=12 and BARBARIAN_INVASION_FAR_RANGE=0. Pass this file twice:
+--   --spec barbarian_king_tribes.json --setup barbarian_king_tribes.lua --check barbarian_king_tribes.lua --steps 700
+-- An earlier --setup file can set KING_TEST = {"invade", "burn"} to run only these tests. Two are not among the usual ones, because they
+-- need other numbers: "capital" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
+local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
+local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
+for slot = SET.MAX_CIV_PLAYERS - 1, SET.MAX_MAJOR_CIVS, -1 do if Players[slot]:IsAlive() then TOWN = slot end end
+local barb = Players[BARB]
+local GATHER, RAID, INVADE = 0, 1, 2   -- CvBarbarianTribes::Strategy
+local MARCH, ATTACK = 0, 1             -- CvBarbarianTribes::Phase
+
+if TribeTest then
+    local T = TribeTest
+    for _, line in ipairs(T.lines) do print("CHECK " .. line) end
+    for _, name in ipairs(T.order) do assert(T.result[name] == "ok", name .. ": " .. tostring(T.result[name] or "did not finish")) end
+    assert(#T.order > 0, "no test ran")
+    return
+end
+TribeTest = {lines = {}, order = {}, result = {}}
+local T = TribeTest
+local function say(...) T.lines[#T.lines + 1] = string.format(...) end
+local function equal(got, want, what) if got ~= want then error(what .. ": expected " .. tostring(want) .. ", got " .. tostring(got) .. " on turn " .. Game.GetGameTurn(), 2) end end
+local function scaled(turns) return math.floor((turns * GameInfo.GameSpeeds[Game.GetGameSpeedType()].ConstructPercent + 50) / 100) end
+
+-- ------------------------------------------------------------------ the map: grass in the north, sea in the south
+local W, H = Map.GetGridSize()
+local X, Y = math.floor(W / 2), math.floor(H / 2)
+local function at(dx, dy) return (assert(Map.GetPlot((X + dx) % W, Y + dy), "the map is too small")) end
+local function far(a, b) return Map.PlotDistance(a:GetX(), a:GetY(), b:GetX(), b:GetY()) end
+local function ring(center, distance, water)
+    local found = {}
+    for i = 0, Map.GetNumPlots() - 1 do
+        local p = Map.GetPlotByIndex(i)
+        if far(center, p) == distance and p:IsWater() == (water or false) then found[#found + 1] = p end
+    end
+    return found
+end
+local HOME, SECOND, TARGET, NEXT = at(0, 0), at(2, 6), at(8, 0), at(8, 5)   -- the cities of two kings, and places for cities that they attack
+local function bare(p, water)
+    p:SetImprovementType(-1)
+    p:SetFeatureType(-1)
+    p:SetResourceType(-1, 0)
+    for _, river in ipairs({"SetWOfRiver", "SetNWOfRiver", "SetNEOfRiver"}) do p[river](p, false, FlowDirectionTypes.NO_FLOWDIRECTION) end
+    p:SetPlotType(water and PlotTypes.PLOT_OCEAN or PlotTypes.PLOT_LAND, false, false)
+    p:SetTerrainType(water and id.TERRAIN_COAST or id.TERRAIN_GRASS, false, false)
+end
+for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetY() >= Y then bare(p) end end
+assert(TOWN, "no city-state")
+for i, slot in ipairs({OTHER, RIVAL, HERO, TOWN}) do
+    local p = ({at(-15, 2), at(-18, 6), at(-18, 10), at(-8, 2)})[i]
+    assert(Players[slot]:IsAlive(), "no player " .. slot)
+    Players[slot]:InitCity(p:GetX(), p:GetY())
+end
+
+-- Every unit that this script places. All others leave the map, and those of the barbarians are written down: the free ones and those
+-- that their cities trained
+local mine, arrivals = {}, {}
+local function name(unit) return unit:GetOwner() .. ":" .. unit:GetID() end
+local function tidy()
+    for _, k in ipairs(Game.GetBarbarianKings()) do mine[BARB .. ":" .. k.UnitID] = true end
+    for slot = 0, BARB do
+        local extra = {}
+        for unit in Players[slot]:Units() do if not mine[name(unit)] then extra[#extra + 1] = unit end end
+        for _, unit in ipairs(extra) do
+            if slot == BARB then arrivals[#arrivals + 1] = {turn = Game.GetGameTurn(), kind = unit:GetUnitType(), tribe = unit:GetBarbarianTribe(), sea = unit:GetDomainType() == DomainTypes.DOMAIN_SEA, plot = unit:GetPlot()} end
+            unit:Kill()
+        end
+    end
+end
+tidy()
+for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetY() < Y then bare(p, true) end end
+Map.RecalculateAreas()
+HOME:SetImprovementType(id.IMPROVEMENT_BARBARIAN_CAMP)
+
+-- ------------------------------------------------------------------ helpers. Tests run when the barbarians' turn begins
+local upkeep                       -- done at the beginning of every turn of the barbarians
+local strikes = {}                 -- who attacked a city this turn, in order
+local function now() return Game.GetGameTurn() end
+local function tribe(home)
+    for _, k in ipairs(Game.GetBarbarianKings()) do
+        local city = barb:GetCityByID(k.CityID)
+        if city and city:GetX() == (home or HOME):GetX() and city:GetY() == (home or HOME):GetY() then return k end
+    end
+    error("no king at " .. (home or HOME):GetX() .. "," .. (home or HOME):GetY(), 2)
+end
+local function king(home) return barb:GetUnitByID(tribe(home).UnitID) end
+-- One turn of the barbarians. Returns what the tribe is doing after it
+local function turn(home)
+    if upkeep then upkeep() end
+    strikes = {}
+    coroutine.yield("dusk")
+    T.gold = Players[RIVAL]:GetGold()   -- before the rival's own turn changes it
+    local k = tribe(home)
+    coroutine.yield("dawn")
+    return k
+end
+
+-- Units die during these tests, so the script keeps their IDs
+local function live(piece) return Players[piece.owner]:GetUnitByID(piece.id) end
+local function health(unit) return unit:GetMaxHitPoints() - unit:GetDamage() end
+local function heal(unit, hp) if unit then unit:SetDamage(unit:GetMaxHitPoints() - (hp or unit:GetMaxHitPoints())) end end
+local function healall(pieces) for _, piece in ipairs(pieces) do heal(live(piece)) end end
+local function power(unit, strength) if unit:IsCanAttackRanged() then unit:SetBaseRangedCombatStrength(strength) else unit:SetBaseCombatStrength(strength) end end
+local function put(owner, kind, p, strength, hp)
+    local unit = Players[owner]:InitUnit(assert(id["UNIT_" .. kind], kind), p:GetX(), p:GetY())
+    assert(unit and unit:GetX() == p:GetX() and unit:GetY() == p:GetY(), "cannot place " .. kind)
+    mine[name(unit)] = true
+    if strength then power(unit, strength) end
+    if hp then heal(unit, hp) end
+    return {owner = owner, id = unit:GetID()}
+end
+local function remove(piece) mine[piece.owner .. ":" .. piece.id] = nil; if live(piece) then live(piece):Kill() end end
+-- One of the king's tribe, and as many of them around his city as there are numbers, two to four tiles from it
+local function member(kind, p, strength, hp, home)
+    local piece = put(BARB, kind or "BARBARIAN_WARRIOR", p, strength)
+    live(piece):SetBarbarianTribe(tribe(home).Tribe)
+    heal(live(piece), hp)
+    return piece
+end
+local function troops(strengths, home, kind, water)
+    local places, pieces = {}, {}
+    for distance = 2, 4 do for _, p in ipairs(ring(home or HOME, distance, water)) do if p:GetNumUnits() == 0 and not p:IsCity() then places[#places + 1] = p end end end
+    for i, strength in ipairs(strengths) do pieces[i] = member(kind, assert(places[i], "no room"), strength, nil, home) end
+    return pieces
+end
+local function many(count, strength) local list = {}; for i = 1, count do list[i] = strength end return list end
+local ARMY = SET.BARBARIAN_INVASION_MIN_UNITS + SET.BARBARIAN_TRIBE_GUARDS   -- enough for an invasion, and for a raid
+local BAND = SET.BARBARIAN_RAID_MIN_UNITS + SET.BARBARIAN_TRIBE_GUARDS
+local function found(owner, p)
+    local city = Players[owner]:InitCity(p:GetX(), p:GetY())
+    assert(city and p:IsCity(), "cannot found a city")
+    return city
+end
+-- The city that the tribes attack. It is a fortress if nobody should beat it in one turn
+local function target(fortress)
+    local city = TARGET:GetPlotCity() or found(RIVAL, TARGET)
+    for _, building in ipairs({"CASTLE", "WALLS", "ARSENAL", "MILITARY_BASE"}) do city:SetNumRealBuilding(id["BUILDING_" .. building], fortress and 1 or 0) end
+    return city
+end
+-- The hit points that a city loses when this unit attacks it
+local function blow(unit, city) return unit:GetCombatDamage(unit:GetMaxAttackStrength(unit:GetPlot(), city:Plot(), nil), city:GetStrengthValue(), unit:GetDamage(), false, false, true) end
+-- Make these units so strong that the king and as many of them as find a place beside the city take 70 % of its hit points in a turn.
+-- They go for it, but do not get it if it heals completely in between
+local function siege(pieces, city)
+    local strength = 1
+    while true do
+        for _, piece in ipairs(pieces) do power(live(piece), strength + 1) end
+        if (blow(king(), city) + 7 * blow(live(pieces[1]), city)) * 100 > city:GetMaxHitPoints() * 70 then break end
+        strength = strength + 1
+        assert(strength < 999, "the city is too strong")
+    end
+    for _, piece in ipairs(pieces) do power(live(piece), strength) end
+    return strength
+end
+local function farm(p, owner, kind)
+    if p:GetOwner() ~= owner then p:SetOwner(owner, Players[owner]:GetCapitalCity():GetID(), true, true) end
+    p:SetImprovementType(id["IMPROVEMENT_" .. (kind or "FARM")])
+    return p
+end
+local function has(list, piece) for _, unit in ipairs(list) do if unit == piece.id then return true end end return false end
+local function same(units, pieces)
+    for _, piece in ipairs(pieces) do if not has(units, piece) then return false end end
+    return #units == #pieces
+end
+local function count(pieces, check) local n = 0; for _, piece in ipairs(pieces) do if live(piece) and check(live(piece)) then n = n + 1 end end return n end
+-- Go on until this is true
+local function wait(limit, check, what)
+    for _ = 1, limit do local k = turn(); if check(k) then return k end end
+    error(what .. " did not happen within " .. limit .. " turns, strategy " .. tribe().Strategy .. " phase " .. tribe().Phase, 2)
+end
+-- A bay between the king's city and the one that he attacks. The way on land is twice as long, and units that can swim must take it too
+local flooded = false
+local function bay(water)
+    for dx = 3, 4 do for dy = 0, 8 do bare(at(dx, dy), water) end end
+    Map.RecalculateAreas()
+    flooded = water
+end
+local function swim(unit) unit:SetHasPromotion(id.PROMOTION_EMBARKATION, true) end
+-- The city of the second king. At slow speeds a camp needs some luck to become one
+local function another()
+    for _ = 1, 30 do
+        if SECOND:IsCity() then return end
+        SECOND:SetImprovementType(id.IMPROVEMENT_BARBARIAN_CAMP)
+        turn()
+    end
+    error("no second king")
+end
+-- An empty stage, and a king who stands in his city with all his hit points and is ready for a campaign
+local function clean()
+    upkeep, T.train, T.purge = nil, nil, nil
+    if flooded then bay(false) end
+    king():SetHasPromotion(id.PROMOTION_EMBARKATION, false)
+    for key in pairs(mine) do mine[key] = nil end
+    tidy()
+    for i = 0, Map.GetNumPlots() - 1 do
+        local p = Map.GetPlotByIndex(i)
+        local city = p:GetPlotCity()
+        if p:GetImprovementType() ~= -1 then p:SetImprovementType(-1) end
+        if city and city:GetOwner() < TOWN and not city:IsCapital() and far(p, TARGET) > 0 then city:Kill() end
+    end
+    target(true):SetDamage(0)
+    for _ = 1, 99 do
+        heal(king())
+        local k = tribe()
+        if k.Strategy == GATHER and now() >= k.NextTurn and far(king():GetPlot(), HOME) == 0 then arrivals = {}; return end
+        turn()
+    end
+    error("the king did not come to rest")
+end
+
+-- ------------------------------------------------------------------ the tests
+local test = {}
+
+-- Barbarians cannot enter the land of others at first, so there is no campaign before they can
+function test.release()
+    local border = farm(ring(TARGET, 3)[1], RIVAL)
+    local t = troops(many(ARMY, 300))
+    local closed = 0
+    while not live(t[3]):CanMoveThrough(border) do
+        equal(turn().Strategy, GATHER, "strategy while the borders are closed")
+        closed = closed + 1
+        assert(closed <= 99, "the borders never open")
+    end
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy once the borders are open")
+    say("release: no campaign for %d turns, the first one on turn %d", closed, k.PhaseTurn)
+end
+
+-- Units that the king's city trains belong to his tribe, and others do not. It stops at the limit, wherever they are
+function test.birth()
+    local stranger = put(BARB, "BARBARIAN_WARRIOR", ring(HOME, 2)[1], 20)
+    T.train = true
+    for _ = 1, 4 do turn() end
+    assert(#arrivals >= 2, "the city trained " .. #arrivals .. " units in 4 turns")
+    for _, a in ipairs(arrivals) do equal(a.tribe, tribe().Tribe, "tribe of a unit that the city trained") end
+    equal(live(stranger):GetBarbarianTribe(), -1, "tribe of another barbarian")
+    local trained = #arrivals
+    for i = 1, SET.BARBARIAN_TRIBE_MAX_UNITS do member(nil, ring(HOME, 5 + i % 2)[1 + math.floor(i / 2)], 1) end
+    turn()   -- the one that the city has begun
+    turn()
+    arrivals = {}
+    for _ = 1, 3 do turn() end
+    equal(#arrivals, 0, "units trained at the limit")
+    say("birth: %d units trained in 4 turns", trained)
+end
+
+-- Troops who march side by side do not slow each other down, as ordinary barbarians do
+function test.ranks()
+    local from, to = at(-3, 9), at(-2, 9)
+    for _, p in ipairs(ring(from, 1)) do if far(p, to) == 1 then member(nil, p) end end
+    local function step(follows)
+        local piece = member(nil, from)
+        local unit = live(piece)
+        if not follows then unit:SetBarbarianTribe(-1) end
+        local before = unit:MovesLeft()
+        unit:PushMission(MissionTypes.MISSION_MOVE_TO, to:GetX(), to:GetY())
+        equal(far(unit:GetPlot(), to), 0, "tiles left to go")
+        local left = unit:MovesLeft()
+        remove(piece)
+        return before - left, left
+    end
+    equal(step(true), SET.MOVE_DENOMINATOR, "the cost of a step between his own")
+    equal(select(2, step(false)), 0, "moves left after the same step for one who follows no king")
+end
+
+-- With one unit too few they stay around the city. With another one they go and pillage, and the guards stay
+function test.gather()
+    farm(ring(TARGET, 2)[1], RIVAL)
+    local t = troops(many(BAND - 1, 30))
+    put(BARB, "BARBARIAN_WARRIOR", ring(HOME, 3)[1], 30)   -- a barbarian of no tribe does not count
+    equal(turn().Strategy, GATHER, "strategy with one unit too few")
+    turn()
+    for i, piece in ipairs(t) do local away = far(live(piece):GetPlot(), HOME); assert(away >= 2 and away <= 3, "unit " .. i .. " waits " .. away .. " tiles from the city") end
+    t[#t + 1] = member(nil, ring(HOME, 3)[2], 30)
+    local k = turn()
+    equal(k.Strategy, RAID, "strategy with enough units")
+    equal(#k.Units, SET.BARBARIAN_RAID_MIN_UNITS, "raiders")
+    equal(k.TargetPlayer, RIVAL, "target")
+end
+
+-- Enough of them go for a city that they can take, led by the king. Those furthest from it stay as guards
+function test.invade()
+    local city = target(true)
+    local t = troops(many(ARMY - 1, 300))
+    equal(turn().Strategy, GATHER, "strategy with one unit too few")
+    t[#t + 1] = member(nil, ring(HOME, 3)[1], 300)
+    siege(t, city)
+    local ways, turns = {}, now()
+    for i, piece in ipairs(t) do ways[i] = far(live(piece):GetPlot(), TARGET) end
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy")
+    equal(k.Phase, MARCH, "phase")
+    equal(k.PhaseTurn, turns, "start")
+    equal(k.CommitUntil, turns + scaled(SET.BARBARIAN_INVASION_COMMIT_TURNS), "they keep it up until")
+    equal(k.TargetPlayer, RIVAL, "target")
+    equal(k.TargetCityID, city:GetID(), "target city")
+    equal(#k.Units, SET.BARBARIAN_INVASION_MIN_UNITS, "troops")
+    local nearest, farthest = 99, 0
+    for i, piece in ipairs(t) do if has(k.Units, piece) then farthest = math.max(farthest, ways[i]) else nearest = math.min(nearest, ways[i]) end end
+    assert(nearest >= farthest - 1, "a guard stands " .. nearest .. " tiles from the target and one of the troops " .. farthest)
+    equal(far(Map.GetPlotByIndex(k.LandMeeting), TARGET), SET.BARBARIAN_TRIBE_MEETING_DISTANCE, "from the meeting place to the city")
+    k = wait(12, function(k) return k.Phase == ATTACK end, "the attack")
+    assert(far(king():GetPlot(), TARGET) <= SET.BARBARIAN_TRIBE_MEETING_DISTANCE + 1, "the king stays behind")
+    say("invade: they march for %d turns", now() - turns)
+end
+
+-- Nobody goes for a city that they cannot take, if there is nothing to pillage around it either
+function test.weak()
+    troops(many(ARMY, 2))
+    for _ = 1, 3 do equal(turn().Strategy, GATHER, "strategy") end
+end
+
+-- A raid takes what is there, leaves the city alone and ends. Pillaging brings a free unit, but only one per turn
+function test.raid()
+    local city = target(true)
+    local farms = {farm(ring(TARGET, 2)[1], RIVAL), farm(ring(TARGET, 2)[2], RIVAL), farm(ring(TARGET, 3)[3], RIVAL), farm(ring(TARGET, 3)[4], RIVAL)}
+    local t = troops(many(BAND, 40))
+    local worker = put(RIVAL, "WORKER", ring(TARGET, 2)[3])
+    upkeep = function() healall(t); heal(king()) end
+    local hurt, left, days = 0, #farms, 0
+    local function watch(k)
+        hurt = math.max(hurt, city:GetDamage())
+        local still = 0
+        for _, f in ipairs(farms) do if not f:IsImprovementPillaged() then still = still + 1 end end
+        if still < left then days = days + 1 end
+        left = still
+        return k
+    end
+    equal(watch(turn()).Strategy, RAID, "strategy")
+    local k = wait(12, function(k) return watch(k).Phase == ATTACK end, "the attack")
+    local attack = k.PhaseTurn
+    while k.Strategy == RAID do k = watch(turn()) end
+    assert((left == 0 and not live(worker)) or now() - 1 - attack >= scaled(SET.BARBARIAN_RAID_TURNS), "the raid ended too early, " .. left .. " farms are left")
+    equal(hurt, 0, "damage of the city")
+    equal(k.NextTurn, now() - 1 + scaled(SET.BARBARIAN_TRIBE_PAUSE_TURNS), "next campaign")
+    equal(#arrivals, days * SET.BARBARIAN_TRIBE_PILLAGE_UNITS, "free units for " .. days .. " turns with pillaging")
+    for _, a in ipairs(arrivals) do equal(a.tribe, k.Tribe, "tribe of a free unit") end
+    say("raid: %d farms in %d turns, %d free units", #farms - left, now() - attack, #arrivals)
+end
+
+-- What a unit of the tribe is worth, compared to the same one without a tribe: against this unit of somebody, or against a city
+local function bonus(unit, against)
+    local city = against.GetPopulation ~= nil
+    local there = city and against:Plot() or against:GetPlot()
+    local function worth() return unit:GetMaxAttackStrength(unit:GetPlot(), there, not city and against or nil) end
+    local with, whose = worth(), unit:GetBarbarianTribe()
+    unit:SetBarbarianTribe(-1)
+    local without = worth()
+    unit:SetBarbarianTribe(whose)
+    return math.floor((with - without) / unit:GetBaseCombatStrength() + 0.5)
+end
+
+-- They burn the city and go on with the next one of the same civilization. Each makes all of them stronger for good, and brings a unit
+function test.burn()
+    target(false)
+    local near = found(RIVAL, NEXT)
+    found(OTHER, at(0, 10))   -- as close, but another civilization
+    local t = troops(many(ARMY, 120))
+    local bystander = put(HERO, "WARRIOR", at(-10, 8), 20)
+    local before, level = tribe().Burned, function() return math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) end
+    local base, kingly = live(t[1]):GetMaxHitPoints() - level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, king():GetMaxHitPoints() - level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS
+    equal(bonus(live(t[1]), near), SET.BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER + level() * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "bonus against a city")
+    upkeep = function() healall(t); heal(king()); barb:GetCityByID(tribe().CityID):SetDamage(0) end
+    local start = now()
+    equal(turn().TargetPlayer, RIVAL, "target")
+    local k = wait(25, function(k) return k.Burned > before end, "the fall of the first city")
+    local first = now() - 1
+    equal(k.Burned, before + 1, "cities burned")
+    assert(not TARGET:IsCity() or not NEXT:IsCity(), "both cities are left")
+    equal(#arrivals, SET.BARBARIAN_TRIBE_CITY_UNITS, "free units for the city")
+    equal(arrivals[1] and arrivals[1].tribe, k.Tribe, "tribe of a free unit")
+    equal(k.Strategy, INVADE, "strategy after the first city")
+    equal(k.TargetPlayer, RIVAL, "target after the first city")
+    equal(k.CommitUntil, first + scaled(SET.BARBARIAN_INVASION_COMMIT_TURNS), "they keep it up until")
+    local recruit = member(nil, ring(HOME, 2)[1], 120)
+    for _, piece in ipairs({t[1], recruit}) do
+        if live(piece) then
+            equal(live(piece):GetMaxHitPoints(), base + level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points of a unit")
+            equal(bonus(live(piece), live(bystander)), level() * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "bonus against a unit")
+        end
+    end
+    equal(king():GetMaxHitPoints(), kingly + level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points of the king")
+    k = wait(25, function(k) return k.Burned > before + 1 end, "the fall of the second city")
+    equal(king():GetMaxHitPoints(), kingly + level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points of the king after the second city")
+    assert(not TARGET:IsCity() and not NEXT:IsCity(), "a city is left")
+    say("burn: the first city after %d turns, the second after %d, level %d", first - start, now() - 1 - start, level())
+end
+
+-- The last blows cost some of them their lives, the king takes the city, and the rest turn to the next one in the same turn
+function test.toll()
+    local city, t = target(true), troops(many(ARMY, 300))
+    siege(t, city)
+    local function beside(unit) return far(unit:GetPlot(), TARGET) == 1 end
+    local function all() return true end
+    upkeep = function() healall(t); heal(king()); city:SetDamage(0) end
+    wait(25, function(k) return k.Phase == ATTACK and count(t, beside) >= 4 and far(king():GetPlot(), TARGET) <= 2 end, "the siege")
+    upkeep = nil
+    found(RIVAL, NEXT)
+    local before, alive, own = tribe().Burned, count(t, all), king():GetBaseCombatStrength()
+    local function arm(unit, hp)
+        local strength = 0
+        repeat strength = strength + 1; power(unit, strength) until blow(unit, city) >= hp
+    end
+    for _, piece in ipairs(t) do
+        local unit = live(piece)
+        if unit then
+            heal(unit, math.ceil(unit:GetMaxHitPoints() * (SET.BARBARIAN_TRIBE_RETREAT_PERCENT + (beside(unit) and 2 or -5)) / 100))
+            arm(unit, 12)
+        end
+    end
+    heal(king())
+    arm(king(), 30)
+    city:SetDamage(city:GetMaxHitPoints() - blow(king(), city) - 1)   -- too much for him alone, but not after one of them, whatever the dice say
+    local k = turn()
+    king():SetBaseCombatStrength(own)
+    equal(k.Burned, before + 1, "cities burned")
+    local dead = alive - count(t, all)
+    assert(dead > 0, "nobody has fallen")
+    equal(k.Strategy, INVADE, "strategy")
+    equal(k.TargetCityID, NEXT:GetPlotCity():GetID(), "the next city")
+    for _, unit in ipairs(k.Units) do assert(barb:GetUnitByID(unit), "a dead one is on the list") end
+    say("toll: the city cost %d of them", dead)
+end
+
+-- Neither heavy losses nor an attack on their home end an invasion. With too few of them left it is over, and the next one has to wait
+function test.losses()
+    local city, t = target(true), troops(many(ARMY, 300))
+    siege(t, city)
+    upkeep = function() healall(t); heal(king()); city:SetDamage(0) end
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy")
+    local army = {}
+    for _, piece in ipairs(t) do if has(k.Units, piece) then army[#army + 1] = piece end end
+    for i = SET.BARBARIAN_INVASION_RETREAT_UNITS + 1, #army do remove(army[i]) end
+    for _, p in ipairs(ring(HOME, 2)) do if p:GetNumUnits() == 0 then put(HERO, "WARRIOR", p, 900) break end end
+    for _ = 1, 3 do
+        k = turn()
+        equal(k.Strategy, INVADE, "strategy with few units and enemies at home")
+        equal(#k.Units, SET.BARBARIAN_INVASION_RETREAT_UNITS, "troops")
+        assert(far(king():GetPlot(), HOME) > 0, "the king has gone home")
+    end
+    remove(army[1])
+    local turns = now()
+    k = turn()
+    equal(k.Strategy, GATHER, "strategy with too few units")
+    equal(k.NextTurn, turns + scaled(SET.BARBARIAN_TRIBE_PAUSE_TURNS), "next campaign")
+end
+
+-- If they cannot take the city any more and there is no other one, they stay in front of it for as long as they said
+function test.hopeless()
+    local city, t = target(true), troops(many(ARMY, 300))
+    local until_turn = turn().CommitUntil
+    equal(tribe().Strategy, INVADE, "strategy")
+    for _, piece in ipairs(t) do power(live(piece), 1) end
+    upkeep = function() healall(t); heal(king(), math.floor(king():GetMaxHitPoints() * 0.55)); king():SetBaseCombatStrength(1); city:SetDamage(0) end
+    while now() < until_turn do
+        local k = turn()
+        equal(k.Strategy, INVADE, "strategy before the time is up")
+    end
+    equal(turn().Strategy, GATHER, "strategy when the time is up")
+end
+
+-- The king fights in the front line. Badly wounded he withdraws to his army, but not home, and heals there like those beside him
+function test.king()
+    local city, t = target(true), troops(many(ARMY, 300))
+    siege(t, city)
+    local hp = king():GetMaxHitPoints()
+    upkeep = function() healall(t); heal(king(), hp); city:SetDamage(0) end
+    equal(turn().Strategy, INVADE, "strategy")
+    local struck = false
+    wait(20, function() for _, s in ipairs(strikes) do struck = struck or s == king():GetID() end return struck end, "an attack of the king")
+    hp = math.ceil(king():GetMaxHitPoints() * SET.BARBARIAN_KING_RETREAT_PERCENT / 100) - 1
+    turn()
+    for _ = 1, 3 do
+        local k = turn()
+        equal(k.Strategy, INVADE, "strategy without the king")
+        for _, s in ipairs(strikes) do assert(s ~= king():GetID(), "the wounded king attacks the city") end
+        assert(far(king():GetPlot(), TARGET) > 1, "the wounded king stands beside the city")
+        assert(far(king():GetPlot(), HOME) > SET.BARBARIAN_KING_LEASH, "the wounded king has gone home")
+    end
+    upkeep = function() city:SetDamage(0) end
+    heal(king(), 60)
+    local beside, here
+    for _, piece in ipairs(t) do if has(tribe().Units, piece) then beside = piece end end
+    here = king():GetPlot()
+    live(beside):SetXY(here:GetX(), here:GetY())
+    heal(live(beside), 20)
+    turn()
+    equal(health(king()), 60 + SET.BARBARIAN_KING_TROOP_HEAL, "hit points of the king")
+    equal(health(live(beside)), 20 + SET.BARBARIAN_KING_TROOP_HEAL, "hit points of a unit beside him")
+    say("king: he healed %d tiles from home", far(here, HOME))
+end
+
+-- New troops follow the army in groups
+function test.reinforce()
+    local city, t = target(true), troops(many(ARMY, 300))
+    local strength = siege(t, city)
+    upkeep = function() healall(t); heal(king()); city:SetDamage(0) end
+    local k = turn()
+    equal(#k.Units, SET.BARBARIAN_INVASION_MIN_UNITS, "troops")
+    turn()
+    local recruits = {}
+    for i = 1, SET.BARBARIAN_INVASION_REINFORCEMENTS - 1 do recruits[i] = member(nil, HOME, strength) end
+    equal(#turn().Units, SET.BARBARIAN_INVASION_MIN_UNITS, "troops with one recruit too few")
+    recruits[#recruits + 1] = member(nil, HOME, strength)
+    equal(#turn().Units, SET.BARBARIAN_INVASION_MIN_UNITS + SET.BARBARIAN_INVASION_REINFORCEMENTS, "troops with enough recruits")
+end
+
+-- Super Power's scripts replace outdated barbarians by new units, which take over from the old ones. Nobody takes over from the dead
+function test.upgrade()
+    local t = troops(many(ARMY, 300))
+    local strength = siege(t, target(true))
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy")
+    local army = {}
+    for _, piece in ipairs(t) do if has(k.Units, piece) then army[#army + 1] = piece end end
+    local function replace(which)
+        local p = live(army[which]):GetPlot()
+        remove(army[which])
+        army[which] = put(BARB, "SPEARMAN", p, strength)
+        equal(live(army[which]):GetBarbarianTribe(), k.Tribe, "tribe of a new unit")
+    end
+    for i = 1, 4 do replace(i) end
+    k = turn()
+    assert(same(k.Units, army), "the new units do not take part")
+    local grave = live(army[1]):GetPlot()
+    remove(army[1])
+    for _, p in ipairs(ring(grave, 1)) do
+        if p:GetNumUnits() == 0 then equal(live(put(BARB, "SPEARMAN", p, strength)):GetBarbarianTribe(), -1, "tribe of a unit that appears elsewhere") break end
+    end
+end
+
+-- Troops heal in and next to the king's city, so the wounded go there. They heal nowhere else
+function test.heal()
+    local near, hurt, stuck = member(nil, ring(HOME, 1)[1], 20, 40), member(nil, ring(HOME, 3)[1], 20, 40), member(nil, ring(HOME, 2)[4], 20, 40)
+    local stranger = put(BARB, "BARBARIAN_WARRIOR", ring(HOME, 1)[2], 20, 40)
+    upkeep = function() live(stuck):SetMoves(0); live(stranger):SetMoves(0) end
+    heal(king(), 50)
+    turn()
+    equal(health(live(near)), 40 + SET.BARBARIAN_KING_CITY_HEAL, "hit points next to the city")
+    equal(health(king()), 50 + SET.BARBARIAN_KING_CITY_HEAL, "hit points of the king")
+    equal(health(live(stuck)), 40, "hit points two tiles away")
+    equal(health(live(stranger)), 40, "hit points of a barbarian of no tribe")
+    turn()
+    equal(far(live(hurt):GetPlot(), HOME), 1, "distance of a wounded unit")
+    assert(health(live(hurt)) > 40, "a wounded unit that went to the city does not heal")
+end
+
+-- A whole invasion around the bay. Nobody goes to sea, where they would be easy prey, not even the king on his way home
+function test.bay()
+    bay(true)
+    local city, t, wet = target(true), troops(many(ARMY, 300)), 0
+    siege(t, city)
+    for _, piece in ipairs(t) do swim(live(piece)) end
+    swim(king())
+    upkeep = function()
+        healall(t)
+        heal(king())
+        city:SetDamage(0)
+        for unit in barb:Units() do if unit:GetPlot():IsWater() then wet = wet + 1 end end
+    end
+    local start = now()
+    equal(turn().Strategy, INVADE, "strategy")
+    wait(30, function(k) return k.Phase == ATTACK end, "the attack")
+    local there = now()
+    for _, piece in ipairs(t) do if live(piece) and far(live(piece):GetPlot(), HOME) > 5 then remove(piece) end end
+    wait(30, function() return far(king():GetPlot(), HOME) == 0 end, "the return of the king")
+    equal(wet, 0, "units at sea")
+    say("bay: %d turns there, the king needs %d back", there - start, now() - there)
+end
+
+-- Only cities of civilizations within reach count, and no city-state
+function test.range()
+    TARGET:GetPlotCity():Kill()
+    local t = troops(many(ARMY, 300))
+    for _ = 1, 3 do equal(turn().Strategy, GATHER, "strategy with only a city-state in reach") end
+    local city = found(OTHER, at(SET.BARBARIAN_INVASION_RANGE + 1, 0))
+    equal(turn().Strategy, GATHER, "strategy with a city that is one tile too far away")
+    city:Kill()
+    found(OTHER, at(SET.BARBARIAN_INVASION_RANGE, 0))
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy with a city in reach")
+    equal(k.TargetPlayer, OTHER, "target")
+    equal(count(t, function(unit) return unit:GetBarbarianTribe() == k.Tribe end), ARMY, "units of the tribe")
+end
+
+-- Troops at home strike weak enemies and catch workers, and leave strong ones alone. They do not follow them far
+function test.home()
+    local t, places = troops({20, 20, 20}), ring(HOME, 4)
+    local weak, strong, worker = put(HERO, "WARRIOR", places[2], 8, 20), put(HERO, "WARRIOR", places[6], 300), put(HERO, "WORKER", places[4])
+    for _ = 1, 2 do turn() end
+    assert(not live(weak), "a weak enemy is left")
+    assert(not live(worker), "a worker is left")
+    equal(health(live(strong)), 100, "hit points of a strong enemy")
+    for _, piece in ipairs(t) do assert(live(piece), "a unit died") end
+end
+
+-- Two kings command their own troops, go for different cities, and rather for different civilizations
+function test.kings()
+    another()
+    equal(#Game.GetBarbarianKings(), 2, "kings")
+    target(false)
+    found(RIVAL, at(12, 3))
+    found(OTHER, NEXT)
+    local first, second = troops(many(ARMY, 300)), troops(many(ARMY, 300), SECOND)
+    turn()
+    local a, b = tribe(), tribe(SECOND)
+    equal(a.Strategy, INVADE, "strategy of the first king")
+    equal(b.Strategy, INVADE, "strategy of the second king")
+    assert(a.TargetPlayer ~= b.TargetPlayer, "both go for the same civilization")
+    for _, id in ipairs(a.Units) do assert(has({id}, {id = id}) and barb:GetUnitByID(id):GetBarbarianTribe() == a.Tribe, "one of the others' troops") end
+    for _, piece in ipairs(second) do assert(not has(a.Units, piece), "a unit of the second king follows the first") end
+    for _, piece in ipairs(first) do assert(not has(b.Units, piece), "a unit of the first king follows the second") end
+end
+
+-- If there is only one city, the second king helps the first one instead of staying at home
+function test.together()
+    another()
+    local city = target(true)
+    troops(many(ARMY, 300), SECOND)
+    turn()
+    equal(tribe(SECOND).TargetCityID, city:GetID(), "target of the second king")
+    troops(many(ARMY, 300))
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy of the first king")
+    equal(k.TargetCityID, city:GetID(), "target of the first king")
+end
+
+-- If only one tribe may go for a city, it is the one whose king is closer. Nobody stays at home because of one who is far away
+function test.closer()
+    equal(SET.BARBARIAN_INVASION_TRIBES_PER_CITY, 1, "BARBARIAN_INVASION_TRIBES_PER_CITY")
+    another()
+    TARGET:GetPlotCity():Kill()
+    local city = found(RIVAL, NEXT)
+    assert(far(SECOND, NEXT) < far(HOME, NEXT), "the second king is not closer")
+    local others = troops(many(ARMY, 300), SECOND)
+    upkeep = function() for _, piece in ipairs(others) do live(piece):SetMoves(0) end end   -- the city has to stand for a while
+    turn()
+    equal(tribe(SECOND).TargetCityID, city:GetID(), "target of the closer king")
+    troops(many(ARMY, 300))
+    for _ = 1, 2 do equal(turn().Strategy, GATHER, "strategy while a closer king is after the only city") end
+    local away = at(-10, 9)
+    king(SECOND):SetXY(away:GetX(), away:GetY())
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy when the other king is further away")
+    equal(k.TargetCityID, city:GetID(), "target")
+    equal(tribe(SECOND).TargetCityID, city:GetID(), "target of the other king")
+end
+
+-- A barbarian of no tribe takes only a ransom from a city that he beats, and the city stays with its owner
+function test.ransom()
+    local city = target(false)
+    city:SetDamage(city:GetMaxHitPoints() - 1)
+    Players[RIVAL]:SetGold(500)
+    local robber = put(BARB, "BARBARIAN_WARRIOR", ring(TARGET, 1)[1], 900)
+    live(robber):PushMission(MissionTypes.MISSION_MOVE_TO, TARGET:GetX(), TARGET:GetY())
+    turn()
+    equal(TARGET:GetPlotCity():GetOwner(), RIVAL, "owner of the city")
+    equal(T.gold, 500 - SET.BARBARIAN_CITY_GOLD_RANSOM, "gold after the ransom")
+    equal(#arrivals, 0, "free units")
+end
+
+-- When an AI loses a city, Super Power's scripts delete all its units. Neither barbarians nor their victims disappear like that
+function test.purge()
+    another()
+    T.purge = true
+    target(false)
+    local away = put(RIVAL, "WARRIOR", at(-14, 8), 20)
+    local t = troops(many(ARMY, 120))
+    local before = tribe().Burned
+    upkeep = function() healall(t); heal(king()) end
+    wait(25, function(k) return k.Burned > before end, "the fall of the city")
+    assert(live(away), "the script has deleted the army of the victim")
+    local guards = count(t, function() return true end)
+    upkeep = nil
+    Players[RIVAL]:AcquireCity(SECOND:GetPlotCity(), true, false)
+    equal(SECOND:GetPlotCity():GetOwner(), RIVAL, "owner of the second king's city")
+    equal(#Game.GetBarbarianKings(), 1, "kings")
+    assert(king(), "the script has deleted the first king")
+    equal(count(t, function() return true end), guards, "units of the first king")
+end
+
+-- A human whom they go for gets a warning. Run this one with --player opening as well: otherwise the AI plays for player 0
+function test.warning()
+    TARGET:GetPlotCity():Kill()
+    local city, player = found(HERO, TARGET), Players[HERO]
+    local before = player:GetNumNotifications()
+    troops(many(ARMY, 300))
+    equal(turn().TargetPlayer, HERO, "target")
+    if not player:IsHuman() then return say("warning: nobody to warn, the AI plays for player %d", HERO) end
+    local want, warnings = Locale.ConvertTextKey("TXT_KEY_NOTIFICATION_BARBARIAN_INVASION", GameInfo.Units[king():GetUnitType()].Description, city:GetNameKey()), 0
+    for i = before, player:GetNumNotifications() - 1 do
+        local text, summary = player:GetNotificationStr(i), player:GetNotificationSummaryStr(i)
+        if text == want then warnings = warnings + 1; say("warning: %s | %s", summary, text) end
+    end
+    equal(warnings, 1, "warnings")
+end
+
+-- When a king dies without an enemy's doing, for example of attrition, his troops do not stand still. They roam like others at once
+function test.orphans()
+    another()
+    local t, places, moved = troops({20, 20, 20}, SECOND), {}, 0
+    turn()
+    for i, piece in ipairs(t) do places[i] = live(piece):GetPlot() end
+    turn()
+    for i, piece in ipairs(t) do equal(far(live(piece):GetPlot(), places[i]), 0, "way of a unit that waits near the city") end
+    king(SECOND):Kill()
+    turn()
+    for i, piece in ipairs(t) do if not live(piece) or far(live(piece):GetPlot(), places[i]) > 0 then moved = moved + 1 end end
+    assert(moved > 0, "nobody has moved")
+    equal(count(t, function(unit) return unit:GetBarbarianTribe() >= 0 end), 0, "units that still belong to a tribe")
+    say("orphans: %d of %d moved in the turn when their king died", moved, #t)
+end
+
+-- Without a civilization nearby they go further. They hold the capital that they find, train troops there, have a bonus against the one
+-- who founded it, and do not rest after the campaign. All that is over when they lose it
+function test.capital()
+    assert(SET.BARBARIAN_INVASION_FAR_RANGE >= 20, "BARBARIAN_INVASION_FAR_RANGE is too low for this test")
+    TARGET:GetPlotCity():Kill()
+    local prize = Players[OTHER]:GetCapitalCity()
+    local place = prize:Plot()
+    found(OTHER, at(18, 6))   -- the civilization lives on. This city is too far from the king, but not from the capital
+    local t = troops(many(ARMY, 150))
+    upkeep = function() healall(t); heal(king()) end
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy without a city nearby")
+    equal(k.TargetPlayer, OTHER, "target")
+    equal(k.TargetCityID, prize:GetID(), "target city")
+    local start, burned = now(), k.Burned
+    k = wait(60, function(k) return #k.Held > 0 end, "the fall of the capital")
+    equal(k.Burned, burned, "cities burned")
+    equal(place:GetPlotCity():GetOwner(), BARB, "owner of the capital")
+    equal(place:GetPlotCity():GetID(), k.Held[1], "city that they hold")
+    equal(k.Strategy, INVADE, "strategy after the capital")
+    equal(k.TargetPlayer, OTHER, "target after the capital")
+    say("capital: held after %d turns", now() - start)
+    local victim, stranger = put(OTHER, "WARRIOR", at(-12, 1), 20), put(HERO, "WARRIOR", at(-11, 1), 20)
+    local one = member(nil, at(-10, 1), 20)
+    equal(bonus(live(one), live(victim)) - bonus(live(one), live(stranger)), SET.BARBARIAN_TRIBE_CAPITAL_MODIFIER, "more strength against the one who founded it")
+    arrivals, T.train = {}, true
+    for _ = 1, 4 do turn() end
+    T.train = nil
+    local there = 0
+    for _, a in ipairs(arrivals) do equal(a.tribe, k.Tribe, "tribe of a unit"); if far(a.plot, place) <= 3 then there = there + 1 end end
+    assert(there > 0, "nobody was trained in the capital")
+    for key in pairs(mine) do mine[key] = nil end
+    tidy()
+    local turns = now()
+    k = turn()
+    equal(k.Strategy, GATHER, "strategy without troops")
+    equal(k.NextTurn, turns, "next campaign")
+    Players[OTHER]:AcquireCity(place:GetPlotCity(), true, false)
+    victim, one = put(OTHER, "WARRIOR", at(-12, 1), 20), member(nil, at(-10, 1), 20)
+    equal(#tribe().Held, 0, "cities that they hold after they have lost it")
+    equal(bonus(live(one), live(victim)), math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "strength against the one who has it back")
+end
+
+-- ------------------------------------------------------------------ with ships, for a king of the sea
+local fleet = {}
+
+-- Only the ships go, and the land units stay as guards. They take a city on the coast, and no other
+function fleet.invade()
+    TARGET:GetPlotCity():Kill()
+    found(RIVAL, at(8, 4))
+    local guards, t = troops(many(SET.BARBARIAN_TRIBE_GUARDS, 50)), troops(many(SET.BARBARIAN_INVASION_MIN_UNITS, 90), nil, "TRIREME", true)
+    for _ = 1, 2 do equal(turn().Strategy, GATHER, "strategy with only a city inland") end
+    target(false)
+    upkeep = function() healall(t); healall(guards); heal(king()) end
+    local before = tribe().Burned
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy")
+    assert(same(k.Units, t), "not all the ships go, or not only they")
+    equal(k.LandMeeting, -1, "meeting place on land")
+    assert(Map.GetPlotByIndex(k.SeaMeeting):IsWater(), "the meeting place of the ships is on land")
+    local start, farthest = now(), 0
+    k = wait(25, function(k)
+        for _, piece in ipairs(guards) do if live(piece) then farthest = math.max(farthest, far(live(piece):GetPlot(), HOME)) end end
+        return k.Burned > before
+    end, "the fall of the city")
+    assert(farthest <= SET.BARBARIAN_TRIBE_GUARD_RANGE, "a guard went " .. farthest .. " tiles away")
+    say("fleet: the city fell after %d turns", now() - start)
+end
+
+-- A raid at sea: fishing boats, but no farms. It ends as soon as there are none left
+function fleet.raid()
+    target(true)
+    local field = farm(ring(TARGET, 2)[1], RIVAL)
+    local boats = {farm(ring(TARGET, 2, true)[1], RIVAL, "FISHING_BOATS"), farm(ring(TARGET, 3, true)[2], RIVAL, "FISHING_BOATS")}
+    troops(many(SET.BARBARIAN_TRIBE_GUARDS, 50))
+    local t = troops(many(SET.BARBARIAN_RAID_MIN_UNITS, 40), nil, "BARBARIAN_GALLEY", true)
+    upkeep = function() healall(t); heal(king()) end
+    local k = turn()
+    equal(k.Strategy, RAID, "strategy")
+    assert(same(k.Units, t), "not all the ships go, or not only they")
+    k = wait(25, function(k) return k.Phase == ATTACK end, "the attack")
+    local attack = k.PhaseTurn
+    wait(25, function(k) return k.Strategy == GATHER end, "the end of the raid")
+    assert(now() - 1 - attack < scaled(SET.BARBARIAN_RAID_TURNS), "they do not go home when there is nothing left for them")
+    assert(not field:IsImprovementPillaged(), "a ship has pillaged a farm")
+    for i, b in ipairs(boats) do equal(b:GetImprovementType(), -1, "fishing boats " .. i) end   -- nothing is left of them
+end
+
+-- The city trains land units only until there are enough of them
+function fleet.train()
+    troops(many(math.ceil(SET.BARBARIAN_TRIBE_MAX_UNITS * (100 - SET.BARBARIAN_TRIBE_SHIP_PERCENT_SEA) / 100), 1))
+    T.train = true
+    turn()   -- the one that the city has begun
+    turn()
+    arrivals = {}
+    for _ = 1, 8 do turn() end
+    assert(#arrivals >= 4, "the city trained " .. #arrivals .. " units in 8 turns")
+    for _, a in ipairs(arrivals) do assert(a.sea, "the city trained a land unit: " .. GameInfo.Units[a.kind].Type) end
+end
+
+-- ------------------------------------------------------------------ run them one after the other
+local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans"}
+if GameInfo.BarbarianKings({Type = "BARBARIAN_KING_ROLLO"})() then test, ORDER = fleet, {"invade", "raid", "train"} end
+for _, which in ipairs(KING_TEST or ORDER) do T.order[#T.order + 1] = which end
+
+-- The civilizations do nothing but watch, and the barbarians' cities train nobody unless a test wants that
+local function freeze(who)
+    local player = Players[who]
+    if who ~= BARB then for unit in player:Units() do unit:SetMoves(0) end end
+    for city in player:Cities() do city:SetProduction(who == BARB and T.train and 9999 or 0); city:SetFood(0) end
+    if who < TOWN then player:SetGold(0) end
+end
+target(true)
+local next, co, moment = 0, nil, "dawn"
+local function begin()
+    next = next + 1
+    local which = T.order[next]
+    moment = which and "dawn" or nil
+    co = which and coroutine.create(function()
+        local start = now()
+        if which ~= "release" then
+            clean()
+            while not live(put(BARB, "BARBARIAN_WARRIOR", ring(HOME, 3)[1])):CanMoveThrough(ring(TARGET, 1)[1]) do tidy(); coroutine.yield("dawn") end
+            clean()
+        end
+        assert(test[which], "no test " .. which)()
+        T.result[which] = "ok"
+        say("%s: ok after %d turns", which, now() - start)
+    end)
+end
+begin()
+GameEvents.BattleJoined.Add(function(owner, unit, role, isCity)
+    if owner == BARB and role == 0 and not isCity then T.attacker = unit end
+    if isCity and role == 1 and T.attacker then strikes[#strikes + 1] = T.attacker end
+end)
+GameEvents.CityCaptureComplete.Add(function(old)
+    local units = {}
+    if T.purge then for unit in Players[old]:Units() do units[#units + 1] = unit end end
+    for _, unit in ipairs(units) do unit:Kill() end
+end)
+GameEvents.PlayerDoTurn.Add(function(who)
+    freeze(who)
+    if who ~= BARB and who ~= HERO then return end
+    tidy()
+    if not co or not HOME:IsCity() or moment ~= (who == BARB and "dawn" or "dusk") then return end
+    local ok, what = coroutine.resume(co)
+    if not ok then T.result[T.order[next]] = tostring(what); say("%s: FAILED %s", T.order[next], tostring(what):gsub("^.-lua:", "line ")) end
+    if ok and coroutine.status(co) ~= "dead" then moment = what else begin() end
+end)

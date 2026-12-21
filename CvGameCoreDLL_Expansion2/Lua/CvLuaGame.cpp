@@ -25,7 +25,7 @@
 #include "CvLuaLeague.h"
 #include "CvLuaExtraScript.h"
 
-#include "../CvBarbarians.h"
+#include "../CvBarbarianTribes.h"
 #include "../CvGame.h"
 #include "../CvGameCoreUtils.h"
 #include "../CvInternalGameCoreUtils.h"
@@ -1431,38 +1431,41 @@ int CvLuaGame::lGetAIAutoPlay(lua_State* L)
 }
 //------------------------------------------------------------------------------
 // table Game.GetBarbarianKings()
-// The kings whom nobody has beaten yet, and what their troops are doing. Phase: 0 = they gather, 1 = the raiders are on their
-// way or wait for each other, 2 = they attack, 3 = they go home
+// The kings whom nobody has beaten yet, and what their tribes are doing. Strategy: 0 = they gather, 1 = they raid, 2 = they invade.
+// Phase: 0 = they march, 1 = they attack
 int CvLuaGame::lGetBarbarianKings(lua_State* L)
 {
-	const std::vector<CvBarbarians::KingBond>& vKings = CvBarbarians::GetKings();
-	lua_createtable(L, (int)vKings.size(), 0);
-	for(size_t i = 0; i < vKings.size(); i++)
+	const std::vector<CvBarbarianTribes::Tribe>& vTribes = CvBarbarianTribes::GetTribes();
+	lua_createtable(L, (int)vTribes.size(), 0);
+	for(size_t i = 0; i < vTribes.size(); i++)
 	{
-		const CvBarbarians::KingRaid& kRaid = vKings[i].kRaid;
+		const CvBarbarianTribes::Tribe& kTribe = vTribes[i];
+		const CvBarbarianTribes::Campaign& kCampaign = kTribe.kCampaign;
 		const std::pair<const char*, int> akNumbers[] = {
-			std::make_pair("UnitID", vKings[i].iUnitID), std::make_pair("CityID", vKings[i].iCityID), std::make_pair("Phase", (int)kRaid.ePhase),
-			std::make_pair("TargetPlayer", (int)kRaid.eTarget), std::make_pair("TargetCityID", kRaid.iTargetCityID),
-			std::make_pair("LandMeeting", kRaid.iLandMeeting), std::make_pair("SeaMeeting", kRaid.iSeaMeeting), std::make_pair("Strength", kRaid.iStrength),
-			std::make_pair("PhaseTurn", kRaid.iPhaseTurn), std::make_pair("ReadyTurn", kRaid.iReadyTurn), std::make_pair("NextTurn", kRaid.iNextTurn),
+			std::make_pair("Tribe", kTribe.iKing), std::make_pair("UnitID", kTribe.iUnitID), std::make_pair("CityID", kTribe.iCityID), std::make_pair("Burned", kTribe.iBurned),
+			std::make_pair("Strategy", (int)kCampaign.eStrategy), std::make_pair("Phase", (int)kCampaign.ePhase),
+			std::make_pair("TargetPlayer", (int)kCampaign.eEnemy), std::make_pair("TargetCityID", kCampaign.iCityID),
+			std::make_pair("LandMeeting", kCampaign.iLandMeeting), std::make_pair("SeaMeeting", kCampaign.iSeaMeeting),
+			std::make_pair("PhaseTurn", kCampaign.iPhaseTurn), std::make_pair("CommitUntil", kCampaign.iCommitUntil), std::make_pair("NextTurn", kCampaign.iNextTurn),
 		};
-		lua_createtable(L, 0, 14);
+		lua_createtable(L, 0, 15);
 		for(size_t j = 0; j < sizeof(akNumbers) / sizeof(akNumbers[0]); j++)
 		{
 			lua_pushinteger(L, akNumbers[j].second);
 			lua_setfield(L, -2, akNumbers[j].first);
 		}
-		lua_pushboolean(L, kRaid.bAssault);
-		lua_setfield(L, -2, "Assault");
-		lua_pushboolean(L, kRaid.bKing);
-		lua_setfield(L, -2, "KingJoined");
-		lua_createtable(L, (int)kRaid.vRaiders.size(), 0);
-		for(size_t j = 0; j < kRaid.vRaiders.size(); j++)
+		const std::pair<const char*, const std::vector<int>*> akLists[] = { std::make_pair("Held", &kTribe.viHeld), std::make_pair("Units", &kCampaign.viUnits) };
+		for(size_t j = 0; j < sizeof(akLists) / sizeof(akLists[0]); j++)
 		{
-			lua_pushinteger(L, kRaid.vRaiders[j].iUnitID);
-			lua_rawseti(L, -2, (int)j + 1);
+			const std::vector<int>& viIDs = *akLists[j].second;
+			lua_createtable(L, (int)viIDs.size(), 0);
+			for(size_t k = 0; k < viIDs.size(); k++)
+			{
+				lua_pushinteger(L, viIDs[k]);
+				lua_rawseti(L, -2, (int)k + 1);
+			}
+			lua_setfield(L, -2, akLists[j].first);
 		}
-		lua_setfield(L, -2, "Raiders");
 		lua_rawseti(L, -2, (int)i + 1);
 	}
 	return 1;

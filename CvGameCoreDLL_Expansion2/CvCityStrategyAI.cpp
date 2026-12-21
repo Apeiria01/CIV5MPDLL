@@ -6,7 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 #include "ICvDLLUserInterface.h"
 #include "CvGameCoreUtils.h"
 #include "CvInternalGameCoreUtils.h"
@@ -798,9 +798,9 @@ double CvCityStrategyAI::GetDeficientYieldValue(YieldTypes eYieldType)
 /// Pick the next build for a city (unit, building or wonder)
 void CvCityStrategyAI::ChooseProduction(bool bUseAsyncRandom, BuildingTypes eIgnoreBldg /* = NO_BUILDING */, UnitTypes eIgnoreUnit/*  = NO_UNIT */)
 {
-	if(m_pCity->isBarbarian() && CvBarbarians::IsKingsEnabled())
+	if(m_pCity->isBarbarian() && CvBarbarianTribes::IsEnabled())
 	{
-		CvBarbarians::DoCityProduction(m_pCity);
+		CvBarbarianTribes::DoCityProduction(m_pCity);
 		return;
 	}
 

@@ -14,7 +14,7 @@
 #include "CvLuaCity.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
-#include "../CvBarbarians.h"
+#include "../CvBarbarianTribes.h"
 #include "../CvMinorCivAI.h"
 #include "../CvUnitCombat.h"
 #include <CvGameCoreUtils.h>
@@ -282,6 +282,8 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 
 	Method(FlavorValue);
 	Method(IsBarbarian);
+	Method(GetBarbarianTribe);
+	Method(SetBarbarianTribe);
 
 	Method(IsHuman);
 	Method(VisibilityRange);
@@ -962,7 +964,7 @@ int CvLuaUnit::lUpgradeTo(lua_State* L)
 // rules may rely on that. A barbarian king changes sides when a player beats him, so for him it means nobody.
 static PlayerTypes GetCulprit(lua_State* L, int iArg, const CvUnit* pkUnit)
 {
-	if(lua_isnil(L, iArg) || (lua_isnone(L, iArg) && CvBarbarians::IsKing(pkUnit)))
+	if(lua_isnil(L, iArg) || (lua_isnone(L, iArg) && CvBarbarianTribes::IsKing(pkUnit)))
 		return NO_PLAYER;
 	return (PlayerTypes)lua_tointeger(L, iArg);
 }
@@ -975,7 +977,8 @@ int CvLuaUnit::lKill(lua_State* L)
 	const bool bDelay = lua_toboolean(L, 2);
 	const PlayerTypes ePlayer = GetCulprit(L, 3, pkUnit);
 
-	pkUnit->kill(bDelay, ePlayer);
+	if(!CvBarbarianTribes::IsSpared(*pkUnit))
+		pkUnit->kill(bDelay, ePlayer);
 	return 0;
 }
 
@@ -2370,6 +2373,19 @@ int CvLuaUnit::lIsBarbarian(lua_State* L)
 
 	lua_pushboolean(L, bResult);
 	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetBarbarianTribe();
+// The ID in BarbarianKings of the king whom the unit follows, or -1
+int CvLuaUnit::lGetBarbarianTribe(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvUnit::GetBarbarianTribe);
+}
+//------------------------------------------------------------------------------
+//void SetBarbarianTribe(int iKing);
+int CvLuaUnit::lSetBarbarianTribe(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvUnit::SetBarbarianTribe);
 }
 
 //------------------------------------------------------------------------------

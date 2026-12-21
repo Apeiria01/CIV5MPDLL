@@ -1,0 +1,173 @@
+/*	-------------------------------------------------------------------------------------------------------
+	Barbarian kings and their tribes
+
+	A camp can turn into a barbarian city, and every such city has a king of its own. The troops that it trains are his
+	tribe. They follow him (CvBarbarianTribeAI), and no other barbarian does. Whoever beats the king in battle gets him
+	and his city. Whoever takes the city gets the king. Without him the tribe falls apart.
+
+	Part of every game whose mods fill the BarbarianKings table. Without a row in it nothing here does anything.
+	------------------------------------------------------------------------------------------------------- */
+#ifndef CVBARBARIANTRIBES_H
+#define CVBARBARIANTRIBES_H
+
+#pragma once
+
+#include "CvPlot.h"
+#include "CvInfos.h"
+
+//!  \brief One row of the BarbarianKings table: a king who appears at most once per game
+class CvBarbarianKingEntry : public CvBaseInfo
+{
+public:
+	virtual bool CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility);
+
+	UnitTypes GetUnitType() const { return m_eUnit; }
+	UnitClassTypes GetLineUnitClass() const { return m_eLineUnitClass; }
+	const CvString& GetCityName() const { return m_strCityName; }
+	int GetWeight(bool bCoastal) const { return bCoastal ? m_iSeaWeight : m_iLandWeight; }
+	DomainTypes GetDomain() const;
+
+private:
+	UnitTypes m_eUnit = NO_UNIT;
+	UnitClassTypes m_eLineUnitClass = NO_UNITCLASS;
+	CvString m_strCityName;
+	int m_iLandWeight = 0;
+	int m_iSeaWeight = 0;
+};
+
+class CvBarbarianTribes
+{
+public:
+	// What a tribe is up to
+	enum Strategy
+	{
+		STRATEGY_GATHER,		// its troops gather at home
+		STRATEGY_RAID,			// they pillage the land around a city
+		STRATEGY_INVADE,		// they take one city of a civilization after the other
+	};
+	enum Phase
+	{
+		PHASE_MARCH,			// the troops go to the meeting place and wait there for the others
+		PHASE_ATTACK,
+	};
+	struct Campaign
+	{
+		Strategy eStrategy = STRATEGY_GATHER;
+		Phase ePhase = PHASE_MARCH;
+		PlayerTypes eEnemy = NO_PLAYER;
+		int iCityID = -1;				// the city of the enemy that they are after
+		int iLandMeeting = -1;			// plot where those on land meet, -1 = none go on land
+		int iSeaMeeting = -1;			// plot where the ships meet, -1 = no ships
+		int iPhaseTurn = 0;				// turn when the phase began
+		int iMarchUntil = 0;			// whoever is not at the meeting place by then is stuck
+		int iMeetingTurn = -1;			// turn when half of the troops had come to the meeting place
+		int iCommitUntil = 0;			// an invasion is not given up before this turn
+		int iStrength = 0;				// of the troops when they left, in hundredths
+		int iNextTurn = 0;				// no new campaign before this turn
+		std::vector<int> viUnits;		// the troops, without the king
+
+		bool IsActive() const { return eStrategy != STRATEGY_GATHER; }
+		bool HasUnit(int iUnitID) const { return std::find(viUnits.begin(), viUnits.end(), iUnitID) != viUnits.end(); }
+	};
+	struct Tribe
+	{
+		int iKing = -1;					// row of the BarbarianKings table, and the number of the tribe (CvUnit::GetBarbarianTribe)
+		int iUnitID = -1;				// the king himself
+		int iCityID = -1;				// his own city
+		std::vector<int> viHeld;		// cities that the tribe took and cannot burn. They train troops too
+		std::vector<int> viCaptured;	// cities that it has just taken (DoCaptured)
+		int iBurned = 0;				// cities that it has burned
+		int iPillageTurn = -1;			// last turn when pillaging brought it a free unit
+		Campaign kCampaign;
+	};
+
+	static bool IsEnabled();
+	static std::vector<CvBarbarianKingEntry*>& GetKingInfos() { return m_vpKingInfos; }
+	static void CacheCityBuildings();
+	static int FindKingInfo(uint uiHash);
+	static uint GetKingHash(int iKing);
+
+	static const std::vector<Tribe>& GetTribes() { return m_vTribes; }
+	static Tribe* FindTribe(int iKing);
+	static Tribe* FindTribe(const CvUnit& kUnit);
+	static bool IsSeaTribe(const Tribe& kTribe) { return m_vpKingInfos[kTribe.iKing]->GetDomain() == DOMAIN_SEA; }
+	static std::vector<CvCity*> GetBases(const Tribe& kTribe);
+	static bool HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer);
+
+	static bool IsKing(const CvUnit* pUnit);
+	static bool IsKingUnitType(UnitTypes eUnit);
+	static bool IsCommanded(const CvUnit* pUnit);
+
+	// What its members are better at than other barbarians
+	static int GetExtraHitPoints(const CvUnit& kUnit);
+	static int GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy);
+	static int GetCityAttackModifier(const CvUnit& kUnit);
+	static bool CanCapture(const CvUnit& kUnit, const CvCity& kCity);
+
+	static void BeginTurn();
+	static void DoCities();
+	static void DoCityProduction(CvCity* pCity);
+	static void DoCaptured(Tribe& kTribe);
+	static void DoSurrenders();
+
+	// Called when something happens to a barbarian unit or city
+	static void DoUnitCreated(CvUnit* pUnit);
+	static void DoUnitDeleted(const CvUnit& kUnit);
+	static void DoUnitTrained(const CvCity& kCity, CvUnit* pUnit);
+	static void DoPillaged(const CvUnit& kUnit);
+	static void DoCityCaptured(const CvUnit& kUnit, int iCityID);
+	static void DoCityLost(int iCityID, PlayerTypes eNewOwner);
+	static void DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor);
+
+	// Scripts cannot delete the units of this player for the moment
+	static void SetSparedPlayer(PlayerTypes ePlayer) { m_eSparedPlayer = ePlayer; }
+	static bool IsSpared(const CvUnit& kUnit);
+
+	static void Reset();
+	static void Read(FDataStream& kStream, uint uiVersion);
+	static void Write(FDataStream& kStream);
+
+private:
+	// A beaten king on his way to a new owner
+	struct Surrender
+	{
+		int iKing;
+		PlayerTypes eVictor;
+		int iCityID;
+		int iX;
+		int iY;
+		int iCombat;
+		int iRangedCombat;
+	};
+	// A member who was deleted without a fight. If a script puts another unit in his place, that one takes over (DoUnitCreated)
+	struct DeletedUnit
+	{
+		int iTribe = -1;
+		int iUnitID = -1;
+		int iPlot = -1;
+		int iTurn = -1;
+	};
+
+	static int GetBurnLevel(const Tribe& kTribe);
+	static const Tribe* FindTribeOfCity(int iCityID);
+	static int ChooseKing(const CvPlot* pPlot);
+	static void FoundCity(CvPlot* pPlot, int iKing);
+	static void AddCityBuildings(CvCity& kCity);
+	static UnitTypes ChooseUnit(const CvCity& kCity, const Tribe* pTribe);
+	static int CountTroops(int iKing, int* piShips = NULL);
+	static void AddFreeUnit(const Tribe& kTribe);
+	static void HealTroops(const Tribe& kTribe);
+	static void AddSurrender(const Tribe& kTribe, const CvUnit& kKing, PlayerTypes eVictor, int iCityID);
+	static void Dissolve(size_t iTribe);
+	static void AdoptTroops();
+
+	static std::vector<CvBarbarianKingEntry*> m_vpKingInfos;
+	static std::vector<BuildingTypes> m_veCityBuildings;
+	static std::vector<bool> m_vbKingSeen;
+	static std::vector<Tribe> m_vTribes;
+	static std::vector<Surrender> m_vSurrenders;
+	static DeletedUnit m_kDeletedUnit;
+	static PlayerTypes m_eSparedPlayer;
+};
+
+#endif // CVBARBARIANTRIBES_H

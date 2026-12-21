@@ -65,6 +65,12 @@
     <ClCompile Include="CvBarbarians.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CvBarbarianTribeAI.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CvBarbarianTribes.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CvBeliefClasses.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -611,6 +617,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CvBarbarians.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvBarbarianTribeAI.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvBarbarianTribes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CvBeliefClasses.h">

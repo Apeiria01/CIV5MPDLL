@@ -44,6 +44,7 @@
 #include "CvDllCity.h"
 #include "CvGameQueries.h"
 #include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 
 
 
@@ -1686,6 +1687,7 @@ if (MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
 	m_iMeleeAttackUnitReduceDamage = 0;
 
 	m_kPromotionEffects = PromotionEffects();
+	m_iBarbarianTribe = -1;
 
 	m_iHeavyChargeAddMoves = 0;
 	m_iHeavyChargeExtraDamage = 0;
@@ -2137,7 +2139,7 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 		m_bDeathDelay = false;
 
 	// A captured king can be stronger than the unit he is upgraded to, and must not lose that
-	if(bIsUpgrade && CvBarbarians::IsKingUnitType(pUnit->getUnitType()))
+	if(bIsUpgrade && CvBarbarianTribes::IsKingUnitType(pUnit->getUnitType()))
 	{
 		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
 		if(m_iBaseRangedCombat > 0)
@@ -2268,7 +2270,7 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	// If a player killed this Unit...
 	if(ePlayer != NO_PLAYER)
 	{
-		CvBarbarians::DoKingBeaten(this, ePlayer);
+		CvBarbarianTribes::DoKingBeaten(this, ePlayer);
 
 		if(!isBarbarian() && !GET_PLAYER(ePlayer).isBarbarian())
 		{
@@ -2349,6 +2351,11 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	///////////////////////////////////////////////////////////////////////////////////////////////
 	// EVERYTHING AFTER THIS LINE OCCURS UPON THE ACTUAL DELETION OF THE UNIT AND NOT WITH A DELAYED DEATH
 	///////////////////////////////////////////////////////////////////////////////////////////////
+
+	if(GetBarbarianTribe() >= 0 && !isDelayedDeath())
+	{
+		CvBarbarianTribes::DoUnitDeleted(*this);
+	}
 
 	if(IsSelected())
 	{
@@ -10536,8 +10543,8 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 
 	if(isBarbarian())
 	{
-		// barbarian boats not allowed to pillage, as they're too annoying :)
-		if (getDomainType() == DOMAIN_SEA)
+		// barbarian boats not allowed to pillage, as they're too annoying :) Only those of a king are
+		if (getDomainType() == DOMAIN_SEA && CvBarbarianTribes::FindTribe(*this) == NULL)
 			return false;
 
 		// barbs can't pillage camps yo
@@ -10879,6 +10886,8 @@ bool CvUnit::pillage()
 			int iHealAmount = min(getDamage(), GC.getPILLAGE_HEAL_AMOUNT());
 			changeDamage(-iHealAmount);
 		}
+
+		CvBarbarianTribes::DoPillaged(*this);
 	}
 
 	return true;
@@ -14390,8 +14399,8 @@ bool CvUnit::CanUpgradeInTerritory(bool bOnlyTestVisible) const
 UnitTypes CvUnit::GetUpgradeUnitType() const
 {
 	VALIDATE_OBJECT
-	// A barbarian king stays who he is and grows stronger instead (CvBarbarians::BeginTurn)
-	if(CvBarbarians::IsKing(this))
+	// A barbarian king stays who he is and grows stronger instead (CvBarbarianTribes::BeginTurn)
+	if(CvBarbarianTribes::IsKing(this))
 		return NO_UNIT;
 
 	UnitTypes eUpgradeUnitType = NO_UNIT;
@@ -15579,6 +15588,10 @@ int CvUnit::GetMaxHitPoints() const
 	iMaxHP += GetPerKillMaxHpBonus();
 	// Almaty: extra max HP from kills x surplus horses x percent (live, not cached at kill time)
 	iMaxHP += GetCSUAKillMaxHpBonus();
+	if(m_iBarbarianTribe >= 0)
+	{
+		iMaxHP += CvBarbarianTribes::GetExtraHitPoints(*this);
+	}
 
 	return iMaxHP;
 #else
@@ -16116,6 +16129,12 @@ int CvUnit::GetGenericMaxStrengthModifier(const CvUnit* pOtherUnit, const CvPlot
 	iModifier += GetCSUACombatBonusPerTechDifference(pOtherUnit, pBattlePlot);
 #endif
 
+	if(m_iBarbarianTribe >= 0)
+	{
+		const PlayerTypes eCityOwner = (pBattlePlot != NULL && pBattlePlot->isCity()) ? pBattlePlot->getOwner() : NO_PLAYER;
+		iModifier += CvBarbarianTribes::GetCombatModifier(*this, (pOtherUnit != NULL) ? pOtherUnit->getOwner() : eCityOwner);
+	}
+
 	return iModifier;
 }
 
@@ -16339,6 +16358,7 @@ int CvUnit::GetMaxAttackStrength(const CvPlot* pFromPlot, const CvPlot* pToPlot,
 			{
 				iTempModifier = GC.getBARBARIAN_CITY_ATTACK_MODIFIER();
 				iModifier += iTempModifier;
+				iModifier += CvBarbarianTribes::GetCityAttackModifier(*this);
 			}
 		}
 		// Some bonuses only apply when NOT attacking a city
@@ -17387,6 +17407,17 @@ int CvUnit::GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* 
 		{
 			iModifier += iTempModifier;
 		}
+
+		if(m_iBarbarianTribe >= 0)
+		{
+			iModifier += CvBarbarianTribes::GetCityAttackModifier(*this);
+		}
+	}
+
+	if(m_iBarbarianTribe >= 0)
+	{
+		const PlayerTypes eCityOwner = (pCity != NULL) ? pCity->getOwner() : NO_PLAYER;
+		iModifier += CvBarbarianTribes::GetCombatModifier(*this, (pOtherUnit != NULL) ? pOtherUnit->getOwner() : eCityOwner);
 	}
 
 	// Ranged attack mod
@@ -21886,6 +21917,10 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 					GET_PLAYER(eNewOwner).acquireCity(pNewCity, true, false); // will delete the pointer
 					pNewCity = NULL;
+					if(m_iBarbarianTribe >= 0 && pNewPlot->getPlotCity() != NULL && pNewPlot->getOwner() == getOwner())
+					{
+						CvBarbarianTribes::DoCityCaptured(*this, pNewPlot->getPlotCity()->GetID());
+					}
 				}
 			}
 		}
@@ -28821,6 +28856,13 @@ void CvUnit::read(FDataStream& kStream)
 		m_missionQueue.insertAtEnd(&Node);
 	}
 
+	if (uiVersion >= 11)
+	{
+		uint uiKing = 0;
+		kStream >> uiKing;
+		m_iBarbarianTribe = CvBarbarianTribes::FindKingInfo(uiKing);
+	}
+
 	// Re-attach to the map layer.
 	if (m_iMapLayer != DEFAULT_UNIT_MAP_LAYER)
 	{
@@ -28835,7 +28877,7 @@ void CvUnit::write(FDataStream& kStream) const
 	VALIDATE_OBJECT
 
 	// Current version number
-	uint uiVersion = 10;
+	uint uiVersion = 11;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -29182,6 +29224,8 @@ void CvUnit::write(FDataStream& kStream) const
 		kStream << pNode->iFlags;
 		kStream << pNode->iPushTurn;
 	}
+
+	kStream << CvBarbarianTribes::GetKingHash(m_iBarbarianTribe);
 }
 
 //	--------------------------------------------------------------------------------

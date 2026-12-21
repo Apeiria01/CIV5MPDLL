@@ -4,7 +4,8 @@
 -- single row in BarbarianKings. It can be any of the kings.
 -- Pass this file twice: --setup barbarian_king.lua --check barbarian_king.lua --steps 24
 -- An earlier --setup file can set KING_SCENARIO:
---   "guard"     (default) the king stays by his city unless he joins a raid, and strikes what comes close. The city trains troops only
+--   "guard"     (default) with too few troops for a campaign the king stays by his city, and strikes what comes close. The city trains
+--               troops only
 --   "battle"    a civilization beats him in the field, and gets him and his city
 --   "crowded"   the same for a civilization with more troops than Super Power allows (load Super Power's scripts as well)
 --   "siege"     a civilization storms the city while he is inside, and gets both
@@ -12,7 +13,8 @@
 --   "script"    a script removes him without naming a killer: the same, nobody gets him
 --   "hazard"    a script hurts him to death without naming a culprit: the same
 --   "timing"    nothing but the first city, on the turn that BARBARIAN_CITY_START_TURN and the game speed allow
---   "all"       a database with all kings: each of them comes once, with a city of his own, and ships only by the sea
+--   "all"       a database with all kings: each of them comes once, with a city of his own, and ships only by the sea. They have too few
+--               troops for a campaign, because the game ends when they beat player 0
 --   "without"   a database without the mod: nothing happens
 -- All but the last three also work on a save that already has the king and his city (--load). Give "guard" 20 steps then:
 -- if the barbarians know knights by now, the city needs up to 15 turns for one.
@@ -62,7 +64,7 @@ if KingTest then
             assert(k.coast or not k.sea, "a king with a ship, but no sea: " .. k.kind)
             assert(k.home and k.name == k.wanted and k.crown and k.trait, "not the king of this city: " .. k.kind)
         end
-        for _ in barb:Cities() do cities = cities + 1 end
+        for city in barb:Cities() do if city:GetOriginalOwner() == BARB then cities = cities + 1 end end   -- not those that they hold
         assert(#T.everyone == #ROWS and #ROWS > 1, #T.everyone .. " of " .. #ROWS .. " kings came")
         assert(cities <= #ROWS, "more cities than kings")
         return
@@ -81,14 +83,15 @@ if KingTest then
     assert(s.strength >= s.expected and (ENEMIES or s.strength == s.expected) and s.moves == MOVES, "wrong strength or movement")
     assert(s.crown and s.trait and not s.camp, "not the king of a barbarian city")
     assert(not s.upgrade, "a barbarian king should have nothing to upgrade to")
-    assert(T.resumed or s.turn == first, "wrong first turn")
+    -- A king with a ship waits until there is a camp from where ships reach a civilization
+    assert(T.resumed or s.turn == first or (SEA and s.turn > first), "wrong first turn")
     if T.scenario == "timing" then return end
     assert(T.resumed or (s.inside and s.others == 0), "the king did not take over the camp")
     assert(T.mostCities == 1, "one king, but " .. T.mostCities .. " barbarian cities")
 
     if T.scenario == "guard" then
-        print(string.format("CHECK guard: farthest from home=%d, at home in %d of %d turns, turns on raids=%d, baits=%d struck=%d, king's attacks=%d, damage=%d, strength=%d, trained: %s, constructed: %s, production=%.1f per turn",
-            T.farthest, T.home, T.turns, T.raided, T.baits, T.struck, T.attacks, T.damage, T.strength, list(T.trained), list(T.constructed), T.output / math.max(1, T.turns + T.raided)))
+        print(string.format("CHECK guard: farthest from home=%d, at home in %d of %d turns, baits=%d struck=%d, king's attacks=%d, damage=%d, strength=%d, trained: %s, constructed: %s, production=%.1f per turn",
+            T.farthest, T.home, T.turns, T.baits, T.struck, T.attacks, T.damage, T.strength, list(T.trained), list(T.constructed), T.output / math.max(1, T.turns)))
         for slot = 0, GameDefines.MAX_CIV_PLAYERS - 1 do
             if #kings(slot) > 0 then
                 local now = Map.GetPlot(s.x, s.y):GetPlotCity()
@@ -96,6 +99,7 @@ if KingTest then
             end
         end
         assert(#kings(BARB) == 1 and barb:GetNumCities() == 1, "lost the king or the city")
+        assert(not T.campaign, "a campaign with so few troops")
         assert(T.farthest <= GameDefines.BARBARIAN_KING_LEASH, "the king left his city")
         assert(T.met and T.met.attacked, "the king did not strike an enemy whom he could reach")
         assert(T.home * 2 > T.turns, "the king should be in his city most of the time, whatever it has trained")
@@ -128,7 +132,7 @@ if KingTest then
 end
 
 -- ------------------------------------------------------------------ first pass: set the scene
-KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, attacks = 0, damage = 0, strength = 0, home = 0, turns = 0, raided = 0, output = 0}
+KingTest = {scenario = KING_SCENARIO or "guard", trained = {}, constructed = {}, farthest = 0, mostCities = 0, baits = 0, struck = 0, attacks = 0, damage = 0, strength = 0, home = 0, turns = 0, output = 0}
 local T = KingTest
 assert(T.scenario == "all" and #ROWS > 1 or T.scenario == "without" and #ROWS == 0 or #ROWS == 1, "the wrong database for this scenario")
 T.everyone = {}
@@ -178,8 +182,13 @@ local function observe(city)
         inside = king:GetX() == city:GetX() and king:GetY() == city:GetY(), camp = plot:GetImprovementType() == id.IMPROVEMENT_BARBARIAN_CAMP}
 end
 
--- A strong unit of player 0 attacks the plot from next to it.
+-- A strong unit of player 0 attacks the plot from next to it. If other barbarians stand all around it, they make room
 local function attack(x, y, sea)
+    if not open(x, y, 1, false, sea) then
+        local others = {}
+        for unit in barb:Units() do if unit:GetUnitType() ~= KING and Map.PlotDistance(x, y, unit:GetX(), unit:GetY()) == 1 then others[#others + 1] = unit end end
+        for _, unit in ipairs(others) do unit:Kill() end
+    end
     local from = assert(open(x, y, 1, false, sea), "no room next to " .. x .. "," .. y)
     local unit = hero:InitUnit(sea and id.UNIT_DESTROYER or id.UNIT_INFANTRY, from:GetX(), from:GetY())
     unit:PushMission(MissionTypes.MISSION_MOVE_TO, x, y)
@@ -235,6 +244,15 @@ if T.resumed and T.scenario ~= "all" then
     for city in barb:Cities() do T.spawn = observe(city) end
 end
 
+-- A tribe has always one unit too few for a campaign
+local function disband()
+    for _, k in ipairs(Game.GetBarbarianKings()) do
+        local troops = {}
+        for unit in barb:Units() do if unit:GetBarbarianTribe() == k.Tribe and unit:GetID() ~= k.UnitID then troops[#troops + 1] = unit end end
+        for i = math.min(GameDefines.BARBARIAN_RAID_MIN_UNITS, GameDefines.BARBARIAN_INVASION_MIN_UNITS) + GameDefines.BARBARIAN_TRIBE_GUARDS, #troops do troops[i]:Kill() end
+    end
+end
+
 -- Once, nobody is in the king's way. The barbarians' turn begins, so the enemy has no time to leave either.
 -- Barbarians stay out of the land of others until turn 15 (20 on the easiest levels)
 local function meet(s)
@@ -250,12 +268,13 @@ end
 
 GameEvents.PlayerDoTurn.Add(function(who)
     local turn = Game.GetGameTurn()
+    if who == BARB and (T.scenario == "guard" or T.scenario == "all") then disband() end
     if who == BARB and T.scenario == "guard" and T.spawn and turn == T.spawn.turn + 17 and not T.met then meet(T.spawn) end
     if who ~= 0 or T.last == turn then return end
     T.last = turn
     if T.scenario == "all" then
         for city in barb:Cities() do
-            local seen = false
+            local seen = city:GetOriginalOwner() ~= BARB
             for _, k in ipairs(T.everyone) do seen = seen or (k.x == city:GetX() and k.y == city:GetY()) end
             for unit in barb:Units() do
                 for _, row in ipairs(ROWS) do
@@ -311,13 +330,9 @@ GameEvents.PlayerDoTurn.Add(function(who)
         if king then
             local away = Map.PlotDistance(s.x, s.y, king:GetX(), king:GetY())
             T.damage, T.strength = math.max(T.damage, king:GetDamage()), king:GetBaseCombatStrength()
-            -- He is out from the first turn of a raid that he joins until he is back in his city
-            local joined = Game.GetBarbarianKings()[1].KingJoined
-            if joined or away == 0 then T.out = joined end
-            if T.out then T.raided = T.raided + 1 else
-                T.farthest, T.turns = math.max(T.farthest, away), T.turns + 1
-                if away == 0 then T.home = T.home + 1 end
-            end
+            T.campaign = T.campaign or Game.GetBarbarianKings()[1].Strategy > 0
+            T.farthest, T.turns = math.max(T.farthest, away), T.turns + 1
+            if away == 0 then T.home = T.home + 1 end
         end
         for city in barb:Cities() do T.output = T.output + city:GetCurrentProductionDifferenceTimes100(false, false) / 100 end
         -- More units than the city can hold: the game must remove one of the others, never the king

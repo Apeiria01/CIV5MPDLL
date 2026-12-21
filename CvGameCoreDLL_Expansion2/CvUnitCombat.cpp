@@ -7,7 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 #include "CvCity.h"
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 #include "CvUnit.h"
 #include "CvUnitCombat.h"
 #include "CvUnitMission.h"
@@ -389,8 +389,8 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 		{
 			bAdvance = false;
 		}
-		// A beaten king surrenders where he stands (CvBarbarians::DoSurrenders), so the winner leaves him room
-		else if (CvBarbarians::IsKing(pkDefender))
+		// A beaten king surrenders where he stands (CvBarbarianTribes::DoSurrenders), so the winner leaves him room
+		else if (CvBarbarianTribes::IsKing(pkDefender))
 		{
 			bAdvance = false;
 		}
@@ -1650,10 +1650,10 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 	CvString strBuffer;
 	int iActivePlayerID = GC.getGame().getActivePlayer();
 
-	// Barbarians don't capture Cities
+	// Barbarians don't capture Cities, unless they belong to the tribe of a king
 	if(pkAttacker && pkDefender)
 	{
-		if(pkAttacker->isBarbarian() && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
+		if(pkAttacker->isBarbarian() && !CvBarbarianTribes::CanCapture(*pkAttacker, *pkDefender) && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
 		{
 			// 1 HP left
 			pkDefender->setDamage(pkDefender->GetMaxHitPoints() - 1);
@@ -1682,10 +1682,8 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			}
 #endif
 
-			CvBarbarians::DoCityRansomed(pkDefender);
-
 			// Barb goes away after ransom, unless he is a king
-			if(!CvBarbarians::IsKing(pkAttacker))
+			if(!CvBarbarianTribes::IsKing(pkAttacker))
 				pkAttacker->kill(true, NO_PLAYER);
 			else
 				pkAttacker->DoPillageCityPlots(*pkDefender);

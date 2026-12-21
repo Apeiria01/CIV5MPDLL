@@ -8,7 +8,7 @@
 
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -2824,8 +2824,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				bDoWarmonger = false;
 			}
 
-			// Nobody minds a barbarian city falling
-			if (pOldCity->isBarbarian())
+			// Nobody minds a barbarian city falling, and barbarians do not care what others think of them
+			if (pOldCity->isBarbarian() || isBarbarian())
 			{
 				bDoWarmonger = false;
 			}
@@ -3880,7 +3880,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		args->Push(iCaptureGreatWorks);
 		args->Push(pNewCity->GetID());
 		bool bResult;
+		CvBarbarianTribes::SetSparedPlayer((isBarbarian() || eOldOwner == BARBARIAN_PLAYER) ? eOldOwner : NO_PLAYER);
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
+		CvBarbarianTribes::SetSparedPlayer(NO_PLAYER);
 	}
 
 	// End of the suppression window: single unified publish after all buildings
@@ -3951,7 +3953,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 
 	if (eOldOwner == BARBARIAN_PLAYER)
 	{
-		CvBarbarians::DoCityTaken(iOldCityID, GetID());
+		CvBarbarianTribes::DoCityLost(iOldCityID, GetID());
 	}
 
 #if defined(MOD_API_EXTENSIONS)
@@ -4651,6 +4653,11 @@ CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI,
 	if(NULL != pUnit)
 	{
 		pUnit->init(pUnit->GetID(), eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped);
+
+		if(isBarbarian())
+		{
+			CvBarbarianTribes::DoUnitCreated(pUnit);
+		}
 
 	// Zurich CS UA: count great person births (all sources)
 	SpecialUnitTypes eSpecialUnitGP = (SpecialUnitTypes)GC.getInfoTypeForString("SPECIALUNIT_PEOPLE", true);
@@ -6318,8 +6325,8 @@ void CvPlayer::RespositionInvalidUnits()
 			continue;
 		}
 
-		// A barbarian king stays in his city. If it is too full, one of the others has to go
-		if(CvBarbarians::IsKing(pLoopUnit))
+		// A barbarian king stays where he is. If it is too full, one of the others has to go
+		if(CvBarbarianTribes::IsKing(pLoopUnit))
 		{
 			continue;
 		}
@@ -6459,7 +6466,7 @@ void CvPlayer::updateTimers()
 
 	if(isBarbarian())
 	{
-		CvBarbarians::DoSurrenders();
+		CvBarbarianTribes::DoSurrenders();
 	}
 
 	GetDiplomacyAI()->update();
@@ -9108,9 +9115,9 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 		}
 	}
 
-	// A barbarian king's city trains what barbarian camps may spawn, on the same terms: no resources needed, and the
-	// last unit of each line stays available
-	const bool bBarbarianCity = isBarbarian() && CvBarbarians::IsKingsEnabled();
+	// A barbarian king's city trains what barbarian camps may spawn, on the same terms: no resources needed, no limit of
+	// the units of one class, and the last unit of each line stays available
+	const bool bBarbarianCity = isBarbarian() && CvBarbarianTribes::IsEnabled();
 	if(bBarbarianCity && !pUnitInfo.IsBarbarianCanTrait())
 	{
 		return false;
@@ -9156,7 +9163,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 	}
 
 	// Player Unit Class Max
-	if(isUnitClassMaxedOut(eUnitClass))
+	if(!bBarbarianCity && isUnitClassMaxedOut(eUnitClass))
 	{
 		return false;
 	}
@@ -9248,7 +9255,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 				return false;
 		}
 
-		if(isUnitClassMaxedOut(eUnitClass, (getUnitClassMaking(eUnitClass) + ((bContinue) ? -1 : 0))))
+		if(!bBarbarianCity && isUnitClassMaxedOut(eUnitClass, (getUnitClassMaking(eUnitClass) + ((bContinue) ? -1 : 0))))
 		{
 			GC.getGame().BuildCannotPerformActionHelpText(toolTipSink, "TXT_KEY_NO_ACTION_PLAYER_COUNT_MAX", "", "", pkUnitClassInfo->getMaxPlayerInstances());
 			if(toolTipSink == NULL)
@@ -20150,7 +20157,7 @@ int CvPlayer::GetDomainTroopsActive(DomainTypes eIndex) const
 {
 	if(!MOD_TROOPS_AND_CROPS_FOR_SP || GC.getGame().isOption(GAMEOPTION_SP_CORPS_MODE_DISABLE)) return 0;
 	// Scripts remove new units of a player with a capital and too many troops. A king's city must not limit barbarians everywhere
-	if(isBarbarian() && CvBarbarians::IsKingsEnabled()) return 0;
+	if(isBarbarian() && CvBarbarianTribes::IsEnabled()) return 0;
 	return GetDomainTroopsTotal(eIndex) - GetDomainTroopsUsed(eIndex);
 }
 //	--------------------------------------------------------------------------------
@@ -21544,7 +21551,8 @@ void CvPlayer::SetHasLostCapital(bool bValue, PlayerTypes eConqueror)
 								if(pkCapitalCity != NULL)
 								{
 									const PlayerTypes eCapitalOwner = pkCapitalCity->getOwner();
-									if(eCapitalOwner != NO_PLAYER)
+									// Barbarians can hold a capital, but are not in the race for victory
+									if(eCapitalOwner != NO_PLAYER && !GET_PLAYER(eCapitalOwner).isBarbarian())
 									{
 										CvPlayer& kCapitalOwnerPlayer = GET_PLAYER(eCapitalOwner);
 										aTeamCityCount[kCapitalOwnerPlayer.getTeam()]++;

@@ -1106,6 +1106,10 @@ public:
 	int GetFortressHeal() const;
 	bool IsNoAutoDisband() const;
 
+	// The barbarian king whom the unit follows, see CvBarbarianTribes
+	int GetBarbarianTribe() const { return m_iBarbarianTribe; }
+	void SetBarbarianTribe(int iKing) { m_iBarbarianTribe = iKing; }
+
 	int GetHeavyChargeAddMoves() const;
 	int GetHeavyChargeExtraDamage() const;
 	int GetHeavyChargeCollateralFixed() const;
@@ -2793,6 +2797,8 @@ protected:
 		std::vector<int> viTurnStartPromotions;			// by feature, or empty
 	};
 	PromotionEffects m_kPromotionEffects;
+
+	int m_iBarbarianTribe = -1;			// the row of its king in BarbarianKings, or -1
 
 	int m_iHeavyChargeAddMoves = 0;
 	int m_iHeavyChargeExtraDamage = 0;

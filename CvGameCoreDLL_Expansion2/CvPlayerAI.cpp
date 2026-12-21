@@ -7,7 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribeAI.h"
 #include "CvPlayerAI.h"
 #include "CvRandom.h"
 #include "CvGlobals.h"
@@ -261,13 +261,13 @@ void CvPlayerAI::AI_unitUpdate()
 	}
 	else
 	{
-		// Barbarian kings and the troops around their cities. The tactical AI would scatter them across the map.
+		// Barbarian kings command their own tribes. The tactical AI would scatter them across the map.
 		if(isBarbarian())
 		{
-			CvBarbarians::DoKings();
+			CvBarbarianTribeAI::DoTurn();
 		}
 
-		// While a king is still fighting, the other barbarians wait for the next update
+		// While a tribe is still fighting, the other barbarians wait for the next update
 		if(!isBarbarian() || !hasBusyUnitOrCity())
 		{
 			// Update tactical AI
@@ -299,6 +299,12 @@ void CvPlayerAI::AI_unitUpdate()
 
 void CvPlayerAI::AI_conquerCity(CvCity* pCity, PlayerTypes eOldOwner)
 {
+	// What a barbarian tribe does with a city is decided in CvBarbarianTribes::DoCaptured
+	if(isBarbarian())
+	{
+		return;
+	}
+
 	PlayerTypes eOriginalOwner = pCity->getOriginalOwner();
 	TeamTypes eOldOwnerTeam = GET_PLAYER(eOldOwner).getTeam();
 

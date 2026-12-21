@@ -9,7 +9,7 @@
 #include "CustomMods.h"
 #include "CvCorruption.h"
 #include "CvGameCoreDLLPCH.h"
-#include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 #include "CvGlobals.h"
 #include "CvCity.h"
 #include "CvCityStateUAClasses.h"
@@ -6831,7 +6831,7 @@ int CvCity::getProductionModifier(UnitTypes eUnit, CvString* toolTipSink) const
 
 	iMultiplier += thisPlayer.getProductionModifier(eUnit, toolTipSink);
 
-	if(isBarbarian() && CvBarbarians::IsKingsEnabled())
+	if(isBarbarian() && CvBarbarianTribes::IsEnabled())
 	{
 		iMultiplier += GC.getBARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER();
 	}
@@ -20019,6 +20019,11 @@ int CvCity::CreateUnit(UnitTypes eUnitType, bool bIsGold, bool bIsFaith, UnitAIT
 		return FFreeList::INVALID_INDEX;
 	}
 	CvUnitEntry & pkUnitInfo = pUnit->getUnitInfo();
+
+	if(isBarbarian())
+	{
+		CvBarbarianTribes::DoUnitTrained(*this, pUnit);
+	}
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// Belgrade UA: ally-built military units gain XP; purchases (gold/faith) do not apply

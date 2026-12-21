@@ -15,6 +15,7 @@
 #include "CvDiplomacyAI.h"
 
 #include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 
 #include "CvNotifications.h"
 #include "cvStopWatch.h"
@@ -4126,7 +4127,11 @@ bool CvPlayerTrade::PlunderTradeRoute(int iTradeConnectionID)
 		{
 			if (pLoopUnit->plot() == pPlunderPlot)
 			{
-				CvBarbarians::DoSpawnBarbarianUnit(pPlunderPlot, true, true);
+				// New members of a tribe appear in its city
+				if (CvBarbarianTribes::FindTribe(*pLoopUnit) != NULL)
+					CvBarbarianTribes::DoPillaged(*pLoopUnit);
+				else
+					CvBarbarians::DoSpawnBarbarianUnit(pPlunderPlot, true, true);
 				break;
 			}
 		}

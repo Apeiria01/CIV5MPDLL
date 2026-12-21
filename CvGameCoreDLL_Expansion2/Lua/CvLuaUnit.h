@@ -199,6 +199,8 @@ protected:
 
 	static int lFlavorValue(lua_State* L);
 	static int lIsBarbarian(lua_State* L);
+	static int lGetBarbarianTribe(lua_State* L);
+	static int lSetBarbarianTribe(lua_State* L);
 
 	static int lIsHuman(lua_State* L);
 	static int lVisibilityRange(lua_State* L);
