@@ -508,6 +508,9 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER">
 			<Text>國際海事組織：城邦、蠻族和實力低於平均的文明無法劫掠海洋國際商路。</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT">
+			<Text>不結盟運動：所有城邦的盟友影響力門檻+{1_Threshold}%；所有玩家對城邦的影響力衰減速度+{2_Decay}%。</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>戰爭公約</Text>
 		</Row>

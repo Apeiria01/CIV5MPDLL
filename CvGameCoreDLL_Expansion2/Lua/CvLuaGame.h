@@ -435,6 +435,8 @@ protected:
 	static int lGetLeagueWHOSanitationFoodKeptPercent(lua_State* L);
 	static int lGetLeagueIMOOceanRouteGoldModifier(lua_State* L);
 	static int lIsLeagueIMOForbidWeakPlunder(lua_State* L);
+	static int lGetLeagueNonAlignedMovementAlliesThresholdModifier(lua_State* L);
+	static int lGetLeagueNonAlignedMovementInfluenceDecayModifier(lua_State* L);
 
 	static int lIsProcessingMessages(lua_State* L);
 

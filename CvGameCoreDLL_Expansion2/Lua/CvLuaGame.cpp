@@ -521,6 +521,8 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(GetLeagueWHOSanitationFoodKeptPercent);
 	Method(GetLeagueIMOOceanRouteGoldModifier);
 	Method(IsLeagueIMOForbidWeakPlunder);
+	Method(GetLeagueNonAlignedMovementAlliesThresholdModifier);
+	Method(GetLeagueNonAlignedMovementInfluenceDecayModifier);
 
 #if defined(MOD_API_LUA_EXTENSIONS)
 	Method(IsAchievementUnlocked);
@@ -3591,6 +3593,18 @@ int CvLuaGame::lGetLeagueIMOOceanRouteGoldModifier(lua_State* L)
 int CvLuaGame::lIsLeagueIMOForbidWeakPlunder(lua_State* L)
 {
 	lua_pushboolean(L, GC.getGame().GetGameLeagues()->IsIMOForbidWeakPlunder());
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaGame::lGetLeagueNonAlignedMovementAlliesThresholdModifier(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetGameLeagues()->GetNonAlignedMovementAlliesThresholdModifier());
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaGame::lGetLeagueNonAlignedMovementInfluenceDecayModifier(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetGameLeagues()->GetNonAlignedMovementInfluenceDecayModifier());
 	return 1;
 }
 //------------------------------------------------------------------------------

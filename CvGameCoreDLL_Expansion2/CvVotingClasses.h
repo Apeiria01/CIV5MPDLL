@@ -137,6 +137,9 @@ struct CvResolutionEffects
 	int iWHOSanitationFoodKeptPercent;
 	int iIMOOceanRouteGoldModifier;
 	bool bIMOForbidWeakPlunder;
+	// Non-Aligned Movement: global ally threshold / influence decay modifiers
+	int iNonAlignedMovementAlliesThresholdModifier;
+	int iNonAlignedMovementInfluenceDecayModifier;
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	bool bPermanentAlly;
@@ -785,6 +788,10 @@ public:
 	void ChangeIMOOceanRouteGoldModifier(int iChange);
 	bool IsIMOForbidWeakPlunder() const;
 	void SetIMOForbidWeakPlunder(bool bValue);
+	int GetNonAlignedMovementAlliesThresholdModifier() const;
+	void ChangeNonAlignedMovementAlliesThresholdModifier(int iChange);
+	int GetNonAlignedMovementInfluenceDecayModifier() const;
+	void ChangeNonAlignedMovementInfluenceDecayModifier(int iChange);
 #endif
 
 	// General Logging
@@ -808,6 +815,8 @@ public:
 	int m_iWHOSanitationFoodKeptPercent;
 	int m_iIMOOceanRouteGoldModifier;
 	bool m_bIMOForbidWeakPlunder;
+	int m_iNonAlignedMovementAlliesThresholdModifier;
+	int m_iNonAlignedMovementInfluenceDecayModifier;
 #endif
 
 private:
@@ -1331,6 +1340,8 @@ public:
 	int GetWHOSanitationFoodKeptPercent() const;
 	int GetIMOOceanRouteGoldModifier() const;
 	bool IsIMOForbidWeakPlunder() const;
+	int GetNonAlignedMovementAlliesThresholdModifier() const;
+	int GetNonAlignedMovementInfluenceDecayModifier() const;
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int GetVassalTaxPercent() const;
@@ -1400,6 +1411,8 @@ protected:
 	int m_iWHOSanitationFoodKeptPercent;
 	int m_iIMOOceanRouteGoldModifier;
 	bool m_bIMOForbidWeakPlunder;
+	int m_iNonAlignedMovementAlliesThresholdModifier;
+	int m_iNonAlignedMovementInfluenceDecayModifier;
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int m_iVassalTaxPercent;
