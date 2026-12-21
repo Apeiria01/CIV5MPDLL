@@ -18,6 +18,7 @@
 #include "CvDLLDatabaseUtility.h"
 #include "CvDllContext.h"
 #include "CvPromotionRank.h"
+#include "CvCityAura.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -208,6 +209,7 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	//from cache.
 	Database::Connection* db = GC.GetGameDatabase();
 	PromotionRank::ResetCache();
+	CityAura::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();

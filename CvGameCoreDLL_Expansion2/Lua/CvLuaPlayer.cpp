@@ -17,6 +17,7 @@
 #include "CvLuaCity.h"
 #include "CvLuaPlayer.h"
 #include "../CvPromotionRank.h"
+#include "../CvCityAura.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1039,6 +1040,8 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(GetPromotionRankGatePoints);
 	Method(GetPromotionRankMaxCount);
 	Method(CountPromotionRankUnits);
+	Method(GetCityAuraRange);
+	Method(GetCityStateRelationTier);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -14774,4 +14777,21 @@ int CvLuaPlayer::lCountPromotionRankUnits(lua_State* L)
 	lua_pushinteger(L, PromotionRank::CountUnitsAtRank(*pkPlayer, szLadder, iRank));
 	return 1;
 }
-
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetCityAuraRange(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, CityAura::GetRange(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetCityStateRelationTier(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const PlayerTypes eMinor = (PlayerTypes)luaL_checkint(L, 2);
+	const char* szTierSet = luaL_checkstring(L, 3);
+	const char* szTier = CityAura::GetRelationTier(*pkPlayer, eMinor, szTierSet);
+	lua_pushstring(L, szTier ? szTier : "neutral");
+	return 1;
+}

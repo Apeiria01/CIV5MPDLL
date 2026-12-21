@@ -875,6 +875,8 @@ protected:
 	static int lGetPromotionRankGatePoints(lua_State* L);
 	static int lGetPromotionRankMaxCount(lua_State* L);
 	static int lCountPromotionRankUnits(lua_State* L);
+	static int lGetCityAuraRange(lua_State* L);
+	static int lGetCityStateRelationTier(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 
