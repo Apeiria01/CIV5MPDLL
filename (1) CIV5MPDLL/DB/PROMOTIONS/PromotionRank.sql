@@ -1,7 +1,7 @@
 -- Generic promotion rank / merit tables.
 -- MPDLL only defines the schema; mods supply the ladder, rank, rule and cap rows.
 
-CREATE TABLE IF NOT EXISTS PromotionRankLadder (
+CREATE TABLE IF NOT EXISTS PromotionRankLadders (
     ID                       integer primary key autoincrement,
     Type                     text not null unique,
     CivType                  text default null,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS PromotionRankLadder (
 
 CREATE TABLE IF NOT EXISTS UnitPromotions_Rank (
     PromotionType      text not null references UnitPromotions(Type),
-    RankType           text not null references PromotionRankLadder(Type),
+    RankType           text not null references PromotionRankLadders(Type),
     RankOrder          integer not null,
     PointsRequired     integer default 0,
     PurchaseCost       integer default 0,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS UnitPromotions_Rank (
     UNIQUE (RankType, RankOrder)
 );
 
-CREATE TABLE IF NOT EXISTS PromotionRankConversion (
+CREATE TABLE IF NOT EXISTS PromotionRankConversions (
     SourceLadderType text not null,
     SourceRankOrder  integer not null,
     TargetLadderType text not null,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS PromotionRankConversion (
     PRIMARY KEY (SourceLadderType, SourceRankOrder, TargetLadderType, TargetRankOrder)
 );
 
-CREATE TABLE IF NOT EXISTS PromotionRankCap (
+CREATE TABLE IF NOT EXISTS PromotionRankCaps (
     LadderType    text not null,
     RankOrder     integer not null,
     GatePointsMin integer default 0,
@@ -41,14 +41,14 @@ CREATE TABLE IF NOT EXISTS PromotionRankCap (
     PRIMARY KEY (LadderType, RankOrder, GatePointsMin)
 );
 
-CREATE TABLE IF NOT EXISTS PromotionRankBirth (
+CREATE TABLE IF NOT EXISTS PromotionRankBirths (
     UnitType   text not null references Units(Type),
     LadderType text not null,
     RankOrder  integer not null,
     PRIMARY KEY (UnitType, LadderType)
 );
 
-CREATE TABLE IF NOT EXISTS PromotionRankRule (
+CREATE TABLE IF NOT EXISTS PromotionRankRules (
     Type        text primary key,
     LadderType  text default null,
     CivType     text default null,

@@ -552,7 +552,7 @@ namespace
 		}
 
 		Database::Results kLadders;
-		if (pDB->SelectAll(kLadders, "PromotionRankLadder"))
+		if (pDB->SelectAll(kLadders, "PromotionRankLadders"))
 		{
 			while (kLadders.Step())
 			{
@@ -608,7 +608,7 @@ namespace
 		}
 
 		Database::Results kCaps;
-		if (pDB->SelectAll(kCaps, "PromotionRankCap"))
+		if (pDB->SelectAll(kCaps, "PromotionRankCaps"))
 		{
 			while (kCaps.Step())
 			{
@@ -648,7 +648,7 @@ namespace
 		}
 
 		Database::Results kConversions;
-		if (pDB->SelectAll(kConversions, "PromotionRankConversion"))
+		if (pDB->SelectAll(kConversions, "PromotionRankConversions"))
 		{
 			while (kConversions.Step())
 			{
@@ -668,7 +668,7 @@ namespace
 		}
 
 		Database::Results kBirths;
-		if (pDB->SelectAll(kBirths, "PromotionRankBirth"))
+		if (pDB->SelectAll(kBirths, "PromotionRankBirths"))
 		{
 			while (kBirths.Step())
 			{
@@ -691,7 +691,7 @@ namespace
 		}
 
 		Database::Results kRules;
-		if (pDB->SelectAll(kRules, "PromotionRankRule"))
+		if (pDB->SelectAll(kRules, "PromotionRankRules"))
 		{
 			while (kRules.Step())
 			{
