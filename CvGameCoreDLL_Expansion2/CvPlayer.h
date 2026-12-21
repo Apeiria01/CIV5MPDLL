@@ -1850,6 +1850,10 @@ public:
 	void setScriptData(std::string szNewValue);
 	std::string getPromotionRankState() const;
 	void setPromotionRankState(const std::string& szNewValue);
+	std::string getPlayerChronicleState() const;
+	void setPlayerChronicleState(const std::string& szNewValue);
+	std::string getPolicySlotState() const;
+	void setPolicySlotState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3542,6 +3546,10 @@ protected:
 	int m_iNumSpaceshipPartPurchased = 0;
 	// Serialized promotion-rank counters (gate points, player stats); appended to the sync archive.
 	FAutoVariable<CvString, CvPlayer> m_strPromotionRankState;
+	// Serialized per-player chronicle state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerChronicleState;
+	// Serialized per-player policy-slot state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPolicySlotState;
 };
 
 extern bool CancelActivePlayerEndTurn();

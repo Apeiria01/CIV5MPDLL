@@ -18,6 +18,8 @@
 #include "CvLuaPlayer.h"
 #include "../CvPromotionRank.h"
 #include "../CvBuildingCityAura.h"
+#include "../CvPlayerChronicle.h"
+#include "../CvPolicySlots.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1049,6 +1051,41 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(RefreshBuildingCityAuraDefense);
 	Method(GrantBuildingCityAuraYields);
 	Method(GetCityStateRelationTier);
+	Method(GetChronicleTiers);
+	Method(GetChronicleCounterInfos);
+	Method(GetChroniclePoints);
+	Method(GetChronicleTier);
+	Method(GetChronicleTierValue);
+	Method(GetChronicleBreakdown);
+	Method(GetChronicleCounter);
+	Method(AddChronicleCounter);
+	Method(SetChronicleCounter);
+	Method(ResetChronicleCounters);
+	Method(CheckChronicleTierChange);
+	Method(ResetChronicleTierNotice);
+	Method(RecordChronicleAlliance);
+	Method(RecordChronicleEnfeoffment);
+	Method(GetChronicleAllies);
+	Method(SetChronicleAllies);
+	Method(GetChronicleHouMask);
+	Method(SetChronicleHouMask);
+	Method(GetChronicleFlag);
+	Method(SetChronicleFlag);
+	Method(AddChronicleLog);
+	Method(GetChronicleLog);
+	Method(SyncChronicleLinkedCounter);
+	Method(GetPolicySlotSetOptions);
+	Method(GetPolicySlotSetCapacity);
+	Method(GetPolicySlotSetSlots);
+	Method(IsPolicySlotOptionUnlocked);
+	Method(IsPolicySlotOptionPassive);
+	Method(EnsurePolicySlotBaseline);
+	Method(ReconcilePolicySlots);
+	Method(TogglePolicySlotOption);
+	Method(ClearPolicySlot);
+	Method(ResetPolicySlotSet);
+	Method(SyncPolicySlotPromotions);
+	Method(ApplyPolicySlotTurnEffects);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -15008,4 +15045,435 @@ int CvLuaPlayer::lGetCityStateRelationTier(lua_State* L)
 	const char* szTier = BuildingCityAura::GetRelationTier(*pkPlayer, eMinor, szTierSet);
 	lua_pushstring(L, szTier ? szTier : "neutral");
 	return 1;
+}
+//----------------------------------------------------------------------------
+static void PushChronicleTierInfo(lua_State* L, const PlayerChronicle::TierInfo& kInfo)
+{
+	lua_newtable(L);
+	lua_pushinteger(L, kInfo.iTierOrder);
+	lua_setfield(L, -2, "tierOrder");
+	lua_pushinteger(L, kInfo.iPointsRequired);
+	lua_setfield(L, -2, "pointsRequired");
+	lua_pushstring(L, kInfo.sNameKey.c_str());
+	lua_setfield(L, -2, "nameKey");
+	lua_pushstring(L, kInfo.sHistoryKey.c_str());
+	lua_setfield(L, -2, "historyKey");
+	lua_pushinteger(L, kInfo.iWeiMax);
+	lua_setfield(L, -2, "weiMax");
+	lua_pushinteger(L, kInfo.iHouCap);
+	lua_setfield(L, -2, "houCap");
+	lua_pushstring(L, kInfo.sPolicyType.c_str());
+	lua_setfield(L, -2, "policyType");
+}
+
+static void PushChronicleCounterInfo(lua_State* L, const PlayerChronicle::CounterInfo& kInfo)
+{
+	lua_newtable(L);
+	lua_pushstring(L, kInfo.sCounterType.c_str());
+	lua_setfield(L, -2, "counterType");
+	lua_pushinteger(L, kInfo.iPointsTimes100);
+	lua_setfield(L, -2, "pointsTimes100");
+	lua_pushinteger(L, kInfo.iCap);
+	lua_setfield(L, -2, "cap");
+	lua_pushinteger(L, kInfo.iOverflowPointsTimes100);
+	lua_setfield(L, -2, "overflowPointsTimes100");
+	lua_pushinteger(L, kInfo.iSortOrder);
+	lua_setfield(L, -2, "sortOrder");
+	lua_pushinteger(L, kInfo.iValue);
+	lua_setfield(L, -2, "value");
+}
+
+static void PushChronicleBreakdownEntry(lua_State* L, const PlayerChronicle::BreakdownEntry& kEntry)
+{
+	lua_newtable(L);
+	lua_pushstring(L, kEntry.sKey.c_str());
+	lua_setfield(L, -2, "key");
+	lua_pushinteger(L, kEntry.iCount);
+	lua_setfield(L, -2, "count");
+	lua_pushnumber(L, kEntry.iPointsTimes100 / 100.0);
+	lua_setfield(L, -2, "points");
+}
+
+static void PushChronicleLogEntry(lua_State* L, const PlayerChronicle::LogEntry& kEntry)
+{
+	lua_newtable(L);
+	lua_pushstring(L, kEntry.sKind.c_str());
+	lua_setfield(L, -2, "kind");
+	lua_pushinteger(L, kEntry.iTurn);
+	lua_setfield(L, -2, "turn");
+	lua_pushinteger(L, kEntry.iTier);
+	lua_setfield(L, -2, "tier");
+	lua_pushstring(L, kEntry.sA.c_str());
+	lua_setfield(L, -2, "a");
+	lua_pushstring(L, kEntry.sB.c_str());
+	lua_setfield(L, -2, "b");
+}
+
+int CvLuaPlayer::lGetChronicleTiers(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<PlayerChronicle::TierInfo> vTiers = PlayerChronicle::GetTiers(*pkPlayer, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vTiers.size(); ++i)
+	{
+		PushChronicleTierInfo(L, vTiers[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleCounterInfos(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<PlayerChronicle::CounterInfo> vInfos = PlayerChronicle::GetCounterInfos(*pkPlayer, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vInfos.size(); ++i)
+	{
+		PushChronicleCounterInfo(L, vInfos[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChroniclePoints(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushnumber(L, PlayerChronicle::GetPoints(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleTier(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerChronicle::GetTier(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleTierValue(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szKey = luaL_checkstring(L, 3);
+	lua_pushinteger(L, PlayerChronicle::GetTierValue(*pkPlayer, szType, szKey));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleBreakdown(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szPrefix = luaL_optstring(L, 3, "");
+	const std::vector<PlayerChronicle::BreakdownEntry> vEntries = PlayerChronicle::GetBreakdown(*pkPlayer, szType, szPrefix);
+	lua_newtable(L);
+	for (size_t i = 0; i < vEntries.size(); ++i)
+	{
+		PushChronicleBreakdownEntry(L, vEntries[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szCounter = luaL_checkstring(L, 3);
+	lua_pushinteger(L, PlayerChronicle::GetCounter(*pkPlayer, szType, szCounter));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lAddChronicleCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szCounter = luaL_checkstring(L, 3);
+	const int iDelta = luaL_checkint(L, 4);
+	lua_pushinteger(L, PlayerChronicle::AddCounter(*pkPlayer, szType, szCounter, iDelta));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetChronicleCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szCounter = luaL_checkstring(L, 3);
+	const int iValue = luaL_checkint(L, 4);
+	lua_pushinteger(L, PlayerChronicle::SetCounter(*pkPlayer, szType, szCounter, iValue));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lResetChronicleCounters(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	PlayerChronicle::ResetCounters(*pkPlayer, szType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lCheckChronicleTierChange(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	int iNewTier = 0;
+	const bool bChanged = PlayerChronicle::CheckTierChange(*pkPlayer, szType, iNewTier);
+	lua_pushboolean(L, bChanged);
+	lua_pushinteger(L, iNewTier);
+	return 2;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lResetChronicleTierNotice(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	PlayerChronicle::ResetTierNotice(*pkPlayer, szType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lRecordChronicleAlliance(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iMinor = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerChronicle::RecordAlliance(*pkPlayer, szType, iMinor));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lRecordChronicleEnfeoffment(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerChronicle::RecordEnfeoffment(*pkPlayer, szType, iSlot));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleAllies(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<int> vAllies = PlayerChronicle::GetAllies(*pkPlayer, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vAllies.size(); ++i)
+	{
+		lua_pushinteger(L, vAllies[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetChronicleAllies(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	std::vector<int> vAllies;
+	if (lua_istable(L, 3))
+	{
+		const int iLen = (int)lua_objlen(L, 3);
+		for (int i = 1; i <= iLen; ++i)
+		{
+			lua_rawgeti(L, 3, i);
+			if (lua_isnumber(L, -1))
+			{
+				vAllies.push_back((int)lua_tointeger(L, -1));
+			}
+			lua_pop(L, 1);
+		}
+	}
+	PlayerChronicle::SetAllies(*pkPlayer, szType, vAllies);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleHouMask(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerChronicle::GetHouMask(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetChronicleHouMask(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iMask = luaL_checkint(L, 3);
+	PlayerChronicle::SetHouMask(*pkPlayer, szType, iMask);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleFlag(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szFlag = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PlayerChronicle::GetFlag(*pkPlayer, szType, szFlag));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetChronicleFlag(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szFlag = luaL_checkstring(L, 3);
+	const bool bValue = lua_toboolean(L, 4) != 0;
+	PlayerChronicle::SetFlag(*pkPlayer, szType, szFlag, bValue);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lAddChronicleLog(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szKind = luaL_checkstring(L, 3);
+	const char* szA = luaL_optstring(L, 4, "");
+	const char* szB = luaL_optstring(L, 5, "");
+	lua_pushboolean(L, PlayerChronicle::AddLog(*pkPlayer, szType, szKind, szA, szB));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetChronicleLog(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<PlayerChronicle::LogEntry> vEntries = PlayerChronicle::GetLog(*pkPlayer, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vEntries.size(); ++i)
+	{
+		PushChronicleLogEntry(L, vEntries[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSyncChronicleLinkedCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	PlayerChronicle::SyncLinkedPromotionRankCounter(*pkPlayer, szType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetPolicySlotSetOptions(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	const std::vector<PolicySlots::OptionInfo> vOptions = PolicySlots::GetOptions(*pkPlayer, szSetType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vOptions.size(); ++i)
+	{
+		const PolicySlots::OptionInfo& kInfo = vOptions[i];
+		lua_newtable(L);
+		lua_pushinteger(L, kInfo.iOptionIndex);
+		lua_setfield(L, -2, "optionIndex");
+		lua_pushstring(L, kInfo.sPolicyType.c_str());
+		lua_setfield(L, -2, "policyType");
+		lua_pushinteger(L, kInfo.iUnlockTier);
+		lua_setfield(L, -2, "unlockTier");
+		lua_pushinteger(L, kInfo.iSortOrder);
+		lua_setfield(L, -2, "sortOrder");
+		lua_pushboolean(L, kInfo.bPassive);
+		lua_setfield(L, -2, "passive");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetPolicySlotSetCapacity(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PolicySlots::GetCapacity(*pkPlayer, szSetType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetPolicySlotSetSlots(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	int aiSlots[4];
+	PolicySlots::GetSlots(*pkPlayer, szSetType, aiSlots);
+	lua_pushinteger(L, aiSlots[0]);
+	lua_pushinteger(L, aiSlots[1]);
+	lua_pushinteger(L, aiSlots[2]);
+	lua_pushinteger(L, aiSlots[3]);
+	return 4;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lIsPolicySlotOptionUnlocked(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	const int iOption = luaL_checkint(L, 3);
+	lua_pushboolean(L, PolicySlots::IsOptionUnlocked(*pkPlayer, szSetType, iOption));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lIsPolicySlotOptionPassive(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	const int iOption = luaL_checkint(L, 3);
+	lua_pushboolean(L, PolicySlots::IsOptionPassive(*pkPlayer, szSetType, iOption));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lEnsurePolicySlotBaseline(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	lua_pushboolean(L, PolicySlots::EnsureBaseline(*pkPlayer, szSetType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lReconcilePolicySlots(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	PolicySlots::Reconcile(*pkPlayer, szSetType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lTogglePolicySlotOption(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	const int iOption = luaL_checkint(L, 3);
+	const int iSelectedSlot = luaL_optint(L, 4, 0);
+	lua_pushboolean(L, PolicySlots::ToggleOption(*pkPlayer, szSetType, iOption, iSelectedSlot));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lClearPolicySlot(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	lua_pushboolean(L, PolicySlots::ClearSlot(*pkPlayer, szSetType, iSlot));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lResetPolicySlotSet(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	PolicySlots::ResetSet(*pkPlayer, szSetType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSyncPolicySlotPromotions(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szSetType = luaL_checkstring(L, 2);
+	PolicySlots::SyncPromotions(*pkPlayer, szSetType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lApplyPolicySlotTurnEffects(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	PolicySlots::ApplyTurnEffects(*pkPlayer);
+	return 0;
 }

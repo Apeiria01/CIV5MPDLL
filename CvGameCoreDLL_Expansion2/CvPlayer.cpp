@@ -9,6 +9,7 @@
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
 #include "CvPromotionRank.h"
+#include "CvPolicySlots.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -78,7 +79,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 17;
+const int g_CurrentCvPlayerVersion = 19;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -613,6 +614,8 @@ CvPlayer::CvPlayer() :
 	, m_bProcessedAutoMoves(false)
 	, m_kPlayerAchievements(*this)
 	, m_strPromotionRankState("CvPlayer::m_strPromotionRankState", m_syncArchive)
+	, m_strPlayerChronicleState("CvPlayer::m_strPlayerChronicleState", m_syncArchive)
+	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1636,6 +1639,8 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_strReligionKey = "";
 	m_strScriptData = "";
 	m_strPromotionRankState = "";
+	m_strPlayerChronicleState = "";
+	m_strPolicySlotState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -5929,6 +5934,7 @@ void CvPlayer::doTurnPostDiplomacy()
 	// Faith
 	CvGameReligions* pGameReligions = kGame.GetGameReligions();
 	pGameReligions->DoPlayerTurn(*this);
+	PolicySlots::ApplyTurnEffects(*this);
 
 	// Leagues
 	CvGameLeagues* pGameLeagues = kGame.GetGameLeagues();
@@ -28408,6 +28414,30 @@ void CvPlayer::setPromotionRankState(const std::string& szNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerChronicleState() const
+{
+	return m_strPlayerChronicleState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerChronicleState(const std::string& szNewValue)
+{
+	m_strPlayerChronicleState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPolicySlotState() const
+{
+	return m_strPolicySlotState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPolicySlotState(const std::string& szNewValue)
+{
+	m_strPolicySlotState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32198,6 +32228,14 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		kStream >> m_strPromotionRankState;
 	}
+	if (uiVersion >= 18)
+	{
+		kStream >> m_strPlayerChronicleState;
+	}
+	if (uiVersion >= 19)
+	{
+		kStream >> m_strPolicySlotState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -32967,6 +33005,8 @@ void CvPlayer::Write(FDataStream& kStream) const
 #endif
 	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
 	kStream << m_strPromotionRankState;
+	kStream << m_strPlayerChronicleState;
+	kStream << m_strPolicySlotState;
 }
 
 //	--------------------------------------------------------------------------------

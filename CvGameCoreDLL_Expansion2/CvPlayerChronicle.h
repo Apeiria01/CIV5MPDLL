@@ -1,0 +1,87 @@
+#pragma once
+
+#ifndef CIV5_PLAYER_CHRONICLE_H
+#define CIV5_PLAYER_CHRONICLE_H
+
+#include "CvEnums.h"
+
+#include <string>
+#include <vector>
+
+class CvPlayer;
+
+namespace PlayerChronicle
+{
+	struct TierInfo
+	{
+		int iTierOrder;
+		int iPointsRequired;
+		std::string sNameKey;
+		std::string sHistoryKey;
+		int iWeiMax;
+		int iHouCap;
+		std::string sPolicyType;
+	};
+
+	struct CounterInfo
+	{
+		std::string sCounterType;
+		int iPointsTimes100;
+		int iCap;
+		int iOverflowPointsTimes100;
+		int iSortOrder;
+		int iValue;
+	};
+
+	struct LogEntry
+	{
+		std::string sKind;
+		int iTurn;
+		int iTier;
+		std::string sA;
+		std::string sB;
+	};
+
+	struct BreakdownEntry
+	{
+		std::string sKey;
+		int iCount;
+		int iPointsTimes100;
+	};
+
+	void ResetCache();
+
+	std::vector<TierInfo> GetTiers(CvPlayer& kPlayer, const char* szType);
+	std::vector<CounterInfo> GetCounterInfos(CvPlayer& kPlayer, const char* szType);
+
+	double GetPoints(CvPlayer& kPlayer, const char* szType);
+	int GetTier(CvPlayer& kPlayer, const char* szType);
+	int GetTierValue(CvPlayer& kPlayer, const char* szType, const char* szKey);
+	std::vector<BreakdownEntry> GetBreakdown(CvPlayer& kPlayer, const char* szType, const char* szPrefix);
+
+	int GetCounter(CvPlayer& kPlayer, const char* szType, const char* szCounterType);
+	int AddCounter(CvPlayer& kPlayer, const char* szType, const char* szCounterType, int iDelta);
+	int SetCounter(CvPlayer& kPlayer, const char* szType, const char* szCounterType, int iValue);
+	void ResetCounters(CvPlayer& kPlayer, const char* szType);
+
+	bool CheckTierChange(CvPlayer& kPlayer, const char* szType, int& iNewTier);
+	void ResetTierNotice(CvPlayer& kPlayer, const char* szType);
+
+	bool RecordAlliance(CvPlayer& kPlayer, const char* szType, int iMinor);
+	bool RecordEnfeoffment(CvPlayer& kPlayer, const char* szType, int iSlot);
+
+	std::vector<int> GetAllies(CvPlayer& kPlayer, const char* szType);
+	void SetAllies(CvPlayer& kPlayer, const char* szType, const std::vector<int>& vAllies);
+	int GetHouMask(CvPlayer& kPlayer, const char* szType);
+	void SetHouMask(CvPlayer& kPlayer, const char* szType, int iMask);
+
+	bool GetFlag(CvPlayer& kPlayer, const char* szType, const char* szFlag);
+	void SetFlag(CvPlayer& kPlayer, const char* szType, const char* szFlag, bool bValue);
+
+	bool AddLog(CvPlayer& kPlayer, const char* szType, const char* szKind, const char* szA, const char* szB);
+	std::vector<LogEntry> GetLog(CvPlayer& kPlayer, const char* szType);
+
+	void SyncLinkedPromotionRankCounter(CvPlayer& kPlayer, const char* szType);
+}
+
+#endif

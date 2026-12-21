@@ -34,6 +34,7 @@
 #include "CvUnitMission.h"
 #include "CvUnitCombat.h"
 #include "CvPromotionRank.h"
+#include "CvPolicySlots.h"
 #include "CvEconomicAI.h"
 #include "CvAchievementUnlocker.h"
 #include "CvMilitaryAI.h"
@@ -1175,6 +1176,7 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 	kPlayer.DoInstantResearchFromFriendlyGreatScientist(this, getX(), getY());
 
 	PromotionRank::OnUnitCreated(*this);
+	PolicySlots::OnUnitCreated(*this);
 		
 #if defined(MOD_EVENTS_UNIT_CREATED)
 	if (MOD_EVENTS_UNIT_CREATED) {
