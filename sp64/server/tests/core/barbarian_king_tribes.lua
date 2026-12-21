@@ -40,6 +40,7 @@ local function ring(center, distance, water)
     return found
 end
 local HOME, SECOND, TARGET, NEXT = at(0, 0), at(2, 6), at(8, 0), at(8, 5)   -- the cities of two kings, and places for cities that they attack
+local TOWNPLOT = at(-8, 0)                                                     -- the capital of the city-state, as far away as the target
 local function bare(p, water)
     p:SetImprovementType(-1)
     p:SetFeatureType(-1)
@@ -51,7 +52,7 @@ end
 for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetY() >= Y then bare(p) end end
 assert(TOWN, "no city-state")
 for i, slot in ipairs({OTHER, RIVAL, HERO, TOWN}) do
-    local p = ({at(-15, 2), at(-18, 6), at(-18, 10), at(-8, 2)})[i]
+    local p = ({at(-15, 2), at(-18, 6), at(-18, 10), TOWNPLOT})[i]
     assert(Players[slot]:IsAlive(), "no player " .. slot)
     Players[slot]:InitCity(p:GetX(), p:GetY())
 end
@@ -74,6 +75,18 @@ end
 tidy()
 for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetY() < Y then bare(p, true) end end
 Map.RecalculateAreas()
+-- Mountains around the city-state keep the tribes away from it, except in its own test. Without them it is as easy to reach as the target
+local walled = false
+local function wall(up)
+    for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
+        local p = Map.PlotDirection(TOWNPLOT:GetX(), TOWNPLOT:GetY(), direction)
+        bare(p, not up and p:GetY() < Y)
+        if up then p:SetPlotType(PlotTypes.PLOT_MOUNTAIN, false, false) end
+    end
+    Map.RecalculateAreas()
+    walled = up
+end
+wall(true)
 HOME:SetImprovementType(id.IMPROVEMENT_BARBARIAN_CAMP)
 
 -- ------------------------------------------------------------------ helpers. Tests run when the barbarians' turn begins
@@ -193,6 +206,7 @@ end
 local function clean()
     upkeep, T.train, T.purge = nil, nil, nil
     if flooded then bay(false) end
+    if not walled then wall(true) end
     king():SetHasPromotion(id.PROMOTION_EMBARKATION, false)
     for key in pairs(mine) do mine[key] = nil end
     tidy()
@@ -573,11 +587,11 @@ function test.bay()
     say("bay: %d turns there, the king needs %d back", there - start, now() - there)
 end
 
--- Only cities of civilizations within reach count, and no city-state
+-- Only cities within reach count: no further away than the range, and on a way that the troops can go
 function test.range()
     TARGET:GetPlotCity():Kill()
     local t = troops(many(ARMY, 300))
-    for _ = 1, 3 do equal(turn().Strategy, GATHER, "strategy with only a city-state in reach") end
+    for _ = 1, 3 do equal(turn().Strategy, GATHER, "strategy with only a city-state behind mountains") end
     local city = found(OTHER, at(SET.BARBARIAN_INVASION_RANGE + 1, 0))
     equal(turn().Strategy, GATHER, "strategy with a city that is one tile too far away")
     city:Kill()
@@ -759,6 +773,68 @@ function test.capital()
     equal(bonus(live(one), live(victim)), math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "strength against the one who has it back")
 end
 
+-- City-states are worth more to a tribe than civilizations: of two cities that it would take as soon, it goes for the city-state's, and
+-- warns its ally. It holds the capital of a city-state, which falls with it, and whoever takes the city from the tribe can give it back
+function test.minor()
+    wall(false)
+    target(false)
+    local town, hero = Players[TOWN], Players[HERO]
+    Teams[hero:GetTeam()]:Meet(town:GetTeam(), true)
+    town:ChangeMinorCivFriendshipWithMajor(HERO, 200)
+    equal(town:GetAlly(), HERO, "ally of the city-state")
+    local name, before = TOWNPLOT:GetPlotCity():GetNameKey(), hero:GetNumNotifications()
+    troops(many(ARMY, 300))
+    local k = turn()
+    equal(k.Strategy, INVADE, "strategy")
+    equal(k.TargetPlayer, TOWN, "target of two cities that they would take as soon")
+    if hero:IsHuman() then
+        local want, warnings = Locale.ConvertTextKey("TXT_KEY_NOTIFICATION_BARBARIAN_INVASION_ALLY", GameInfo.Units[king():GetUnitType()].Description, name), 0
+        for i = before, hero:GetNumNotifications() - 1 do if hero:GetNotificationStr(i) == want then warnings = warnings + 1 end end
+        equal(warnings, 1, "warnings for the ally")
+    end
+    wait(30, function() local city = TOWNPLOT:GetPlotCity(); return city ~= nil and city:GetOwner() == BARB end, "the fall of the city-state")
+    turn()   -- what becomes of a city that they take is decided when their next turn begins
+    local city = TOWNPLOT:GetPlotCity()
+    assert(city and city:GetOwner() == BARB, "the capital of the city-state is gone")
+    assert(has(tribe().Held, {id = city:GetID()}), "the tribe does not hold the capital of the city-state")
+    assert(not town:IsAlive(), "the city-state lives on without its capital")
+    -- Whoever takes it from them can give it back. The AI does so at once for a city-state that it is friends with. A human would be
+    -- asked in a popup, which this server cannot show
+    if hero:IsHuman() then return say("minor: the city-state's capital fell after %d turns", now() - k.PhaseTurn) end
+    hero:AcquireCity(city, true, false)
+    city = TOWNPLOT:GetPlotCity()
+    assert(city and city:GetOwner() ~= BARB, "the city stays with the barbarians")
+    equal(city:GetOriginalOwner(), TOWN, "founder of the city")
+    equal(#tribe().Held, 0, "cities that the tribe holds")
+    equal(city:GetOwner(), TOWN, "owner of the city after the AI took it")
+    assert(town:IsAlive(), "the city-state is not back")
+    say("minor: the city-state's capital fell after %d turns, and is now free again", now() - k.PhaseTurn)
+end
+
+-- A king's city trains units of his own kind more often. Their weights are the usual ones, a tenth of the square of their strength, times
+-- the percentage in BarbarianKing_UnitClassWeights. The barbarians learn what the first of these units needs
+function test.kind()
+    local row, percent, first = nil, {}, nil
+    for r in GameInfo.BarbarianKings() do if id[r.UnitType] == king():GetUnitType() then row = r end end
+    for w in GameInfo.BarbarianKing_UnitClassWeights({KingType = row.Type}) do
+        percent[w.UnitClassType] = w.Percent
+        local unit = GameInfo.Units[GameInfo.UnitClasses[w.UnitClassType].DefaultUnit]
+        local tech = unit.PrereqTech and GameInfo.Technologies[unit.PrereqTech]
+        if tech and (not first or tech.GridX < first.GridX) then first = tech end
+    end
+    assert(next(percent), "no weights for " .. row.Type)
+    if first then Teams[barb:GetTeam()]:SetHasTech(first.ID, true) end
+    local mine, others = 0, 0
+    for _, w in ipairs(Game.GetBarbarianUnitWeights(HOME:GetPlotCity():GetID())) do
+        local unit = GameInfo.Units[w.Unit]
+        local strength, share = math.max(unit.Combat, unit.RangedCombat), percent[unit.Class] or 100
+        equal(w.Weight, math.max(1, math.floor(strength * strength * share / 1000)), "weight of " .. unit.Type)
+        if share ~= 100 then mine = mine + 1 else others = others + 1 end
+    end
+    assert(mine > 0 and others > 0, "units of his kind " .. mine .. ", others " .. others)
+    say("kind: %s, %d units of his own kind and %d others", row.Type, mine, others)
+end
+
 -- ------------------------------------------------------------------ with ships, for a king of the sea
 local fleet = {}
 
@@ -817,7 +893,7 @@ function fleet.train()
 end
 
 -- ------------------------------------------------------------------ run them one after the other
-local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans"}
+local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind"}
 if GameInfo.BarbarianKings({Type = "BARBARIAN_KING_ROLLO"})() then test, ORDER = fleet, {"invade", "raid", "train"} end
 for _, which in ipairs(KING_TEST or ORDER) do T.order[#T.order + 1] = which end
 

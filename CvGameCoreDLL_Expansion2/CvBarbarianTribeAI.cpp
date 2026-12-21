@@ -523,7 +523,7 @@ static std::vector<int> GetWay(const CvUnit& kUnit, const CvPlot& kGoal)
 }
 
 //	--------------------------------------------------------------------------------
-/// Could a king who appears here go out and take a city? Early ships do not cross the ocean
+/// Could a king who appears here go out and take a city of a civilization or a city-state? Early ships do not cross the ocean
 bool CvBarbarianTribeAI::HasTarget(const CvPlot& kPlace, bool bShip)
 {
 	CvMap& kMap = GC.getMap();
@@ -544,7 +544,7 @@ bool CvBarbarianTribeAI::HasTarget(const CvPlot& kPlace, bool bShip)
 			if(pNext->isCity())
 			{
 				const PlayerTypes eOwner = pNext->getOwner();
-				if(eOwner >= 0 && eOwner < MAX_MAJOR_CIVS && GetDistance(kPlace, *pNext) <= GC.getBARBARIAN_INVASION_RANGE())
+				if(eOwner >= 0 && eOwner < MAX_CIV_PLAYERS && GetDistance(kPlace, *pNext) <= GC.getBARBARIAN_INVASION_RANGE())
 					return true;
 			}
 			else if((bShip ? pNext->isShallowWater() : !pNext->isWater()) && !pNext->isImpassable() && !pNext->isMountain())
@@ -932,13 +932,14 @@ struct Troops
 };
 
 //	--------------------------------------------------------------------------------
-/// The cities of civilizations that a tribe can go for if no more than so many others are after the same one. Optionally only those of one
-/// civilization, or only of those that no other tribe is after. The range counts from its bases, and for an army in the field also from its king
+/// The cities of civilizations and city-states that a tribe can go for if no more than so many others are after the same one. Optionally only
+/// those of one player, or only of those that no other tribe is after. The range counts from its bases, and for an army in the field also from
+/// its king
 static std::vector<CvCity*> GetTargets(const Tribe& kTribe, const Ways& kWays, int iRange, int iRivals, PlayerTypes eOnly = NO_PLAYER, bool bAlone = false)
 {
 	std::vector<CvCity*> vpCities;
 	const CvUnit* pKing = FindUnit(kTribe.iUnitID);
-	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
 	{
 		const PlayerTypes ePlayer = (PlayerTypes)iPlayerLoop;
 		CvPlayerAI& kPlayer = GET_PLAYER(ePlayer);
@@ -962,7 +963,16 @@ static std::vector<CvCity*> GetTargets(const Tribe& kTribe, const Ways& kWays, i
 }
 
 //	--------------------------------------------------------------------------------
-/// The one of these cities that the troops would take soonest, the march included, or NULL if every siege takes longer than this
+/// A city-state is worth more to a tribe than a civilization: what it costs to get one of its cities, in turns or the like, counts less.
+/// In hundredths
+static int Discount(const CvCity& kCity, int iCost)
+{
+	return GET_PLAYER(kCity.getOwner()).isMinorCiv() ? (int)((__int64)iCost * 10000 / max(1, GC.getBARBARIAN_INVASION_MINOR_PERCENT())) : iCost * 100;
+}
+
+//	--------------------------------------------------------------------------------
+/// The one of these cities that the troops would take soonest, the march included, or NULL if every siege takes longer than this. The
+/// cities of city-states count as if they fell sooner
 static CvCity* FindCityToTake(const Tribe& kTribe, const Troops& kTroops, const Ways& kWays, const std::vector<CvCity*>& vpCities, int iMinUnits, int iMaxTurns)
 {
 	CvCity* pBest = NULL;
@@ -975,8 +985,8 @@ static CvCity* FindCityToTake(const Tribe& kTribe, const Troops& kTroops, const 
 			continue;
 		viUnits.push_back(kTribe.iUnitID);
 		const int iTurns = EstimateSiege(kTribe, viUnits, *pCity, kWays);
-		// Two tribes rather go after two civilizations than after the same
-		const int iScore = iTurns + GetMarchTurns(kTribe, *pCity, kWays) + (CountRivals(kTribe, pCity->getOwner()) > 0 ? 5 : 0);
+		// Two tribes rather go after two players than after the same
+		const int iScore = Discount(*pCity, iTurns + GetMarchTurns(kTribe, *pCity, kWays) + (CountRivals(kTribe, pCity->getOwner()) > 0 ? 5 : 0));
 		if(iTurns <= iMaxTurns && iScore < iBestScore)
 		{
 			iBestScore = iScore;
@@ -995,7 +1005,7 @@ static int GetMaxRivals()
 }
 
 //	--------------------------------------------------------------------------------
-/// The city within reach of an invasion that the troops would take soonest, or NULL. Optionally only one of this civilization
+/// The city within reach of an invasion that the troops would take soonest, or NULL. Optionally only one of this player
 static CvCity* FindCityToInvade(const Tribe& kTribe, const Troops& kTroops, const Ways& kWays, int iMinUnits, PlayerTypes eOnly = NO_PLAYER, const CvCity* pExcept = NULL)
 {
 	CvCity* pCity = NULL;
@@ -1009,7 +1019,8 @@ static CvCity* FindCityToInvade(const Tribe& kTribe, const Troops& kTroops, cons
 }
 
 //	--------------------------------------------------------------------------------
-/// The one of these cities with the most loot around it for the march and the defenders, or NULL
+/// The one of these cities with the most loot around it for the march and the defenders, or NULL. Those of city-states count as nearer and
+/// weaker
 static CvCity* FindCityToRaid(const Tribe& kTribe, const Troops& kTroops, const Ways& kWays, const std::vector<CvCity*>& vpCities)
 {
 	CvCity* pBest = NULL;
@@ -1027,7 +1038,8 @@ static CvCity* FindCityToRaid(const Tribe& kTribe, const Troops& kTroops, const 
 			iStrength += StrengthOf(*FindUnit(viUnits[iUnit]));
 		}
 		const int iDefense = kCity.getStrengthValue() / 2 + SumStrength(*kCity.plot(), 1, GC.getBARBARIAN_RAID_DEFENSE_RANGE(), true);
-		const int iScore = GetMarchTurns(kTribe, kCity, kWays) + (int)((__int64)iDefense * 10 / iStrength) + (CountRivals(kTribe, kCity.getOwner()) > 0 ? 5 : 0) - 2 * min(iLoot, 6);
+		const int iCost = GetMarchTurns(kTribe, kCity, kWays) + (int)((__int64)iDefense * 10 / iStrength) + (CountRivals(kTribe, kCity.getOwner()) > 0 ? 5 : 0);
+		const int iScore = Discount(kCity, iCost) - 200 * min(iLoot, 6);
 		if(iLoot > 0 && iDefense < iStrength && iScore < iBestScore)
 		{
 			iBestScore = iScore;
@@ -1061,17 +1073,22 @@ static void MarchTo(Tribe& kTribe, const CvCity& kCity, const Ways& kWays)
 }
 
 //	--------------------------------------------------------------------------------
-/// Warn the civilization that this tribe is coming
+/// Warn the civilization that this tribe is coming. For a city-state its ally is warned
 static void Warn(const Tribe& kTribe, const CvCity& kCity)
 {
 	const bool bInvasion = kTribe.kCampaign.eStrategy == CvBarbarianTribes::STRATEGY_INVADE;
 	const CvUnit* pKing = FindUnit(kTribe.iUnitID);
-	CvNotifications* pNotifications = GET_PLAYER(kCity.getOwner()).GetNotifications();
+	CvPlayerAI& kOwner = GET_PLAYER(kCity.getOwner());
+	const bool bAlly = kOwner.isMinorCiv();
+	const PlayerTypes eWarned = bAlly ? kOwner.GetMinorCivAI()->GetAlly() : kOwner.GetID();
+	CvNotifications* pNotifications = (eWarned != NO_PLAYER) ? GET_PLAYER(eWarned).GetNotifications() : NULL;
 	if(pNotifications == NULL || pKing == NULL)
 		return;
-	Localization::String strMessage = Localization::Lookup(bInvasion ? "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION" : "TXT_KEY_NOTIFICATION_BARBARIAN_RAID");
+	const char* szMessage = !bInvasion ? "TXT_KEY_NOTIFICATION_BARBARIAN_RAID" : bAlly ? "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION_ALLY" : "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION";
+	const char* szSummary = !bInvasion ? "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_RAID" : bAlly ? "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_INVASION_ALLY" : "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_INVASION";
+	Localization::String strMessage = Localization::Lookup(szMessage);
 	strMessage << pKing->getUnitInfo().GetTextKey() << kCity.getNameKey();
-	Localization::String strSummary = Localization::Lookup(bInvasion ? "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_INVASION" : "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_RAID");
+	Localization::String strSummary = Localization::Lookup(szSummary);
 	pNotifications->Add(NOTIFICATION_BARBARIAN, strMessage.toUTF8(), strSummary.toUTF8(), kCity.getX(), kCity.getY(), -1);
 }
 
@@ -1132,7 +1149,7 @@ static void PrepareCampaign(Tribe& kTribe)
 	Ways kWays;
 	MeasureWays(viPlaces, GetMembers(kTribe), kWays);
 
-	// If there is no civilization nearby any more, they go further, but not all of them after the same
+	// If there is no civilization or city-state nearby any more, they go further, but not all of them after the same
 	const bool bFar = GetTargets(kTribe, kWays, GC.getBARBARIAN_INVASION_RANGE(), GetMaxRivals()).empty();
 	std::vector<CvCity*> vpCities;
 	if(bFar)
@@ -1267,8 +1284,8 @@ static void LeaveGuards(Tribe& kTribe)
 }
 
 //	--------------------------------------------------------------------------------
-/// Turn to the city that they can take soonest: one of the same civilization, or else of another one. If they can take none, they may go
-/// before the closest one of the same civilization and wait for reinforcements there. False = there is nothing left for them to do
+/// Turn to the city that they can take soonest: one of the same player, or else of another one. If they can take none, they may go
+/// before the closest one of the same player and wait for reinforcements there. False = there is nothing left for them to do
 static bool GoOnWith(Tribe& kTribe, bool bWait, const CvCity* pExcept = NULL)
 {
 	LeaveGuards(kTribe);

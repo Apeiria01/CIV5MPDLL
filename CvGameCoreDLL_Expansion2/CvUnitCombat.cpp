@@ -1653,7 +1653,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 	// Barbarians don't capture Cities, unless they belong to the tribe of a king
 	if(pkAttacker && pkDefender)
 	{
-		if(pkAttacker->isBarbarian() && !CvBarbarianTribes::CanCapture(*pkAttacker, *pkDefender) && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
+		if(pkAttacker->isBarbarian() && !CvBarbarianTribes::CanCapture(*pkAttacker) && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
 		{
 			// 1 HP left
 			pkDefender->setDamage(pkDefender->GetMaxHitPoints() - 1);

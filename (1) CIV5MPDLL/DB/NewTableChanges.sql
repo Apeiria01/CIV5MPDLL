@@ -135,6 +135,14 @@ CREATE TABLE IF NOT EXISTS BarbarianCity_FreeBuildings (
     BuildingType text NOT NULL references Buildings(Type)
 );
 
+-- How likely the cities of a king train units of a class, in percent of the usual chance: 200 = twice as likely, 0 = never. A class
+-- without a row has 100. The cities decide between ships and land units first, so this only shifts the choice among the one or the other.
+CREATE TABLE IF NOT EXISTS BarbarianKing_UnitClassWeights (
+    KingType text NOT NULL references BarbarianKings(Type),
+    UnitClassType text NOT NULL references UnitClasses(Type),
+    Percent integer NOT NULL default 100
+);
+
 -- Both are scaled by the game speed's ConstructPercent: the first turn with a barbarian city, and the chance per camp and turn.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 10);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_CHANCE_PERCENT', 1);
@@ -201,6 +209,9 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_RETREAT_UNITS', 3);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_REINFORCEMENTS', 3);
 -- Each tribe looks for a city of its own first, but if there is none, so many on land and so many at sea go for the same one.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_TRIBES_PER_CITY', 2);
+-- City-states are worth more to a tribe than civilizations, in percent: what it costs to take or raid one of their cities, in turns and
+-- the like, is divided by this. At 150 a city-state's city that would fall in 9 turns counts as one of a civilization that falls in 6.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_MINOR_PERCENT', 150);
 
 -- What kings can do. Nothing here is limited to them.
 -- Base combat strength grows by this percentage of the summed base strength of all visible enemy units within this range.

@@ -293,6 +293,7 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 
 	Method(GetAIAutoPlay);
 	Method(GetBarbarianKings);
+	Method(GetBarbarianUnitWeights);
 	Method(SetAIAutoPlay);
 
 	Method(IsScoreDirty);
@@ -1467,6 +1468,34 @@ int CvLuaGame::lGetBarbarianKings(lua_State* L)
 			lua_setfield(L, -2, akLists[j].first);
 		}
 		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//------------------------------------------------------------------------------
+// table Game.GetBarbarianUnitWeights(int iCityID)
+// What this barbarian city may train next: {Unit = unit type, Weight = weight, Sea = true for ships}. The city first decides between
+// ships and land units, and then the chance of each one is its weight divided by the sum of its kind. Empty if the barbarians do not own it
+int CvLuaGame::lGetBarbarianUnitWeights(lua_State* L)
+{
+	const CvCity* pCity = GET_PLAYER(BARBARIAN_PLAYER).getCity(luaL_checkint(L, 1));
+	CvBarbarianTribes::UnitWeights avChoices[2];
+	if(pCity != NULL)
+		CvBarbarianTribes::GetUnitWeights(*pCity, avChoices);
+	lua_createtable(L, (int)(avChoices[0].size() + avChoices[1].size()), 0);
+	int iIndex = 1;
+	for(int iSea = 0; iSea < 2; iSea++)
+	{
+		for(size_t i = 0; i < avChoices[iSea].size(); i++)
+		{
+			lua_createtable(L, 0, 3);
+			lua_pushinteger(L, avChoices[iSea][i].first);
+			lua_setfield(L, -2, "Unit");
+			lua_pushinteger(L, avChoices[iSea][i].second);
+			lua_setfield(L, -2, "Weight");
+			lua_pushboolean(L, iSea == 1);
+			lua_setfield(L, -2, "Sea");
+			lua_rawseti(L, -2, iIndex++);
+		}
 	}
 	return 1;
 }

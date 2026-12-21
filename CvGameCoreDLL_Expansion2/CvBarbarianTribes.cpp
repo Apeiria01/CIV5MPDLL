@@ -30,6 +30,23 @@ bool CvBarbarianKingEntry::CacheResults(Database::Results& kResults, CvDatabaseU
 	m_strCityName = kResults.GetText("CityName");
 	m_iLandWeight = kResults.GetInt("LandWeight");
 	m_iSeaWeight = kResults.GetInt("SeaWeight");
+
+	m_viUnitClassPercents.clear();
+	const char* szType = GetType();
+	std::string strKey("BarbarianKing_UnitClassWeights");
+	Database::Results* pResults = kUtility.GetResults(strKey);
+	if(pResults == NULL)
+		pResults = kUtility.PrepareResults(strKey, "select UnitClasses.ID, Percent from BarbarianKing_UnitClassWeights inner join UnitClasses on UnitClasses.Type = UnitClassType where KingType = ?");
+	pResults->Bind(1, szType, strlen(szType), false);
+	while(pResults->Step())
+	{
+		const int iClass = pResults->GetInt(0);
+		if(m_viUnitClassPercents.empty())
+			m_viUnitClassPercents.assign(kUtility.MaxRows("UnitClasses"), 100);
+		if(iClass >= 0 && iClass < (int)m_viUnitClassPercents.size())
+			m_viUnitClassPercents[iClass] = range(pResults->GetInt(1), 0, 10000);
+	}
+	pResults->Reset();
 	return true;
 }
 
@@ -38,6 +55,13 @@ DomainTypes CvBarbarianKingEntry::GetDomain() const
 {
 	const CvUnitEntry* pkUnit = (m_eUnit != NO_UNIT) ? GC.getUnitInfo(m_eUnit) : NULL;
 	return (pkUnit != NULL) ? (DomainTypes)pkUnit->GetDomainType() : NO_DOMAIN;
+}
+
+//	--------------------------------------------------------------------------------
+/// How likely his cities train units of this class, in percent of the usual chance
+int CvBarbarianKingEntry::GetUnitClassPercent(UnitClassTypes eClass) const
+{
+	return (eClass >= 0 && eClass < (int)m_viUnitClassPercents.size()) ? m_viUnitClassPercents[eClass] : 100;
 }
 
 //	--------------------------------------------------------------------------------
@@ -205,10 +229,10 @@ int CvBarbarianTribes::GetCityAttackModifier(const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// Does a city fall when this barbarian beats it? The others only take a ransom, and a tribe wants nothing from city-states
-bool CvBarbarianTribes::CanCapture(const CvUnit& kUnit, const CvCity& kCity)
+/// Does a city fall when this barbarian beats it? Only the members of a tribe take cities, those of city-states too. The others take a ransom
+bool CvBarbarianTribes::CanCapture(const CvUnit& kUnit)
 {
-	return FindTribe(kUnit) != NULL && !kUnit.isNoCapture() && !GET_PLAYER(kCity.getOwner()).isMinorCiv();
+	return FindTribe(kUnit) != NULL && !kUnit.isNoCapture();
 }
 
 //	--------------------------------------------------------------------------------
@@ -321,7 +345,8 @@ static void Notify(const CvPlot& kPlot, PlayerTypes eConcerned, const char* szMe
 }
 
 //	--------------------------------------------------------------------------------
-/// Pick a king for a new city on this plot, or -1 if none is left for it. Where no civilization is in reach he would only sit in his city
+/// Pick a king for a new city on this plot, or -1 if none is left for it. Where no civilization or city-state is in reach he would only sit
+/// in his city
 int CvBarbarianTribes::ChooseKing(const CvPlot* pPlot)
 {
 	const bool bCoastal = pPlot->isCoastalLand(GC.getMIN_WATER_SIZE_FOR_OCEAN());
@@ -464,23 +489,45 @@ int CvBarbarianTribes::CountTroops(int iKing, int* piShips)
 }
 
 //	--------------------------------------------------------------------------------
-/// What a barbarian city trains next. Modern troops are far likelier than outdated ones
-UnitTypes CvBarbarianTribes::ChooseUnit(const CvCity& kCity, const Tribe* pTribe)
+/// The units that a barbarian city can train, each with its weight: the square of its strength, so modern troops are far likelier than
+/// outdated ones. A king's cities train the unit classes that his rows in BarbarianKing_UnitClassWeights name more or less often
+void CvBarbarianTribes::GetUnitWeights(const CvCity& kCity, const Tribe* pTribe, UnitWeights avChoices[2])
 {
-	// Land units [0] and ships [1]
-	std::vector<std::pair<UnitTypes, int> > avChoices[2];
-	int aiTotals[2] = {0, 0};
+	const CvBarbarianKingEntry* pkKing = (pTribe != NULL) ? m_vpKingInfos[pTribe->iKing] : NULL;
 	for(int iUnitLoop = 0; iUnitLoop < GC.getNumUnitInfos(); iUnitLoop++)
 	{
 		const UnitTypes eUnit = (UnitTypes)iUnitLoop;
 		const CvUnitEntry* pkUnit = GC.getUnitInfo(eUnit);
 		if(pkUnit == NULL || pkUnit->GetCombat() <= 0 || !kCity.canTrain(eUnit))
 			continue;
+		const int iPercent = (pkKing != NULL) ? pkKing->GetUnitClassPercent((UnitClassTypes)pkUnit->GetUnitClassType()) : 100;
+		if(iPercent <= 0)
+			continue;
 		const int iStrength = max(pkUnit->GetCombat(), pkUnit->GetRangedCombat());
-		const int iWeight = max(1, iStrength * iStrength / 10);
-		const int iSea = (pkUnit->GetDomainType() == DOMAIN_SEA) ? 1 : 0;
-		avChoices[iSea].push_back(std::make_pair(eUnit, iWeight));
-		aiTotals[iSea] += iWeight;
+		avChoices[(pkUnit->GetDomainType() == DOMAIN_SEA) ? 1 : 0].push_back(std::make_pair(eUnit, max(1, iStrength * iStrength * iPercent / 1000)));
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarianTribes::GetUnitWeights(const CvCity& kCity, UnitWeights avChoices[2])
+{
+	GetUnitWeights(kCity, FindTribeOfCity(kCity.GetID()), avChoices);
+}
+
+//	--------------------------------------------------------------------------------
+/// What a barbarian city trains next
+UnitTypes CvBarbarianTribes::ChooseUnit(const CvCity& kCity, const Tribe* pTribe)
+{
+	// Land units [0] and ships [1]
+	UnitWeights avChoices[2];
+	GetUnitWeights(kCity, pTribe, avChoices);
+	int aiTotals[2] = {0, 0};
+	for(int iSea = 0; iSea < 2; iSea++)
+	{
+		for(size_t i = 0; i < avChoices[iSea].size(); i++)
+		{
+			aiTotals[iSea] += avChoices[iSea][i].second;
+		}
 	}
 
 	// A king at sea wants mostly ships and a king on land mostly land units. The others stay at home and live longer, so without a
@@ -604,7 +651,10 @@ void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 		}
 		else
 		{
-			Notify(kPlot, pCity->getPreviousOwner(), "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_HELD", "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_HELD", kKing, *pCity);
+			// Whoever frees the capital of a city-state can give it back
+			const bool bCityState = GET_PLAYER(pCity->getOriginalOwner()).isMinorCiv();
+			Notify(kPlot, pCity->getPreviousOwner(), bCityState ? "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_STATE_HELD" : "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_HELD",
+			       "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_HELD", kKing, *pCity);
 			// In resistance it would train nobody
 			pCity->ChangeResistanceTurns(-pCity->GetResistanceTurns());
 			AddCityBuildings(*pCity);

@@ -2045,6 +2045,7 @@ CvGlobals::CvGlobals() :
 	GD_INT_INIT(BARBARIAN_INVASION_RETREAT_UNITS, 3),
 	GD_INT_INIT(BARBARIAN_INVASION_REINFORCEMENTS, 3),
 	GD_INT_INIT(BARBARIAN_INVASION_TRIBES_PER_CITY, 2),
+	GD_INT_INIT(BARBARIAN_INVASION_MINOR_PERCENT, 150),
 #endif
 	GD_INT_INIT(MAX_CITY_ATTACK_RANGE, 2),
 #if defined(MOD_UI_CITY_EXPANSION)
@@ -7251,6 +7252,7 @@ void CvGlobals::cacheGlobals()
 	GD_INT_CACHE(BARBARIAN_INVASION_RETREAT_UNITS);
 	GD_INT_CACHE(BARBARIAN_INVASION_REINFORCEMENTS);
 	GD_INT_CACHE(BARBARIAN_INVASION_TRIBES_PER_CITY);
+	GD_INT_CACHE(BARBARIAN_INVASION_MINOR_PERCENT);
 
 	// Great person rows are loaded after this and the previous generation may still be in the
 	// tables, so only drop them here; they rebuild lazily from the freshly loaded rows on the

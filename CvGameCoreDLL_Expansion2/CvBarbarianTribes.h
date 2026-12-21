@@ -26,6 +26,7 @@ public:
 	const CvString& GetCityName() const { return m_strCityName; }
 	int GetWeight(bool bCoastal) const { return bCoastal ? m_iSeaWeight : m_iLandWeight; }
 	DomainTypes GetDomain() const;
+	int GetUnitClassPercent(UnitClassTypes eClass) const;
 
 private:
 	UnitTypes m_eUnit = NO_UNIT;
@@ -33,6 +34,7 @@ private:
 	CvString m_strCityName;
 	int m_iLandWeight = 0;
 	int m_iSeaWeight = 0;
+	std::vector<int> m_viUnitClassPercents;	// BarbarianKing_UnitClassWeights, empty = 100 for every class
 };
 
 class CvBarbarianTribes
@@ -43,7 +45,7 @@ public:
 	{
 		STRATEGY_GATHER,		// its troops gather at home
 		STRATEGY_RAID,			// they pillage the land around a city
-		STRATEGY_INVADE,		// they take one city of a civilization after the other
+		STRATEGY_INVADE,		// they take one city of a civilization or city-state after the other
 	};
 	enum Phase
 	{
@@ -102,7 +104,11 @@ public:
 	static int GetExtraHitPoints(const CvUnit& kUnit);
 	static int GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy);
 	static int GetCityAttackModifier(const CvUnit& kUnit);
-	static bool CanCapture(const CvUnit& kUnit, const CvCity& kCity);
+	static bool CanCapture(const CvUnit& kUnit);
+
+	// What a barbarian city can train next, each with its weight: land units [0] and ships [1] apart
+	typedef std::vector<std::pair<UnitTypes, int> > UnitWeights;
+	static void GetUnitWeights(const CvCity& kCity, UnitWeights avChoices[2]);
 
 	static void BeginTurn();
 	static void DoCities();
@@ -153,6 +159,7 @@ private:
 	static int ChooseKing(const CvPlot* pPlot);
 	static void FoundCity(CvPlot* pPlot, int iKing);
 	static void AddCityBuildings(CvCity& kCity);
+	static void GetUnitWeights(const CvCity& kCity, const Tribe* pTribe, UnitWeights avChoices[2]);
 	static UnitTypes ChooseUnit(const CvCity& kCity, const Tribe* pTribe);
 	static int CountTroops(int iKing, int* piShips = NULL);
 	static void AddFreeUnit(const Tribe& kTribe);
