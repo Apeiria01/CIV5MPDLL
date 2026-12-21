@@ -99,7 +99,7 @@ public:
 	void kill();
 	void PreKill();
 #endif
-	void PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner);
+	static void PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner, int iWorkPlotDistance);
 
 	CvPlayer* GetPlayer();
 

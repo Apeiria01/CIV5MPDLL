@@ -2088,10 +2088,9 @@ void CvCity::PreKill()
 }
 
 //	--------------------------------------------------------------------------------
-void CvCity::PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner)
+// Static, because the city has already been deleted
+void CvCity::PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner, int iWorkPlotDistance)
 {
-	VALIDATE_OBJECT
-
 	CvPlayer& owningPlayer = GET_PLAYER(eOwner);
 
 	// Recompute Happiness
@@ -2117,7 +2116,7 @@ void CvCity::PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner)
 	}
 
 #if defined(MOD_GLOBAL_CITY_WORKING)
-	GC.getMap().updateWorkingCity(pPlot,getWorkPlotDistance()*2);
+	GC.getMap().updateWorkingCity(pPlot,iWorkPlotDistance*2);
 #else	
 	GC.getMap().updateWorkingCity(pPlot,NUM_CITY_RINGS*2);
 #endif
@@ -2128,7 +2127,7 @@ void CvCity::PostKill(bool bCapital, CvPlot* pPlot, PlayerTypes eOwner)
 		owningPlayer.disassembleSpaceship(pPlot);
 #endif
 		owningPlayer.findNewCapital();
-		owningPlayer.SetHasLostCapital(true, getOwner());
+		owningPlayer.SetHasLostCapital(true, eOwner);
 		GET_TEAM(owningPlayer.getTeam()).resetVictoryProgress();
 	}
 
@@ -2230,12 +2229,13 @@ void CvCity::kill()
 		pkGameTrade->ClearAllCityTradeRoutes(plot());
 #endif
 	}
+	const int iWorkPlotDistance = getWorkPlotDistance();
 	GET_PLAYER(getOwner()).deleteCity(m_iID);
 	GET_PLAYER(eOwner).GetCityConnections()->Update();
 	kDeferHooks.Flush();
 
 	// clean up
-	PostKill(bCapital, pPlot, eOwner);
+	PostKill(bCapital, pPlot, eOwner, iWorkPlotDistance);
 }
 
 //	--------------------------------------------------------------------------------
