@@ -2881,6 +2881,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	int iOldCityY = pOldCity->getY();
 	eOldOwner = pOldCity->getOwner();
 	eOriginalOwner = pOldCity->getOriginalOwner();
+	const int iOldCityID = pOldCity->GetID();
 	iGameTurnFounded = pOldCity->getGameTurnFounded();
 	iPopulation = pOldCity->getPopulation();
 	iOldPopulation = iPopulation;
@@ -3103,7 +3104,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		gDLL->GameplayCityCaptured(pkDllOldCity.get(), GetID());
 	}
 
-	GET_PLAYER(eOldOwner).deleteCity(pOldCity->GetID());
+	// pOldCity is gone after this
+	const bool bSecondCapital = pOldCity->IsSecondCapital();
+	GET_PLAYER(eOldOwner).deleteCity(iOldCityID);
 	// adapted from PostKill()
 
 	GC.getGame().addReplayMessage(REPLAY_MESSAGE_CITY_CAPTURED, m_eID, "", pCityPlot->getX(), pCityPlot->getY());
@@ -3217,9 +3220,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	pNewCity->GetCityReligions()->Copy(&tempReligions);
 	pNewCity->GetCityReligions()->RemoveFormerPantheon();
 
-	if (pOldCity->IsSecondCapital())
+	if (bSecondCapital)
 	{
-		GET_PLAYER(eOldOwner).RemoveSecondCapital(pOldCity->GetID());
+		GET_PLAYER(eOldOwner).RemoveSecondCapital(iOldCityID);
 	}
 
 	if(bCapital)
@@ -3237,8 +3240,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	if (bConquest && GetPlayerTraits()->IsGainConqueredCityStateUA()
 		&& eOldOwner >= MAX_MAJOR_CIVS && eOldOwner < MAX_CIV_PLAYERS
 		&& GET_PLAYER(eOldOwner).isMinorCiv()
-		&& pOldCity->getX() == GET_PLAYER(eOldOwner).GetOriginalCapitalX()
-		&& pOldCity->getY() == GET_PLAYER(eOldOwner).GetOriginalCapitalY())
+		&& iOldCityX == GET_PLAYER(eOldOwner).GetOriginalCapitalX()
+		&& iOldCityY == GET_PLAYER(eOldOwner).GetOriginalCapitalY())
 	{
 		m_abConqueredCityStateUA[eOldOwner] = true;
 		bRefreshCSUAAfterConquest = true;
@@ -3756,7 +3759,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 						strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_AND_CULTURE_CITY_CAPTURE", iCaptureGold, iCaptureCulture, iCaptureGreatWorks, pNewCity->getNameKey());
 					}
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 			}
 			else
@@ -3811,13 +3814,13 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				{
 					strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_CITY_CAPTURE", iCaptureGold, pNewCity->getNameKey());
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 				else
 				{
 					strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_AND_CULTURE_CITY_CAPTURE", iCaptureGold, iCaptureCulture, iCaptureGreatWorks, pNewCity->getNameKey());
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 			}
 		}
