@@ -595,10 +595,10 @@ FDataStream& operator>>(FDataStream& loadFrom, CvResolutionEffects& writeTo)
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWHOSanitationFoodKeptPercent, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iIMOOceanRouteGoldModifier, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.bIMOForbidWeakPlunder, false);
-	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iNonAlignedMovementAlliesThresholdModifier, 0);
-	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iNonAlignedMovementInfluenceDecayModifier, 0);
-	MOD_SERIALIZE_READ(173, loadFrom, writeTo.iDiplomaticIsolationDenounceInfluenceLossBonus, 0);
-	MOD_SERIALIZE_READ(173, loadFrom, writeTo.iDiplomaticIsolationAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iNonAlignedMovementAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iNonAlignedMovementInfluenceDecayModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iDiplomaticIsolationDenounceInfluenceLossBonus, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iDiplomaticIsolationAlliesThresholdModifier, 0);
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (uiVersion >= 10)
@@ -8736,8 +8736,8 @@ FDataStream& operator>>(FDataStream& loadFrom, CvGameLeagues& writeTo)
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWHOSanitationFoodKeptPercent, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iIMOOceanRouteGoldModifier, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bIMOForbidWeakPlunder, false);
-	MOD_SERIALIZE_READ(172, loadFrom, writeTo.m_iNonAlignedMovementAlliesThresholdModifier, 0);
-	MOD_SERIALIZE_READ(172, loadFrom, writeTo.m_iNonAlignedMovementInfluenceDecayModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.m_iNonAlignedMovementAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.m_iNonAlignedMovementInfluenceDecayModifier, 0);
 #endif
 
 	return loadFrom;
