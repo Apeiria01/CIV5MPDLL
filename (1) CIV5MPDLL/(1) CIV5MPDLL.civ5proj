@@ -533,7 +533,7 @@
       <Action>
         <Set>OnModActivated</Set>
         <Type>UpdateDatabase</Type>
-        <FileName>DB/API/CityAura.sql</FileName>
+        <FileName>DB/API/BuildingCityAura.sql</FileName>
       </Action>
       <Action>
         <Set>OnModActivated</Set>
@@ -1031,7 +1031,7 @@
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
     </Content>
-    <Content Include="DB\API\CityAura.sql">
+    <Content Include="DB\API\BuildingCityAura.sql">
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
     </Content>

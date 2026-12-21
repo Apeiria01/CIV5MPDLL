@@ -16,6 +16,8 @@
 #include "CvDllCity.h"
 #include "CvDllPlot.h"
 #include "CvInfosSerializationHelper.h"
+#include "CvCity.h"
+#include "CvBuildingCityAura.h"
 
 // include after all other headers
 #include "LintFree.h"
@@ -6271,7 +6273,7 @@ void CvCityBuildings::ChangeBuildingProductionModifier(int iChange)
 /// Accessor: Get current defense boost from buildings
 int CvCityBuildings::GetBuildingDefense() const
 {
-	return m_iBuildingDefense;
+	return m_iBuildingDefense + (m_pCity ? BuildingCityAura::GetDefenseForCity(*m_pCity) : 0);
 }
 
 /// Accessor: Change current defense boost from buildings

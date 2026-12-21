@@ -17,7 +17,7 @@
 #include "CvLuaCity.h"
 #include "CvLuaPlayer.h"
 #include "../CvPromotionRank.h"
-#include "../CvCityAura.h"
+#include "../CvBuildingCityAura.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1040,7 +1040,14 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(GetPromotionRankGatePoints);
 	Method(GetPromotionRankMaxCount);
 	Method(CountPromotionRankUnits);
-	Method(GetCityAuraRange);
+	Method(GetBuildingCityAuraRange);
+	Method(GetBuildingCityAuraClaims);
+	Method(GetBuildingCityAuraPuppetClaims);
+	Method(GetBuildingCityAuraYields);
+	Method(GetBuildingCityAuraUpkeep);
+	Method(GetBuildingCityAuraGuard);
+	Method(RefreshBuildingCityAuraDefense);
+	Method(GrantBuildingCityAuraYields);
 	Method(GetCityStateRelationTier);
 	Method(SetScriptData);
 
@@ -14778,11 +14785,218 @@ int CvLuaPlayer::lCountPromotionRankUnits(lua_State* L)
 	return 1;
 }
 //----------------------------------------------------------------------------
-int CvLuaPlayer::lGetCityAuraRange(lua_State* L)
+static void PushAuraClaimEntry(lua_State* L, const BuildingCityAura::Claim& kClaim)
+{
+	lua_newtable(L);
+	lua_pushstring(L, kClaim.sTargetKind.c_str());
+	lua_setfield(L, -2, "kind");
+	lua_pushinteger(L, kClaim.iSourceCity);
+	lua_setfield(L, -2, "sourceCity");
+	lua_pushinteger(L, kClaim.iSourceX);
+	lua_setfield(L, -2, "x");
+	lua_pushinteger(L, kClaim.iSourceY);
+	lua_setfield(L, -2, "y");
+	lua_pushinteger(L, kClaim.iTargetPlayer);
+	lua_setfield(L, -2, "targetPlayer");
+	lua_pushinteger(L, kClaim.iTargetCity);
+	lua_setfield(L, -2, "targetCity");
+	lua_pushinteger(L, kClaim.iTargetCity);
+	lua_setfield(L, -2, "city");
+	lua_pushinteger(L, kClaim.iMinor);
+	lua_setfield(L, -2, "minor");
+	lua_pushinteger(L, kClaim.iDist);
+	lua_setfield(L, -2, "dist");
+	lua_pushinteger(L, kClaim.iRank);
+	lua_setfield(L, -2, "rank");
+	lua_pushinteger(L, kClaim.iCount);
+	lua_setfield(L, -2, "sliceCount");
+	lua_pushinteger(L, kClaim.iCap);
+	lua_setfield(L, -2, "cap");
+	lua_pushinteger(L, kClaim.iPop);
+	lua_setfield(L, -2, "pop");
+	lua_pushinteger(L, kClaim.iUnits);
+	lua_setfield(L, -2, "units");
+	lua_newtable(L);
+	for (size_t i = 0; i < kClaim.vCandidateSources.size(); ++i)
+	{
+		lua_pushinteger(L, kClaim.vCandidateSources[i]);
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	lua_setfield(L, -2, "candidates");
+}
+
+static void EnsureAuraArrayField(lua_State* L, int iParent, int iKey)
+{
+	lua_pushinteger(L, iKey);
+	lua_rawget(L, iParent);
+	if (!lua_istable(L, -1))
+	{
+		lua_pop(L, 1);
+		lua_newtable(L);
+		lua_pushinteger(L, iKey);
+		lua_pushvalue(L, -2);
+		lua_rawset(L, iParent);
+	}
+}
+
+int CvLuaPlayer::lGetBuildingCityAuraRange(lua_State* L)
 {
 	CvPlayerAI* pkPlayer = GetInstance(L);
 	const char* szType = luaL_checkstring(L, 2);
-	lua_pushinteger(L, CityAura::GetRange(*pkPlayer, szType));
+	lua_pushinteger(L, BuildingCityAura::GetRange(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingCityAuraClaims(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const BuildingCityAura::ClaimSet kClaims = BuildingCityAura::GetClaims(*pkPlayer, szType);
+
+	lua_newtable(L);
+	const int iRoot = lua_gettop(L);
+
+	lua_newtable(L);
+	const int iByCity = lua_gettop(L);
+	for (size_t i = 0; i < kClaims.vClaims.size(); ++i)
+	{
+		const BuildingCityAura::Claim& kClaim = kClaims.vClaims[i];
+		if (kClaim.sTargetKind != "CITY_STATE")
+		{
+			continue;
+		}
+		EnsureAuraArrayField(L, iByCity, kClaim.iSourceCity);
+		const int iLen = (int)lua_objlen(L, -1);
+		PushAuraClaimEntry(L, kClaim);
+		lua_rawseti(L, -2, iLen + 1);
+		lua_pop(L, 1);
+	}
+	lua_pushstring(L, "byCity");
+	lua_pushvalue(L, iByCity);
+	lua_settable(L, iRoot);
+	lua_pop(L, 1);
+
+	lua_newtable(L);
+	const int iByMinor = lua_gettop(L);
+	std::map<int, const BuildingCityAura::Claim*> mMinor;
+	for (size_t i = 0; i < kClaims.vClaims.size(); ++i)
+	{
+		const BuildingCityAura::Claim& kClaim = kClaims.vClaims[i];
+		if (kClaim.sTargetKind != "CITY_STATE")
+		{
+			continue;
+		}
+		if (mMinor.find(kClaim.iTargetPlayer) == mMinor.end())
+		{
+			mMinor[kClaim.iTargetPlayer] = &kClaim;
+		}
+	}
+	for (std::map<int, const BuildingCityAura::Claim*>::const_iterator it = mMinor.begin(); it != mMinor.end(); ++it)
+	{
+		const BuildingCityAura::Claim& kClaim = *it->second;
+		lua_newtable(L);
+		lua_pushinteger(L, kClaim.iCount);
+		lua_setfield(L, -2, "n");
+		lua_pushinteger(L, kClaim.iCap);
+		lua_setfield(L, -2, "cap");
+		lua_newtable(L);
+		for (size_t j = 0; j < kClaim.vCandidateSources.size(); ++j)
+		{
+			lua_pushinteger(L, kClaim.vCandidateSources[j]);
+			lua_rawseti(L, -2, (int)j + 1);
+		}
+		lua_setfield(L, -2, "cities");
+		lua_pushinteger(L, it->first);
+		lua_pushvalue(L, -2);
+		lua_settable(L, iByMinor);
+		lua_pop(L, 1);
+	}
+	lua_pushstring(L, "byMinor");
+	lua_pushvalue(L, iByMinor);
+	lua_settable(L, iRoot);
+	lua_pop(L, 1);
+
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingCityAuraPuppetClaims(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const BuildingCityAura::ClaimSet kClaims = BuildingCityAura::GetClaims(*pkPlayer, szType);
+	lua_newtable(L);
+	const int iRoot = lua_gettop(L);
+	for (size_t i = 0; i < kClaims.vClaims.size(); ++i)
+	{
+		const BuildingCityAura::Claim& kClaim = kClaims.vClaims[i];
+		if (kClaim.sTargetKind != "PUPPET")
+		{
+			continue;
+		}
+		EnsureAuraArrayField(L, iRoot, kClaim.iSourceCity);
+		const int iLen = (int)lua_objlen(L, -1);
+		PushAuraClaimEntry(L, kClaim);
+		lua_rawseti(L, -2, iLen + 1);
+		lua_pop(L, 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingCityAuraYields(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iCityID = luaL_checkint(L, 3);
+	const BuildingCityAura::Yields kYields = BuildingCityAura::GetYields(*pkPlayer, szType, iCityID);
+	lua_pushinteger(L, kYields.iCulture);
+	lua_pushinteger(L, kYields.iFood);
+	lua_pushinteger(L, kYields.iProduction);
+	lua_pushinteger(L, kYields.iScience);
+	lua_pushinteger(L, kYields.iGold);
+	lua_pushinteger(L, kYields.iCityStateClaims);
+	lua_pushinteger(L, kYields.iPuppetClaims);
+	lua_pushinteger(L, kYields.iPuppetPop);
+	return 8;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingCityAuraUpkeep(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iCityID = luaL_checkint(L, 3);
+	lua_pushinteger(L, BuildingCityAura::GetCityUpkeep(*pkPlayer, szType, iCityID));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingCityAuraGuard(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iTargetOwner = luaL_checkint(L, 3);
+	const int iTargetCityID = luaL_checkint(L, 4);
+	int iBase = 0;
+	int iExtra = 0;
+	const int iTotal = BuildingCityAura::GetGuardTotal(*pkPlayer, szType, iTargetOwner, iTargetCityID, &iBase, &iExtra);
+	lua_pushinteger(L, iTotal);
+	lua_pushinteger(L, iBase);
+	lua_pushinteger(L, iExtra);
+	return 3;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lRefreshBuildingCityAuraDefense(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	BuildingCityAura::RefreshDefense(*pkPlayer, szType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGrantBuildingCityAuraYields(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iCityID = luaL_checkint(L, 3);
+	lua_pushboolean(L, BuildingCityAura::GrantCityYields(*pkPlayer, szType, iCityID));
 	return 1;
 }
 //----------------------------------------------------------------------------
@@ -14791,7 +15005,7 @@ int CvLuaPlayer::lGetCityStateRelationTier(lua_State* L)
 	CvPlayerAI* pkPlayer = GetInstance(L);
 	const PlayerTypes eMinor = (PlayerTypes)luaL_checkint(L, 2);
 	const char* szTierSet = luaL_checkstring(L, 3);
-	const char* szTier = CityAura::GetRelationTier(*pkPlayer, eMinor, szTierSet);
+	const char* szTier = BuildingCityAura::GetRelationTier(*pkPlayer, eMinor, szTierSet);
 	lua_pushstring(L, szTier ? szTier : "neutral");
 	return 1;
 }

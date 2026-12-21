@@ -10,6 +10,7 @@
 #include "CvGameCoreUtils.h"
 #include "ICvDLLUserInterface.h"
 #include "CvCityStateUAClasses.h"
+#include "CvBuildingCityAura.h"
 
 #include "LintFree.h"
 
@@ -836,6 +837,7 @@ int CvTreasury::CalculateInflatedCosts()
 int CvTreasury::GetBuildingGoldMaintenance() const
 {
 	int iMaintenance = GetBaseBuildingGoldMaintenance();
+	iMaintenance += BuildingCityAura::GetUpkeep(*m_pPlayer, nullptr);
 
 	// Player modifier
 	int iMaintenanceMod = m_pPlayer->GetBuildingGoldMaintenanceMod();

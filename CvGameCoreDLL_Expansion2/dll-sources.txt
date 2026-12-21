@@ -85,7 +85,7 @@ CvProjectClasses.cpp
 CvProjectProductionAI.cpp
 CvPromotionClasses.cpp
 CvPromotionRank.cpp
-CvCityAura.cpp
+CvBuildingCityAura.cpp
 CvRandom.cpp
 CvReligionClasses.cpp
 CvReplayInfo.cpp

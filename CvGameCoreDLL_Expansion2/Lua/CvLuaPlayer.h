@@ -875,7 +875,14 @@ protected:
 	static int lGetPromotionRankGatePoints(lua_State* L);
 	static int lGetPromotionRankMaxCount(lua_State* L);
 	static int lCountPromotionRankUnits(lua_State* L);
-	static int lGetCityAuraRange(lua_State* L);
+	static int lGetBuildingCityAuraRange(lua_State* L);
+	static int lGetBuildingCityAuraClaims(lua_State* L);
+	static int lGetBuildingCityAuraPuppetClaims(lua_State* L);
+	static int lGetBuildingCityAuraYields(lua_State* L);
+	static int lGetBuildingCityAuraUpkeep(lua_State* L);
+	static int lGetBuildingCityAuraGuard(lua_State* L);
+	static int lRefreshBuildingCityAuraDefense(lua_State* L);
+	static int lGrantBuildingCityAuraYields(lua_State* L);
 	static int lGetCityStateRelationTier(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
