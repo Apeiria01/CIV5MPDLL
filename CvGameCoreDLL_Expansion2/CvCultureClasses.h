@@ -339,6 +339,10 @@ public:
 
 	void CalculateBaseTourismBeforeModifiers(CvString& toolTipSink);
 	int CalculateBaseTourism(CvString& toolTipSink);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// City-State UA conversion input: base tourism * non-CSUA percentage modifiers, without conversion outputs
+	int GetCSUAConversionTourismInput();
+#endif
 
 	int GetTourismMultiplier(PlayerTypes ePlayer, bool bIgnoreReligion, bool bIgnoreOpenBorders, bool bIgnoreTrade, bool bIgnorePolicies, bool bIgnoreIdeologies) const;
 
@@ -361,6 +365,8 @@ public:
 	void LogGreatWorks (FILogFile* pLog);
 
 private:
+	int CalculateBaseTourismBeforeModifiersInternal(CvString& toolTipSink, const bool bIgnoreConversions, const bool bUpdateCache);
+	int CalculateBaseTourismModifier(CvString& toolTipSink, const bool bIgnoreCityStateUA) const;
 	int GetThemingBonusIndex(BuildingClassTypes eBuildingClass) const;
 
 	CvCity *m_pCity;

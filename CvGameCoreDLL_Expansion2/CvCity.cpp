@@ -14290,7 +14290,7 @@ int CvCity::GetYieldPerTurnFromReligion(ReligionTypes eReligion, YieldTypes eYie
 #endif
 
 //	--------------------------------------------------------------------------------
-int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* toolTipSink) const
+int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* toolTipSink, const bool bIgnoreCityStateUA) const
 {
 	VALIDATE_OBJECT
 	// CSUA perf profiling: per-city per-yield aggregate entry point (wraps the CSUA blocks below).
@@ -14383,7 +14383,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// CityState UA: building-class yield modifiers (Prague, Yerevan)
-	CvPlayerCityStateUA* pCityStateUA = owner.GetPlayerCityStateUA();
+	CvPlayerCityStateUA* pCityStateUA = bIgnoreCityStateUA ? NULL : owner.GetPlayerCityStateUA();
 	if (pCityStateUA && pCityStateUA->HasBuildingClassYieldModifiers())
 	{
 		iTempMod = 0;
@@ -14510,7 +14510,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 	//CityState UA (Genoa/Vilnius): global friend/ally/policy yield % modifier, applied per city so it shows in the city yield tooltip
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-	iTempMod = owner.GetCSUAYieldPercentModifier(eIndex);
+	iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAYieldPercentModifier(eIndex);
 	if (iTempMod != 0)
 	{
 		iModifier += iTempMod;
@@ -14521,7 +14521,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 	//CityState UA (Sydney): per immigrant received, a yield % modifier (per YieldType, applied per city for the tooltip)
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-	iTempMod = owner.GetCSUAImmigrantYieldModifierFromImmigrants(eIndex);
+	iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAImmigrantYieldModifierFromImmigrants(eIndex);
 	if (iTempMod != 0)
 	{
 		iModifier += iTempMod;
@@ -14534,7 +14534,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (isCapital())
 	{
-		iTempMod = owner.GetCSUACapitalYieldModifierPerFollowingCity(eIndex);
+		iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUACapitalYieldModifierPerFollowingCity(eIndex);
 		if (iTempMod != 0)
 		{
 			iModifier += iTempMod;
@@ -14550,7 +14550,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 	ReligionTypes eFounded = owner.GetReligions()->GetReligionCreatedByPlayer();
 	if (eFounded != NO_RELIGION && GetCityReligions()->IsHolyCityForReligion(eFounded))
 	{
-		iTempMod = owner.GetCSUAHolyCityYieldModifierPerFollowingCity(eIndex);
+		iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAHolyCityYieldModifierPerFollowingCity(eIndex);
 		if (iTempMod != 0)
 		{
 			iModifier += iTempMod;
@@ -15056,32 +15056,21 @@ int CvCity::getYieldRateTimes100(YieldTypes eIndex, bool bIgnoreTrade, bool bSta
 	return iYield;
 }
 
-int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield) const
+int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield, const bool bIgnoreCityStateUA, const bool bIgnoreConversionOutputs) const
 {
 #endif
 	// Sum up yield rate
-	int iBaseYield = getBaseYieldRate(eIndex, bIgnoreFromOtherYield) * 100;
-	iBaseYield += (GetYieldPerPopTimes100(eIndex) * getPopulation());
-	iBaseYield += (GET_PLAYER(getOwner()).GetYieldPerPopChange(eIndex) * getPopulation());
-	iBaseYield += (GetYieldPerPopInEmpireTimes100(eIndex) * GET_PLAYER(m_eOwner).getTotalPopulation());
-	iBaseYield += (GetYieldPerReligionTimes100(eIndex) * GetCityReligions()->GetNumReligionsWithFollowers());
-
-	int iNonSpecialist = GET_PLAYER(getOwner()).getYieldFromNonSpecialistCitizens(eIndex);
-	if (iNonSpecialist != 0)
-	{
-		int iBonusTimes100 = (iNonSpecialist * (getPopulation() - GetCityCitizens()->GetTotalSpecialistCount()));
-		iBaseYield += iBonusTimes100;
-	}
+	int iBaseYield = getBasicYieldRateBaseTimes100(eIndex, bIgnoreFromOtherYield, bIgnoreConversionOutputs);
 
 #ifdef MOD_BUGFIX_CITY_NEGATIVE_YIELD_MODIFIED
 	int iModifiedYield = iBaseYield;
 	if (!MOD_BUGFIX_CITY_NEGATIVE_YIELD_MODIFIED || iBaseYield > 0)
 	{
-		iModifiedYield *= getBaseYieldRateModifier(eIndex);
+		iModifiedYield *= getBaseYieldRateModifier(eIndex, 0, NULL, bIgnoreCityStateUA);
 		iModifiedYield /= 100;
 	}
 #else
-	int iModifiedYield = iBaseYield * getBaseYieldRateModifier(eIndex);
+	int iModifiedYield = iBaseYield * getBaseYieldRateModifier(eIndex, 0, NULL, bIgnoreCityStateUA);
 	iModifiedYield /= 100;
 #endif
 
@@ -15099,7 +15088,7 @@ int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnor
 	//CityState UA: a yield converted from other yields is a final value. It must not be scaled by
 	//this yield's percentage modifiers, so it is added only after getBaseYieldRateModifier has been
 	//applied. bIgnoreFromOtherYield stays guarded to keep the conversion source free of recursion.
-	if (MOD_SP_UNIQUE_CITYSTATE && !bIgnoreFromOtherYield)
+	if (MOD_SP_UNIQUE_CITYSTATE && !bIgnoreFromOtherYield && !bIgnoreConversionOutputs)
 	{
 		iModifiedYield += GetYieldRateFromUCSConversion(eIndex) * 100;
 	}
@@ -15158,7 +15147,7 @@ void CvCity::UpdateCityYieldFromYield(YieldTypes eIndex1, YieldTypes eIndex2, in
 
 
 //	--------------------------------------------------------------------------------
-int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield) const
+int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs) const
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
@@ -15189,25 +15178,28 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 	iValue += (GetYieldPerEra(eIndex) * (GET_PLAYER(getOwner()).GetCurrentEra() + 1));
 
 #ifdef MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD
-	if (MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD && !bIgnoreFromOtherYield)
+	if (MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD && !bIgnoreFromOtherYield && !bIgnoreConversionOutputs)
 	{
 		iValue += GetBaseYieldRateFromOtherYield(eIndex);
 	}
 #endif
 
-	CvCity* pThisCity = const_cast<CvCity*>(this);
-	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
+	if (!bIgnoreConversionOutputs)
 	{
-		YieldTypes eIndex2 = (YieldTypes)iI;
-		if (eIndex2 == NO_YIELD)
-			continue;
-		if (eIndex == eIndex2)
-			continue;
+		CvCity* pThisCity = const_cast<CvCity*>(this);
+		for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
+		{
+			YieldTypes eIndex2 = (YieldTypes)iI;
+			if (eIndex2 == NO_YIELD)
+				continue;
+			if (eIndex == eIndex2)
+				continue;
 
-		pThisCity->UpdateCityYieldFromYield(eIndex, eIndex2, iValue);
+			pThisCity->UpdateCityYieldFromYield(eIndex, eIndex2, iValue);
 
-		//NOTE! We flip it here, because we want the OUT yield
-		iValue += GetRealYieldFromYield(eIndex2, eIndex);
+			//NOTE! We flip it here, because we want the OUT yield
+			iValue += GetRealYieldFromYield(eIndex2, eIndex);
+		}
 	}
 
 #if defined(MOD_API_UNIFIED_YIELDS)
@@ -15285,6 +15277,29 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 #endif
 
 	return iValue;
+}
+
+int CvCity::getBasicYieldRateBaseTimes100(const YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+
+	// Base yield sources only; percentage modifiers and trade yield are applied by the caller.
+	int iBaseYield = getBaseYieldRate(eIndex, bIgnoreFromOtherYield, bIgnoreConversionOutputs) * 100;
+	iBaseYield += (GetYieldPerPopTimes100(eIndex) * getPopulation());
+	iBaseYield += (GET_PLAYER(getOwner()).GetYieldPerPopChange(eIndex) * getPopulation());
+	iBaseYield += (GetYieldPerPopInEmpireTimes100(eIndex) * GET_PLAYER(m_eOwner).getTotalPopulation());
+	iBaseYield += (GetYieldPerReligionTimes100(eIndex) * GetCityReligions()->GetNumReligionsWithFollowers());
+
+	int iNonSpecialist = GET_PLAYER(getOwner()).getYieldFromNonSpecialistCitizens(eIndex);
+	if (iNonSpecialist != 0)
+	{
+		int iBonusTimes100 = (iNonSpecialist * (getPopulation() - GetCityCitizens()->GetTotalSpecialistCount()));
+		iBaseYield += iBonusTimes100;
+	}
+
+	return iBaseYield;
 }
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
@@ -16153,6 +16168,20 @@ int CvCity::GetBaseYieldRateFromOtherYield(YieldTypes eYield) const
 #endif
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvCity::GetCSUAConversionInputYield(YieldTypes eYield) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eYield >= 0, "eYield expected to be >= 0");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eYield expected to be < NUM_YIELD_TYPES");
+
+	if (eYield == YIELD_TOURISM)
+		return GetCityCulture()->GetCSUAConversionTourismInput();
+
+	// City base yield * percentage modifiers other than city-state UA. Building conversions,
+	// process yields and the city-state UA conversions themselves are excluded from the input.
+	return getBasicYieldRateTimes100(eYield, false, true, true, true) / 100;
+}
+
 int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 {
 	VALIDATE_OBJECT
@@ -16210,8 +16239,8 @@ int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 		int iHasRouteToThisCS = -1;
 		int iHasAnyIntlRoute = -1;
 
-		// iterate all input yields that convert into the requested OUT yield; the source
-		// base yield is computed without other-yield conversions to avoid recursion
+		// iterate all input yields that convert into the requested OUT yield; the input is the
+		// city's base yield * non-CSUA modifiers, with all conversion outputs excluded
 		for (int iIn = 0; iIn < NUM_YIELD_TYPES; iIn++)
 		{
 			int iPercent = pEffectEntry->GetYieldToYieldViaTRToUCS((YieldTypes)iIn, eYield);
@@ -16233,21 +16262,19 @@ int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 					continue;
 			}
 
-			int iInBase = getBasicYieldRateTimes100((YieldTypes)iIn, false, true) / 100;
+			int iInBase = GetCSUAConversionInputYield((YieldTypes)iIn);
 			iResult += (iInBase * iPercent) / 100;
 		}
 
-		// Monaco: unconditional yield-to-yield conversion (no trade route required). For YIELD_TOURISM the
-		// source is the city's total tourism (incl. great works); other inputs use the standard base rate.
+		// Monaco: unconditional yield-to-yield conversion (no trade route required). The input is the
+		// city's base yield (for tourism: base tourism, including great works) with non-CSUA modifiers only.
 		for (int iIn = 0; iIn < NUM_YIELD_TYPES; iIn++)
 		{
 			int iMod = pEffectEntry->GetYieldToYield((YieldTypes)iIn, eYield);
 			if (iMod <= 0)
 				continue;
 
-			int iInBase = ((YieldTypes)iIn == YIELD_TOURISM)
-				? GetBaseTourism()
-				: getBasicYieldRateTimes100((YieldTypes)iIn, false, true) / 100;
+			int iInBase = GetCSUAConversionInputYield((YieldTypes)iIn);
 			iResult += (iInBase * iMod) / 100;
 		}
 	}

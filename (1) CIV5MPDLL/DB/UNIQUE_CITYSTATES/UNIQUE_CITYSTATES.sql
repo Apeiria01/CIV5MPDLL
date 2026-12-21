@@ -419,6 +419,8 @@ create table CityStateUAEffect_InternalTRToUCSPerEraYield (
 
 -- City State UA (Colombo): for cities running a trade route to this city-state (UCS), a percentage of
 -- the input yield (InYieldType) is granted as extra output yield (OutYieldType); the original input yield is unchanged.
+-- The input is the city's base yield * percentage modifiers other than city-state UA. Conversion outputs
+-- from buildings or any other channel (including city-state UA conversions) are excluded.
 -- RequireRouteToThisCS: 1 = the route must go TO this city-state (Colombo/Cape Town); 0 = any international
 -- trade route originating from the city counts, city-state destinations included (Mogadishu).
 create table CityStateUAEffect_YieldToYieldViaTRToUCS (
@@ -429,10 +431,12 @@ create table CityStateUAEffect_YieldToYieldViaTRToUCS (
     RequireRouteToThisCS integer default 1
 );
 
--- City State UA (Monaco): a percentage (Mod, plain percent) of the city's output in InYieldType is granted
+-- City State UA (Monaco): a percentage (Mod, plain percent) of the city's base output in InYieldType is granted
 -- as extra OutYieldType output for every ally/friend city. Unlike _YieldToYieldViaTRToUCS this conversion
--- requires no trade route. For InYieldType = YIELD_TOURISM the source is the city's total tourism
--- (CvCity::GetBaseTourism, incl. great works); other inputs use the standard base yield rate.
+-- requires no trade route. The input is the city's base yield * percentage modifiers other than city-state UA.
+-- For InYieldType = YIELD_TOURISM the base is the city's base tourism (including great works); other inputs
+-- use the base yield rate. Conversion outputs from buildings or any other channel (including city-state UA
+-- conversions) are excluded for every input yield.
 create table CityStateUAEffect_YieldToYield (
     EffectType text references CityStateUAEffects(Type),
     InYieldType text references Yields(Type),

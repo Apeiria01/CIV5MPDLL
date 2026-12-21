@@ -458,12 +458,12 @@ public:
 	// Colombo: flat per-era yield on the international trade route (InternalTR) to this city-state (UCS)
 	const std::vector<InternalTRToUCSPerEraYieldEntry>& GetInternalTRToUCSPerEraYieldEntries() const { return m_vInternalTRToUCSPerEraYield; }
 	int GetInternalTRToUCSPerEraYield(int eYield) const;
-	// Colombo: in cities with a trade route to this city-state (UCS), a percentage of the input yield is granted as extra output yield
+	// Colombo: in cities with a trade route to this city-state (UCS), a percentage of the input base yield (with non-CSUA modifiers only) is granted as extra output yield
 	int GetYieldToYieldViaTRToUCS(int eInYield, int eOutYield) const;
 	// Mogadishu: whether the YieldToYieldViaTRToUCS entry for (eInYield -> eOutYield) requires a trade
 	// route TO this city-state (true) or any international trade route originating from the city (false)
 	bool YieldToYieldViaTRToUCSRequiresRouteToThisCS(int eInYield, int eOutYield) const;
-	// Monaco: unconditional conversion, Mod% of the city's eInYield output is granted as extra eOutYield output
+	// Monaco: unconditional conversion, Mod% of the city's eInYield base (with non-CSUA modifiers only) is granted as extra eOutYield output
 	int GetYieldToYield(int eInYield, int eOutYield) const;
 	// Colombo / Cape Town / Mogadishu / Monaco: the raw conversion rows carried by this effect.
 	// Exposed so ApplyEffect can maintain a player-level "has any conversion" flag, which keeps the

@@ -4587,7 +4587,7 @@ GreatWorkSlotType CvCityCulture::GetSlotTypeFirstAvailableCultureBuilding() cons
 }
 
 /// Compute raw tourism from this city
-void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
+int CvCityCulture::CalculateBaseTourismBeforeModifiersInternal(CvString& toolTipSink, const bool bIgnoreConversions, const bool bUpdateCache)
 {
 	bool bShouldBuildTip = !toolTipSink.empty();
 	if(bShouldBuildTip)
@@ -4597,8 +4597,9 @@ void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
 	// If we're in Resistance, then no Tourism!
 	if(m_pCity->IsResistance() || m_pCity->IsRazing())
 	{
-		m_pCity->SetBaseTourismBeforeModifiers(0);
-		return;
+		if (bUpdateCache)
+			m_pCity->SetBaseTourismBeforeModifiers(0);
+		return 0;
 	}
 
 	CvPlayer& kPlayer = GET_PLAYER(m_pCity->getOwner());
@@ -4631,12 +4632,21 @@ void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
 	iBase += iThemingBonuses;
 
 	// Add in all the tourism from yields
-	int iYieldRate = m_pCity->getYieldRate(YIELD_TOURISM, false);
-	//getYieldRate() multiplied BaseYieldRateModifier()
-	iYieldRate -= kPlayer.GetTrade()->GetTradeValuesAtCityTimes100(m_pCity, YIELD_TOURISM);
-	iYieldRate *= 100;
-	iYieldRate += 50;
-	iYieldRate /= m_pCity->getBaseYieldRateModifier(YIELD_TOURISM);
+	int iYieldRate;
+	if (bIgnoreConversions)
+	{
+		// Conversion input excludes all conversion outputs from the base tourism yield
+		iYieldRate = m_pCity->getBasicYieldRateBaseTimes100(YIELD_TOURISM, true, true) / 100;
+	}
+	else
+	{
+		iYieldRate = m_pCity->getYieldRate(YIELD_TOURISM, false);
+		//getYieldRate() multiplied BaseYieldRateModifier()
+		iYieldRate -= kPlayer.GetTrade()->GetTradeValuesAtCityTimes100(m_pCity, YIELD_TOURISM);
+		iYieldRate *= 100;
+		iYieldRate += 50;
+		iYieldRate /= m_pCity->getBaseYieldRateModifier(YIELD_TOURISM);
+	}
 	if(bShouldBuildTip && iYieldRate != 0)
 	{
 		toolTipSink += m_pCity->getYieldRateInfoTool(YIELD_TOURISM, true);
@@ -4782,29 +4792,26 @@ void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
 	}
 	iBase += iTechEnhancedTourismTotal;
 	
-	m_pCity->SetBaseTourismBeforeModifiers(max(0, iBase));
-	return;
+	const int iResult = max(0, iBase);
+	if (bUpdateCache)
+		m_pCity->SetBaseTourismBeforeModifiers(iResult);
+	return iResult;
+}
+
+void CvCityCulture::CalculateBaseTourismBeforeModifiers(CvString& toolTipSink)
+{
+	CalculateBaseTourismBeforeModifiersInternal(toolTipSink, false, true);
 }
 
 /// What is the tourism output ignoring player-specific modifiers?
-int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
+int CvCityCulture::CalculateBaseTourismModifier(CvString& toolTipSink, const bool bIgnoreCityStateUA) const
 {
 	bool bShouldBuildTip = !toolTipSink.empty();
-	if(bShouldBuildTip)
-	{
-		toolTipSink = "[NEWLINE]";
-	}
-	int iBase = m_pCity->GetBaseTourismBeforeModifiers();
-	if (iBase <= 0)
-	{
-		m_pCity->SetBaseTourism(0);
-		return 0;
-	}
 	int iModifier;
 	if(bShouldBuildTip)
-		iModifier = m_pCity->getBaseYieldRateModifier(YIELD_TOURISM, 0, &toolTipSink) - 100;
+		iModifier = m_pCity->getBaseYieldRateModifier(YIELD_TOURISM, 0, &toolTipSink, bIgnoreCityStateUA) - 100;
 	else
-		iModifier = m_pCity->getBaseYieldRateModifier(YIELD_TOURISM) - 100;
+		iModifier = m_pCity->getBaseYieldRateModifier(YIELD_TOURISM, 0, NULL, bIgnoreCityStateUA) - 100;
 
 	CvPlayer &kPlayer = GET_PLAYER(m_pCity->getOwner());
 	int iTechSpreadModifier = kPlayer.GetInfluenceSpreadModifier();
@@ -4851,7 +4858,6 @@ int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
 	}
 
 	int iBuildingMod = 0;
-	int iBuildingModTotal = 0;
 	for(int iBuildingClassLoop = 0; iBuildingClassLoop < GC.getNumBuildingClassInfos(); iBuildingClassLoop++)
 	{
 		const BuildingClassTypes eBuildingClass = (BuildingClassTypes)iBuildingClassLoop;
@@ -4896,6 +4902,24 @@ int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
 		}
 	}
 
+	return iModifier;
+}
+
+/// What is the tourism output ignoring player-specific modifiers?
+int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
+{
+	bool bShouldBuildTip = !toolTipSink.empty();
+	if(bShouldBuildTip)
+	{
+		toolTipSink = "[NEWLINE]";
+	}
+	int iBase = m_pCity->GetBaseTourismBeforeModifiers();
+	if (iBase <= 0)
+	{
+		m_pCity->SetBaseTourism(0);
+		return 0;
+	}
+	int iModifier = CalculateBaseTourismModifier(toolTipSink, false);
 	if (iModifier > 0)
 	{
 		iBase = iBase * (100 + iModifier) / 100;
@@ -4905,6 +4929,24 @@ int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
 	m_pCity->SetBaseTourism(max(0, iBase));
 	return iModifier;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvCityCulture::GetCSUAConversionTourismInput()
+{
+	CvString szTemp;
+	const int iBaseBeforeModifiers = CalculateBaseTourismBeforeModifiersInternal(szTemp, true, false);
+	if (iBaseBeforeModifiers <= 0)
+		return 0;
+	int iBase = iBaseBeforeModifiers;
+	const int iModifier = CalculateBaseTourismModifier(szTemp, true);
+	if (iModifier > 0)
+	{
+		iBase = iBase * (100 + iModifier) / 100;
+	}
+	iBase += GET_PLAYER(m_pCity->getOwner()).GetTrade()->GetTradeValuesAtCityTimes100(m_pCity, YIELD_TOURISM);
+	return max(0, iBase);
+}
+#endif
 
 /// What is the tourism modifier for one player
 int CvCityCulture::GetTourismMultiplier(PlayerTypes ePlayer, bool bIgnoreReligion, bool bIgnoreOpenBorders, bool bIgnoreTrade, bool bIgnorePolicies, bool bIgnoreIdeologies) const
