@@ -71,6 +71,11 @@ namespace BuildingCityAura
 
 	void RefreshDefense(CvPlayer& kProvider, const char* szType);
 	bool GrantCityYields(CvPlayer& kPlayer, const char* szType, int iCityID);
+
+	bool CanConstruct(const CvCity& kCity, BuildingTypes eBuilding);
+	void OnCityAcquired(CvCity& kCity, PlayerTypes eOldOwner);
+	void OnCityPuppetChanged(CvCity& kCity);
+	void OnCityCompletion(CvPlayer& kPlayer, int iCityID);
 }
 
 #endif

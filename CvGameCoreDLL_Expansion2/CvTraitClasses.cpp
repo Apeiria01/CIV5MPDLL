@@ -136,6 +136,15 @@ CvTraitEntry::CvTraitEntry() :
 	m_iLandTradeRouteRangeBonus(0),
 #endif
 	m_iGoldenAgeMinorPerTurnInfluence(0),
+	m_iGoldenAgeMinorPerTurnInfluencePerEra(0),
+	m_iMinorFirstMeetInfluence(0),
+	m_iMinorFirstMeetInfluencePerEra(0),
+	m_bMinorFirstMeetRequireUnmetMajor(true),
+	m_eMinorQuestRewardUnit(NO_UNIT),
+	m_iMinorQuestRewardUnitCount(0),
+	m_eMinorQuestRewardUnitAI(NO_UNITAI),
+	m_bMinorQuestRewardCapitalExperience(false),
+	m_bMinorQuestRewardJumpToNearest(false),
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	m_iSeaTradeRouteRangeBonus(0),
 #endif
@@ -831,6 +840,51 @@ int CvTraitEntry::GetLandTradeRouteRangeBonus() const
 int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluence() const
 {
 	return m_iGoldenAgeMinorPerTurnInfluence;
+}
+
+int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluencePerEra() const
+{
+	return m_iGoldenAgeMinorPerTurnInfluencePerEra;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluence() const
+{
+	return m_iMinorFirstMeetInfluence;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluencePerEra() const
+{
+	return m_iMinorFirstMeetInfluencePerEra;
+}
+
+bool CvTraitEntry::IsMinorFirstMeetRequireUnmetMajor() const
+{
+	return m_bMinorFirstMeetRequireUnmetMajor;
+}
+
+UnitTypes CvTraitEntry::GetMinorQuestRewardUnit() const
+{
+	return m_eMinorQuestRewardUnit;
+}
+
+int CvTraitEntry::GetMinorQuestRewardUnitCount() const
+{
+	return m_iMinorQuestRewardUnitCount;
+}
+
+UnitAITypes CvTraitEntry::GetMinorQuestRewardUnitAI() const
+{
+	return m_eMinorQuestRewardUnitAI;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardCapitalExperience() const
+{
+	return m_bMinorQuestRewardCapitalExperience;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardJumpToNearest() const
+{
+	return m_bMinorQuestRewardJumpToNearest;
 }
 
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
@@ -1899,6 +1953,13 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iAfraidMinorPerTurnInfluence			= kResults.GetInt("AfraidMinorPerTurnInfluence");
 	m_iLandTradeRouteRangeBonus				= kResults.GetInt("LandTradeRouteRangeBonus");
 	m_iGoldenAgeMinorPerTurnInfluence		= kResults.GetInt("GoldenAgeMinorPerTurnInfluence");
+	m_iGoldenAgeMinorPerTurnInfluencePerEra = kResults.GetInt("GoldenAgeMinorPerTurnInfluencePerEra");
+	m_iMinorFirstMeetInfluence = kResults.GetInt("MinorFirstMeetInfluence");
+	m_iMinorFirstMeetInfluencePerEra = kResults.GetInt("MinorFirstMeetInfluencePerEra");
+	m_bMinorFirstMeetRequireUnmetMajor = kResults.GetBool("MinorFirstMeetRequireUnmetMajor");
+	m_iMinorQuestRewardUnitCount = kResults.GetInt("MinorQuestRewardUnitCount");
+	m_bMinorQuestRewardCapitalExperience = kResults.GetBool("MinorQuestRewardCapitalExperience");
+	m_bMinorQuestRewardJumpToNearest = kResults.GetBool("MinorQuestRewardJumpToNearest");
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	if (MOD_TRAITS_TRADE_ROUTE_BONUSES) {
 		m_iSeaTradeRouteRangeBonus			= kResults.GetInt("SeaTradeRouteRangeBonus");
@@ -1908,6 +1969,24 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iTradeBuildingModifier				= kResults.GetInt("TradeBuildingModifier");
 
 	const char* szTextVal = NULL;
+	szTextVal = kResults.GetText("MinorQuestRewardUnit");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnit = (UnitTypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnit = NO_UNIT;
+	}
+	szTextVal = kResults.GetText("MinorQuestRewardUnitAI");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnitAI = (UnitAITypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnitAI = NO_UNITAI;
+	}
 	szTextVal = kResults.GetText("FreeUnit");
 	if(szTextVal)
 	{

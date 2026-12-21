@@ -90,6 +90,7 @@ CvPlayerChronicle.cpp
 CvPolicySlots.cpp
 CvPlayerFief.cpp
 CvUnitPromotionEffects.cpp
+CvTraitEffects.cpp
 CvRandom.cpp
 CvReligionClasses.cpp
 CvReplayInfo.cpp

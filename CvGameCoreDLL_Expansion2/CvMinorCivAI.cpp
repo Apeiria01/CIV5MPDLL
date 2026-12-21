@@ -8,6 +8,8 @@
 #include "CvGameCoreDLLPCH.h"
 #include "CvCityStateUAClasses.h"
 #include "CvMinorCivAI.h"
+#include "CvTraitEffects.h"
+#include "CvPlayerChronicle.h"
 #include "ICvDLLUserInterface.h"
 #include "CvGameCoreUtils.h"
 #include "CvInternalGameCoreUtils.h"
@@ -5328,6 +5330,7 @@ void CvMinorCivAI::DoCompletedQuestsForPlayer(PlayerTypes ePlayer, QuestTypes eS
 					}
 #endif
 					eMajor.GetDiplomacyAI()->LogMinorCivQuestFinished(GetPlayer()->GetID(), iOldFriendshipTimes100, iNewFriendshipTimes100, itr_quest->GetType());
+					TraitEffects::OnMinorQuestCompleted(ePlayer, GetPlayer()->GetID());
 				}
 			}
 		}
@@ -8711,6 +8714,7 @@ int CvMinorCivAI::GetFriendshipChangePerTurnTimes100(PlayerTypes ePlayer)
 		if (kPlayer.isGoldenAge())
 		{
 			iShift += kPlayer.GetPlayerTraits()->GetGoldenAgeMinorPerTurnInfluence();
+			iShift += TraitEffects::GetGoldenAgeMinorPerTurnInfluencePerEra(kPlayer) * (int)kPlayer.GetCurrentEra();
 		}
 
 		// Social Policies: per-turn influence while the city-state follows the player's founded religion
@@ -9269,6 +9273,10 @@ void CvMinorCivAI::SetAlly(PlayerTypes eNewAlly)
 
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "SetAlly", args.get(), bResult);
+	}
+	if (eNewAlly != NO_PLAYER && eNewAlly != eOldAlly)
+	{
+		PlayerChronicle::OnAllianceChanged(GET_PLAYER(eNewAlly), m_pPlayer->GetID(), eOldAlly, eNewAlly);
 	}
 }
 

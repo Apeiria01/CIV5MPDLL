@@ -156,6 +156,15 @@ public:
 	int GetAfraidMinorPerTurnInfluence() const;
 	int GetLandTradeRouteRangeBonus() const;
 	int GetGoldenAgeMinorPerTurnInfluence() const;
+	int GetGoldenAgeMinorPerTurnInfluencePerEra() const;
+	int GetMinorFirstMeetInfluence() const;
+	int GetMinorFirstMeetInfluencePerEra() const;
+	bool IsMinorFirstMeetRequireUnmetMajor() const;
+	UnitTypes GetMinorQuestRewardUnit() const;
+	int GetMinorQuestRewardUnitCount() const;
+	UnitAITypes GetMinorQuestRewardUnitAI() const;
+	bool IsMinorQuestRewardCapitalExperience() const;
+	bool IsMinorQuestRewardJumpToNearest() const;
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	int GetSeaTradeRouteRangeBonus() const;
 #endif
@@ -486,6 +495,15 @@ protected:
 	int m_iAfraidMinorPerTurnInfluence;
 	int m_iLandTradeRouteRangeBonus;
 	int m_iGoldenAgeMinorPerTurnInfluence;
+	int m_iGoldenAgeMinorPerTurnInfluencePerEra;
+	int m_iMinorFirstMeetInfluence;
+	int m_iMinorFirstMeetInfluencePerEra;
+	bool m_bMinorFirstMeetRequireUnmetMajor;
+	UnitTypes m_eMinorQuestRewardUnit;
+	int m_iMinorQuestRewardUnitCount;
+	UnitAITypes m_eMinorQuestRewardUnitAI;
+	bool m_bMinorQuestRewardCapitalExperience;
+	bool m_bMinorQuestRewardJumpToNearest;
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	int m_iSeaTradeRouteRangeBonus;
 #endif

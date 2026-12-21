@@ -11,6 +11,7 @@
 #include "CvTreasury.h"
 #include "CvTechClasses.h"
 #include "CvTeam.h"
+#include "CvBuildingClasses.h"
 
 #include <algorithm>
 #include <cctype>
@@ -31,6 +32,10 @@ namespace
 	{
 		int iBuilding;
 		bool bExcludePuppet;
+		bool bDisallowCapital;
+		bool bDisallowPuppet;
+		bool bRequireCityStateCapitalInRange;
+		bool bRemoveOnCapture;
 	};
 
 	struct ClaimRule
@@ -178,6 +183,10 @@ namespace
 				SourceRow kRow;
 				kRow.iBuilding = iBuilding;
 				kRow.bExcludePuppet = kSources.GetInt("ExcludePuppetSource") != 0;
+				kRow.bDisallowCapital = kSources.GetInt("DisallowCapital") != 0;
+				kRow.bDisallowPuppet = kSources.GetInt("DisallowPuppet") != 0;
+				kRow.bRequireCityStateCapitalInRange = kSources.GetInt("RequireCityStateCapitalInRange") != 0;
+				kRow.bRemoveOnCapture = kSources.GetInt("RemoveOnCapture") != 0;
 				g_cache.vAuras[iAura].vSources.push_back(kRow);
 			}
 		}
@@ -1108,4 +1117,105 @@ bool BuildingCityAura::GrantCityYields(CvPlayer& kPlayer, const char* szType, in
 		(int)kPlayer.GetID(), iCityID, kYields.iCulture, kYields.iFood, kYields.iProduction,
 		kYields.iScience, kYields.iGold, kYields.iCityStateClaims, kYields.iPuppetClaims);
 	return true;
+}
+
+bool BuildingCityAura::CanConstruct(const CvCity& kCity, BuildingTypes eBuilding)
+{
+	EnsureCache();
+	const PlayerTypes eOwner = kCity.getOwner();
+	CvPlayer& kOwner = GET_PLAYER(eOwner);
+
+	for (size_t iAura = 0; iAura < g_cache.vAuras.size(); ++iAura)
+	{
+		const AuraRow& kAura = g_cache.vAuras[iAura];
+		for (size_t iSource = 0; iSource < kAura.vSources.size(); ++iSource)
+		{
+			const SourceRow& kSource = kAura.vSources[iSource];
+			if (kSource.iBuilding != (int)eBuilding)
+			{
+				continue;
+			}
+			if (kSource.bDisallowCapital && kCity.isCapital())
+			{
+				return false;
+			}
+			if (kSource.bDisallowPuppet && kCity.IsPuppet())
+			{
+				return false;
+			}
+			if (kSource.bRequireCityStateCapitalInRange)
+			{
+				bool bInRange = false;
+				const int iRange = GetRange(kOwner, kAura.sType.c_str());
+				for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_PLAYERS; ++iMinor)
+				{
+					const CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+					if (!kMinor.isAlive() || !kMinor.isMinorCiv())
+					{
+						continue;
+					}
+					const CvCity* pCapital = kMinor.getCapitalCity();
+					if (pCapital && plotDistance(kCity.getX(), kCity.getY(), pCapital->getX(), pCapital->getY()) <= iRange)
+					{
+						bInRange = true;
+						break;
+					}
+				}
+				if (!bInRange)
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+static void RemoveAuraSourceBuildings(CvCity& kCity, bool bDisallowPuppet, bool bRemoveOnCapture)
+{
+	EnsureCache();
+	for (size_t iAura = 0; iAura < g_cache.vAuras.size(); ++iAura)
+	{
+		const AuraRow& kAura = g_cache.vAuras[iAura];
+		for (size_t iSource = 0; iSource < kAura.vSources.size(); ++iSource)
+		{
+			const SourceRow& kSource = kAura.vSources[iSource];
+			if ((!bDisallowPuppet || !kSource.bDisallowPuppet)
+				&& (!bRemoveOnCapture || !kSource.bRemoveOnCapture))
+			{
+				continue;
+			}
+			const BuildingTypes eBuilding = (BuildingTypes)kSource.iBuilding;
+			if (kCity.GetCityBuildings()->GetNumRealBuilding(eBuilding) > 0)
+			{
+				kCity.GetCityBuildings()->SetNumRealBuilding(eBuilding, 0);
+			}
+		}
+	}
+}
+
+void BuildingCityAura::OnCityAcquired(CvCity& kCity, PlayerTypes eOldOwner)
+{
+	if (eOldOwner == kCity.getOwner())
+	{
+		return;
+	}
+	RemoveAuraSourceBuildings(kCity, false, true);
+}
+
+void BuildingCityAura::OnCityPuppetChanged(CvCity& kCity)
+{
+	if (kCity.IsPuppet())
+	{
+		RemoveAuraSourceBuildings(kCity, true, false);
+	}
+}
+
+void BuildingCityAura::OnCityCompletion(CvPlayer& kPlayer, int iCityID)
+{
+	EnsureCache();
+	for (size_t iAura = 0; iAura < g_cache.vAuras.size(); ++iAura)
+	{
+		GrantCityYields(kPlayer, g_cache.vAuras[iAura].sType.c_str(), iCityID);
+	}
 }

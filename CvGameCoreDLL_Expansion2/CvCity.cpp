@@ -11,6 +11,8 @@
 #include "CvGameCoreDLLPCH.h"
 #include "CvGlobals.h"
 #include "CvCity.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
 #include "CvCityStateUAClasses.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -3560,6 +3562,11 @@ bool CvCity::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestVis
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 	if(!kPlayer.canConstruct(eBuilding, bContinue, bTestVisible, bIgnoreCost, toolTipSink))
+	{
+		return false;
+	}
+
+	if(!BuildingCityAura::CanConstruct(*this, eBuilding))
 	{
 		return false;
 	}
@@ -10826,6 +10833,7 @@ void CvCity::DoJONSCultureLevelIncrease()
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+			BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 #if defined(MOD_UI_CITY_EXPANSION)
 		}
 #endif
@@ -12788,6 +12796,10 @@ void CvCity::SetPuppet(bool bValue)
 		}
 #endif
 		m_bPuppet = bValue;
+		if (bValue)
+		{
+			BuildingCityAura::OnCityPuppetChanged(*this);
+		}
 	}
 
 #ifdef MOD_GLOBAL_CORRUPTION
@@ -18836,6 +18848,7 @@ void CvCity::BuyPlot(int iPlotX, int iPlotY)
 #if defined(MOD_EVENTS_CITY)
 	}
 #endif
+		BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 #if !defined(NO_ACHIEVEMENTS)
 	//Achievement test for purchasing 1000 tiles
@@ -19406,6 +19419,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 				}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 				iProductionNeeded = getProductionNeeded(eTrainUnit) * 100;
 
@@ -19481,6 +19495,8 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 				}
 #endif
+					PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eConstructBuilding);
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 				if (kOwner.CanTechBoostFromCityWonderBuildings())
 				{
 					const BuildingClassTypes eBuildingClass = (BuildingClassTypes)pkBuildingInfo->GetBuildingClassType();
@@ -19628,6 +19644,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnProjectCompleted(GET_PLAYER(getOwner()), *this, eCreateProject);
 
 			iProductionNeeded = getProductionNeeded(eCreateProject) * 100;
 			// max overflow is the value of the item produced (to eliminate prebuild exploits)
@@ -21051,6 +21068,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 			}
 		}
 		else if(eBuildingType >= 0)
@@ -21085,6 +21103,8 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eBuildingType);
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			CleanUpQueue(); // cleans out items from the queue that may be invalidated by the recent construction
 			CvAssertMsg(bResult, "Unable to create building");
@@ -21115,6 +21135,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnProjectCompleted(GET_PLAYER(getOwner()), *this, eProjectType);
 		}
 	}
 	break;
@@ -21171,6 +21192,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			// Prophets are always of the religion the player founded
 			ReligionTypes eReligion;
@@ -21283,6 +21305,8 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eBuildingType);
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			kPlayer.ChangeFaith(-iFaithCost);
 
@@ -21371,6 +21395,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			kPlayer.changeJONSCulture(-iCultureCost);
 		}
@@ -27434,7 +27459,6 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
 
 

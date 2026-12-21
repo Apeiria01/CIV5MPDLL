@@ -4,6 +4,11 @@
 #include "CvGlobals.h"
 #include "CvGame.h"
 #include "CvPromotionRank.h"
+#include "CvCity.h"
+#include "CvUnit.h"
+#include "CvBuildingClasses.h"
+#include "CvProjectClasses.h"
+#include "CvInfos.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -40,6 +45,27 @@ namespace
 		std::string sPrefix;
 	};
 
+	struct EventRule
+	{
+		std::string sEventType;
+		std::string sCounterType;
+		int iPoints;
+		std::string sFilterType;
+		std::string sFilterValue;
+		std::string sContextType;
+		bool bRequireHuman;
+		bool bRequireActivePlayer;
+		bool bLogEntry;
+
+		EventRule()
+			: iPoints(1)
+			, bRequireHuman(true)
+			, bRequireActivePlayer(true)
+			, bLogEntry(true)
+		{
+		}
+	};
+
 	struct ChronicleDef
 	{
 		std::string sType;
@@ -49,6 +75,7 @@ namespace
 		std::vector<TierDef> vTiers;
 		std::map<int, std::map<std::string, int>> mTierValues;
 		std::vector<LegacyKey> vLegacyKeys;
+		std::vector<EventRule> vEventRules;
 	};
 
 	struct Cache
@@ -281,6 +308,33 @@ namespace
 				if (!kRow.sKind.empty() && !kRow.sPrefix.empty())
 				{
 					g_cache.vChronicles[iChronicle].vLegacyKeys.push_back(kRow);
+				}
+			}
+		}
+
+		Database::Results kEventRules;
+		if (pDB->SelectAll(kEventRules, "PlayerChronicle_EventRules"))
+		{
+			while (kEventRules.Step())
+			{
+				const int iChronicle = FindChronicleIndex(GetTextOrEmpty(kEventRules, "ChronicleType"));
+				if (iChronicle < 0)
+				{
+					continue;
+				}
+				EventRule kRow;
+				kRow.sEventType = GetTextOrEmpty(kEventRules, "EventType");
+				kRow.sCounterType = GetTextOrEmpty(kEventRules, "CounterType");
+				kRow.iPoints = kEventRules.GetInt("Points");
+				kRow.sFilterType = GetTextOrEmpty(kEventRules, "FilterType");
+				kRow.sFilterValue = GetTextOrEmpty(kEventRules, "FilterValue");
+				kRow.sContextType = GetTextOrEmpty(kEventRules, "ContextType");
+				kRow.bRequireHuman = kEventRules.GetInt("RequireHuman") != 0;
+				kRow.bRequireActivePlayer = kEventRules.GetInt("RequireActivePlayer") != 0;
+				kRow.bLogEntry = kEventRules.GetInt("LogEntry") != 0;
+				if (!kRow.sEventType.empty() && !kRow.sCounterType.empty())
+				{
+					g_cache.vChronicles[iChronicle].vEventRules.push_back(kRow);
 				}
 			}
 		}
@@ -1272,4 +1326,204 @@ void PlayerChronicle::SyncLinkedPromotionRankCounter(CvPlayer& kPlayer, const ch
 		SaveStates(kPlayer, mStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
+}
+
+namespace
+{
+	struct EventContext
+	{
+		std::string sCityName;
+		std::string sBuildingName;
+		std::string sUnitName;
+		std::string sProjectName;
+		std::string sMinorName;
+	};
+
+	static std::string LocalizedDescription(const char* szKey)
+	{
+		if (!szKey || !*szKey)
+		{
+			return std::string();
+		}
+		return std::string(Localization::Lookup(szKey).toUTF8());
+	}
+
+	static std::string ResolveEventContext(const EventRule& kRule, const EventContext& kContext)
+	{
+		if (kRule.sContextType == "CITY_NAME")
+		{
+			return kContext.sCityName;
+		}
+		if (kRule.sContextType == "BUILDING_NAME")
+		{
+			return kContext.sBuildingName;
+		}
+		if (kRule.sContextType == "UNIT_NAME")
+		{
+			return kContext.sUnitName;
+		}
+		if (kRule.sContextType == "PROJECT_NAME")
+		{
+			return kContext.sProjectName;
+		}
+		if (kRule.sContextType == "MINOR_NAME")
+		{
+			return kContext.sMinorName;
+		}
+		return std::string();
+	}
+
+	static void ApplyEventRules(CvPlayer& kPlayer, const char* szEventType,
+		const char* szFilterType, const char* szFilterValue,
+		const EventContext& kContext, int iMinorForAlliance = -1,
+		const char* szFilterType2 = nullptr, const char* szFilterValue2 = nullptr)
+	{
+		EnsureCache();
+		for (size_t i = 0; i < g_cache.vChronicles.size(); ++i)
+		{
+			const ChronicleDef& kDef = g_cache.vChronicles[i];
+			if (!FindChronicleForPlayer(kPlayer, kDef.sType.c_str()))
+			{
+				continue;
+			}
+			bool bAllianceRecorded = false;
+			for (size_t r = 0; r < kDef.vEventRules.size(); ++r)
+			{
+				const EventRule& kRule = kDef.vEventRules[r];
+				if (kRule.sEventType != szEventType)
+				{
+					continue;
+				}
+				if (kRule.bRequireHuman && !kPlayer.isHuman())
+				{
+					continue;
+				}
+				if (kRule.bRequireActivePlayer && GC.getGame().getActivePlayer() != kPlayer.GetID())
+				{
+					continue;
+				}
+				if (!kRule.sFilterType.empty())
+				{
+					bool bFilterMatched = false;
+					if (szFilterType && kRule.sFilterType == szFilterType
+						&& kRule.sFilterValue == (szFilterValue ? szFilterValue : ""))
+					{
+						bFilterMatched = true;
+					}
+					if (!bFilterMatched && szFilterType2 && kRule.sFilterType == szFilterType2
+						&& kRule.sFilterValue == (szFilterValue2 ? szFilterValue2 : ""))
+					{
+						bFilterMatched = true;
+					}
+					if (!bFilterMatched)
+					{
+						continue;
+					}
+				}
+				if (iMinorForAlliance >= 0 && !bAllianceRecorded)
+				{
+					bAllianceRecorded = PlayerChronicle::RecordAlliance(kPlayer, kDef.sType.c_str(), iMinorForAlliance);
+					if (!bAllianceRecorded)
+					{
+						continue;
+					}
+				}
+
+				PlayerChronicle::AddCounter(kPlayer, kDef.sType.c_str(), kRule.sCounterType.c_str(), kRule.iPoints);
+				if (kRule.bLogEntry)
+				{
+					const char* szKind = (kRule.sCounterType.compare(0, 4, "SVC_") == 0) ? "S" : "W";
+					const std::string sContext = ResolveEventContext(kRule, kContext);
+					PlayerChronicle::AddLog(kPlayer, kDef.sType.c_str(), szKind, kRule.sCounterType.c_str(), sContext.c_str());
+				}
+				GAMEEVENTINVOKE_HOOK(GAMEEVENT_PlayerChronicleChanged,
+					(int)kPlayer.GetID(), kDef.sType.c_str());
+			}
+		}
+	}
+}
+
+void PlayerChronicle::OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, bool bConquest, PlayerTypes eOldOwner)
+{
+	EventContext kContext;
+	kContext.sCityName = kCity.getName().c_str();
+	const char* szConquest = (bConquest && eOldOwner != kPlayer.GetID()) ? "1" : "0";
+	ApplyEventRules(kPlayer, "CITY_CAPTURED", "CONQUEST", szConquest, kContext);
+}
+
+void PlayerChronicle::OnBuildingConstructed(CvPlayer& kPlayer, CvCity& kCity, BuildingTypes eBuilding)
+{
+	CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+	if (!pBuilding)
+	{
+		return;
+	}
+	const int iPalaceClass = GC.getInfoTypeForString("BUILDINGCLASS_PALACE", true);
+	const int iClass = pBuilding->GetBuildingClassType();
+	if (iPalaceClass >= 0 && iClass == iPalaceClass)
+	{
+		return;
+	}
+
+	std::string sKind;
+	CvBuildingClassInfo* pClass = GC.getBuildingClassInfo((BuildingClassTypes)iClass);
+	if (pClass)
+	{
+		if (pClass->getMaxGlobalInstances() == 1)
+		{
+			sKind = "WORLD_WONDER";
+		}
+		else if (pClass->getMaxPlayerInstances() == 1)
+		{
+			sKind = "NATIONAL_WONDER";
+		}
+	}
+
+	EventContext kContext;
+	kContext.sBuildingName = LocalizedDescription(pBuilding->GetDescription());
+	ApplyEventRules(kPlayer, "BUILDING_CONSTRUCTED", "BUILDING_CLASS_KIND", sKind.c_str(), kContext);
+}
+
+void PlayerChronicle::OnCityFounded(CvPlayer& kPlayer, CvCity& kCity)
+{
+	EventContext kContext;
+	kContext.sCityName = kCity.getName().c_str();
+	const bool bSelfFounded = kCity.getOwner() == kPlayer.GetID()
+		&& !kCity.IsOriginalCapital()
+		&& kCity.getOriginalOwner() == kPlayer.GetID();
+	ApplyEventRules(kPlayer, "CITY_FOUNDED", "SELF_FOUNDED", bSelfFounded ? "1" : "0", kContext);
+}
+
+void PlayerChronicle::OnAllianceChanged(CvPlayer& kPlayer, PlayerTypes eMinor,
+	PlayerTypes eOldAlly, PlayerTypes eNewAlly)
+{
+	if (eNewAlly != kPlayer.GetID() || eNewAlly == eOldAlly || eMinor < 0 || eMinor >= MAX_PLAYERS)
+	{
+		return;
+	}
+	EventContext kContext;
+	kContext.sMinorName = GET_PLAYER(eMinor).getName();
+	ApplyEventRules(kPlayer, "ALLIANCE_CHANGED", "ALLY_CHANGED", "1", kContext, (int)eMinor);
+}
+
+void PlayerChronicle::OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit)
+{
+	EventContext kContext;
+	kContext.sUnitName = kUnit.getName().c_str();
+	ApplyEventRules(kPlayer, "UNIT_CREATED", "UNIT_IS_GREAT_PERSON",
+		kUnit.IsGreatPerson() ? "1" : "0", kContext);
+}
+
+void PlayerChronicle::OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject)
+{
+	CvProjectEntry* pProject = GC.getProjectInfo(eProject);
+	if (!pProject)
+	{
+		return;
+	}
+	EventContext kContext;
+	kContext.sProjectName = LocalizedDescription(pProject->GetDescription());
+	ApplyEventRules(kPlayer, "PROJECT_COMPLETED",
+		"PROJECT_MAX_GLOBAL", pProject->GetMaxGlobalInstances() == 1 ? "1" : "0",
+		kContext, -1, "PROJECT_TYPE", pProject->GetType());
 }

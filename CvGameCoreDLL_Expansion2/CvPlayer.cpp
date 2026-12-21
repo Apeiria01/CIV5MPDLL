@@ -10,6 +10,8 @@
 #include "CvGameCoreDLLPCH.h"
 #include "CvPromotionRank.h"
 #include "CvPolicySlots.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -3855,6 +3857,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		args->Push(pNewCity->GetID());
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
+	}
+	if (pNewCity != NULL)
+	{
+		BuildingCityAura::OnCityAcquired(*pNewCity, eOldOwner);
+		PlayerChronicle::OnCityCaptured(*this, *pNewCity, bConquest, eOldOwner);
 	}
 
 	// End of the suppression window: single unified publish after all buildings
@@ -8927,6 +8934,7 @@ void CvPlayer::found(int iX, int iY)
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "PlayerCityFounded", args.get(), bResult);
 	}
+	PlayerChronicle::OnCityFounded(*this, *pCity);
 }
 
 //	--------------------------------------------------------------------------------

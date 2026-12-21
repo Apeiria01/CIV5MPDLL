@@ -1350,6 +1350,8 @@ enum BattleTypeTypes
 #define GAMEEVENT_UnitPromotionBattleEffect		"UnitPromotionBattleEffect",	"iiiiii"
 #define GAMEEVENT_UnitPromotionRangeAttackEffect	"UnitPromotionRangeAttackEffect",	"iiiiii"
 #define GAMEEVENT_BuildingCityAuraYieldsGranted	"BuildingCityAuraYieldsGranted",	"iiiiiiiii"
+#define GAMEEVENT_TraitMinorFirstMeet			"TraitMinorFirstMeet",			"ii"
+#define GAMEEVENT_PlayerChronicleChanged		"PlayerChronicleChanged",		"is"
 #define GAMEEVENT_TradeRouteMove                "TradeRouteMove",               "iiiiiiii"
 
 

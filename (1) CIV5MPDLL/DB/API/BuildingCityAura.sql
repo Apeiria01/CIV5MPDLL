@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS Building_CityAuraSource (
     BuildingType       text not null references Buildings(Type),
     AuraType           text not null references Building_CityAuras(Type),
     ExcludePuppetSource integer not null default 0,
+    DisallowCapital    boolean not null default 0,
+    DisallowPuppet     boolean not null default 0,
+    RequireCityStateCapitalInRange boolean not null default 0,
+    RemoveOnCapture    boolean not null default 0,
     PRIMARY KEY (BuildingType, AuraType)
 );
 

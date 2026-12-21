@@ -48,3 +48,17 @@ CREATE TABLE IF NOT EXISTS PlayerChronicle_LegacyKeys (
     ScriptPrefix  text not null,
     PRIMARY KEY (ChronicleType, Kind)
 );
+
+CREATE TABLE IF NOT EXISTS PlayerChronicle_EventRules (
+    ChronicleType        text not null references PlayerChronicles(Type),
+    EventType            text not null,
+    CounterType          text not null,
+    Points               integer not null default 1,
+    FilterType           text not null default '',
+    FilterValue          text not null default '',
+    ContextType          text not null default '',
+    RequireHuman         boolean not null default 1,
+    RequireActivePlayer  boolean not null default 1,
+    LogEntry             boolean not null default 1,
+    PRIMARY KEY (ChronicleType, EventType, CounterType, FilterType, FilterValue)
+);

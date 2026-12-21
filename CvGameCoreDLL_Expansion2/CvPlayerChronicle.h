@@ -9,6 +9,8 @@
 #include <vector>
 
 class CvPlayer;
+class CvCity;
+class CvUnit;
 
 namespace PlayerChronicle
 {
@@ -82,6 +84,13 @@ namespace PlayerChronicle
 	std::vector<LogEntry> GetLog(CvPlayer& kPlayer, const char* szType);
 
 	void SyncLinkedPromotionRankCounter(CvPlayer& kPlayer, const char* szType);
+
+	void OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, bool bConquest, PlayerTypes eOldOwner);
+	void OnBuildingConstructed(CvPlayer& kPlayer, CvCity& kCity, BuildingTypes eBuilding);
+	void OnCityFounded(CvPlayer& kPlayer, CvCity& kCity);
+	void OnAllianceChanged(CvPlayer& kPlayer, PlayerTypes eMinor, PlayerTypes eOldAlly, PlayerTypes eNewAlly);
+	void OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit);
+	void OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject);
 }
 
 #endif

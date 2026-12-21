@@ -35,6 +35,7 @@
 #include "CvUnitCombat.h"
 #include "CvPromotionRank.h"
 #include "CvUnitPromotionEffects.h"
+#include "CvPlayerChronicle.h"
 #include "CvPolicySlots.h"
 #include "CvEconomicAI.h"
 #include "CvAchievementUnlocker.h"
@@ -1179,6 +1180,7 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 	PromotionRank::OnUnitCreated(*this);
 	UnitPromotionEffects::OnUnitCreated(*this);
 	PolicySlots::OnUnitCreated(*this);
+	PlayerChronicle::OnUnitCreated(GET_PLAYER(getOwner()), *this);
 		
 #if defined(MOD_EVENTS_UNIT_CREATED)
 	if (MOD_EVENTS_UNIT_CREATED) {
