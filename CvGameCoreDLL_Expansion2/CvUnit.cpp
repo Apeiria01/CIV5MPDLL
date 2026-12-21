@@ -34,6 +34,7 @@
 #include "CvUnitMission.h"
 #include "CvUnitCombat.h"
 #include "CvPromotionRank.h"
+#include "CvUnitPromotionEffects.h"
 #include "CvPolicySlots.h"
 #include "CvEconomicAI.h"
 #include "CvAchievementUnlocker.h"
@@ -1176,6 +1177,7 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 	kPlayer.DoInstantResearchFromFriendlyGreatScientist(this, getX(), getY());
 
 	PromotionRank::OnUnitCreated(*this);
+	UnitPromotionEffects::OnUnitCreated(*this);
 	PolicySlots::OnUnitCreated(*this);
 		
 #if defined(MOD_EVENTS_UNIT_CREATED)
@@ -2901,6 +2903,7 @@ void CvUnit::doTurn()
 		GAMEEVENTINVOKE_HOOK(GAMEEVENT_UnitDoTurn, getOwner(), GetID(), getX(), getY());
 	}
 #endif
+	UnitPromotionEffects::OnUnitTurn(*this);
 	
 
 
@@ -10288,6 +10291,11 @@ bool CvUnit::canRebaseAt(const CvPlot* pPlot, int iX, int iY) const
 			bCityToRebase = true;
 		}
 
+		if (!bCityToRebase && UnitPromotionEffects::CanRebaseInCity(*this, *pToPlot->getPlotCity()))
+		{
+			bCityToRebase = true;
+		}
+
 		if (!bCityToRebase)
 		{
 #if defined(MOD_EVENTS_REBASE)
@@ -10465,6 +10473,7 @@ bool CvUnit::rebase(int iX, int iY)
 #if defined(MOD_EVENTS_REBASE)
 	}
 #endif
+	UnitPromotionEffects::OnRebaseTo(*this);
 
 	setXY(pTargetPlot->getX(), pTargetPlot->getY(), false, bShow, false);
 
@@ -29246,6 +29255,9 @@ bool CvUnit::canRangeStrikeAt(int iX, int iY, bool bNeedWar, bool bNoncombatAllo
 	}
 
 	CvPlot* pTargetPlot = GC.getMap().plot(iX, iY);
+	if (pTargetPlot && !pTargetPlot->isCity() && UnitPromotionEffects::CanRangeAttackAt(*this, iX, iY)) {
+		return true;
+	}
 
 	// If it's NOT a city, see if there are any units to aim for
 	if(!pTargetPlot->isCity())

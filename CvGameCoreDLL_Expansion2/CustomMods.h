@@ -1346,6 +1346,9 @@ enum BattleTypeTypes
 #define GAMEEVENT_UnitRangeAttackAt				"UnitRangeAttackAt",			"iiii"
 #define GAMEEVENT_UnitUpgraded					"UnitUpgraded",					"iiib"
 #define GAMEEVENT_PromotionRankChanged			"PromotionRankChanged",			"iiiiiii"
+#define GAMEEVENT_UnitPromotionTurnYield		"UnitPromotionTurnYield",		"iiiiii"
+#define GAMEEVENT_UnitPromotionBattleEffect		"UnitPromotionBattleEffect",	"iiiiii"
+#define GAMEEVENT_UnitPromotionRangeAttackEffect	"UnitPromotionRangeAttackEffect",	"iiiiii"
 #define GAMEEVENT_BuildingCityAuraYieldsGranted	"BuildingCityAuraYieldsGranted",	"iiiiiiiii"
 #define GAMEEVENT_TradeRouteMove                "TradeRouteMove",               "iiiiiiii"
 

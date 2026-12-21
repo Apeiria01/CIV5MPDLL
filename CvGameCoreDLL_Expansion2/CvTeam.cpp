@@ -38,6 +38,7 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaTeam.h"
+#include "CvUnitPromotionEffects.h"
 
 // statics
 CvTeam* CvTeam::m_aTeams = NULL;
@@ -1977,6 +1978,7 @@ void CvTeam::meet(TeamTypes eTeam, bool bSuppressMessages)
 	{
 		makeHasMet(eTeam, bSuppressMessages);
 		GET_TEAM(eTeam).makeHasMet(GetID(), bSuppressMessages);
+		UnitPromotionEffects::OnTeamMeet(eTeam, GetID());
 
 		ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 		if(pkScriptSystem)

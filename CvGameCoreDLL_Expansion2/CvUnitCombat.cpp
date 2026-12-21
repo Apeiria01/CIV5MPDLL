@@ -10,6 +10,7 @@
 #include "CvUnit.h"
 #include "CvUnitCombat.h"
 #include "CvPromotionRank.h"
+#include "CvUnitPromotionEffects.h"
 #include "CvUnitMission.h"
 #include "CvGameCoreUtils.h"
 #include "ICvDLLUserInterface.h"
@@ -746,6 +747,7 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 
 	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead || kCombatInfo.getDefenderCaptured());
 	BATTLE_FINISHED(kCombatInfo.getDefenderCaptured());
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_MELEE);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 }
 
@@ -1430,6 +1432,7 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 	
 	PromotionRank::OnBattleResolved(kCombatInfo, false, bTargetDied);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_RANGED);
 
 	DoNewBattleEffects(kCombatInfo, iDamage);
 }
@@ -1772,6 +1775,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 	}
 	
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_MELEE);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 }
 
@@ -2400,6 +2404,7 @@ void CvUnitCombat::ResolveAirUnitVsCombat(const CvCombatInfo& kCombatInfo, uint 
 	
 	PromotionRank::OnBattleResolved(kCombatInfo, pkAttacker != NULL && pkAttacker->IsDead(), bTargetDied);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_AIR);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	DoGiveEXPToCarrier(kCombatInfo);
@@ -2944,6 +2949,7 @@ void CvUnitCombat::ResolveAirSweep(const CvCombatInfo& kCombatInfo, uint uiParen
 	
 	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_SWEEP);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	DoGiveEXPToCarrier(kCombatInfo);
@@ -4102,6 +4108,9 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	if(!pPlot->isCity())
 	{
 		CvUnit* pDefender = kAttacker.airStrikeTarget(*pPlot, true);
+		if (!pDefender && UnitPromotionEffects::OnRangeAttackAt(kAttacker, iX, iY)) {
+			return CvUnitCombat::ATTACK_COMPLETED;
+		}
 
 #if defined(MOD_EVENTS_UNIT_RANGEATTACK)
 		if (!pDefender) {
@@ -4222,6 +4231,9 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackAir(CvUnit& kAttacker, CvPlot& t
 	if(!targetPlot.isCity())
 	{
 		CvUnit* pDefender = kAttacker.airStrikeTarget(targetPlot, true);
+		if (!pDefender && UnitPromotionEffects::OnRangeAttackAt(kAttacker, targetPlot.getX(), targetPlot.getY())) {
+			return CvUnitCombat::ATTACK_COMPLETED;
+		}
 
 #if defined(MOD_EVENTS_UNIT_RANGEATTACK)
 		if (!pDefender) {
