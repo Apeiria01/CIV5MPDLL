@@ -12,6 +12,8 @@
 #include "CvPolicySlots.h"
 #include "CvBuildingCityAura.h"
 #include "CvPlayerChronicle.h"
+#include "CvPlayerFief.h"
+#include "CvPlayerRelic.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -81,7 +83,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 20;
+const int g_CurrentCvPlayerVersion = 21;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -619,6 +621,7 @@ CvPlayer::CvPlayer() :
 	, m_strPlayerChronicleState("CvPlayer::m_strPlayerChronicleState", m_syncArchive)
 	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
 	, m_strPlayerFiefState("CvPlayer::m_strPlayerFiefState", m_syncArchive)
+	, m_strPlayerRelicState("CvPlayer::m_strPlayerRelicState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1645,6 +1648,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_strPlayerChronicleState = "";
 	m_strPolicySlotState = "";
 	m_strPlayerFiefState = "";
+	m_strPlayerRelicState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -5554,6 +5558,9 @@ void CvPlayer::doTurn()
 	CvAssertMsg(isAlive(), "isAlive is expected to be true");
 
 	doUpdateCacheOnTurn();
+
+	PlayerFief::ValidateAll(*this);
+	PlayerRelic::OnPlayerTurn(*this);
 
 	// Class-divide unrest depends on specialist counts, which change without publishing a
 	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
@@ -13508,6 +13515,9 @@ void CvPlayer::DoUpdateTotalHappiness()
 	// Increase from Faith
 	m_iHappiness += GetHappinessFromFaith();
 
+	// Relic collection effects
+	m_iHappiness += PlayerRelic::GetHappiness(*this);
+
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 }
 //	--------------------------------------------------------------------------------
@@ -17691,6 +17701,9 @@ void CvPlayer::recomputeGreatPeopleModifiers()
 		m_iGreatEngineerRateModifier += iScienceyMod;
 		m_iGreatMerchantRateModifier += iScienceyMod;
 	}
+
+	// Relic collection effects
+	m_iGreatPeopleRateModifier += PlayerRelic::GetGreatPeopleRateModifier(*this);
 
 	// Finally boost domestic general from combat experience
 	m_iDomesticGreatGeneralRateModifier += GC.getCOMBAT_EXPERIENCE_IN_BORDERS_PERCENT();
@@ -28460,6 +28473,18 @@ void CvPlayer::setPlayerFiefState(const std::string& szNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerRelicState() const
+{
+	return m_strPlayerRelicState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerRelicState(const std::string& szNewValue)
+{
+	m_strPlayerRelicState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32262,6 +32287,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		kStream >> m_strPlayerFiefState;
 	}
+	if (uiVersion >= 21)
+	{
+		kStream >> m_strPlayerRelicState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -33034,6 +33063,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_strPlayerChronicleState;
 	kStream << m_strPolicySlotState;
 	kStream << m_strPlayerFiefState;
+	kStream << m_strPlayerRelicState;
 }
 
 //	--------------------------------------------------------------------------------

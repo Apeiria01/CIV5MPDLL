@@ -16,8 +16,31 @@
 #include "CvGrandStrategyAI.h"
 #include "CvTypes.h"
 #include "CvCityStateUAClasses.h"
+#include "CvCity.h"
+#include "CvPlayerRelic.h"
 
 #include "LintFree.h"
+
+namespace
+{
+	static bool CanSwapGreatWorks(CvCity* pCity1, BuildingClassTypes eClass1, int iWork1,
+		CvCity* pCity2, BuildingClassTypes eClass2, int iWork2)
+	{
+		if (!pCity1 || !pCity2)
+		{
+			return false;
+		}
+		if (iWork1 >= 0 && !PlayerRelic::CanStore(*pCity2, eClass2, iWork1))
+		{
+			return false;
+		}
+		if (iWork2 >= 0 && !PlayerRelic::CanStore(*pCity1, eClass1, iWork2))
+		{
+			return false;
+		}
+		return true;
+	}
+}
 
 //=====================================
 // CvGreatWork
@@ -689,6 +712,11 @@ bool CvGameCulture::SwapGreatWorks (PlayerTypes ePlayer1, int iWork1, PlayerType
 		return false;
 	}
 
+	if (!CanSwapGreatWorks(pCity1, eBuildingClass1, iWork1, pCity2, eBuildingClass2, iWork2))
+	{
+		return false;
+	}
+
 	// remove existing great works
 	pCity1->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass1, iSwapIndex1, NO_GREAT_WORK);
 	pCity2->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass2, iSwapIndex2, NO_GREAT_WORK);
@@ -728,6 +756,11 @@ void CvGameCulture::MoveGreatWorks(PlayerTypes ePlayer, int iCity1, int iBuildin
 
 	int workType1 = pCity1->GetCityBuildings()->GetBuildingGreatWork((BuildingClassTypes)iBuildingClass1, iWorkIndex1);
 	int workType2 = pCity2->GetCityBuildings()->GetBuildingGreatWork((BuildingClassTypes)iBuildingClass2, iWorkIndex2);
+	if (!CanSwapGreatWorks(pCity1, (BuildingClassTypes)iBuildingClass1, workType1,
+		pCity2, (BuildingClassTypes)iBuildingClass2, workType2))
+	{
+		return;
+	}
 	pCity1->GetCityBuildings()->SetBuildingGreatWork((BuildingClassTypes)iBuildingClass1, iWorkIndex1, workType2);
 	pCity2->GetCityBuildings()->SetBuildingGreatWork((BuildingClassTypes)iBuildingClass2, iWorkIndex2, workType1);
 
@@ -2037,11 +2070,25 @@ void CvPlayerCulture::MoveWorkIntoSlot (CvGreatWorkInMyEmpire kWork, int iCityID
 	if (pkToEntry && pkFromEntry)
 	{
 		CvCity *pToCity = m_pPlayer->getCity(iCityID);
+		if (!pToCity)
+		{
+			return;
+		}
 		BuildingClassTypes eToBuildingClass = (BuildingClassTypes)pkToEntry->GetBuildingClassType();
 
 		int iFromWork = pToCity->GetCityBuildings()->GetBuildingGreatWork(eToBuildingClass, iSlot);
 		CvCity *pFromCity = m_pPlayer->getCity(iFromCityID);
+		if (!pFromCity)
+		{
+			return;
+		}
 		BuildingClassTypes eFromBuildingClass = (BuildingClassTypes)pkFromEntry->GetBuildingClassType();
+
+		if (!CanSwapGreatWorks(pToCity, eToBuildingClass, kWork.m_iGreatWorkIndex,
+			pFromCity, eFromBuildingClass, iFromWork))
+		{
+			return;
+		}
 
 		pToCity->GetCityBuildings()->SetBuildingGreatWork(eToBuildingClass, iSlot, kWork.m_iGreatWorkIndex);
 		pFromCity->GetCityBuildings()->SetBuildingGreatWork(eFromBuildingClass, iFromSlot, iFromWork);
@@ -4814,6 +4861,7 @@ int CvCityCulture::CalculateBaseTourism(CvString& toolTipSink)
 		}
 
 		iBuildingMod = kPlayer.GetPlayerPolicies()->GetBuildingClassTourismModifier(eBuildingClass);
+		iBuildingMod += PlayerRelic::GetBuildingClassTourismModifier(kPlayer, eBuildingClass);
 		if (iBuildingMod != 0 && iNumBuildingClass > 0)
 		{
 			if(bShouldBuildTip && eBuilding != NO_BUILDING)

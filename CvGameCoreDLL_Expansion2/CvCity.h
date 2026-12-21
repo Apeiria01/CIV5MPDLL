@@ -895,8 +895,9 @@ public:
 	int GetBaseYieldRateFromTerrain(YieldTypes eIndex) const;
 	void ChangeBaseYieldRateFromTerrain(YieldTypes eIndex, int iChange);
 
-	int GetBaseYieldRateFromBuildings(YieldTypes eIndex) const;
-	void ChangeBaseYieldRateFromBuildings(YieldTypes eIndex, int iChange);
+int GetBaseYieldRateFromBuildings(YieldTypes eIndex) const;
+int GetBaseYieldRateFromRelic(YieldTypes eIndex) const;
+void ChangeBaseYieldRateFromBuildings(YieldTypes eIndex, int iChange);
 
 	int GetBaseYieldRateFromBuildingsPolicies(YieldTypes eIndex) const;
 	void ChangeBaseYieldRateFromBuildingsPolicies(YieldTypes eIndex, int iChange);
@@ -1985,4 +1986,3 @@ void ClearCityDeltas();
 
 FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo);
 FDataStream& operator<<(FDataStream& saveTo, const SCityExtraYields& readFrom);
-

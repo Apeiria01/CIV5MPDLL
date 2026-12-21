@@ -656,6 +656,9 @@
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自建筑</Text>
 		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自遗物</Text>
+		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_SPECIALISTS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 来自专家</Text>
 		</Row>

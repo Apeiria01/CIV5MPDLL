@@ -1856,6 +1856,8 @@ public:
 	void setPolicySlotState(const std::string& szNewValue);
 	std::string getPlayerFiefState() const;
 	void setPlayerFiefState(const std::string& szNewValue);
+	std::string getPlayerRelicState() const;
+	void setPlayerRelicState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3554,6 +3556,8 @@ protected:
 	FAutoVariable<CvString, CvPlayer> m_strPolicySlotState;
 	// Serialized per-player fief/holding state; appended to the sync archive.
 	FAutoVariable<CvString, CvPlayer> m_strPlayerFiefState;
+	// Serialized per-player relic/treasure state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerRelicState;
 };
 
 extern bool CancelActivePlayerEndTurn();

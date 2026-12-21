@@ -3,9 +3,12 @@
 -- ScriptData key mappings.
 
 CREATE TABLE IF NOT EXISTS PlayerFiefs (
-    Type        text primary key,
-    CivType     text default null,
-    MaxSlots    integer not null default 0
+    Type                   text primary key,
+    CivType                text default null,
+    MaxSlots               integer not null default 0,
+    ValidateImprovementType text default null references Improvements(Type),
+    RankLadder             text default null,
+    MaintainRank           integer not null default 0
 );
 
 CREATE TABLE IF NOT EXISTS PlayerFief_LegacyKeys (

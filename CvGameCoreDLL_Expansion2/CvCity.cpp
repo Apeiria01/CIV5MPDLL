@@ -13,6 +13,7 @@
 #include "CvCity.h"
 #include "CvBuildingCityAura.h"
 #include "CvPlayerChronicle.h"
+#include "CvPlayerRelic.h"
 #include "CvCityStateUAClasses.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -8060,9 +8061,12 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 			GreatWorkType eGWType = pBuildingInfo->GetFreeGreatWork();
 			if (eGWType != NO_GREAT_WORK)
 			{
-				GreatWorkClass eClass = CultureHelpers::GetGreatWorkClass(eGWType);
-				int iGWindex = 	GC.getGame().GetGameCulture()->CreateGreatWork(eGWType, eClass, m_eOwner, owningPlayer.GetCurrentEra(), pBuildingInfo->GetDescription());
-				m_pCityBuildings->SetBuildingGreatWork(eBuildingClass, 0, iGWindex);
+				if (PlayerRelic::CanStoreType(*this, eBuildingClass, eGWType))
+				{
+					GreatWorkClass eClass = CultureHelpers::GetGreatWorkClass(eGWType);
+					int iGWindex = 	GC.getGame().GetGameCulture()->CreateGreatWork(eGWType, eClass, m_eOwner, owningPlayer.GetCurrentEra(), pBuildingInfo->GetDescription());
+					m_pCityBuildings->SetBuildingGreatWork(eBuildingClass, 0, iGWindex);
+				}
 			}
 
 			// Tech boost for science buildings in capital
@@ -10996,6 +11000,7 @@ int CvCity::GetBaseJONSCulturePerTurn() const
 
 	int iCulturePerTurn = 0;
 	iCulturePerTurn += GetJONSCulturePerTurnFromBuildings();
+	iCulturePerTurn += GetBaseYieldRateFromRelic(YIELD_CULTURE);
 	iCulturePerTurn += GetJONSCulturePerTurnFromPolicies();
 	iCulturePerTurn += GetJONSCulturePerTurnFromSpecialists();
 
@@ -11190,6 +11195,7 @@ int CvCity::GetFaithPerTurn(bool bStatic) const
 	}
 
 	int iFaith = GetFaithPerTurnFromBuildings();
+	iFaith += GetBaseYieldRateFromRelic(YIELD_FAITH);
 	iFaith += GetBaseYieldRateFromProjects(YIELD_FAITH);
 #if defined(MOD_API_UNIFIED_YIELDS)
 	iFaith += GetBaseYieldRateFromSpecialists(YIELD_FAITH);
@@ -15170,6 +15176,7 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 	iValue += GetBaseYieldRateFromEspionageSpy(eIndex);
 #endif
 	iValue += GetBaseYieldRateFromBuildings(eIndex);
+	iValue += GetBaseYieldRateFromRelic(eIndex);
 	iValue += GetBaseYieldRateFromBuildingsPolicies(eIndex);
 	iValue += GetBaseYieldRateFromSpecialists(eIndex);
 	iValue += GetBaseYieldRateFromMisc(eIndex);
@@ -15465,7 +15472,19 @@ CvString CvCity::getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade) cons
 	}
 
 	//Special case: Yield from trait
-	iBaseValue = GetBaseYieldRateFromTrait(eIndex);
+	int iTraitBuildingClass = 0;
+	{
+		CvPlayerTraits* pTraits = GET_PLAYER(getOwner()).GetPlayerTraits();
+		for (int iBuildingClass = 0; iBuildingClass < GC.getNumBuildingClassInfos(); ++iBuildingClass)
+		{
+			const int iBonus = pTraits->GetBuildingClassYieldChange((BuildingClassTypes)iBuildingClass, eIndex);
+			if (iBonus > 0)
+			{
+				iTraitBuildingClass += iBonus * GetNumBuildingClass((BuildingClassTypes)iBuildingClass);
+			}
+		}
+	}
+	iBaseValue = GetBaseYieldRateFromTrait(eIndex) + iTraitBuildingClass;
 	if(iBaseValue != 0)
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_TRAITS", iBaseValue, YieldIcon);
@@ -15476,10 +15495,15 @@ CvString CvCity::getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade) cons
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_LEAGUES", iBaseValue, YieldIcon);
 	}
-	iBaseValue = GetBaseYieldRateFromBuildings(eIndex);
+	iBaseValue = GetBaseYieldRateFromBuildings(eIndex) - iTraitBuildingClass;
 	if(iBaseValue != 0)
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS", iBaseValue, YieldIcon);
+	}
+	iBaseValue = GetBaseYieldRateFromRelic(eIndex);
+	if(iBaseValue != 0)
+	{
+		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC", iBaseValue, YieldIcon);
 	}
 	iBaseValue = GetBaseYieldRateFromSpecialists(eIndex);
 	if(iBaseValue != 0)
@@ -15855,6 +15879,17 @@ int CvCity::GetBaseYieldRateFromBuildings(YieldTypes eIndex) const
 	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
 
 	return m_aiBaseYieldRateFromBuildings[eIndex];
+}
+
+//	--------------------------------------------------------------------------------
+/// Base yield rate from Relic collection effects
+int CvCity::GetBaseYieldRateFromRelic(YieldTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+
+	return PlayerRelic::GetCityBuildingYield(*this, eIndex);
 }
 
 //	--------------------------------------------------------------------------------

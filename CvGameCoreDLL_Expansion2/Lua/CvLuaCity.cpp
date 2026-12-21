@@ -571,6 +571,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(ChangeBaseYieldRateFromTerrain);
 
 	Method(GetBaseYieldRateFromBuildings);
+	Method(GetBaseYieldRateFromRelic);
 	Method(ChangeBaseYieldRateFromBuildings);
 
 	Method(GetBaseYieldRateFromSpecialists);
@@ -4083,6 +4084,16 @@ int CvLuaCity::lGetBaseYieldRateFromBuildings(lua_State* L)
 		iResult += pkCity->GetBaseYieldRateFromBuildingsPolicies(eIndex);
 
 	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetBaseYieldRateFromRelic(YieldTypes eIndex);
+int CvLuaCity::lGetBaseYieldRateFromRelic(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const YieldTypes eIndex = (YieldTypes)lua_tointeger(L, 2);
+
+	lua_pushinteger(L, pkCity->GetBaseYieldRateFromRelic(eIndex));
 	return 1;
 }
 //------------------------------------------------------------------------------

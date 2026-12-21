@@ -1352,6 +1352,8 @@ enum BattleTypeTypes
 #define GAMEEVENT_BuildingCityAuraYieldsGranted	"BuildingCityAuraYieldsGranted",	"iiiiiiiii"
 #define GAMEEVENT_TraitMinorFirstMeet			"TraitMinorFirstMeet",			"ii"
 #define GAMEEVENT_PlayerChronicleChanged		"PlayerChronicleChanged",		"is"
+#define GAMEEVENT_PlayerRelicChanged			"PlayerRelicChanged",			"is"
+#define GAMEEVENT_PlayerFiefChanged			"PlayerFiefChanged",			"is"
 #define GAMEEVENT_TradeRouteMove                "TradeRouteMove",               "iiiiiiii"
 
 

@@ -2,6 +2,11 @@
 #include "CvPlayerFief.h"
 #include "CvPlayer.h"
 #include "CvGlobals.h"
+#include "CvMap.h"
+#include "CvPlot.h"
+#include "CvUnit.h"
+#include "CvGame.h"
+#include "CvPromotionRank.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,6 +28,9 @@ namespace
 		std::string sType;
 		std::string sCivType;
 		int iMaxSlots;
+		int iValidateImprovement;
+		std::string sRankLadder;
+		int iMaintainRank;
 		std::vector<LegacyKey> vLegacy;
 	};
 
@@ -126,6 +134,14 @@ namespace
 				{
 					kDef.iMaxSlots = 0;
 				}
+				kDef.iValidateImprovement = -1;
+				const std::string sImprovement = GetTextOrEmpty(kFiefs, "ValidateImprovementType");
+				if (!sImprovement.empty())
+				{
+					kDef.iValidateImprovement = GC.getInfoTypeForString(sImprovement.c_str(), true);
+				}
+				kDef.sRankLadder = GetTextOrEmpty(kFiefs, "RankLadder");
+				kDef.iMaintainRank = kFiefs.GetInt("MaintainRank");
 				if (!kDef.sType.empty())
 				{
 					g_cache.mFiefByType[kDef.sType] = (int)g_cache.vFiefs.size();
@@ -588,4 +604,140 @@ int PlayerFief::FindSlotByFounder(CvPlayer& kPlayer, const char* szType, int iUn
 		}
 	}
 	return 0;
+}
+
+namespace
+{
+	static void EnsureFiefRank(CvPlayer& kPlayer, const FiefDef& kDef, PlayerFief::SlotInfo& kSlot, bool& bChanged)
+	{
+		if (kDef.iMaintainRank <= 0 || kDef.sRankLadder.empty() || kSlot.iFounder < 0)
+		{
+			return;
+		}
+		CvUnit* pUnit = kPlayer.getUnit(kSlot.iFounder);
+		if (!pUnit)
+		{
+			return;
+		}
+		if (kSlot.iFounderType > 0 && (int)pUnit->getUnitType() != kSlot.iFounderType)
+		{
+			return;
+		}
+		const int iRank = PromotionRank::GetRank(*pUnit, kDef.sRankLadder.c_str());
+		if (iRank < kDef.iMaintainRank)
+		{
+			if (PromotionRank::GrantRank(*pUnit, kDef.sRankLadder.c_str(), kDef.iMaintainRank, PromotionRank::REASON_GRANT))
+			{
+				bChanged = true;
+			}
+		}
+	}
+
+	static void RevokeFiefRank(CvPlayer& kPlayer, const FiefDef& kDef, PlayerFief::SlotInfo& kSlot, bool& bChanged)
+	{
+		if (kDef.iMaintainRank <= 0 || kDef.sRankLadder.empty() || kSlot.iFounder < 0)
+		{
+			return;
+		}
+		CvUnit* pUnit = kPlayer.getUnit(kSlot.iFounder);
+		if (!pUnit)
+		{
+			return;
+		}
+		if (kSlot.iFounderType > 0 && (int)pUnit->getUnitType() != kSlot.iFounderType)
+		{
+			return;
+		}
+		const int iRank = PromotionRank::GetRank(*pUnit, kDef.sRankLadder.c_str());
+		if (iRank >= kDef.iMaintainRank)
+		{
+			if (PromotionRank::RevokeRank(*pUnit, kDef.sRankLadder.c_str(), kDef.iMaintainRank, PromotionRank::REASON_REVOKE))
+			{
+				bChanged = true;
+			}
+		}
+	}
+}
+
+void PlayerFief::ValidateAll(CvPlayer& kPlayer)
+{
+	if (!kPlayer.isAlive())
+	{
+		return;
+	}
+	EnsureCache();
+	for (size_t i = 0; i < g_cache.vFiefs.size(); ++i)
+	{
+		const FiefDef& kDef = g_cache.vFiefs[i];
+		if (kDef.iValidateImprovement < 0 && kDef.iMaintainRank <= 0)
+		{
+			continue;
+		}
+		if (!FindFiefForPlayer(kPlayer, kDef.sType.c_str()))
+		{
+			continue;
+		}
+		Validate(kPlayer, kDef.sType.c_str());
+	}
+}
+
+bool PlayerFief::Validate(CvPlayer& kPlayer, const char* szType)
+{
+	const FiefDef* pDef = FindFiefForPlayer(kPlayer, szType);
+	if (!pDef)
+	{
+		return false;
+	}
+	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	bool bCreated = false;
+	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	bool bChanged = false;
+	const int iTurn = GC.getGame().getGameTurn();
+	for (std::map<int, PlayerFief::SlotInfo>::iterator it = pState->mSlots.begin();
+		it != pState->mSlots.end(); ++it)
+	{
+		if (!IsValidSlot(*pDef, it->first))
+		{
+			continue;
+		}
+		PlayerFief::SlotInfo& kSlot = it->second;
+		std::string sNewState = "NORMAL";
+		CvPlot* pPlot = GC.getMap().plot(kSlot.iPlotX, kSlot.iPlotY);
+		if (!pPlot || (int)pPlot->getOwner() != kPlayer.GetID())
+		{
+			sNewState = "LOST";
+		}
+		else if (pDef->iValidateImprovement >= 0
+			&& (int)pPlot->getImprovementType() != pDef->iValidateImprovement)
+		{
+			sNewState = "LOST";
+		}
+		else if (pPlot->IsImprovementPillaged())
+		{
+			sNewState = "PILLAGED";
+		}
+		if (sNewState != kSlot.sState)
+		{
+			kSlot.sState = sNewState;
+			kSlot.iLostTurn = (sNewState == "LOST") ? iTurn : 0;
+			bChanged = true;
+		}
+		if (kSlot.sState == "LOST")
+		{
+			RevokeFiefRank(kPlayer, *pDef, kSlot, bChanged);
+		}
+		else if (kSlot.sState == "NORMAL")
+		{
+			EnsureFiefRank(kPlayer, *pDef, kSlot, bChanged);
+		}
+	}
+	if (bCreated || bChanged)
+	{
+		SaveStates(kPlayer, mStates);
+	}
+	if (bChanged)
+	{
+		GAMEEVENTINVOKE_HOOK(GAMEEVENT_PlayerFiefChanged, (int)kPlayer.GetID(), pDef->sType.c_str());
+	}
+	return bChanged;
 }

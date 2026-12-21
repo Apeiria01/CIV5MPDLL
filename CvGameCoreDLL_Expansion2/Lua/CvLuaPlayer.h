@@ -926,6 +926,16 @@ protected:
 	static int lSetFiefSlot(lua_State* L);
 	static int lClearFiefSlot(lua_State* L);
 	static int lFindFiefSlotByFounder(lua_State* L);
+	static int lValidateFiefs(lua_State* L);
+	static int lGetRelicMask(lua_State* L);
+	static int lSetRelicMask(lua_State* L);
+	static int lGrantRelic(lua_State* L);
+	static int lHasRelic(lua_State* L);
+	static int lClearRelic(lua_State* L);
+	static int lGetRelicCount(lua_State* L);
+	static int lGetRelicThemeCulture(lua_State* L);
+	static int lEnsureRelicBuilding(lua_State* L);
+	static int lEnsureRelicBuildings(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 

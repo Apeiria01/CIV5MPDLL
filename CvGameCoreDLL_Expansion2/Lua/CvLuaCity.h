@@ -443,6 +443,7 @@ protected:
 	static int lChangeBaseYieldRateFromTerrain(lua_State* L);
 
 	static int lGetBaseYieldRateFromBuildings(lua_State* L);
+	static int lGetBaseYieldRateFromRelic(lua_State* L);
 	static int lChangeBaseYieldRateFromBuildings(lua_State* L);
 
 	static int lGetBaseYieldRateFromSpecialists(lua_State* L);

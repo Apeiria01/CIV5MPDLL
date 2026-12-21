@@ -43,6 +43,9 @@ namespace PlayerFief
 	bool SetSlot(CvPlayer& kPlayer, const char* szType, const SlotInfo& kSlot);
 	bool ClearSlot(CvPlayer& kPlayer, const char* szType, int iSlot);
 	int FindSlotByFounder(CvPlayer& kPlayer, const char* szType, int iUnit);
+
+	void ValidateAll(CvPlayer& kPlayer);
+	bool Validate(CvPlayer& kPlayer, const char* szType);
 }
 
 #endif

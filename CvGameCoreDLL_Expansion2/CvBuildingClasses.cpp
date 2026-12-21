@@ -18,6 +18,7 @@
 #include "CvInfosSerializationHelper.h"
 #include "CvCity.h"
 #include "CvBuildingCityAura.h"
+#include "CvPlayerRelic.h"
 
 // include after all other headers
 #include "LintFree.h"
@@ -5789,6 +5790,10 @@ int CvCityBuildings::GetBuildingGreatWork(BuildingClassTypes eBuildingClass, int
 /// Accessor: Set yield boost for a specific building by yield type
 void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
 {
+	if (m_pCity && !PlayerRelic::CanStore(*m_pCity, eBuildingClass, iGreatWorkIndex))
+	{
+		return;
+	}
 	for(std::vector<BuildingGreatWork>::iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
 		if((*it).eBuildingClass == eBuildingClass && (*it).iSlot == iSlot)

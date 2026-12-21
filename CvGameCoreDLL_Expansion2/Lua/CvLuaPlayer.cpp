@@ -21,6 +21,7 @@
 #include "../CvPlayerChronicle.h"
 #include "../CvPolicySlots.h"
 #include "../CvPlayerFief.h"
+#include "../CvPlayerRelic.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1094,6 +1095,16 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(SetFiefSlot);
 	Method(ClearFiefSlot);
 	Method(FindFiefSlotByFounder);
+	Method(ValidateFiefs);
+	Method(GetRelicMask);
+	Method(SetRelicMask);
+	Method(GrantRelic);
+	Method(HasRelic);
+	Method(ClearRelic);
+	Method(GetRelicCount);
+	Method(GetRelicThemeCulture);
+	Method(EnsureRelicBuilding);
+	Method(EnsureRelicBuildings);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -15595,4 +15606,89 @@ int CvLuaPlayer::lFindFiefSlotByFounder(lua_State* L)
 	const int iUnit = luaL_checkint(L, 3);
 	lua_pushinteger(L, PlayerFief::FindSlotByFounder(*pkPlayer, szType, iUnit));
 	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lValidateFiefs(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushboolean(L, PlayerFief::Validate(*pkPlayer, szType) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetRelicMask(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerRelic::GetMask(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lSetRelicMask(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iMask = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerRelic::SetMask(*pkPlayer, szType, iMask) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGrantRelic(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szItem = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PlayerRelic::Grant(*pkPlayer, szType, szItem) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lHasRelic(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szItem = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PlayerRelic::Has(*pkPlayer, szType, szItem) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lClearRelic(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szItem = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PlayerRelic::Clear(*pkPlayer, szType, szItem) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetRelicCount(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerRelic::GetCount(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetRelicThemeCulture(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerRelic::GetThemeCulture(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lEnsureRelicBuilding(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szItem = luaL_checkstring(L, 3);
+	lua_pushinteger(L, PlayerRelic::EnsureBuilding(*pkPlayer, szType, szItem));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lEnsureRelicBuildings(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	PlayerRelic::EnsureBuildings(*pkPlayer, szType);
+	return 0;
 }

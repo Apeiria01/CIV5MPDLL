@@ -23,6 +23,7 @@
 #include "CvPolicySlots.h"
 #include "CvPlayerFief.h"
 #include "CvUnitPromotionEffects.h"
+#include "CvPlayerRelic.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -218,6 +219,7 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	PolicySlots::ResetCache();
 	PlayerFief::ResetCache();
 	UnitPromotionEffects::ResetCache();
+	PlayerRelic::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();
