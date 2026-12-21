@@ -88,16 +88,19 @@ namespace
 		std::string sTrigger;
 		int iBattleType;
 		bool bRequireNotCity;
-		std::string sEffectType;
-		int iValue;
-		int iFormula;
+		int iSetOpponentMoves;
+		int iHealSelf;
+		int iAddMoves;
+		int iOverflowResearchFormula;
 
 		BattleEffectDef()
 			: iPromotion(-1)
 			, iBattleType(-1)
 			, bRequireNotCity(false)
-			, iValue(0)
-			, iFormula(-1)
+			, iSetOpponentMoves(-1)
+			, iHealSelf(-1)
+			, iAddMoves(-1)
+			, iOverflowResearchFormula(-1)
 		{
 		}
 	};
@@ -163,6 +166,22 @@ namespace
 		}
 		auto result = pEvaluator->Evaluate<int>(iArg1, iArg2);
 		return result.ok ? std::max(0, result.value) : 0;
+	}
+
+	static int ResolveBattleTypeEnum(int iBattleType)
+	{
+		const char* szType = nullptr;
+		switch (iBattleType)
+		{
+		case BATTLE_TYPE_MELEE: szType = "BATTLETYPE_MELEE"; break;
+		case BATTLE_TYPE_RANGED: szType = "BATTLETYPE_RANGED"; break;
+		case BATTLE_TYPE_AIR: szType = "BATTLETYPE_AIR"; break;
+		case BATTLE_TYPE_SWEEP: szType = "BATTLETYPE_SWEEP"; break;
+		case BATTLE_TYPE_PARADROP: szType = "BATTLETYPE_PARADROP"; break;
+		case BATTLE_TYPE_NUKE: szType = "BATTLETYPE_NUKE"; break;
+		default: return -1;
+		}
+		return GC.getInfoTypeForString(szType, true);
 	}
 
 	static void EnsureCache()
@@ -255,9 +274,10 @@ namespace
 				kRow.sTrigger = GetTextOrEmpty(kBattleRows, "Trigger");
 				kRow.iBattleType = ResolveText(kBattleRows, "BattleType");
 				kRow.bRequireNotCity = kBattleRows.GetInt("RequireNotCity") != 0;
-				kRow.sEffectType = GetTextOrEmpty(kBattleRows, "EffectType");
-				kRow.iValue = kBattleRows.GetInt("Value");
-				kRow.iFormula = ResolveText(kBattleRows, "Formula");
+				kRow.iSetOpponentMoves = kBattleRows.GetInt("SetOpponentMoves");
+				kRow.iHealSelf = kBattleRows.GetInt("HealSelf");
+				kRow.iAddMoves = kBattleRows.GetInt("AddMoves");
+				kRow.iOverflowResearchFormula = ResolveText(kBattleRows, "OverflowResearchFormula");
 				g_cache.vBattleEffects.push_back(kRow);
 			}
 		}
@@ -680,10 +700,11 @@ void UnitPromotionEffects::OnBattleResolved(const CvCombatInfo& kInfo, int iBatt
 	CvCity* pDefenderCity = kInfo.getCity(BATTLE_UNIT_DEFENDER);
 	const int iDefDamage = kInfo.getDamageInflicted(BATTLE_UNIT_ATTACKER);
 	const int iEra = pAttacker ? (int)GET_PLAYER(pAttacker->getOwner()).GetCurrentEra() : 0;
+	const int iBattleTypeInfo = ResolveBattleTypeEnum(iBattleType);
 	for (size_t i = 0; i < g_cache.vBattleEffects.size(); ++i)
 	{
 		const BattleEffectDef& kEffect = g_cache.vBattleEffects[i];
-		if (kEffect.iBattleType >= 0 && kEffect.iBattleType != iBattleType)
+		if (kEffect.iBattleType >= 0 && kEffect.iBattleType != iBattleTypeInfo)
 		{
 			continue;
 		}
@@ -707,45 +728,37 @@ void UnitPromotionEffects::OnBattleResolved(const CvCombatInfo& kInfo, int iBatt
 		{
 			continue;
 		}
-		if (kEffect.sEffectType == "SET_OPPONENT_MOVES")
+		if (kEffect.iSetOpponentMoves >= 0)
 		{
 			if (pOpponent && !pOpponent->IsDead())
 			{
-				pOpponent->setMoves(kEffect.iValue);
+				pOpponent->setMoves(kEffect.iSetOpponentMoves);
 			}
 		}
-		else if (kEffect.sEffectType == "HEAL_SELF")
+		if (kEffect.iHealSelf > 0)
 		{
-			if (!pSelf->IsDead() && kEffect.iValue > 0)
+			if (!pSelf->IsDead())
 			{
-				pSelf->changeDamage(-kEffect.iValue);
+				pSelf->changeDamage(-kEffect.iHealSelf);
 			}
 		}
-		else if (kEffect.sEffectType == "ADD_MOVES")
+		if (kEffect.iAddMoves > 0)
 		{
-			if (!pSelf->IsDead() && kEffect.iValue > 0)
+			if (!pSelf->IsDead())
 			{
-				pSelf->changeMoves(kEffect.iValue * GC.getMOVE_DENOMINATOR());
+				pSelf->changeMoves(kEffect.iAddMoves * GC.getMOVE_DENOMINATOR());
 				CvPlayer& kOwner = GET_PLAYER(pSelf->getOwner());
 				if (kOwner.isHuman() && pSelf->plot())
 				{
 					GAMEEVENTINVOKE_HOOK(GAMEEVENT_UnitPromotionBattleEffect,
-						kOwner.GetID(), pSelf->GetID(), POPUP_MOVES, kEffect.iValue,
+						kOwner.GetID(), pSelf->GetID(), POPUP_MOVES, kEffect.iAddMoves,
 						pSelf->getX(), pSelf->getY());
 				}
 			}
 		}
-		else if (kEffect.sEffectType == "OVERFLOW_RESEARCH")
+		if (kEffect.iOverflowResearchFormula >= 0 && kEffect.sTrigger == "ATTACKER")
 		{
-			int iAmount = 0;
-			if (kEffect.iFormula >= 0)
-			{
-				iAmount = EvaluateFormula(kEffect.iFormula, iDefDamage, iEra);
-			}
-			else if (kEffect.iValue > 0)
-			{
-				iAmount = kEffect.iValue;
-			}
+			int iAmount = EvaluateFormula(kEffect.iOverflowResearchFormula, iDefDamage, iEra);
 			if (iAmount > 0 && pAttacker)
 			{
 				CvPlayer& kOwner = GET_PLAYER(pAttacker->getOwner());

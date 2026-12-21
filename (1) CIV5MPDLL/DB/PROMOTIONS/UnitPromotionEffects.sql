@@ -37,10 +37,11 @@ create table UnitPromotions_ImprovementTurnEffects (
 
 create table UnitPromotions_BattleEffects (
     PromotionType text references UnitPromotions(Type),
-    Trigger text default 'ATTACKER',
+    Trigger text not null default 'ATTACKER' check (Trigger in ('ATTACKER', 'DEFENDER')),
     BattleType text references BattleTypes(Type),
     RequireNotCity boolean default 0,
-    EffectType text default '',
-    Value integer default 0,
-    Formula text references LuaFormula(Type)
+    SetOpponentMoves integer default -1,
+    HealSelf integer default -1,
+    AddMoves integer default -1,
+    OverflowResearchFormula text references LuaFormula(Type)
 );
