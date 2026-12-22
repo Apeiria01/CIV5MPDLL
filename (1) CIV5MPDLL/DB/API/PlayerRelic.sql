@@ -5,8 +5,7 @@ CREATE TABLE IF NOT EXISTS PlayerRelics (
     Type             text primary key,
     CivType          text default null,
     ChronicleType    text default null references PlayerChronicles(Type),
-    CounterType      text default null,
-    LegacyMaskPrefix text default ''
+    CounterType      text default null
 );
 
 CREATE TABLE IF NOT EXISTS PlayerRelic_Items (

@@ -52,10 +52,3 @@ CREATE TABLE IF NOT EXISTS PolicySlotSet_PromotionSync (
     UnitCombatType text not null default '',
     PRIMARY KEY (SetType, PolicyType, PromotionType, UnitCombatType)
 );
-
-CREATE TABLE IF NOT EXISTS PolicySlotSet_LegacyKeys (
-    SetType      text not null references PolicySlotSets(Type),
-    Kind         text not null,
-    ScriptPrefix text not null,
-    PRIMARY KEY (SetType, Kind)
-);

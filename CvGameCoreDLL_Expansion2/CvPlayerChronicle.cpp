@@ -9,8 +9,6 @@
 #include "CvBuildingClasses.h"
 #include "CvProjectClasses.h"
 #include "CvInfos.h"
-#include "CvPlayerFief.h"
-#include "CvMinorCivAI.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -41,12 +39,6 @@ namespace
 		std::string sPolicyType;
 	};
 
-	struct LegacyKey
-	{
-		std::string sKind;
-		std::string sPrefix;
-	};
-
 	struct EventRule
 	{
 		std::string sEventType;
@@ -73,22 +65,11 @@ namespace
 		std::string sPhase;
 		std::string sRuleType;
 		std::string sCounterType;
-		std::string sFiefType;
-		std::string sRankLadder;
-		int iRankCap;
-		bool bSetMask;
-		bool bSetList;
-		bool bAddToCounter;
 		bool bLogEntry;
-		std::string sGuardFlag;
 		int iSortOrder;
 
 		SyncRuleDef()
-			: iRankCap(0)
-			, bSetMask(false)
-			, bSetList(false)
-			, bAddToCounter(false)
-			, bLogEntry(false)
+			: bLogEntry(false)
 			, iSortOrder(0)
 		{
 		}
@@ -102,7 +83,6 @@ namespace
 		std::vector<CounterDef> vCounters;
 		std::vector<TierDef> vTiers;
 		std::map<int, std::map<std::string, int>> mTierValues;
-		std::vector<LegacyKey> vLegacyKeys;
 		std::vector<EventRule> vEventRules;
 		std::vector<SyncRuleDef> vSyncRules;
 	};
@@ -328,26 +308,6 @@ namespace
 			}
 		}
 
-		Database::Results kLegacy;
-		if (pDB->SelectAll(kLegacy, "PlayerChronicle_LegacyKeys"))
-		{
-			while (kLegacy.Step())
-			{
-				const int iChronicle = FindChronicleIndex(GetTextOrEmpty(kLegacy, "ChronicleType"));
-				if (iChronicle < 0)
-				{
-					continue;
-				}
-				LegacyKey kRow;
-				kRow.sKind = GetTextOrEmpty(kLegacy, "Kind");
-				kRow.sPrefix = GetTextOrEmpty(kLegacy, "ScriptPrefix");
-				if (!kRow.sKind.empty() && !kRow.sPrefix.empty())
-				{
-					g_cache.vChronicles[iChronicle].vLegacyKeys.push_back(kRow);
-				}
-			}
-		}
-
 		Database::Results kEventRules;
 		if (pDB->SelectAll(kEventRules, "PlayerChronicle_EventRules"))
 		{
@@ -389,14 +349,7 @@ namespace
 				kRow.sPhase = GetTextOrEmpty(kSyncRules, "Phase");
 				kRow.sRuleType = GetTextOrEmpty(kSyncRules, "RuleType");
 				kRow.sCounterType = GetTextOrEmpty(kSyncRules, "CounterType");
-				kRow.sFiefType = GetTextOrEmpty(kSyncRules, "FiefType");
-				kRow.sRankLadder = GetTextOrEmpty(kSyncRules, "RankLadder");
-				kRow.iRankCap = kSyncRules.GetInt("RankCap");
-				kRow.bSetMask = kSyncRules.GetInt("SetMask") != 0;
-				kRow.bSetList = kSyncRules.GetInt("SetList") != 0;
-				kRow.bAddToCounter = kSyncRules.GetInt("AddToCounter") != 0;
 				kRow.bLogEntry = kSyncRules.GetInt("LogEntry") != 0;
-				kRow.sGuardFlag = GetTextOrEmpty(kSyncRules, "GuardFlag");
 				kRow.iSortOrder = kSyncRules.GetInt("SortOrder");
 				if (!kRow.sPhase.empty() && !kRow.sRuleType.empty())
 				{
@@ -612,96 +565,6 @@ namespace
 		kPlayer.setPlayerChronicleState(SerializeStates(kStates));
 	}
 
-	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
-	{
-		if (sPrefix.empty())
-		{
-			return false;
-		}
-		size_t iSearch = 0;
-		while (true)
-		{
-			const size_t iPos = sData.find(sPrefix, iSearch);
-			if (iPos == std::string::npos)
-			{
-				return false;
-			}
-			if (iPos == 0 || sData[iPos - 1] == ';')
-			{
-				const size_t iStart = iPos + sPrefix.size();
-				const size_t iEnd = sData.find(';', iStart);
-				sBody = sData.substr(iStart, iEnd == std::string::npos ? std::string::npos : iEnd - iStart);
-				return true;
-			}
-			iSearch = iPos + sPrefix.size();
-		}
-	}
-
-	static void MigrateFromScriptData(CvPlayer& kPlayer, const ChronicleDef& kDef, State& kState)
-	{
-		const std::string sData = kPlayer.getScriptData();
-		if (sData.empty())
-		{
-			return;
-		}
-		for (size_t i = 0; i < kDef.vLegacyKeys.size(); ++i)
-		{
-			const LegacyKey& kLegacy = kDef.vLegacyKeys[i];
-			std::string sBody;
-			if (!FindScriptSegment(sData, kLegacy.sPrefix, sBody))
-			{
-				continue;
-			}
-			if (kLegacy.sKind == "COUNTERS")
-			{
-				const std::vector<std::string> vItems = Split(sBody, ',');
-				for (size_t j = 0; j < vItems.size(); ++j)
-				{
-					const size_t iEq = vItems[j].find('=');
-					if (iEq == std::string::npos)
-					{
-						continue;
-					}
-					const std::string sCounter = vItems[j].substr(0, iEq);
-					if (FindCounterDef(kDef, sCounter.c_str()))
-					{
-						kState.mCounters[sCounter] = std::max(0, atoi(vItems[j].substr(iEq + 1).c_str()));
-					}
-				}
-			}
-			else if (kLegacy.sKind == "TIER")
-			{
-				kState.iLastTier = atoi(sBody.c_str());
-			}
-			else if (kLegacy.sKind == "ALLIES")
-			{
-				const std::vector<std::string> vItems = Split(sBody, ',');
-				for (size_t j = 0; j < vItems.size(); ++j)
-				{
-					if (!vItems[j].empty())
-					{
-						kState.sAllies.insert(atoi(vItems[j].c_str()));
-					}
-				}
-			}
-			else if (kLegacy.sKind == "HOUMASK")
-			{
-				kState.iHouMask = atoi(sBody.c_str());
-			}
-			else if (kLegacy.sKind == "LOG")
-			{
-				kState.sLog = sBody;
-			}
-			else if (kLegacy.sKind == "MIGRATED" || kLegacy.sKind == "MIGRATED2")
-			{
-				if (atoi(sBody.c_str()) != 0)
-				{
-					kState.sFlags.insert(kLegacy.sKind);
-				}
-			}
-		}
-	}
-
 	static State* EnsureState(std::map<std::string, State>& kStates, CvPlayer& kPlayer, const ChronicleDef& kDef,
 		const std::string& sType, bool& bCreated)
 	{
@@ -712,7 +575,6 @@ namespace
 			return &it->second;
 		}
 		State kState;
-		MigrateFromScriptData(kPlayer, kDef, kState);
 		kStates[sType] = kState;
 		bCreated = true;
 		return &kStates[sType];
@@ -1762,121 +1624,27 @@ namespace
 
 	static void ApplySyncRule(CvPlayer& kPlayer, const char* szType, const SyncRuleDef& kRule)
 	{
-		if (kRule.sRuleType == "FIEF_SLOTS")
+		if (kRule.sCounterType.empty())
 		{
-			const std::vector<PlayerFief::SlotInfo> vSlots =
-				PlayerFief::GetSlots(kPlayer, kRule.sFiefType.c_str());
-			int iCount = 0;
-			int iMask = 0;
-			for (size_t i = 0; i < vSlots.size(); ++i)
-			{
-				const int iSlot = vSlots[i].iSlot;
-				if (iSlot >= 1 && iSlot <= 7)
-				{
-					++iCount;
-					iMask |= (1 << iSlot);
-				}
-			}
-			if (kRule.bSetMask)
-			{
-				PlayerChronicle::SetHouMask(kPlayer, szType, iMask);
-			}
-			if (!kRule.sCounterType.empty())
-			{
-				if (kRule.bAddToCounter)
-				{
-					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iCount);
-				}
-				else
-				{
-					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iCount);
-				}
-			}
+			return;
 		}
-		else if (kRule.sRuleType == "ALLIES")
-		{
-			std::vector<int> vAllies;
-			for (int i = 0; i < MAX_CIV_PLAYERS; ++i)
-			{
-				CvPlayer& kMinor = GET_PLAYER((PlayerTypes)i);
-				if (kMinor.isAlive() && kMinor.isMinorCiv() && kMinor.GetMinorCivAI()
-					&& kMinor.GetMinorCivAI()->GetAlly() == kPlayer.GetID())
-				{
-					vAllies.push_back(i);
-				}
-			}
-			if (kRule.bSetList)
-			{
-				PlayerChronicle::SetAllies(kPlayer, szType, vAllies);
-			}
-			if (!kRule.sCounterType.empty())
-			{
-				if (kRule.bAddToCounter)
-				{
-					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), (int)vAllies.size());
-				}
-				else
-				{
-					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), (int)vAllies.size());
-				}
-			}
-		}
-		else if (kRule.sRuleType == "UNIT_RANK")
-		{
-			int iSum = 0;
-			int iUnitLoop;
-			for (CvUnit* pUnit = kPlayer.firstUnit(&iUnitLoop); pUnit != NULL; pUnit = kPlayer.nextUnit(&iUnitLoop))
-			{
-				if (pUnit->IsDead())
-				{
-					continue;
-				}
-				int iRank = PromotionRank::GetRank(*pUnit, kRule.sRankLadder.c_str());
-				if (kRule.iRankCap > 0)
-				{
-					iRank = std::min(iRank, kRule.iRankCap);
-				}
-				if (iRank > 0)
-				{
-					iSum += iRank;
-				}
-			}
-			if (!kRule.sCounterType.empty())
-			{
-				if (kRule.bAddToCounter)
-				{
-					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iSum);
-				}
-				else
-				{
-					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iSum);
-				}
-			}
-		}
-		else if (kRule.sRuleType == "SELF_FOUNDED_CITIES")
+		if (kRule.sRuleType == "SELF_FOUNDED_CITIES")
 		{
 			std::vector<std::string> vTokens;
 			CollectSelfFoundedCities(kPlayer, vTokens);
 			const int iNew = (int)vTokens.size();
-			if (!kRule.sCounterType.empty())
+			const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
+			if (kRule.bLogEntry)
 			{
-				const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
-				if (kRule.bLogEntry)
+				if (iNew > iOld)
 				{
-					if (iNew > iOld)
-					{
-						LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
-						PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
-					}
-				}
-				else if (kRule.bAddToCounter)
-				{
-					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
-				}
-				else
-				{
+					LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
 					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
 				}
+			}
+			else if (iNew != iOld)
+			{
+				PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
 			}
 		}
 		else if (kRule.sRuleType == "WORLD_WONDERS" || kRule.sRuleType == "NATIONAL_WONDERS")
@@ -1884,25 +1652,14 @@ namespace
 			std::vector<std::string> vTokens;
 			CollectOwnedWonders(kPlayer, kRule.sRuleType == "WORLD_WONDERS", vTokens);
 			const int iNew = (int)vTokens.size();
-			if (!kRule.sCounterType.empty())
+			const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
+			if (kRule.bLogEntry)
 			{
-				const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
-				if (kRule.bLogEntry)
-				{
-					LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
-					if (iNew != iOld)
-					{
-						PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
-					}
-				}
-				else if (kRule.bAddToCounter)
-				{
-					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
-				}
-				else
-				{
-					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
-				}
+				LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
+			}
+			if (iNew != iOld)
+			{
+				PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
 			}
 		}
 	}
@@ -1921,7 +1678,6 @@ bool PlayerChronicle::RunSyncPhase(CvPlayer& kPlayer, const char* szType, const 
 		return false;
 	}
 	std::vector<const SyncRuleDef*> vRules;
-	std::string sGuardFlag;
 	for (size_t i = 0; i < pDef->vSyncRules.size(); ++i)
 	{
 		const SyncRuleDef& kRule = pDef->vSyncRules[i];
@@ -1930,26 +1686,14 @@ bool PlayerChronicle::RunSyncPhase(CvPlayer& kPlayer, const char* szType, const 
 			continue;
 		}
 		vRules.push_back(&kRule);
-		if (!kRule.sGuardFlag.empty())
-		{
-			sGuardFlag = kRule.sGuardFlag;
-		}
 	}
 	if (vRules.empty())
-	{
-		return false;
-	}
-	if (!sGuardFlag.empty() && GetFlag(kPlayer, szType, sGuardFlag.c_str()))
 	{
 		return false;
 	}
 	for (size_t i = 0; i < vRules.size(); ++i)
 	{
 		ApplySyncRule(kPlayer, szType, *vRules[i]);
-	}
-	if (!sGuardFlag.empty())
-	{
-		SetFlag(kPlayer, szType, sGuardFlag.c_str(), true);
 	}
 	return true;
 }

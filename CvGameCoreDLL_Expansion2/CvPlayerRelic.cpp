@@ -91,7 +91,6 @@ namespace
 		std::string sCivType;
 		std::string sChronicle;
 		std::string sCounter;
-		std::string sLegacyPrefix;
 		std::vector<ItemDef> vItems;
 		std::vector<ThemeDef> vThemes;
 		std::vector<EffectDef> vEffects;
@@ -181,7 +180,6 @@ namespace
 				kDef.sCivType = GetTextOrEmpty(kRelics, "CivType");
 				kDef.sChronicle = GetTextOrEmpty(kRelics, "ChronicleType");
 				kDef.sCounter = GetTextOrEmpty(kRelics, "CounterType");
-				kDef.sLegacyPrefix = GetTextOrEmpty(kRelics, "LegacyMaskPrefix");
 				if (!kDef.sType.empty())
 				{
 					g_cache.mRelicByType[kDef.sType] = (int)g_cache.vRelics.size();
@@ -422,58 +420,6 @@ namespace
 		return kOut.str();
 	}
 
-	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
-	{
-		if (sPrefix.empty())
-		{
-			return false;
-		}
-		size_t iSearch = 0;
-		while (true)
-		{
-			const size_t iPos = sData.find(sPrefix, iSearch);
-			if (iPos == std::string::npos)
-			{
-				return false;
-			}
-			if (iPos == 0 || sData[iPos - 1] == ';')
-			{
-				const size_t iStart = iPos + sPrefix.size();
-				const size_t iEnd = sData.find(';', iStart);
-				sBody = sData.substr(iStart, iEnd == std::string::npos ? std::string::npos : iEnd - iStart);
-				return true;
-			}
-			iSearch = iPos + sPrefix.size();
-		}
-	}
-
-	static void MigrateLegacy(CvPlayer& kPlayer, const RelicDef& kDef, State& kState)
-	{
-		if (kDef.sLegacyPrefix.empty())
-		{
-			return;
-		}
-		const std::string sData = kPlayer.getScriptData();
-		if (sData.empty())
-		{
-			return;
-		}
-		std::string sBody;
-		if (!FindScriptSegment(sData, kDef.sLegacyPrefix, sBody))
-		{
-			return;
-		}
-		const int iMask = atoi(sBody.c_str());
-		for (size_t i = 0; i < kDef.vItems.size(); ++i)
-		{
-			const ItemDef& kItem = kDef.vItems[i];
-			if (kItem.iSortOrder >= 0 && kItem.iSortOrder < 31 && (iMask & (1 << kItem.iSortOrder)) != 0)
-			{
-				kState.sItems.insert(kItem.sItem);
-			}
-		}
-	}
-
 	static State* EnsureState(CvPlayer& kPlayer, const RelicDef& kDef,
 		std::map<std::string, State>& kStates, bool& bCreated)
 	{
@@ -484,7 +430,6 @@ namespace
 			return &it->second;
 		}
 		State kState;
-		MigrateLegacy(kPlayer, kDef, kState);
 		kStates[kDef.sType] = kState;
 		bCreated = true;
 		return &kStates[kDef.sType];

@@ -16,9 +16,8 @@ namespace PromotionRank
 		REASON_CONVERSION = 2,
 		REASON_GRANT = 3,
 		REASON_BIRTH = 4,
-		REASON_MIGRATION = 5,
-		REASON_UPGRADE = 6,
-		REASON_REVOKE = 7
+		REASON_UPGRADE = 5,
+		REASON_REVOKE = 6
 	};
 
 	void ResetCache();

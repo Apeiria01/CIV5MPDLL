@@ -44,8 +44,6 @@ namespace
 		std::string sCivType;
 		std::string sExclusiveGroup;
 		std::string sGatePointsType;
-		std::string sLegacyPointsKey;
-		std::string sLegacyRankKey;
 		bool bBlockPointsUntilRanked;
 		bool bBlockPurchaseIfOtherRank;
 		bool bCombatOnly;
@@ -107,7 +105,7 @@ namespace
 	static void EnsureCache();
 	static int GetRankRaw(const CvUnit& kUnit, const LadderDef& kLadder);
 	static void GrantPromotionsToRank(CvUnit& kUnit, const LadderDef& kLadder, int iRank, int iReason, bool bFireEvent);
-	static void EnsureUnitMigrated(CvUnit& kUnit);
+	static void EnsureUnitInitialized(CvUnit& kUnit);
 	static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints);
 	static void SetUnitState(CvUnit& kUnit, const std::map<std::string, int>& kPoints);
 
@@ -289,42 +287,6 @@ namespace
 		return sState;
 	}
 
-	static void ParseLegacyScriptData(const std::string& sData, std::map<std::string, int>& kValues)
-	{
-		kValues.clear();
-		size_t pos = 0;
-		while (pos < sData.size())
-		{
-			size_t semi = sData.find(';', pos);
-			std::string sToken = sData.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos);
-			size_t eq = sToken.find('=');
-			if (eq != std::string::npos)
-			{
-				std::string sKey = sToken.substr(0, eq);
-				std::string sVal = sToken.substr(eq + 1);
-				bool bNumeric = !sVal.empty();
-				for (size_t i = 0; i < sVal.size(); ++i)
-				{
-					char c = sVal[i];
-					if (!((c >= '0' && c <= '9') || (i == 0 && c == '-')))
-					{
-						bNumeric = false;
-						break;
-					}
-				}
-				if (bNumeric && !sKey.empty())
-				{
-					kValues[sKey] = atoi(sVal.c_str());
-				}
-			}
-			if (semi == std::string::npos)
-			{
-				break;
-			}
-			pos = semi + 1;
-		}
-	}
-
 	static void GrantPromotionsToRank(CvUnit& kUnit, const LadderDef& kLadder, int iRank, int iReason, bool bFireEvent)
 	{
 		const int iOldRank = GetRankRaw(kUnit, kLadder);
@@ -362,7 +324,7 @@ namespace
 		kUnit.setPromotionRankState(FormatState(kPoints));
 	}
 
-	static void EnsureUnitMigrated(CvUnit& kUnit)
+	static void EnsureUnitInitialized(CvUnit& kUnit)
 	{
 		const std::string sState = kUnit.getPromotionRankState();
 		if (sState.size() >= 2 && sState[0] == 'v' && sState[1] == '1')
@@ -371,8 +333,6 @@ namespace
 		}
 
 		EnsureCache();
-		std::map<std::string, int> kLegacy;
-		ParseLegacyScriptData(kUnit.getScriptData(), kLegacy);
 		std::map<std::string, int> kPoints;
 		bool bAnyRank = false;
 
@@ -382,24 +342,6 @@ namespace
 			if (!LadderMatchesPlayer(kLadder, GET_PLAYER(kUnit.getOwner())))
 			{
 				continue;
-			}
-
-			if (!kLadder.sLegacyPointsKey.empty())
-			{
-				std::map<std::string, int>::const_iterator it = kLegacy.find(kLadder.sLegacyPointsKey);
-				if (it != kLegacy.end() && it->second > 0)
-				{
-					kPoints[kLadder.sType] = it->second;
-				}
-			}
-
-			if (!kLadder.sLegacyRankKey.empty())
-			{
-				std::map<std::string, int>::const_iterator it = kLegacy.find(kLadder.sLegacyRankKey);
-				if (it != kLegacy.end() && it->second > 0)
-				{
-					GrantPromotionsToRank(kUnit, kLadder, it->second, PromotionRank::REASON_MIGRATION, false);
-				}
 			}
 
 			const int iRank = GetRankRaw(kUnit, kLadder);
@@ -418,7 +360,7 @@ namespace
 			}
 		}
 
-		// Old elite units with no recorded merit data: apply the birth rank once.
+		// Units created without a recorded state still get their birth rank once.
 		if (!bAnyRank)
 		{
 			for (size_t i = 0; i < g_cache.vLadders.size(); ++i)
@@ -449,9 +391,9 @@ namespace
 		SetUnitState(kUnit, kPoints);
 	}
 
-	static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
+static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
 	{
-		EnsureUnitMigrated(kUnit);
+		EnsureUnitInitialized(kUnit);
 		bool bValid = false;
 		ParseState(kUnit.getPromotionRankState(), kPoints, bValid);
 	}
@@ -565,8 +507,6 @@ namespace
 				kLadder.sCivType = GetTextOrEmpty(kLadders, "CivType");
 				kLadder.sExclusiveGroup = GetTextOrEmpty(kLadders, "ExclusiveGroup");
 				kLadder.sGatePointsType = GetTextOrEmpty(kLadders, "GatePointsType");
-				kLadder.sLegacyPointsKey = GetTextOrEmpty(kLadders, "LegacyPointsKey");
-				kLadder.sLegacyRankKey = GetTextOrEmpty(kLadders, "LegacyRankKey");
 				kLadder.bBlockPointsUntilRanked = kLadders.GetInt("BlockPointsUntilRanked") != 0;
 				kLadder.bBlockPurchaseIfOtherRank = kLadders.GetInt("BlockPurchaseIfOtherRank") != 0;
 				kLadder.bCombatOnly = kLadders.GetInt("CombatOnly") != 0;
@@ -789,7 +729,7 @@ int PromotionRank::GetRank(CvUnit& kUnit, const char* szLadder)
 	{
 		return 0;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	return GetRankRaw(kUnit, *pLadder);
 }
 
@@ -801,7 +741,7 @@ int PromotionRank::GetNextPoints(CvUnit& kUnit, const char* szLadder)
 	{
 		return 0;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	const int iRank = GetRankRaw(kUnit, *pLadder);
 	for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
 	{
@@ -951,7 +891,7 @@ bool PromotionRank::CanBuyRank(CvUnit& kUnit, const char* szLadder, int iRank)
 	{
 		return false;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	const RankRow* pRow = FindRank(*pLadder, iRank);
 	if (!pRow || pRow->iPurchaseCost <= 0)
 	{
@@ -1001,7 +941,7 @@ bool PromotionRank::CanConvertRank(CvUnit& kUnit, const char* szLadderFrom, cons
 	{
 		return false;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	const int iSourceRank = GetRankRaw(kUnit, *pSource);
 	const int iTargetRank = GetRankRaw(kUnit, *pTarget);
 	const int iSourceIndex = g_cache.mLadderByType.find(pSource->sType)->second;
@@ -1064,7 +1004,7 @@ bool PromotionRank::GrantRank(CvUnit& kUnit, const char* szLadder, int iRank, in
 	{
 		return false;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	const RankRow* pRow = FindRank(*pLadder, iRank);
 	if (!pRow)
 	{
@@ -1098,7 +1038,7 @@ bool PromotionRank::RevokeRank(CvUnit& kUnit, const char* szLadder, int iRank, i
 	{
 		return false;
 	}
-	EnsureUnitMigrated(kUnit);
+	EnsureUnitInitialized(kUnit);
 	const int iOldRank = GetRankRaw(kUnit, *pLadder);
 	bool bRemoved = false;
 	for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
@@ -1193,8 +1133,8 @@ void PromotionRank::OnUnitCreated(CvUnit& kUnit)
 	EnsureCache();
 	if (kUnit.getPromotionRankState().empty())
 	{
-		// Mark the new unit as initialized before loading state so the legacy-save
-		// migration and its silent birth fallback do not swallow the birth event.
+		// Mark the new unit as initialized before loading state so the silent
+		// birth fallback does not swallow the birth event.
 		kUnit.setPromotionRankState("v1");
 	}
 	std::map<std::string, int> kPoints;

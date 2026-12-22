@@ -88,9 +88,3 @@ CREATE TABLE IF NOT EXISTS CityStateRelationTiers (
     Priority     integer default 0,
     PRIMARY KEY (TierSet, Tier)
 );
-
-CREATE TABLE IF NOT EXISTS BuildingCityAura_LegacyBuildings (
-    AuraType     text not null references Building_CityAuras(Type),
-    BuildingType text not null references Buildings(Type),
-    PRIMARY KEY (AuraType, BuildingType)
-);

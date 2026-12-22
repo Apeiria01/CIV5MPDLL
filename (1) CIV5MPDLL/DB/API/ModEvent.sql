@@ -127,13 +127,6 @@ CREATE TABLE IF NOT EXISTS ModEvent_RequiredResources (
     PRIMARY KEY (EventType, ResourceType)
 );
 
-CREATE TABLE IF NOT EXISTS ModEvent_LegacyKeys (
-    CivType      text not null references Civilizations(Type),
-    Kind         text not null,
-    ScriptPrefix text not null,
-    PRIMARY KEY (CivType, Kind)
-);
-
 INSERT OR REPLACE INTO Defines (Name, Value) VALUES ('MOD_EVENT_PROBABILITY_EACH_TURN', 100);
 INSERT OR REPLACE INTO Defines (Name, Value) VALUES ('MOD_EVENT_MIN_DURATION_BETWEEN', 10);
 INSERT OR REPLACE INTO Defines (Name, Value) VALUES ('MOD_CITY_EVENT_PROBABILITY_EACH_TURN', 100);

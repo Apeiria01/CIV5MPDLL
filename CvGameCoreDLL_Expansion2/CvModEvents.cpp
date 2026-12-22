@@ -204,18 +204,11 @@ namespace
 		}
 	};
 
-	struct LegacyKey
-	{
-		std::string sKind;
-		std::string sPrefix;
-	};
-
 	struct Cache
 	{
 		bool bLoaded;
 		std::vector<EventDef> vEvents;
 		std::map<std::string, int> mEventByType;
-		std::map<std::string, std::vector<LegacyKey>> mLegacyByCiv;
 
 		Cache() : bLoaded(false) {}
 	};
@@ -289,19 +282,6 @@ namespace
 		while (!sOut.empty() && (sOut[sOut.size() - 1] == '\r' || sOut[sOut.size() - 1] == '\n'))
 		{
 			sOut.erase(sOut.size() - 1);
-		}
-		return sOut;
-	}
-
-	static std::string ToUpper(const std::string& sValue)
-	{
-		std::string sOut(sValue);
-		for (size_t i = 0; i < sOut.size(); ++i)
-		{
-			if (sOut[i] >= 'a' && sOut[i] <= 'z')
-			{
-				sOut[i] = (char)(sOut[i] - 'a' + 'A');
-			}
 		}
 		return sOut;
 	}
@@ -624,22 +604,6 @@ namespace
 			}
 		}
 
-		Database::Results kLegacy;
-		if (pDB->SelectAll(kLegacy, "ModEvent_LegacyKeys"))
-		{
-			while (kLegacy.Step())
-			{
-				const std::string sCiv = GetTextOrEmpty(kLegacy, "CivType");
-				LegacyKey kKey;
-				kKey.sKind = GetTextOrEmpty(kLegacy, "Kind");
-				kKey.sPrefix = GetTextOrEmpty(kLegacy, "ScriptPrefix");
-				if (!sCiv.empty() && !kKey.sPrefix.empty())
-				{
-					g_cache.mLegacyByCiv[sCiv].push_back(kKey);
-				}
-			}
-		}
-
 		for (size_t i = 0; i < g_cache.vEvents.size(); ++i)
 		{
 			EventDef& kDef = g_cache.vEvents[i];
@@ -692,127 +656,6 @@ namespace
 			return nullptr;
 		}
 		return &g_cache.vEvents[iEvent];
-	}
-
-	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
-	{
-		if (sPrefix.empty())
-		{
-			return false;
-		}
-		const size_t iPos = sData.find(sPrefix);
-		if (iPos == std::string::npos)
-		{
-			return false;
-		}
-		const size_t iStart = iPos + sPrefix.size();
-		const size_t iEndMark = sData.find('#', iStart);
-		size_t iEnd = iEndMark;
-		if (iEnd == std::string::npos)
-		{
-			iEnd = sData.size();
-			const char* aPrefixes[] = { "HANEVT=", "HANEVTQ=", "HANVAR=" };
-			for (size_t i = 0; i < 3; ++i)
-			{
-				const size_t iNext = sData.find(aPrefixes[i], iStart);
-				if (iNext != std::string::npos && iNext < iEnd)
-				{
-					iEnd = iNext;
-				}
-			}
-		}
-		sBody = sData.substr(iStart, iEnd - iStart);
-		while (!sBody.empty() && sBody[sBody.size() - 1] == ';')
-		{
-			sBody.erase(sBody.size() - 1);
-		}
-		return true;
-	}
-
-	static bool MigrateLegacy(CvPlayer& kPlayer, State& kState)
-	{
-		EnsureCache();
-		const CvCivilizationInfo* pCiv = GC.getCivilizationInfo(kPlayer.getCivilizationType());
-		const std::string sCiv = pCiv ? std::string(pCiv->GetType()) : std::string();
-		std::map<std::string, std::vector<LegacyKey>>::const_iterator itKeys = g_cache.mLegacyByCiv.find(sCiv);
-		if (itKeys == g_cache.mLegacyByCiv.end())
-		{
-			return false;
-		}
-		const std::string sData = kPlayer.getScriptData();
-		if (sData.empty())
-		{
-			return false;
-		}
-		bool bAny = false;
-		for (size_t i = 0; i < itKeys->second.size(); ++i)
-		{
-			const LegacyKey& kKey = itKeys->second[i];
-			std::string sBody;
-			if (!FindScriptSegment(sData, kKey.sPrefix, sBody))
-			{
-				continue;
-			}
-			bAny = true;
-			if (kKey.sKind == "DONE")
-			{
-				const std::vector<std::string> vParts = Split(sBody, ';');
-				for (size_t p = 0; p < vParts.size(); ++p)
-				{
-					if (vParts[p].empty())
-					{
-						continue;
-					}
-					const std::vector<std::string> vFields = Split(vParts[p], ':');
-					if (vFields.size() >= 3)
-					{
-						DoneInfo kDone;
-						kDone.iChoice = atoi(vFields[1].c_str());
-						kDone.iTurn = atoi(vFields[2].c_str());
-						kDone.bSuccess = true;
-						kState.kPlayer.mDone[vFields[0]] = kDone;
-					}
-				}
-			}
-			else if (kKey.sKind == "QUEUE")
-			{
-				const std::vector<std::string> vParts = Split(sBody, ';');
-				for (size_t p = 0; p < vParts.size(); ++p)
-				{
-					if (!vParts[p].empty())
-					{
-						kState.kPlayer.vQueue.push_back(vParts[p]);
-					}
-				}
-			}
-			else if (kKey.sKind == "VARS")
-			{
-				const std::vector<std::string> vParts = Split(sBody, ',');
-				for (size_t p = 0; p < vParts.size(); ++p)
-				{
-					const size_t iEq = vParts[p].find('=');
-					if (iEq == std::string::npos)
-					{
-						continue;
-					}
-					const std::string sKey = vParts[p].substr(0, iEq);
-					const int iValue = atoi(vParts[p].substr(iEq + 1).c_str());
-					if (sKey.compare(0, 2, "c_") == 0)
-					{
-						kState.mCounters[ToUpper(sKey.substr(2))] = iValue;
-					}
-					else if (sKey.compare(0, 2, "f_") == 0)
-					{
-						kState.mFlags[ToUpper(sKey.substr(2))] = (iValue != 0);
-					}
-					else if (sKey.compare(0, 3, "lk_") == 0 && iValue == 1)
-					{
-						kState.kPlayer.sLocked.insert(sKey.substr(3));
-					}
-				}
-			}
-		}
-		return bAny;
 	}
 
 	static void ApplyScopeLine(ScopeState& kScope, const std::vector<std::string>& vParts)
@@ -1007,14 +850,6 @@ namespace
 	{
 		const std::string sRaw = kPlayer.getPlayerEventState();
 		ParseState(sRaw, kState);
-		if (sRaw.empty())
-		{
-			if (MigrateLegacy(kPlayer, kState))
-			{
-				kPlayer.setPlayerEventState(SerializeState(kState));
-				return true;
-			}
-		}
 		return false;
 	}
 

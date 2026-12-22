@@ -7,8 +7,6 @@ CREATE TABLE IF NOT EXISTS PromotionRankLadders (
     CivType                  text default null,
     ExclusiveGroup           text default null,
     GatePointsType           text default null,
-    LegacyPointsKey          text default null,
-    LegacyRankKey            text default null,
     BlockPointsUntilRanked   integer default 0,
     BlockPurchaseIfOtherRank integer default 0,
     CombatOnly               integer default 0

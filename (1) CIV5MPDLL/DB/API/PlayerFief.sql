@@ -1,6 +1,5 @@
 -- Generic per-player fief/holding definitions.
--- State is stored in CvPlayer; this table only holds definitions and legacy
--- ScriptData key mappings.
+-- State is stored in CvPlayer; this table only holds definitions.
 
 CREATE TABLE IF NOT EXISTS PlayerFiefs (
     Type                   text primary key,
@@ -52,11 +51,4 @@ CREATE TABLE IF NOT EXISTS PlayerFief_SlotTitles (
     CountyKey   text not null,
     TitleKey    text not null default '',
     PRIMARY KEY (FiefType, Slot, TitleIndex)
-);
-
-CREATE TABLE IF NOT EXISTS PlayerFief_LegacyKeys (
-    FiefType     text not null references PlayerFiefs(Type),
-    Kind         text not null,
-    ScriptPrefix text not null,
-    PRIMARY KEY (FiefType, Kind)
 );

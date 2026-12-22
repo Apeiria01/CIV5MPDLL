@@ -23,12 +23,6 @@
 
 namespace
 {
-	struct LegacyKey
-	{
-		std::string sKind;
-		std::string sPrefix;
-	};
-
 	struct SlotRuleDef
 	{
 		int iSlot;
@@ -95,7 +89,6 @@ namespace
 		std::vector<SlotRuleDef> vSlotRules;
 		std::vector<CountyDef> vCounties;
 		std::vector<SlotTitleDef> vSlotTitles;
-		std::vector<LegacyKey> vLegacy;
 
 		FiefDef()
 			: iMaxSlots(0)
@@ -145,24 +138,6 @@ namespace
 			sOut.erase(sOut.size() - 1);
 		}
 		return sOut;
-	}
-
-	static std::vector<std::string> Split(const std::string& sValue, char cDelimiter)
-	{
-		std::vector<std::string> vOut;
-		size_t iStart = 0;
-		while (true)
-		{
-			const size_t iPos = sValue.find(cDelimiter, iStart);
-			if (iPos == std::string::npos)
-			{
-				vOut.push_back(sValue.substr(iStart));
-				break;
-			}
-			vOut.push_back(sValue.substr(iStart, iPos - iStart));
-			iStart = iPos + 1;
-		}
-		return vOut;
 	}
 
 	static std::string SanitizeValue(const char* szValue)
@@ -252,25 +227,6 @@ namespace
 				{
 					g_cache.mFiefByType[kDef.sType] = (int)g_cache.vFiefs.size();
 					g_cache.vFiefs.push_back(kDef);
-				}
-			}
-		}
-		Database::Results kLegacy;
-		if (pDB->SelectAll(kLegacy, "PlayerFief_LegacyKeys"))
-		{
-			while (kLegacy.Step())
-			{
-				const int iFief = FindFiefIndex(GetTextOrEmpty(kLegacy, "FiefType"));
-				if (iFief < 0)
-				{
-					continue;
-				}
-				LegacyKey kKey;
-				kKey.sKind = GetTextOrEmpty(kLegacy, "Kind");
-				kKey.sPrefix = GetTextOrEmpty(kLegacy, "ScriptPrefix");
-				if (!kKey.sPrefix.empty())
-				{
-					g_cache.vFiefs[iFief].vLegacy.push_back(kKey);
 				}
 			}
 		}
@@ -386,81 +342,6 @@ namespace
 			}
 		}
 		return &kDef;
-	}
-
-	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
-	{
-		if (sPrefix.empty())
-		{
-			return false;
-		}
-		size_t iSearch = 0;
-		while (true)
-		{
-			const size_t iPos = sData.find(sPrefix, iSearch);
-			if (iPos == std::string::npos)
-			{
-				return false;
-			}
-			if (iPos == 0 || sData[iPos - 1] == ';')
-			{
-				const size_t iStart = iPos + sPrefix.size();
-				const size_t iEnd = sData.find(';', iStart);
-				sBody = sData.substr(iStart, iEnd == std::string::npos ? std::string::npos : iEnd - iStart);
-				return true;
-			}
-			iSearch = iPos + sPrefix.size();
-		}
-	}
-
-	static void MigrateLegacy(CvPlayer& kPlayer, const FiefDef& kDef, State& kState)
-	{
-		const std::string sData = kPlayer.getScriptData();
-		if (sData.empty())
-		{
-			return;
-		}
-		for (size_t k = 0; k < kDef.vLegacy.size(); ++k)
-		{
-			std::string sBody;
-			if (!FindScriptSegment(sData, kDef.vLegacy[k].sPrefix, sBody))
-			{
-				continue;
-			}
-			const std::vector<std::string> vParts = Split(sBody, '|');
-			for (size_t p = 0; p < vParts.size(); ++p)
-			{
-				if (vParts[p].empty())
-				{
-					continue;
-				}
-				const std::vector<std::string> vFields = Split(vParts[p], ',');
-				if (vFields.size() < 9)
-				{
-					continue;
-				}
-				const int iSlot = atoi(vFields[0].c_str());
-				if (iSlot < 1 || iSlot > kDef.iMaxSlots)
-				{
-					continue;
-				}
-				PlayerFief::SlotInfo kSlot;
-				kSlot.iSlot = iSlot;
-				kSlot.sCountyKey = SanitizeValue(vFields[1].c_str());
-				kSlot.sJunKey = SanitizeValue(vFields[2].c_str());
-				kSlot.iPlotX = atoi(vFields[3].c_str());
-				kSlot.iPlotY = atoi(vFields[4].c_str());
-				kSlot.iFounder = atoi(vFields[5].c_str());
-				kSlot.iFounderType = atoi(vFields[6].c_str());
-				kSlot.sState = SanitizeValue(vFields[7].c_str());
-				if (kSlot.sState.empty())
-				{
-					kSlot.sState = "NORMAL";
-				}
-				kSlot.iLostTurn = atoi(vFields[8].c_str());
-				kState.mSlots[iSlot] = kSlot;
-			}
-		}
 	}
 
 	static std::map<std::string, State> ParseStates(const std::string& sData)
@@ -612,7 +493,6 @@ namespace
 			return &it->second;
 		}
 		State kState;
-		MigrateLegacy(kPlayer, kDef, kState);
 		kStates[kDef.sType] = kState;
 		bCreated = true;
 		return &kStates[kDef.sType];

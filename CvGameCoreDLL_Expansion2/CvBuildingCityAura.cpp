@@ -39,12 +39,6 @@ namespace
 		int iCivType;
 	};
 
-	struct LegacyBuildingRow
-	{
-		std::string sAura;
-		int iBuilding;
-	};
-
 	struct ClaimRule
 	{
 		std::string sTargetKind;
@@ -114,7 +108,6 @@ namespace
 		std::vector<AuraRow> vAuras;
 		std::map<std::string, int> mAuraByType;
 		std::map<std::string, std::vector<RelationRow>> mTiers;
-		std::vector<LegacyBuildingRow> vLegacyBuildings;
 
 		Cache() : bLoaded(false) {}
 	};
@@ -204,26 +197,6 @@ namespace
 				const std::string sCiv = GetTextOrEmpty(kSources, "CivType");
 				kRow.iCivType = sCiv.empty() ? -1 : GC.getInfoTypeForString(sCiv.c_str(), true);
 				g_cache.vAuras[iAura].vSources.push_back(kRow);
-			}
-		}
-
-		Database::Results kLegacy;
-		if (pDB->SelectAll(kLegacy, "BuildingCityAura_LegacyBuildings"))
-		{
-			while (kLegacy.Step())
-			{
-				const std::string sAura = GetTextOrEmpty(kLegacy, "AuraType");
-				const std::string sBuilding = GetTextOrEmpty(kLegacy, "BuildingType");
-				const int iAura = FindAuraIndex(sAura);
-				const int iBuilding = GC.getInfoTypeForString(sBuilding.c_str(), true);
-				if (iAura < 0 || iBuilding < 0)
-				{
-					continue;
-				}
-				LegacyBuildingRow kRow;
-				kRow.sAura = sAura;
-				kRow.iBuilding = iBuilding;
-				g_cache.vLegacyBuildings.push_back(kRow);
 			}
 		}
 
@@ -1343,20 +1316,6 @@ void BuildingCityAura::OnPlayerTurn(CvPlayer& kPlayer)
 					pBuildings->SetNumRealBuilding(eBuilding, 0);
 					pCity->updateStrengthValue();
 				}
-			}
-		}
-	}
-	for (size_t i = 0; i < g_cache.vLegacyBuildings.size(); ++i)
-	{
-		const BuildingTypes eBuilding = (BuildingTypes)g_cache.vLegacyBuildings[i].iBuilding;
-		int iLoop;
-		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
-		{
-			CvCityBuildings* pBuildings = pCity->GetCityBuildings();
-			if (pBuildings && pBuildings->GetNumRealBuilding(eBuilding) > 0)
-			{
-				pBuildings->SetNumRealBuilding(eBuilding, 0);
-				pCity->updateStrengthValue();
 			}
 		}
 	}

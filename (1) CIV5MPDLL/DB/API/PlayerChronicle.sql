@@ -42,13 +42,6 @@ CREATE TABLE IF NOT EXISTS PlayerChronicle_TierPolicies (
     PRIMARY KEY (ChronicleType, TierOrder)
 );
 
-CREATE TABLE IF NOT EXISTS PlayerChronicle_LegacyKeys (
-    ChronicleType text not null references PlayerChronicles(Type),
-    Kind          text not null,
-    ScriptPrefix  text not null,
-    PRIMARY KEY (ChronicleType, Kind)
-);
-
 CREATE TABLE IF NOT EXISTS PlayerChronicle_EventRules (
     ChronicleType        text not null references PlayerChronicles(Type),
     EventType            text not null,
@@ -68,14 +61,7 @@ CREATE TABLE IF NOT EXISTS PlayerChronicle_SyncRules (
     Phase         text not null,
     RuleType      text not null,
     CounterType   text not null default '',
-    FiefType      text default null references PlayerFiefs(Type),
-    RankLadder    text default null,
-    RankCap       integer not null default 0,
-    SetMask       boolean not null default 0,
-    SetList       boolean not null default 0,
-    AddToCounter  boolean not null default 0,
     LogEntry      boolean not null default 0,
-    GuardFlag     text not null default '',
     SortOrder     integer not null default 0,
     PRIMARY KEY (ChronicleType, Phase, RuleType, CounterType)
 );

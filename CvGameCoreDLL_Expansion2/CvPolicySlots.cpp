@@ -59,12 +59,6 @@ namespace
 		PromotionSyncDef() : iPolicyType(-1), iPromotionType(-1), iUnitCombatType(-1), bUnitCombatTypeSpecified(false) {}
 	};
 
-	struct LegacyKeyDef
-	{
-		std::string sKind;
-		std::string sPrefix;
-	};
-
 	struct SetDef
 	{
 		std::string sType;
@@ -76,7 +70,6 @@ namespace
 		std::vector<BaselineDef> vBaselines;
 		std::vector<TurnEffectDef> vTurnEffects;
 		std::vector<PromotionSyncDef> vPromotionSync;
-		std::vector<LegacyKeyDef> vLegacyKeys;
 	};
 
 	struct Cache
@@ -249,22 +242,6 @@ namespace
 				}
 			}
 		}
-		Database::Results kLegacy;
-		if (pDB->SelectAll(kLegacy, "PolicySlotSet_LegacyKeys"))
-		{
-			while (kLegacy.Step())
-			{
-				const int iSet = FindSetIndex(GetTextOrEmpty(kLegacy, "SetType"));
-				if (iSet < 0) continue;
-				LegacyKeyDef kRow;
-				kRow.sKind = GetTextOrEmpty(kLegacy, "Kind");
-				kRow.sPrefix = GetTextOrEmpty(kLegacy, "ScriptPrefix");
-				if (!kRow.sKind.empty() && !kRow.sPrefix.empty())
-				{
-					g_cache.vSets[iSet].vLegacyKeys.push_back(kRow);
-				}
-			}
-		}
 		for (size_t i = 0; i < g_cache.vSets.size(); ++i)
 		{
 			SetDef& kSet = g_cache.vSets[i];
@@ -307,67 +284,6 @@ namespace
 	{
 		if (kSet.sChronicleType.empty()) return 0;
 		return PlayerChronicle::GetTier(kPlayer, kSet.sChronicleType.c_str());
-	}
-
-	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
-	{
-		if (sPrefix.empty()) return false;
-		size_t iSearch = 0;
-		while (true)
-		{
-			const size_t iPos = sData.find(sPrefix, iSearch);
-			if (iPos == std::string::npos) return false;
-			if (iPos == 0 || sData[iPos - 1] == ';')
-			{
-				const size_t iStart = iPos + sPrefix.size();
-				const size_t iEnd = sData.find(';', iStart);
-				sBody = sData.substr(iStart, iEnd == std::string::npos ? std::string::npos : iEnd - iStart);
-				return true;
-			}
-			iSearch = iPos + sPrefix.size();
-		}
-	}
-
-	static void MigrateState(CvPlayer& kPlayer, const SetDef& kSet, State& kState)
-	{
-		const std::string sData = kPlayer.getScriptData();
-		if (sData.empty()) return;
-		bool bSlotsFound = false;
-		bool bInitFound = false;
-		for (size_t i = 0; i < kSet.vLegacyKeys.size(); ++i)
-		{
-			const LegacyKeyDef& kLegacy = kSet.vLegacyKeys[i];
-			std::string sBody;
-			if (!FindScriptSegment(sData, kLegacy.sPrefix, sBody)) continue;
-			if (kLegacy.sKind == "POLICY_SLOTS")
-			{
-				std::stringstream kSlots(sBody);
-				std::string sPiece;
-				int iSlot = 0;
-				while (std::getline(kSlots, sPiece, ',') && iSlot < 4)
-				{
-					kState.aiSlots[iSlot++] = atoi(sPiece.c_str());
-				}
-				bSlotsFound = true;
-			}
-			else if (kLegacy.sKind == "POLICY_BASE")
-			{
-				kState.iBaselineProgress = atoi(sBody.c_str());
-			}
-			else if (kLegacy.sKind == "POLICY_INIT")
-			{
-				bInitFound = atoi(sBody.c_str()) != 0;
-			}
-		}
-		if (bSlotsFound || bInitFound)
-		{
-			kState.bInitialized = true;
-		}
-		else
-		{
-			kState.bInitialized = true;
-			for (int i = 0; i < 4; ++i) kState.aiSlots[i] = -1;
-		}
 	}
 
 	struct StateMap
@@ -452,7 +368,6 @@ namespace
 		if (it == kMap.mStates.end())
 		{
 			State kState;
-			MigrateState(kPlayer, kSet, kState);
 			kMap.mStates[kSet.sType] = kState;
 			bChanged = true;
 			return &kMap.mStates[kSet.sType];
@@ -888,8 +803,7 @@ void PolicySlots::OnUnitCreated(CvUnit& kUnit)
 		std::map<std::string, State>::iterator itState = kMap.mStates.find(kSet.sType);
 		if (itState == kMap.mStates.end())
 		{
-			// Do not create/migrate state from a runtime unit hook; UI / reconcile
-			// owns first access so an old save's ScriptData is already loaded.
+			// Do not create state from a runtime unit hook; UI / reconcile owns first access.
 			continue;
 		}
 		State* pState = &itState->second;
