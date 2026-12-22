@@ -26781,6 +26781,10 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 					CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
 					if (pMinorAI == NULL)
 						continue;
+					// A city-state refuses personal quests to a major that recently bullied it.
+					// Do not spend a reroll attempt on that temporary lockout.
+					if (pMinorAI->IsRecentlyBulliedByMajor(eMajor))
+						continue;
 
 					bool bHasPersonalQuest = false;
 					bool bImpossible = false;
