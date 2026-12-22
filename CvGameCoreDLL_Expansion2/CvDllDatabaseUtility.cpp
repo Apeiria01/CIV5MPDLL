@@ -25,6 +25,7 @@
 #include "CvUnitPromotionEffects.h"
 #include "CvPlayerRelic.h"
 #include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -222,6 +223,7 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	UnitPromotionEffects::ResetCache();
 	PlayerRelic::ResetCache();
 	ModEvents::ResetCache();
+	UnitActions::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();

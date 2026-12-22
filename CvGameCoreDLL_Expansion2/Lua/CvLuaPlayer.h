@@ -936,6 +936,7 @@ protected:
 	static int lGetRelicThemeCulture(lua_State* L);
 	static int lEnsureRelicBuilding(lua_State* L);
 	static int lEnsureRelicBuildings(lua_State* L);
+	static int lTidyRelics(lua_State* L);
 	static int lGetModEventDone(lua_State* L);
 	static int lGetModEventQueue(lua_State* L);
 	static int lIsModEventDone(lua_State* L);

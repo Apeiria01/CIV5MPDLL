@@ -17,6 +17,7 @@
 #include "../CvMinorCivAI.h"
 #include "../CvUnitCombat.h"
 #include "../CvPromotionRank.h"
+#include "../CvUnitActions.h"
 #include <CvGameCoreUtils.h>
 #include "NetworkMessageUtil.h"
 #include "CvDllUnit.h"
@@ -489,6 +490,11 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 	Method(AddPromotionRankPoints);
 	Method(GetFixDamagePerPromotionTotalMod);
 	Method(GetFixReducePerPromotionTotalMod);
+	Method(IsUnitActionAvailable);
+	Method(CanDoUnitAction);
+	Method(IsUnitActionTargetValid);
+	Method(GetUnitActionTargets);
+	Method(DoUnitAction);
 
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_PROMOTIONS_IMPROVEMENT_BONUS)
 	Method(GetNearbyImprovementCombatBonus);
@@ -7104,6 +7110,60 @@ int CvLuaUnit::lGetPromotionRank(lua_State* L)
 	CvUnit* pkUnit = GetInstance(L);
 	const char* szLadder = luaL_checkstring(L, 2);
 	lua_pushinteger(L, PromotionRank::GetRank(*pkUnit, szLadder));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lIsUnitActionAvailable(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushboolean(L, UnitActions::IsAvailable(*pkUnit, szType) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lCanDoUnitAction(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushboolean(L, UnitActions::CanDo(*pkUnit, szType) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lIsUnitActionTargetValid(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iX = luaL_checkint(L, 3);
+	const int iY = luaL_checkint(L, 4);
+	lua_pushboolean(L, UnitActions::IsTargetValid(*pkUnit, szType, iX, iY) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lGetUnitActionTargets(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const std::vector<std::pair<int, int>> vTargets = UnitActions::GetTargets(*pkUnit, szType);
+	lua_newtable(L);
+	for (size_t i = 0; i < vTargets.size(); ++i)
+	{
+		lua_newtable(L);
+		lua_pushinteger(L, vTargets[i].first);
+		lua_setfield(L, -2, "x");
+		lua_pushinteger(L, vTargets[i].second);
+		lua_setfield(L, -2, "y");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaUnit::lDoUnitAction(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iX = luaL_checkint(L, 3);
+	const int iY = luaL_checkint(L, 4);
+	lua_pushboolean(L, UnitActions::Do(*pkUnit, szType, iX, iY) ? 1 : 0);
 	return 1;
 }
 //----------------------------------------------------------------------------

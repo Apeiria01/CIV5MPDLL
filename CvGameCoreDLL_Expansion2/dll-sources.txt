@@ -78,6 +78,7 @@ CvPlayerFief.cpp
 CvPlayerManager.cpp
 CvPlayerRelic.cpp
 CvModEvents.cpp
+CvUnitActions.cpp
 CvPlot.cpp
 CvPlotManager.cpp
 CvPolicyAI.cpp

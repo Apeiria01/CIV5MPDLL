@@ -1106,6 +1106,7 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(GetRelicThemeCulture);
 	Method(EnsureRelicBuilding);
 	Method(EnsureRelicBuildings);
+	Method(TidyRelics);
 	Method(GetModEventDone);
 	Method(GetModEventQueue);
 	Method(IsModEventDone);
@@ -15704,6 +15705,14 @@ int CvLuaPlayer::lEnsureRelicBuildings(lua_State* L)
 	const char* szType = luaL_checkstring(L, 2);
 	PlayerRelic::EnsureBuildings(*pkPlayer, szType);
 	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lTidyRelics(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerRelic::Tidy(*pkPlayer, szType));
+	return 1;
 }
 //----------------------------------------------------------------------------
 int CvLuaPlayer::lGetModEventDone(lua_State* L)

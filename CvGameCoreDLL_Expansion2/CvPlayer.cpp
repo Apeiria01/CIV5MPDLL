@@ -15,6 +15,7 @@
 #include "CvPlayerFief.h"
 #include "CvPlayerRelic.h"
 #include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -5572,6 +5573,7 @@ void CvPlayer::doTurn()
 	PlayerFief::ValidateAll(*this);
 	PlayerRelic::OnPlayerTurn(*this);
 	ModEvents::OnPlayerTurn(*this);
+	UnitActions::OnPlayerTurn(*this);
 
 	// Class-divide unrest depends on specialist counts, which change without publishing a
 	// happiness update; refresh once per turn so the player's top panel cannot stay stale.

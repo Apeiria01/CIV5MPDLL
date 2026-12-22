@@ -19,6 +19,7 @@ namespace PlayerRelic
 	bool SetMask(CvPlayer& kPlayer, const char* szType, int iMask);
 	bool Grant(CvPlayer& kPlayer, const char* szType, const char* szItem);
 	bool GrantItem(CvPlayer& kPlayer, const char* szItem);
+	int Tidy(CvPlayer& kPlayer, const char* szType);
 	bool Has(CvPlayer& kPlayer, const char* szType, const char* szItem);
 	bool Clear(CvPlayer& kPlayer, const char* szType, const char* szItem);
 	int GetCount(CvPlayer& kPlayer, const char* szType);

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS PlayerRelic_Items (
     BuildingType  text references Buildings(Type),
     SlotIndex     integer not null default 0,
     GreatWorkType text references GreatWorks(Type),
+    CreatorKey    text not null default '',
     PRIMARY KEY (RelicType, ItemType)
 );
 

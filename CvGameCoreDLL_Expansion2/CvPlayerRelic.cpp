@@ -27,6 +27,7 @@ namespace
 		int iBuildingClass;
 		int iSlot;
 		int iGreatWork;
+		std::string sCreatorKey;
 
 		ItemDef()
 			: iSortOrder(0)
@@ -208,6 +209,7 @@ namespace
 				kItem.iSlot = kItems.GetInt("SlotIndex");
 				const std::string sGreatWork = GetTextOrEmpty(kItems, "GreatWorkType");
 				kItem.iGreatWork = sGreatWork.empty() ? -1 : GC.getInfoTypeForString(sGreatWork.c_str(), true);
+				kItem.sCreatorKey = GetTextOrEmpty(kItems, "CreatorKey");
 				if (kItem.iBuilding >= 0)
 				{
 					CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)kItem.iBuilding);
@@ -736,6 +738,170 @@ namespace
 			}
 		}
 	}
+
+	static std::map<int, int> BuildGreatWorkClassSlots()
+	{
+		std::map<int, int> mClassSlots;
+		for (int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); ++iBuilding)
+		{
+			CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)iBuilding);
+			if (!pBuilding || pBuilding->GetGreatWorkCount() <= 0)
+			{
+				continue;
+			}
+			const int iBuildingClass = pBuilding->GetBuildingClassType();
+			std::map<int, int>::iterator it = mClassSlots.find(iBuildingClass);
+			if (it == mClassSlots.end() || it->second < pBuilding->GetGreatWorkCount())
+			{
+				mClassSlots[iBuildingClass] = pBuilding->GetGreatWorkCount();
+			}
+		}
+		return mClassSlots;
+	}
+
+	static bool FindGreatWorkInPlayer(CvPlayer& kPlayer, GreatWorkType eGreatWork,
+		int& iCityID, int& iClass, int& iSlot)
+	{
+		const std::map<int, int> mClassSlots = BuildGreatWorkClassSlots();
+		int iLoop;
+		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+			if (!pBuildings)
+			{
+				continue;
+			}
+			for (std::map<int, int>::const_iterator itClass = mClassSlots.begin(); itClass != mClassSlots.end(); ++itClass)
+			{
+				const int iBuildingClass = itClass->first;
+				for (int iSlotLoop = 0; iSlotLoop < itClass->second; ++iSlotLoop)
+				{
+					const int iGW = pBuildings->GetBuildingGreatWork((BuildingClassTypes)iBuildingClass, iSlotLoop);
+					if (iGW >= 0 && GC.getGame().GetGameCulture()->GetGreatWorkType(iGW) == eGreatWork)
+					{
+						iCityID = pCity->GetID();
+						iClass = iBuildingClass;
+						iSlot = iSlotLoop;
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	static bool PlaceRelicGreatWork(CvPlayer& kPlayer, const ItemDef& kItem)
+	{
+		if (kItem.iGreatWork < 0)
+		{
+			return true;
+		}
+		if (kItem.iBuilding < 0 || kItem.iBuildingClass < 0)
+		{
+			return false;
+		}
+		const int iCityID = FindRelicCity(kPlayer, kItem);
+		if (iCityID < 0)
+		{
+			return false;
+		}
+		CvCity* pCity = kPlayer.getCity(iCityID);
+		if (!pCity || !pCity->GetCityBuildings())
+		{
+			return false;
+		}
+		CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+		const BuildingClassTypes eClass = (BuildingClassTypes)kItem.iBuildingClass;
+		const GreatWorkType eGreatWork = (GreatWorkType)kItem.iGreatWork;
+		CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)kItem.iBuilding);
+		if (!pBuilding)
+		{
+			return false;
+		}
+		const int iSlots = pBuilding->GetGreatWorkCount();
+		if (iSlots <= 0)
+		{
+			return false;
+		}
+		for (int iSlot = 0; iSlot < iSlots; ++iSlot)
+		{
+			const int iGW = pBuildings->GetBuildingGreatWork(eClass, iSlot);
+			if (iGW >= 0 && GC.getGame().GetGameCulture()->GetGreatWorkType(iGW) == eGreatWork)
+			{
+				return true;
+			}
+		}
+
+		int iOldCity = -1;
+		int iOldClass = -1;
+		int iOldSlot = -1;
+		const bool bExists = FindGreatWorkInPlayer(kPlayer, eGreatWork, iOldCity, iOldClass, iOldSlot);
+
+		int iTargetSlot = -1;
+		if (kItem.iSlot >= 0 && kItem.iSlot < iSlots
+			&& pBuildings->GetBuildingGreatWork(eClass, kItem.iSlot) < 0)
+		{
+			iTargetSlot = kItem.iSlot;
+		}
+		else
+		{
+			for (int iSlot = 0; iSlot < iSlots; ++iSlot)
+			{
+				if (pBuildings->GetBuildingGreatWork(eClass, iSlot) < 0)
+				{
+					iTargetSlot = iSlot;
+					break;
+				}
+			}
+		}
+		if (iTargetSlot < 0)
+		{
+			return bExists;
+		}
+
+		int iGreatWork = -1;
+		if (bExists)
+		{
+			CvCity* pOldCity = kPlayer.getCity(iOldCity);
+			if (!pOldCity || !pOldCity->GetCityBuildings())
+			{
+				return false;
+			}
+			iGreatWork = pOldCity->GetCityBuildings()->GetBuildingGreatWork((BuildingClassTypes)iOldClass, iOldSlot);
+			if (iGreatWork < 0)
+			{
+				return false;
+			}
+			if (iOldCity != iCityID || iOldClass != (int)eClass || iOldSlot != iTargetSlot)
+			{
+				pOldCity->GetCityBuildings()->SetBuildingGreatWork((BuildingClassTypes)iOldClass, iOldSlot, -1);
+			}
+		}
+		else
+		{
+			CvString szCreator;
+			if (!kItem.sCreatorKey.empty())
+			{
+				szCreator = Localization::Lookup(kItem.sCreatorKey.c_str()).toUTF8();
+			}
+			else
+			{
+				szCreator = kPlayer.getCivilizationShortDescription();
+			}
+			iGreatWork = GC.getGame().GetGameCulture()->CreateGreatWork(eGreatWork,
+				CultureHelpers::GetGreatWorkClass(eGreatWork), kPlayer.GetID(),
+				kPlayer.GetCurrentEra(), szCreator);
+			if (iGreatWork < 0)
+			{
+				return false;
+			}
+		}
+		if (!pBuildings->SetBuildingGreatWork(eClass, iTargetSlot, iGreatWork))
+		{
+			return bExists;
+		}
+		return true;
+	}
 }
 
 void PlayerRelic::ResetCache()
@@ -829,9 +995,14 @@ bool PlayerRelic::Grant(CvPlayer& kPlayer, const char* szType, const char* szIte
 	if (pState->sItems.find(pItem->sItem) != pState->sItems.end())
 	{
 		EnsureBuilding(kPlayer, szType, szItem);
+		PlaceRelicGreatWork(kPlayer, *pItem);
 		return true;
 	}
 	if (EnsureBuilding(kPlayer, szType, szItem) < 0)
+	{
+		return false;
+	}
+	if (!PlaceRelicGreatWork(kPlayer, *pItem))
 	{
 		return false;
 	}
@@ -859,6 +1030,167 @@ bool PlayerRelic::GrantItem(CvPlayer& kPlayer, const char* szItem)
 		}
 	}
 	return false;
+}
+
+int PlayerRelic::Tidy(CvPlayer& kPlayer, const char* szType)
+{
+	const RelicDef* pDef = FindRelicForPlayer(kPlayer, szType);
+	if (!pDef)
+	{
+		return 0;
+	}
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
+	bool bCreated = false;
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
+	if (!pState)
+	{
+		return 0;
+	}
+	for (size_t i = 0; i < pDef->vItems.size(); ++i)
+	{
+		const ItemDef& kItem = pDef->vItems[i];
+		if (kItem.iBuilding >= 0 && pState->sItems.find(kItem.sItem) != pState->sItems.end())
+		{
+			EnsureBuilding(kPlayer, szType, kItem.sItem.c_str());
+		}
+	}
+
+	std::map<int, int> mFound;
+	const std::map<int, int> mClassSlots = BuildGreatWorkClassSlots();
+	int iMoved = 0;
+	int iLoop;
+	for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+	{
+		CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+		if (!pBuildings)
+		{
+			continue;
+		}
+		for (std::map<int, int>::const_iterator itClass = mClassSlots.begin(); itClass != mClassSlots.end(); ++itClass)
+		{
+			const int iClass = itClass->first;
+			for (int iSlot = 0; iSlot < itClass->second; ++iSlot)
+			{
+				const int iGW = pBuildings->GetBuildingGreatWork((BuildingClassTypes)iClass, iSlot);
+				if (iGW < 0)
+				{
+					continue;
+				}
+				const GreatWorkType eType = GC.getGame().GetGameCulture()->GetGreatWorkType(iGW);
+				for (size_t iItem = 0; iItem < pDef->vItems.size(); ++iItem)
+				{
+					const ItemDef& kItem = pDef->vItems[iItem];
+					if (kItem.iGreatWork < 0 || (GreatWorkType)kItem.iGreatWork != eType)
+					{
+						continue;
+					}
+					if (pState->sItems.find(kItem.sItem) == pState->sItems.end())
+					{
+						continue;
+					}
+					mFound[(int)iItem] = iGW;
+					if (iClass != kItem.iBuildingClass)
+					{
+						pBuildings->SetBuildingGreatWork((BuildingClassTypes)iClass, iSlot, -1);
+						++iMoved;
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	std::set<int> sRelicClasses;
+	for (size_t i = 0; i < pDef->vItems.size(); ++i)
+	{
+		if (pDef->vItems[i].iBuildingClass >= 0)
+		{
+			sRelicClasses.insert(pDef->vItems[i].iBuildingClass);
+		}
+	}
+	for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+	{
+		CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+		if (!pBuildings)
+		{
+			continue;
+		}
+		for (std::set<int>::const_iterator it = sRelicClasses.begin(); it != sRelicClasses.end(); ++it)
+		{
+			const BuildingClassTypes eClass = (BuildingClassTypes)*it;
+			std::map<int, int>::const_iterator itClass = mClassSlots.find((int)eClass);
+			if (itClass == mClassSlots.end())
+			{
+				continue;
+			}
+			for (int iSlot = 0; iSlot < itClass->second; ++iSlot)
+			{
+				const int iGW = pBuildings->GetBuildingGreatWork(eClass, iSlot);
+				if (iGW < 0)
+				{
+					continue;
+				}
+				const GreatWorkType eType = GC.getGame().GetGameCulture()->GetGreatWorkType(iGW);
+				for (size_t iItem = 0; iItem < pDef->vItems.size(); ++iItem)
+				{
+					if (pDef->vItems[iItem].iGreatWork >= 0 && (GreatWorkType)pDef->vItems[iItem].iGreatWork == eType)
+					{
+						pBuildings->SetBuildingGreatWork(eClass, iSlot, -1);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	for (size_t iItem = 0; iItem < pDef->vItems.size(); ++iItem)
+	{
+		const ItemDef& kItem = pDef->vItems[iItem];
+		if (pState->sItems.find(kItem.sItem) == pState->sItems.end() || kItem.iGreatWork < 0)
+		{
+			continue;
+		}
+		const int iCityID = FindRelicCity(kPlayer, kItem);
+		if (iCityID < 0)
+		{
+			continue;
+		}
+		CvCity* pCity = kPlayer.getCity(iCityID);
+		CvCityBuildings* pBuildings = pCity ? pCity->GetCityBuildings() : nullptr;
+		CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)kItem.iBuilding);
+		if (!pBuildings || !pBuilding || pBuilding->GetGreatWorkCount() <= 0)
+		{
+			continue;
+		}
+		const BuildingClassTypes eClass = (BuildingClassTypes)kItem.iBuildingClass;
+		int iTargetSlot = -1;
+		if (kItem.iSlot >= 0 && kItem.iSlot < pBuilding->GetGreatWorkCount()
+			&& pBuildings->GetBuildingGreatWork(eClass, kItem.iSlot) < 0)
+		{
+			iTargetSlot = kItem.iSlot;
+		}
+		else
+		{
+			for (int iSlot = 0; iSlot < pBuilding->GetGreatWorkCount(); ++iSlot)
+			{
+				if (pBuildings->GetBuildingGreatWork(eClass, iSlot) < 0)
+				{
+					iTargetSlot = iSlot;
+					break;
+				}
+			}
+		}
+		std::map<int, int>::const_iterator itFound = mFound.find((int)iItem);
+		if (itFound != mFound.end() && iTargetSlot >= 0)
+		{
+			pBuildings->SetBuildingGreatWork(eClass, iTargetSlot, itFound->second);
+		}
+		else
+		{
+			PlaceRelicGreatWork(kPlayer, kItem);
+		}
+	}
+	return iMoved;
 }
 
 bool PlayerRelic::Clear(CvPlayer& kPlayer, const char* szType, const char* szItem)

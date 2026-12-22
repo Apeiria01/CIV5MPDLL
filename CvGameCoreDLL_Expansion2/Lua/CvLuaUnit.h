@@ -493,6 +493,11 @@ protected:
 	static int lGetDamageFixValueToCity(lua_State* L);
 	static int lGetPromotionRankPoints(lua_State* L);
 	static int lGetPromotionRank(lua_State* L);
+	static int lIsUnitActionAvailable(lua_State* L);
+	static int lCanDoUnitAction(lua_State* L);
+	static int lIsUnitActionTargetValid(lua_State* L);
+	static int lGetUnitActionTargets(lua_State* L);
+	static int lDoUnitAction(lua_State* L);
 	static int lGetPromotionRankNextPoints(lua_State* L);
 	static int lGetPromotionRankPurchaseCost(lua_State* L);
 	static int lGetPromotionRankGateRequired(lua_State* L);
