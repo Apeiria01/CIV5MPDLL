@@ -665,6 +665,11 @@ void PlayerChronicle::ResetCache()
 	g_cache = Cache();
 }
 
+bool PlayerChronicle::IsAvailable(CvPlayer& kPlayer, const char* szType)
+{
+	return FindChronicleForPlayer(kPlayer, szType) != nullptr;
+}
+
 std::vector<PlayerChronicle::TierInfo> PlayerChronicle::GetTiers(CvPlayer& kPlayer, const char* szType)
 {
 	std::vector<TierInfo> vOut;
@@ -1655,9 +1660,13 @@ namespace
 			const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
 			if (kRule.bLogEntry)
 			{
-				LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
+				if (iNew > iOld)
+				{
+					LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+				}
 			}
-			if (iNew != iOld)
+			else if (iNew != iOld)
 			{
 				PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
 			}
@@ -1700,7 +1709,7 @@ bool PlayerChronicle::RunSyncPhase(CvPlayer& kPlayer, const char* szType, const 
 
 void PlayerChronicle::RunAutoSync(CvPlayer& kPlayer)
 {
-	if (!kPlayer.isAlive() || !kPlayer.isHuman())
+	if (!kPlayer.isAlive() || kPlayer.isMinorCiv() || kPlayer.isBarbarian())
 	{
 		return;
 	}

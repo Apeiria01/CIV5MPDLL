@@ -665,6 +665,64 @@ void PolicySlots::Reconcile(CvPlayer& kPlayer, const char* szSetType)
 	ApplyPromotionSync(kPlayer, *pSet, *pState);
 }
 
+void PolicySlots::ReconcileAll(CvPlayer& kPlayer)
+{
+	EnsureCache();
+	for (size_t s = 0; s < g_cache.vSets.size(); ++s)
+	{
+		const SetDef& kSet = g_cache.vSets[s];
+		if (!kSet.sChronicleType.empty()
+			&& !PlayerChronicle::IsAvailable(kPlayer, kSet.sChronicleType.c_str()))
+		{
+			continue;
+		}
+		Reconcile(kPlayer, kSet.sType.c_str());
+		if (!kPlayer.isHuman())
+		{
+			StateMap kMap = ParseAll(kPlayer);
+			bool bChanged = false;
+			State* pState = EnsureSetState(kPlayer, kSet, kMap, bChanged);
+			if (SanitizeSlots(kPlayer, kSet, *pState)) bChanged = true;
+			const int iCap = CountUnlockedCapacity(kPlayer, kSet);
+			std::set<int> sUsed;
+			for (int i = 0; i < 4; ++i)
+			{
+				if (pState->aiSlots[i] >= 0) sUsed.insert(pState->aiSlots[i]);
+			}
+			for (int iSlot = 0; iSlot < iCap && iSlot < 4; ++iSlot)
+			{
+				if (pState->aiSlots[iSlot] >= 0) continue;
+				int iBest = -1;
+				int iBestTier = -1;
+				int iBestOrder = -1;
+				for (size_t i = 0; i < kSet.vOptions.size(); ++i)
+				{
+					const OptionDef& kOption = kSet.vOptions[i];
+					if (kOption.bPassive || sUsed.count(kOption.iOptionIndex)) continue;
+					if (!IsOptionUnlocked(kPlayer, kSet.sType.c_str(), kOption.iOptionIndex)) continue;
+					if (kOption.iUnlockTier > iBestTier
+						|| (kOption.iUnlockTier == iBestTier && kOption.iSortOrder > iBestOrder))
+					{
+						iBest = kOption.iOptionIndex;
+						iBestTier = kOption.iUnlockTier;
+						iBestOrder = kOption.iSortOrder;
+					}
+				}
+				if (iBest < 0) break;
+				pState->aiSlots[iSlot] = iBest;
+				sUsed.insert(iBest);
+				SetPolicyEnabled(kPlayer, kSet, iBest, true);
+				bChanged = true;
+			}
+			if (bChanged)
+			{
+				SaveMap(kPlayer, kMap);
+				ApplyPromotionSync(kPlayer, kSet, *pState);
+			}
+		}
+	}
+}
+
 bool PolicySlots::ToggleOption(CvPlayer& kPlayer, const char* szSetType, int iOptionIndex, int iSelectedSlot)
 {
 	EnsureCache();

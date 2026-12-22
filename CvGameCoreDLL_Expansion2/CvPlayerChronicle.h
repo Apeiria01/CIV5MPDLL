@@ -55,6 +55,7 @@ namespace PlayerChronicle
 
 	std::vector<TierInfo> GetTiers(CvPlayer& kPlayer, const char* szType);
 	std::vector<CounterInfo> GetCounterInfos(CvPlayer& kPlayer, const char* szType);
+	bool IsAvailable(CvPlayer& kPlayer, const char* szType);
 
 	double GetPoints(CvPlayer& kPlayer, const char* szType);
 	int GetTier(CvPlayer& kPlayer, const char* szType);

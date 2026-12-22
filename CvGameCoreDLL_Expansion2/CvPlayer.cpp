@@ -5966,6 +5966,7 @@ void CvPlayer::doTurnPostDiplomacy()
 	// Faith
 	CvGameReligions* pGameReligions = kGame.GetGameReligions();
 	pGameReligions->DoPlayerTurn(*this);
+	PolicySlots::ReconcileAll(*this);
 	PolicySlots::ApplyTurnEffects(*this);
 
 	// Leagues

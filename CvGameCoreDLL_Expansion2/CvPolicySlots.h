@@ -34,6 +34,7 @@ namespace PolicySlots
 
 	bool EnsureBaseline(CvPlayer& kPlayer, const char* szSetType);
 	void Reconcile(CvPlayer& kPlayer, const char* szSetType);
+	void ReconcileAll(CvPlayer& kPlayer);
 	bool ToggleOption(CvPlayer& kPlayer, const char* szSetType, int iOptionIndex, int iSelectedSlot);
 	bool ClearSlot(CvPlayer& kPlayer, const char* szSetType, int iSlot);
 	void ResetSet(CvPlayer& kPlayer, const char* szSetType);
