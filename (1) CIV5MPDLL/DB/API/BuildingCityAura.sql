@@ -88,3 +88,11 @@ CREATE TABLE IF NOT EXISTS CityStateRelationTiers (
     Priority     integer default 0,
     PRIMARY KEY (TierSet, Tier)
 );
+
+CREATE TABLE IF NOT EXISTS BuildingCityAura_TooltipLines (
+    AuraType  text not null references Building_CityAuras(Type),
+    Kind      text not null,
+    TextKey   text not null default '',
+    SortOrder integer not null default 0,
+    PRIMARY KEY (AuraType, Kind)
+);

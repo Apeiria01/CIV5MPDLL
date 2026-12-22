@@ -1050,6 +1050,7 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(GetBuildingCityAuraPuppetClaims);
 	Method(GetBuildingCityAuraYields);
 	Method(GetBuildingCityAuraUpkeep);
+	Method(GetBuildingExtraHelp);
 	Method(GetBuildingCityAuraGuard);
 	Method(RefreshBuildingCityAuraDefense);
 	Method(GrantBuildingCityAuraYields);
@@ -15045,6 +15046,26 @@ int CvLuaPlayer::lGetBuildingCityAuraUpkeep(lua_State* L)
 	const char* szType = luaL_checkstring(L, 2);
 	const int iCityID = luaL_checkint(L, 3);
 	lua_pushinteger(L, BuildingCityAura::GetCityUpkeep(*pkPlayer, szType, iCityID));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetBuildingExtraHelp(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szBuildingType = luaL_checkstring(L, 2);
+	const int iCityID = luaL_optint(L, 3, -1);
+	const std::vector<std::pair<std::string, int>> vLines =
+		BuildingCityAura::GetBuildingExtraHelp(*pkPlayer, szBuildingType, iCityID);
+	lua_newtable(L);
+	for (size_t i = 0; i < vLines.size(); ++i)
+	{
+		lua_newtable(L);
+		lua_pushstring(L, vLines[i].first.c_str());
+		lua_setfield(L, -2, "key");
+		lua_pushinteger(L, vLines[i].second);
+		lua_setfield(L, -2, "value");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
 	return 1;
 }
 //----------------------------------------------------------------------------

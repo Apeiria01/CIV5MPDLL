@@ -881,6 +881,7 @@ protected:
 	static int lGetBuildingCityAuraYields(lua_State* L);
 	static int lGetBuildingCityAuraUpkeep(lua_State* L);
 	static int lGetBuildingCityAuraGuard(lua_State* L);
+	static int lGetBuildingExtraHelp(lua_State* L);
 	static int lRefreshBuildingCityAuraDefense(lua_State* L);
 	static int lGrantBuildingCityAuraYields(lua_State* L);
 	static int lGetCityStateRelationTier(lua_State* L);

@@ -19,6 +19,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -80,6 +81,13 @@ namespace
 		int iDefensePerLevel;
 	};
 
+	struct TooltipLine
+	{
+		std::string sKind;
+		std::string sTextKey;
+		int iSortOrder;
+	};
+
 	struct AuraRow
 	{
 		std::string sType;
@@ -92,6 +100,7 @@ namespace
 		std::vector<YieldRule> vYields;
 		std::vector<ModifierRule> vSourceModifiers;
 		std::vector<ModifierRule> vTargetModifiers;
+		std::vector<TooltipLine> vTooltipLines;
 	};
 
 	struct RelationRow
@@ -347,6 +356,35 @@ namespace
 					g_cache.vAuras[iAura].vTargetModifiers.push_back(kRow);
 				}
 			}
+		}
+
+		Database::Results kTooltipLines;
+		if (pDB->SelectAll(kTooltipLines, "BuildingCityAura_TooltipLines"))
+		{
+			while (kTooltipLines.Step())
+			{
+				const int iAura = FindAuraIndex(GetTextOrEmpty(kTooltipLines, "AuraType"));
+				if (iAura < 0)
+				{
+					continue;
+				}
+				TooltipLine kRow;
+				kRow.sKind = GetTextOrEmpty(kTooltipLines, "Kind");
+				kRow.sTextKey = GetTextOrEmpty(kTooltipLines, "TextKey");
+				kRow.iSortOrder = kTooltipLines.GetInt("SortOrder");
+				if (!kRow.sKind.empty() && !kRow.sTextKey.empty())
+				{
+					g_cache.vAuras[iAura].vTooltipLines.push_back(kRow);
+				}
+			}
+		}
+		for (size_t i = 0; i < g_cache.vAuras.size(); ++i)
+		{
+			std::vector<TooltipLine>& vLines = g_cache.vAuras[i].vTooltipLines;
+			std::sort(vLines.begin(), vLines.end(), [](const TooltipLine& a, const TooltipLine& b)
+			{
+				return a.iSortOrder < b.iSortOrder;
+			});
 		}
 
 		Database::Results kTiers;
@@ -996,6 +1034,68 @@ int BuildingCityAura::GetCityUpkeep(const CvPlayer& kPlayer, const char* szType,
 		}
 	}
 	return iTotal;
+}
+
+std::vector<std::pair<std::string, int>> BuildingCityAura::GetBuildingExtraHelp(const CvPlayer& kPlayer, const char* szBuildingType, int iCityID)
+{
+	std::vector<std::pair<std::string, int>> vOut;
+	if (!szBuildingType || !szBuildingType[0])
+	{
+		return vOut;
+	}
+	EnsureCache();
+	const int iBuilding = GC.getInfoTypeForString(szBuildingType, true);
+	if (iBuilding < 0)
+	{
+		return vOut;
+	}
+	for (size_t i = 0; i < g_cache.vAuras.size(); ++i)
+	{
+		const AuraRow& kAura = g_cache.vAuras[i];
+		bool bSourced = false;
+		for (size_t s = 0; s < kAura.vSources.size(); ++s)
+		{
+			if (kAura.vSources[s].iBuilding == iBuilding)
+			{
+				bSourced = true;
+				break;
+			}
+		}
+		if (!bSourced)
+		{
+			continue;
+		}
+		for (size_t t = 0; t < kAura.vTooltipLines.size(); ++t)
+		{
+			const TooltipLine& kLine = kAura.vTooltipLines[t];
+			int iValue = 0;
+			if (EqualsIgnoreCase(kLine.sKind, "UPKEEP"))
+			{
+				iValue = iCityID >= 0 ? GetCityUpkeep(kPlayer, kAura.sType.c_str(), iCityID)
+					: GetUpkeep(kPlayer, kAura.sType.c_str());
+			}
+			else if (EqualsIgnoreCase(kLine.sKind, "CLAIMS"))
+			{
+				if (iCityID >= 0)
+				{
+					const ClaimSet kClaims = ComputeClaims(kPlayer, kAura);
+					for (size_t c = 0; c < kClaims.vClaims.size(); ++c)
+					{
+						if (kClaims.vClaims[c].iSourceCity == iCityID)
+						{
+							++iValue;
+						}
+					}
+				}
+			}
+			else
+			{
+				continue;
+			}
+			vOut.push_back(std::make_pair(kLine.sTextKey, iValue));
+		}
+	}
+	return vOut;
 }
 
 int BuildingCityAura::GetDefenseForCity(const CvCity& kCity)

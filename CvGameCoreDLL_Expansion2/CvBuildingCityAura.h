@@ -6,6 +6,7 @@
 #include "CvEnums.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 class CvCity;
@@ -64,6 +65,7 @@ namespace BuildingCityAura
 
 	int GetUpkeep(const CvPlayer& kPlayer, const char* szType);
 	int GetCityUpkeep(const CvPlayer& kPlayer, const char* szType, int iCityID);
+	std::vector<std::pair<std::string, int>> GetBuildingExtraHelp(const CvPlayer& kPlayer, const char* szBuildingType, int iCityID);
 	int GetDefenseForCity(const CvCity& kCity);
 	// Lua-facing display value: internal city-defense points / 100.
 	int GetGuardTotal(const CvPlayer& kPlayer, const char* szType, int iTargetOwner, int iTargetCityID,
