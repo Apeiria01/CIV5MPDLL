@@ -691,6 +691,7 @@ std::vector<PlayerChronicle::TierInfo> PlayerChronicle::GetTiers(CvPlayer& kPlay
 		std::map<int, std::map<std::string, int>>::const_iterator it = pDef->mTierValues.find(kTier.iTierOrder);
 		if (it != pDef->mTierValues.end())
 		{
+			kInfo.mValues = it->second;
 			std::map<std::string, int>::const_iterator itWei = it->second.find("WEI_MAX");
 			if (itWei != it->second.end()) kInfo.iWeiMax = itWei->second;
 			std::map<std::string, int>::const_iterator itHou = it->second.find("HOU_CAP");

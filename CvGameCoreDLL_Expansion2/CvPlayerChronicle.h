@@ -7,6 +7,7 @@
 
 #include <string>
 #include <vector>
+#include <map>
 
 class CvPlayer;
 class CvCity;
@@ -23,6 +24,7 @@ namespace PlayerChronicle
 		int iWeiMax;
 		int iHouCap;
 		std::string sPolicyType;
+		std::map<std::string, int> mValues;
 	};
 
 	struct CounterInfo

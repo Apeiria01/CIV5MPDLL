@@ -15107,6 +15107,13 @@ static void PushChronicleTierInfo(lua_State* L, const PlayerChronicle::TierInfo&
 	lua_setfield(L, -2, "houCap");
 	lua_pushstring(L, kInfo.sPolicyType.c_str());
 	lua_setfield(L, -2, "policyType");
+	lua_newtable(L);
+	for (std::map<std::string, int>::const_iterator it = kInfo.mValues.begin(); it != kInfo.mValues.end(); ++it)
+	{
+		lua_pushinteger(L, it->second);
+		lua_setfield(L, -2, it->first.c_str());
+	}
+	lua_setfield(L, -2, "values");
 }
 
 static void PushChronicleCounterInfo(lua_State* L, const PlayerChronicle::CounterInfo& kInfo)

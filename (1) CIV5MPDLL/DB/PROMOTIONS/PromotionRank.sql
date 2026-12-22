@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS UnitPromotions_Rank (
     PointsRequired     integer default 0,
     PurchaseCost       integer default 0,
     GatePointsRequired integer default 0,
+    Band               integer not null default 0,
     PRIMARY KEY (PromotionType, RankType),
     UNIQUE (RankType, RankOrder)
 );
