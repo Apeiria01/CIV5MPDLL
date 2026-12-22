@@ -14,7 +14,7 @@ std::vector<BuildingTypes> CvBarbarianTribes::m_veCityBuildings;
 std::vector<bool> CvBarbarianTribes::m_vbKingSeen;
 std::vector<CvBarbarianTribes::Tribe> CvBarbarianTribes::m_vTribes;
 std::vector<CvBarbarianTribes::Surrender> CvBarbarianTribes::m_vSurrenders;
-CvBarbarianTribes::DeletedUnit CvBarbarianTribes::m_kDeletedUnit;
+std::vector<CvBarbarianTribes::DeletedUnit> CvBarbarianTribes::m_vDeletedUnits;
 PlayerTypes CvBarbarianTribes::m_eSparedPlayer = NO_PLAYER;
 
 //	--------------------------------------------------------------------------------
@@ -146,7 +146,7 @@ std::vector<CvCity*> CvBarbarianTribes::GetBases(const Tribe& kTribe)
 	for(size_t i = 0; i < kTribe.viHeld.size(); i++)
 	{
 		CvCity* pCity = kBarbarians.getCity(kTribe.viHeld[i]);
-		if(pCity != NULL)
+		if(pCity != NULL && pCity != pHome)
 			vpBases.push_back(pCity);
 	}
 	return vpBases;
@@ -170,18 +170,6 @@ bool CvBarbarianTribes::IsKing(const CvUnit* pUnit)
 {
 	const Tribe* pTribe = (pUnit != NULL) ? FindTribe(*pUnit) : NULL;
 	return pTribe != NULL && pTribe->iUnitID == pUnit->GetID();
-}
-
-//	--------------------------------------------------------------------------------
-/// Is this the unit of a king, whoever owns him now?
-bool CvBarbarianTribes::IsKingUnitType(UnitTypes eUnit)
-{
-	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
-	{
-		if(m_vpKingInfos[i] != NULL && eUnit != NO_UNIT && m_vpKingInfos[i]->GetUnitType() == eUnit)
-			return true;
-	}
-	return false;
 }
 
 //	--------------------------------------------------------------------------------
@@ -307,13 +295,33 @@ void CvBarbarianTribes::HealTroops(const Tribe& kTribe)
 }
 
 //	--------------------------------------------------------------------------------
+/// If the home city was destroyed, the oldest surviving base becomes home.
+/// Keep it in viHeld for the occupied capital bonus and its guard assignment.
+static bool EnsureHome(CvBarbarianTribes::Tribe& kTribe)
+{
+	const CvPlayer& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	if(kBarbarians.getCity(kTribe.iCityID) != NULL)
+		return true;
+	for(size_t i = 0; i < kTribe.viHeld.size(); i++)
+	{
+		if(kBarbarians.getCity(kTribe.viHeld[i]) != NULL)
+		{
+			kTribe.iCityID = kTribe.viHeld[i];
+			return true;
+		}
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
 /// Called every turn
 void CvBarbarianTribes::BeginTurn()
 {
 	for(size_t i = m_vTribes.size(); i-- > 0;)
 	{
 		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vTribes[i].iUnitID);
-		if(pKing == NULL)
+		// Older saves may still contain tribes whose last city was destroyed.
+		if(pKing == NULL || !EnsureHome(m_vTribes[i]))
 		{
 			Dissolve(i);
 			continue;
@@ -375,6 +383,20 @@ int CvBarbarianTribes::ChooseKing(const CvPlot* pPlot)
 }
 
 //	--------------------------------------------------------------------------------
+/// Database IDs can have gaps, including the first slot. A gap is never a candidate.
+bool CvBarbarianTribes::HasAvailableKing()
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const CvBarbarianKingEntry* pKing = m_vpKingInfos[i];
+		if(pKing != NULL && !m_vbKingSeen[i] && pKing->GetUnitType() != NO_UNIT &&
+		   (pKing->GetWeight(false) > 0 || pKing->GetWeight(true) > 0))
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
 /// Every camp may turn into a city, as long as a king is left to rule it
 void CvBarbarianTribes::DoCities()
 {
@@ -387,7 +409,7 @@ void CvBarbarianTribes::DoCities()
 	// Players see the city on the turn that is about to begin
 	if(eCamp == NO_IMPROVEMENT || (kGame.getElapsedGameTurns() + 1) * 100 < GC.getBARBARIAN_CITY_START_TURN() * iSpeed)
 		return;
-	if(std::find(m_vbKingSeen.begin(), m_vbKingSeen.end(), false) == m_vbKingSeen.end())
+	if(!HasAvailableKing())
 		return;
 
 	CvMap& kMap = GC.getMap();
@@ -403,7 +425,11 @@ void CvBarbarianTribes::DoCities()
 			continue;
 		const int iKing = ChooseKing(pPlot);
 		if(iKing >= 0)
+		{
 			FoundCity(pPlot, iKing);
+			if(!HasAvailableKing())
+				break;
+		}
 	}
 }
 
@@ -667,27 +693,54 @@ void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 //	WHAT HAPPENS TO THEM
 //	--------------------------------------------------------------------------------
 
-/// When barbarians learn a technology, Super Power's scripts delete their outdated units and put new ones in the same places. A new
-/// one belongs to the tribe of the old one, and takes over his part in a campaign
+/// Super Power replaces an outdated unit with Kill() followed by InitUnit().
+/// Only scripted removals without a killer enter this short-lived list. A spawn
+/// on another tile must neither consume the match nor inherit the campaign.
 void CvBarbarianTribes::DoUnitDeleted(const CvUnit& kUnit)
 {
-	m_kDeletedUnit.iTribe = kUnit.GetBarbarianTribe();
-	m_kDeletedUnit.iUnitID = kUnit.GetID();
-	m_kDeletedUnit.iPlot = (kUnit.plot() != NULL) ? kUnit.plot()->GetPlotIndex() : -1;
-	m_kDeletedUnit.iTurn = GC.getGame().getGameTurn();
+	if(!kUnit.plot() || kUnit.isDelayedDeath() || !kUnit.IsCombatUnit() || IsKing(&kUnit))
+		return;
+
+	const int iTurn = GC.getGame().getGameTurn();
+	if(!m_vDeletedUnits.empty() && m_vDeletedUnits.back().iTurn != iTurn)
+		m_vDeletedUnits.clear();
+
+	DeletedUnit kDeleted;
+	kDeleted.eType = kUnit.getUnitType();
+	kDeleted.iTribe = kUnit.GetBarbarianTribe();
+	kDeleted.iUnitID = kUnit.GetID();
+	kDeleted.iPlot = kUnit.plot()->GetPlotIndex();
+	kDeleted.iTurn = iTurn;
+	m_vDeletedUnits.push_back(kDeleted);
 }
 
 //	--------------------------------------------------------------------------------
 void CvBarbarianTribes::DoUnitCreated(CvUnit* pUnit)
 {
-	const DeletedUnit kDeleted = m_kDeletedUnit;
-	m_kDeletedUnit = DeletedUnit();
-	Tribe* pTribe = FindTribe(kDeleted.iTribe);
-	if(pTribe == NULL || !pUnit->IsCombatUnit() || kDeleted.iTurn != GC.getGame().getGameTurn() || pUnit->plot() == NULL || pUnit->plot()->GetPlotIndex() != kDeleted.iPlot)
+	if(m_vDeletedUnits.empty() || !pUnit->plot() || !pUnit->IsCombatUnit() || pUnit->isDelayedDeath() || pUnit->GetBarbarianTribe() >= 0)
 		return;
+	if(m_vDeletedUnits.back().iTurn != GC.getGame().getGameTurn())
+	{
+		m_vDeletedUnits.clear();
+		return;
+	}
 
-	pUnit->SetBarbarianTribe(kDeleted.iTribe);
-	std::replace(pTribe->kCampaign.viUnits.begin(), pTribe->kCampaign.viUnits.end(), kDeleted.iUnitID, pUnit->GetID());
+	const UnitClassTypes eClass = pUnit->getUnitClassType();
+	for(size_t i = m_vDeletedUnits.size(); i-- > 0;)
+	{
+		const DeletedUnit& kDeleted = m_vDeletedUnits[i];
+		if(kDeleted.iPlot != pUnit->plot()->GetPlotIndex() || eClass == NO_UNITCLASS || !GC.getUnitInfo(kDeleted.eType)->GetUpgradeUnitClass(eClass))
+			continue;
+
+		Tribe* pTribe = FindTribe(kDeleted.iTribe);
+		if(pTribe != NULL)
+		{
+			pUnit->SetBarbarianTribe(kDeleted.iTribe);
+			std::replace(pTribe->kCampaign.viUnits.begin(), pTribe->kCampaign.viUnits.end(), kDeleted.iUnitID, pUnit->GetID());
+		}
+		m_vDeletedUnits.erase(m_vDeletedUnits.begin() + i);
+		return;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -771,6 +824,28 @@ void CvBarbarianTribes::AddSurrender(const Tribe& kTribe, const CvUnit& kKing, P
 	kSurrender.iY = kKing.getY();
 	kSurrender.iCombat = kKing.GetOwnBaseCombatStrength();
 	kSurrender.iRangedCombat = kKing.GetBaseRangedCombatStrength();
+
+	// initUnit grants the unit type's own promotions. Carry over the ones earned
+	// in the field, including any unexpired cooldown with its actual time left.
+	for(int i = 0; i < GC.getNumPromotionInfos(); i++)
+	{
+		const PromotionTypes ePromotion = (PromotionTypes)i;
+		if(!kKing.isHasPromotion(ePromotion) || kKing.getUnitInfo().GetFreePromotions(i))
+			continue;
+		const CvPromotionEntry* pPromotion = GC.getPromotionInfo(ePromotion);
+		if(pPromotion == NULL || pPromotion->IsLostWithUpgrade())
+			continue;
+		int iTurns = -1;
+#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+		if(pPromotion->CanAutoRemove())
+		{
+			iTurns = kKing.GetPromotionTurnsRemaining(ePromotion);
+			if(iTurns <= 0)
+				continue;
+		}
+#endif
+		kSurrender.vPromotions.push_back(std::make_pair(FString::Hash(pPromotion->GetType()), iTurns));
+	}
 	m_vSurrenders.push_back(kSurrender);
 }
 
@@ -791,15 +866,29 @@ void CvBarbarianTribes::DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor)
 }
 
 //	--------------------------------------------------------------------------------
-/// A barbarian city changed hands. If it was a king's own city, he goes with it
+/// A king surrenders with his city on conquest. Destruction (NO_PLAYER)
+/// leaves him alive and either relocates the tribe or releases its members.
 void CvBarbarianTribes::DoCityLost(int iCityID, PlayerTypes eNewOwner)
 {
+	for(size_t i = 0; i < m_vSurrenders.size(); i++)
+	{
+		if(m_vSurrenders[i].iCityID == iCityID)
+			m_vSurrenders[i].iCityID = -1;
+	}
 	for(size_t i = 0; i < m_vTribes.size(); i++)
 	{
 		Tribe& kTribe = m_vTribes[i];
 		kTribe.viHeld.erase(std::remove(kTribe.viHeld.begin(), kTribe.viHeld.end(), iCityID), kTribe.viHeld.end());
+		kTribe.viCaptured.erase(std::remove(kTribe.viCaptured.begin(), kTribe.viCaptured.end(), iCityID), kTribe.viCaptured.end());
 		if(kTribe.iCityID != iCityID)
 			continue;
+
+		if(eNewOwner == NO_PLAYER)
+		{
+			if(!EnsureHome(kTribe))
+				Dissolve(i);
+			return;
+		}
 
 		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(kTribe.iUnitID);
 		const bool bKing = pKing != NULL && !pKing->isDelayedDeath();
@@ -923,6 +1012,29 @@ void CvBarbarianTribes::DoSurrenders()
 		pUnit->SetBaseCombatStrength(kSurrender.iCombat);
 		if(kSurrender.iRangedCombat > 0)
 			pUnit->SetBaseRangedCombatStrength(kSurrender.iRangedCombat);
+		for(size_t j = 0; j < kSurrender.vPromotions.size(); j++)
+		{
+			const uint uiHash = kSurrender.vPromotions[j].first;
+			const int iTurns = kSurrender.vPromotions[j].second;
+			const PromotionTypes ePromotion = (PromotionTypes)GC.getInfoTypeForHash(uiHash, true);
+			if(ePromotion < 0 || ePromotion >= GC.getNumPromotionInfos())
+				continue;
+			const CvPromotionEntry* pPromotion = GC.getPromotionInfo(ePromotion);
+			if(pPromotion == NULL || FString::Hash(pPromotion->GetType()) != uiHash)
+				continue;
+#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+			if(iTurns > 0 && pPromotion->GetRemoveAfterXTurns() <= 0)
+				continue;
+#else
+			if(iTurns > 0)
+				continue;
+#endif
+			pUnit->setHasPromotion(ePromotion, true);
+#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+			if(iTurns > 0)
+				pUnit->SetPromotionTurnsRemaining(ePromotion, iTurns);
+#endif
+		}
 		pUnit->setDamage(pUnit->GetMaxHitPoints() / 2);
 		pUnit->finishMoves();
 
@@ -947,7 +1059,7 @@ void CvBarbarianTribes::Reset()
 	m_vbKingSeen.assign(m_vpKingInfos.size(), false);
 	m_vTribes.clear();
 	m_vSurrenders.clear();
-	m_kDeletedUnit = DeletedUnit();
+	m_vDeletedUnits.clear();
 	CvBarbarianTribeAI::Reset();
 }
 
@@ -1060,6 +1172,18 @@ void CvBarbarianTribes::Read(FDataStream& kStream, uint uiVersion)
 		Surrender kSurrender;
 		int iVictor = NO_PLAYER;
 		kStream >> uiHash >> iVictor >> kSurrender.iCityID >> kSurrender.iX >> kSurrender.iY >> kSurrender.iCombat >> kSurrender.iRangedCombat;
+		if(uiVersion >= 5)
+		{
+			int iPromotions = 0;
+			kStream >> iPromotions;
+			for(int j = 0; j < iPromotions; j++)
+			{
+				uint uiPromotion = 0;
+				int iTurns = -1;
+				kStream >> uiPromotion >> iTurns;
+				kSurrender.vPromotions.push_back(std::make_pair(uiPromotion, iTurns));
+			}
+		}
 		kSurrender.iKing = FindKingInfo(uiHash);
 		kSurrender.eVictor = (PlayerTypes)iVictor;
 		if(kSurrender.iKing >= 0)
@@ -1137,5 +1261,8 @@ void CvBarbarianTribes::Write(FDataStream& kStream)
 		const Surrender& kSurrender = m_vSurrenders[i];
 		kStream << GetKingHash(kSurrender.iKing) << (int)kSurrender.eVictor << kSurrender.iCityID;
 		kStream << kSurrender.iX << kSurrender.iY << kSurrender.iCombat << kSurrender.iRangedCombat;
+		kStream << (int)kSurrender.vPromotions.size();
+		for(size_t j = 0; j < kSurrender.vPromotions.size(); j++)
+			kStream << kSurrender.vPromotions[j].first << kSurrender.vPromotions[j].second;
 	}
 }

@@ -629,9 +629,15 @@ CvUnit::~CvUnit()
 
 
 //	--------------------------------------------------------------------------------
-void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer /*= DEFAULT_UNIT_MAP_LAYER*/, int iNumGoodyHutsPopped)
+void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer /*= DEFAULT_UNIT_MAP_LAYER*/, int iNumGoodyHutsPopped, bool bProtectedUpgrade)
 {
+	// Creation hooks run before convert() transfers the original unit's promotions.
+	// Only this replacement is protected, even if a hook creates another unit.
+	m_bCreatingProtectedUpgrade = bProtectedUpgrade;
 	initWithNameOffset(iID, eUnit, -1, eUnitAI, eOwner, iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped);
+	// A script may still have killed the unit explicitly during UnitCreated.
+	if(bProtectedUpgrade && GET_PLAYER(eOwner).getUnit(iID) == this)
+		m_bCreatingProtectedUpgrade = false;
 }
 
 // ---------------------------------------------------------------------------------
@@ -1932,6 +1938,7 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 	pPlot = plot();
 
 	// Transfer Promotions over
+	bool bKeepBaseCombat = false;
 	std::vector<PromotionTypes> NewPromotions;
 	NewPromotions.clear();
 	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
@@ -1988,6 +1995,14 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 #endif
 
 			setHasPromotion(ePromotion, bGivePromotion);
+			if(bIsUpgrade && bGivePromotion && pUnit->isHasPromotion(ePromotion))
+			{
+				bKeepBaseCombat = bKeepBaseCombat || pkPromotionInfo->IsKeepBaseCombatOnUpgrade();
+#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+				if(pkPromotionInfo->CanAutoRemove())
+					SetPromotionTurnsRemaining(ePromotion, pUnit->GetPromotionTurnsRemaining(ePromotion));
+#endif
+			}
 		}
 	}
 
@@ -2098,6 +2113,8 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 #endif
 	setFacingDirection(pUnit->getFacingDirection(false));
 	SetBeenPromotedFromGoody(pUnit->IsHasBeenPromotedFromGoody());
+	if(bIsUpgrade && (pUnit->m_iFlags & UNITFLAG_FIRST_ATTACK_SPENT))
+		m_iFlags = m_iFlags | UNITFLAG_FIRST_ATTACK_SPENT;
 	SetTourismBlastStrength(pUnit->GetTourismBlastStrength());
 
 #if defined(MOD_ROG_CORE)
@@ -2134,12 +2151,8 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 
 	setMaxHitPointsChangeFromRazedCityPop(pUnit->getMaxHitPointsChangeFromRazedCityPop());
 
-	// Scripts may have removed this new unit at once, such as to merge it into a corps
-	if(bIsUpgrade && pUnit->IsNoAutoDisband())
-		m_bDeathDelay = false;
-
-	// A captured king can be stronger than the unit he is upgraded to, and must not lose that
-	if(bIsUpgrade && CvBarbarianTribes::IsKingUnitType(pUnit->getUnitType()))
+	// Each upgrade in the line can inherit a higher strength from the previous unit.
+	if(bKeepBaseCombat)
 	{
 		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
 		if(m_iBaseRangedCombat > 0)
@@ -2351,11 +2364,6 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	///////////////////////////////////////////////////////////////////////////////////////////////
 	// EVERYTHING AFTER THIS LINE OCCURS UPON THE ACTUAL DELETION OF THE UNIT AND NOT WITH A DELAYED DEATH
 	///////////////////////////////////////////////////////////////////////////////////////////////
-
-	if(GetBarbarianTribe() >= 0 && !isDelayedDeath())
-	{
-		CvBarbarianTribes::DoUnitDeleted(*this);
-	}
 
 	if(IsSelected())
 	{
@@ -2836,6 +2844,19 @@ CvUnit *CvUnit::createCaptureUnit(const CvUnitCaptureDefinition &kCaptureDef)
 }
 
 #ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
+int CvUnit::GetPromotionTurnsRemaining(PromotionTypes ePromotion) const
+{
+	const auto it = m_mapAutoRemovePromotions.find(ePromotion);
+	return it != m_mapAutoRemovePromotions.end() ? it->second.m_iTurnToRemove : -1;
+}
+
+void CvUnit::SetPromotionTurnsRemaining(PromotionTypes ePromotion, int iTurns)
+{
+	auto it = m_mapAutoRemovePromotions.find(ePromotion);
+	if(it != m_mapAutoRemovePromotions.end() && iTurns > 0)
+		it->second.m_iTurnToRemove = iTurns;
+}
+
 bool CvUnit::CanRemoveDebuff(AutoRemoveInfo& kAutoRemoveInfo) const
 {
 	if (kAutoRemoveInfo.m_iTurnToRemove > 0) kAutoRemoveInfo.m_iTurnToRemove--;
@@ -2904,6 +2925,9 @@ void CvUnit::doTurn()
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(!IsDead(), "isDead did not return false as expected");
+
+	if(m_iFlags & UNITFLAG_FIRST_ATTACK_SPENT)
+		m_iFlags = m_iFlags & ~UNITFLAG_FIRST_ATTACK_SPENT;
 
 	// Wake unit if skipped last turn
 	ActivityTypes eActivityType = GetActivityType();
@@ -3093,7 +3117,6 @@ void CvUnit::doTurn()
 #ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
 	RemoveDebuffWhenDoTurn();
 #endif
-	DoTurnStartPromotions();
 
 	// Only increase our Fortification level if we've actually been told to Fortify
 	if(IsFortifiedThisTurn())
@@ -10669,7 +10692,7 @@ void CvUnit::DoPillageGold(CvPlot& kPlot)
 	}
 #endif
 
-	iPillageGold += (getPillageChange() * iPillageGold) / 100;
+	iPillageGold += ((getPillageChange() + m_kPromotionEffects.iImprovementPillageGoldModifier) * iPillageGold) / 100;
 
 #if defined(MOD_API_EXTENSIONS)
 	// Trust the modder if they set negative gold
@@ -10876,15 +10899,12 @@ bool CvUnit::pillage()
 	{
 		DoAdjacentPlotDamage(pPlot, getAOEDamageOnPillage());
 
-		if (hasHealOnPillage())
+		HealFromPillagedImprovement();
+		if(m_kPromotionEffects.iPillageExtraPlots > 0 && pPlot->getTeam() != getTeam())
 		{
-			// completely heal unit
-			changeDamage(-getDamage());
-		}
-		else
-		{
-			int iHealAmount = min(getDamage(), GC.getPILLAGE_HEAL_AMOUNT());
-			changeDamage(-iHealAmount);
+			CvCity* pCity = pPlot->getWorkingCity();
+			if(pCity != NULL && pCity->getOwner() == pPlot->getOwner())
+				PillageExtraImprovements(*pCity, m_kPromotionEffects.iPillageExtraPlots);
 		}
 
 		CvBarbarianTribes::DoPillaged(*this);
@@ -14584,7 +14604,7 @@ CvUnit* CvUnit::DoUpgradeTo(UnitTypes eUnitType, bool bFree)
 #endif
 
 	// Add newly upgraded Unit & kill the old one
-	CvUnit* pNewUnit = thisPlayer.initUnit(eUnitType, getX(), getY(), NO_UNITAI, NO_DIRECTION, false, false);
+	CvUnit* pNewUnit = thisPlayer.initUnitForUpgrade(*this, eUnitType, getX(), getY(), NO_UNITAI);
 
 	if(NULL != pNewUnit)
 	{
@@ -33882,26 +33902,29 @@ void CvUnit::UpdatePromotionEffects()
 		kEffects.iRangedStrengthFromCombatPercent = std::max(kEffects.iRangedStrengthFromCombatPercent, pkPromotion->GetRangedStrengthFromCombatPercent());
 		kEffects.iMoveShotDamagePercent += pkPromotion->GetMoveShotDamagePercent();
 		kEffects.iCityAttackPillagePlots += pkPromotion->GetCityAttackPillagePlots();
-		kEffects.iCapturedPopulationToCapitalPercent = std::max(kEffects.iCapturedPopulationToCapitalPercent, pkPromotion->GetCapturedPopulationToCapitalPercent());
+		kEffects.iImprovementPillageGoldModifier += pkPromotion->GetImprovementPillageGoldModifier();
+		kEffects.iImprovementPillageHeal += pkPromotion->GetImprovementPillageHeal();
+		kEffects.iPillageExtraPlots += pkPromotion->GetPillageExtraPlots();
+		kEffects.iCityAttackSiegeTurns = std::max(kEffects.iCityAttackSiegeTurns, pkPromotion->GetCityAttackSiegeTurns());
+		kEffects.iSiegeCaptureRadius = std::max(kEffects.iSiegeCaptureRadius, pkPromotion->GetSiegeCaptureRadius());
+		kEffects.iSiegeCaptureDamage = std::max(kEffects.iSiegeCaptureDamage, pkPromotion->GetSiegeCaptureDamage());
 		kEffects.iGarrisonedFortHeal += pkPromotion->GetGarrisonedFortHeal();
-		kEffects.bTakePromotionsFromKills = kEffects.bTakePromotionsFromKills || pkPromotion->IsTakePromotionsFromKills();
+		const std::vector<std::pair<int, int> >& vRewards = pkPromotion->GetKillRewards();
+		kEffects.vKillRewards.insert(kEffects.vKillRewards.end(), vRewards.begin(), vRewards.end());
 		kEffects.bNoAutoDisband = kEffects.bNoAutoDisband || pkPromotion->IsNoAutoDisband();
-		if(pkPromotion->IsRemoveAfterAttack())
-			kEffects.viRemoveAfterAttack.push_back(iI);
 
 		for(int iFeature = 0; iFeature < iNumFeatures; iFeature++)
 		{
-			const int iCost = pkPromotion->GetFeatureMoveCostPercent(iFeature);
-			if(iCost > 0)
+			if(pkPromotion->IsFeatureIgnoreTerrainCost(iFeature))
 			{
-				kEffects.viFeatureMoveCostPercent.resize(iNumFeatures, 0);
-				const int iOldCost = kEffects.viFeatureMoveCostPercent[iFeature];
-				kEffects.viFeatureMoveCostPercent[iFeature] = (iOldCost > 0) ? std::min(iOldCost, iCost) : iCost;
+				kEffects.vbIgnoreFeatureCost.resize(iNumFeatures, false);
+				kEffects.vbIgnoreFeatureCost[iFeature] = true;
 			}
-			if(pkPromotion->GetFeatureTurnStartPromotion(iFeature) != NO_PROMOTION)
+			const int iDamage = pkPromotion->GetFeatureFirstAttackDamage(iFeature);
+			if(iDamage != 0)
 			{
-				kEffects.viTurnStartPromotions.resize(iNumFeatures, NO_PROMOTION);
-				kEffects.viTurnStartPromotions[iFeature] = pkPromotion->GetFeatureTurnStartPromotion(iFeature);
+				kEffects.viFeatureFirstAttackDamage.resize(iNumFeatures, 0);
+				kEffects.viFeatureFirstAttackDamage[iFeature] += iDamage;
 			}
 		}
 	}
@@ -33937,44 +33960,32 @@ int CvUnit::GetNearbyEnemyStrengthBonus() const
 }
 
 //	--------------------------------------------------------------------------------
-/// Percentage of 1 movement that entering this feature costs the unit, or 0 for the usual cost
-int CvUnit::GetFeatureMoveCostPercent(FeatureTypes eFeature) const
+/// Ignore this feature's movement cost, keeping the terrain underneath.
+bool CvUnit::IsIgnoreFeatureCost(FeatureTypes eFeature) const
 {
 	VALIDATE_OBJECT
-	return (eFeature == NO_FEATURE || m_kPromotionEffects.viFeatureMoveCostPercent.empty()) ? 0 : m_kPromotionEffects.viFeatureMoveCostPercent[eFeature];
+	return (size_t)eFeature < m_kPromotionEffects.vbIgnoreFeatureCost.size() && m_kPromotionEffects.vbIgnoreFeatureCost[eFeature];
 }
 
 //	--------------------------------------------------------------------------------
-/// Some units have a promotion in every turn that they start on a certain feature
-void CvUnit::DoTurnStartPromotions()
+/// Use the attack's origin, even when the unit started the turn on a different feature.
+int CvUnit::GetFeatureFirstAttackDamage() const
 {
 	VALIDATE_OBJECT
-	if(m_kPromotionEffects.viTurnStartPromotions.empty())
-		return;
+	if(m_kPromotionEffects.viFeatureFirstAttackDamage.empty() || (m_iFlags & UNITFLAG_FIRST_ATTACK_SPENT) || plot() == NULL)
+		return 0;
 
-	const std::vector<int> viPromotions = m_kPromotionEffects.viTurnStartPromotions;	// a copy, as every change of a promotion can rebuild the original
 	const FeatureTypes eFeature = plot()->getFeatureType();
-	const int eHere = (eFeature != NO_FEATURE) ? viPromotions[eFeature] : NO_PROMOTION;
-	for(size_t i = 0; i < viPromotions.size(); i++)
-	{
-		if(viPromotions[i] != NO_PROMOTION && viPromotions[i] != eHere)
-			setHasPromotion((PromotionTypes)viPromotions[i], false);
-	}
-	if(eHere != NO_PROMOTION)
-		setHasPromotion((PromotionTypes)eHere, true);
+	return eFeature == NO_FEATURE ? 0 : m_kPromotionEffects.viFeatureFirstAttackDamage[eFeature];
 }
 
 //	--------------------------------------------------------------------------------
-/// Some promotions are good for a single attack
-void CvUnit::DoRemovePromotionsAfterAttack()
+/// Attack counts can be refunded. Keep this bit in the existing saved and synchronized flags.
+void CvUnit::RecordAttack()
 {
 	VALIDATE_OBJECT
-	if(m_kPromotionEffects.viRemoveAfterAttack.empty())
-		return;
-
-	const std::vector<int> viPromotions = m_kPromotionEffects.viRemoveAfterAttack;	// a copy, see above
-	for(size_t i = 0; i < viPromotions.size(); i++)
-		setHasPromotion((PromotionTypes)viPromotions[i], false);
+	if(!m_kPromotionEffects.viFeatureFirstAttackDamage.empty() && !(m_iFlags & UNITFLAG_FIRST_ATTACK_SPENT))
+		m_iFlags = m_iFlags | UNITFLAG_FIRST_ATTACK_SPENT;
 }
 
 //	--------------------------------------------------------------------------------
@@ -33986,28 +33997,28 @@ int CvUnit::GetMoveShotDamagePercent() const
 }
 
 //	--------------------------------------------------------------------------------
-/// Does the unit take over the promotions of the units that it kills?
-bool CvUnit::IsTakePromotionsFromKills() const
+/// Only the defeated unit's class matters. Granting a promotion can rebuild the cache, so collect the rewards first.
+void CvUnit::DoKillRewards(const CvUnit& kLoser)
 {
 	VALIDATE_OBJECT
-	return m_kPromotionEffects.bTakePromotionsFromKills;
-}
+	if(m_kPromotionEffects.vKillRewards.empty())
+		return;
 
-//	--------------------------------------------------------------------------------
-/// Take the promotions that a killed unit had earned: not what its type has for free, what expires or what cannot be taken
-void CvUnit::DoTakePromotions(const CvUnit& kLoser)
-{
-	VALIDATE_OBJECT
-	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	const UnitClassTypes eClass = kLoser.getUnitClassType();
+	std::vector<PromotionTypes> veRewards;
+	for(size_t i = 0; i < m_kPromotionEffects.vKillRewards.size(); i++)
 	{
-		const PromotionTypes ePromotion = (PromotionTypes)iI;
-		CvPromotionEntry* pkPromotion = GC.getPromotionInfo(ePromotion);
-		if(pkPromotion == NULL || !kLoser.isHasPromotion(ePromotion) || isHasPromotion(ePromotion) || kLoser.getUnitInfo().GetFreePromotions(iI) || pkPromotion->IsCannotBeTaken())
+		const std::pair<int, int>& kReward = m_kPromotionEffects.vKillRewards[i];
+		if(kReward.first == eClass)
+			veRewards.push_back((PromotionTypes)kReward.second);
+	}
+
+	for(size_t i = 0; i < veRewards.size(); i++)
+	{
+		const PromotionTypes ePromotion = veRewards[i];
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo(ePromotion);
+		if(pkPromotion == NULL || isHasPromotion(ePromotion))
 			continue;
-#ifdef MOD_GLOBAL_PROMOTIONS_REMOVAL
-		if(pkPromotion->CanAutoRemove())
-			continue;
-#endif
 
 		setHasPromotion(ePromotion, true);
 		if(getOwner() == GC.getGame().getActivePlayer())
@@ -34020,12 +34031,29 @@ void CvUnit::DoTakePromotions(const CvUnit& kLoser)
 }
 
 //	--------------------------------------------------------------------------------
-/// Pillage random improvements around a city that this unit attacks, from where it stands
-void CvUnit::DoPillageCityPlots(CvCity& kCity)
+void CvUnit::HealFromPillagedImprovement()
+{
+	const int iHeal = GC.getPILLAGE_HEAL_AMOUNT() + m_kPromotionEffects.iImprovementPillageHeal;
+	changeDamage(-(hasHealOnPillage() ? getDamage() : std::min(getDamage(), std::max(0, iHeal))));
+}
+
+//	--------------------------------------------------------------------------------
+/// Resolve on the original city, including the killing blow, before UnitMove
+/// replaces it. Pillaging cannot resurrect an attacker killed on impact.
+void CvUnit::DoCityAttackEffects(CvCity& kCity, int iDamage)
 {
 	VALIDATE_OBJECT
-	if(m_kPromotionEffects.iCityAttackPillagePlots <= 0)
-		return;
+	if(iDamage > 0 && m_kPromotionEffects.iCityAttackSiegeTurns > 0)
+		kCity.ApplySiege(getOwner(), m_kPromotionEffects.iCityAttackSiegeTurns, m_kPromotionEffects.iSiegeCaptureRadius, m_kPromotionEffects.iSiegeCaptureDamage);
+	if(m_kPromotionEffects.iCityAttackPillagePlots > 0 && !IsDead() && !isDelayedDeath() && !isSuicide())
+		PillageExtraImprovements(kCity, m_kPromotionEffects.iCityAttackPillagePlots);
+}
+
+//	--------------------------------------------------------------------------------
+/// Secondary pillages grant gold and healing only. They never start another pillage chain.
+void CvUnit::PillageExtraImprovements(CvCity& kCity, int iCount)
+{
+	VALIDATE_OBJECT
 
 	std::vector<CvPlot*> vpPlots;
 	for(int iI = 1; iI < kCity.GetNumWorkablePlots(); iI++)	// 0 is the city
@@ -34038,7 +34066,7 @@ void CvUnit::DoPillageCityPlots(CvCity& kCity)
 			vpPlots.push_back(pPlot);
 	}
 
-	for(int iLeft = m_kPromotionEffects.iCityAttackPillagePlots; iLeft > 0 && !vpPlots.empty(); iLeft--)
+	for(int iLeft = iCount; iLeft > 0 && !vpPlots.empty(); iLeft--)
 	{
 		const int i = GC.getGame().randRangeExclusive(0, vpPlots.size(), CvSeeder::fromRaw(0x1a5c9e26).mix(GetID()).mix(kCity.plot()->GetPseudoRandomSeed()).mix(iLeft));
 		CvPlot& kPlot = *vpPlots[i];
@@ -34049,16 +34077,8 @@ void CvUnit::DoPillageCityPlots(CvCity& kCity)
 			kPlot.setImprovementType(NO_IMPROVEMENT);
 		else
 			kPlot.SetImprovementPillaged(true);
-		changeDamage(-(hasHealOnPillage() ? getDamage() : std::min(getDamage(), GC.getPILLAGE_HEAL_AMOUNT())));
+		HealFromPillagedImprovement();
 	}
-}
-
-//	--------------------------------------------------------------------------------
-/// Percentage of the population lost in a city that this unit captures that moves to our capital
-int CvUnit::GetCapturedPopulationToCapitalPercent() const
-{
-	VALIDATE_OBJECT
-	return m_kPromotionEffects.iCapturedPopulationToCapitalPercent;
 }
 
 //	--------------------------------------------------------------------------------

@@ -9,6 +9,7 @@
 --   "battle"    a civilization beats him in the field, and gets him and his city
 --   "crowded"   the same for a civilization with more troops than Super Power allows (load Super Power's scripts as well)
 --   "siege"     a civilization storms the city while he is inside, and gets both
+--   "destroy"   removing his last city directly disbands his tribe without killing him
 --   "bystander" a city-state kills him: he is gone, and the city stays barbarian
 --   "script"    a script removes him without naming a killer: the same, nobody gets him
 --   "hazard"    a script hurts him to death without naming a culprit: the same
@@ -113,6 +114,11 @@ if KingTest then
     local a = assert(T.after, "the scenario did not finish")
     print(string.format("CHECK %s: barbarian kings=%d cities=%d, captor kings=%d, city owner=%d, was a capital=%s can be razed=%s, strength=%s crown=%s trait=%s damage=%s, warmonger complaints=%d",
         T.scenario, a.barbKings, a.barbCities, a.heroKings, a.cityOwner, tostring(T.capital), tostring(a.razeable), tostring(a.strength), tostring(a.crown), tostring(a.trait), tostring(a.damage), a.complaints))
+    if T.scenario == "destroy" then
+        assert(a.barbKings == 1 and a.barbCities == 0 and a.heroKings == 0, "expected a surviving barbarian without a base")
+        assert(T.released and #Game.GetBarbarianKings() == 0, "the orphaned tribe still exists")
+        return
+    end
     assert(a.barbKings == 0, "the barbarians still have the king")
     if T.scenario == "bystander" or T.scenario == "script" or T.scenario == "hazard" then
         assert(a.heroKings == 0 and a.barbCities == 1 and a.cityOwner == BARB, "nobody should get the king or the city")
@@ -204,6 +210,13 @@ local act = {
     siege = function(city)
         city:SetDamage(city:GetMaxHitPoints() - 1)
         attack(city:GetX(), city:GetY())
+    end,
+    destroy = function(city, king)
+        local spot = assert(open(city:GetX(), city:GetY(), 3, false, SEA))
+        king:SetXY(spot:GetX(), spot:GetY())
+        assert(king:GetBarbarianTribe() >= 0, "missing tribe before destruction")
+        city:Kill()
+        T.released = king:GetBarbarianTribe() == -1
     end,
     bystander = function(_, king)
         local slot = GameDefines.MAX_MAJOR_CIVS
@@ -307,6 +320,13 @@ GameEvents.PlayerDoTurn.Add(function(who)
             razeable = now and now:GetOwner() == 0 and hero:CanRaze(now),
             strength = king and king:GetBaseCombatStrength(), damage = king and king:GetDamage(),
             crown = king and king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king and king:IsHasPromotion(TRAIT)}
+        if king and (T.scenario == "battle" or T.scenario == "siege") then
+            assert(king:IsHasPromotion(id.PROMOTION_COVER_1), "surrender lost a learned promotion")
+            if TRAIT == id.PROMOTION_KING_THEODORIC then
+                assert(king:IsHasPromotion(id.PROMOTION_KING_THEODORIC_CAVALRY), "surrender lost a learned tactic")
+                assert(king:MaxMoves() >= (s.moves + 1) * GameDefines.MOVE_DENOMINATOR, "surrender lost extra movement")
+            end
+        end
         if king and T.scenario == "battle" then
             -- A king captured late is stronger than the next unit of his line, and keeps that when he is upgraded.
             Teams[hero:GetTeam()]:SetHasTech(id[NEXT.PrereqTech], true, 0, false, false)
@@ -314,6 +334,12 @@ GameEvents.PlayerDoTurn.Add(function(who)
             local veteran = king:Upgrade(true)
             T.after.upgraded = {kind = GameInfo.Units[veteran:GetUnitType()].Type, strength = veteran:GetBaseCombatStrength(),
                 crown = veteran:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = veteran:IsHasPromotion(TRAIT)}
+            if TRAIT == id.PROMOTION_KING_THEODORIC then
+                local nextUnit = assert(veteran:UpgradeTo(id.UNIT_MUSKETMAN, true), "second upgrade failed")
+                assert(nextUnit:GetBaseCombatStrength() == NEXT.Combat + 15, "second upgrade lost base strength")
+                assert(nextUnit:IsHasPromotion(id.PROMOTION_KING_THEODORIC_CAVALRY), "second upgrade lost a learned tactic")
+                print("CHECK captured king kept his tactic and strength through two upgrades")
+            end
         end
     elseif act[T.scenario] and not T.acted and turn >= s.turn + 2 then
         local king = assert(kings(BARB)[1], "the king is gone")
@@ -324,6 +350,13 @@ GameEvents.PlayerDoTurn.Add(function(who)
         end
         local city = Map.GetPlot(s.x, s.y):GetPlotCity()
         T.capital = city:IsCapital()   -- Super Power's scripts give it a palace, when they are loaded
+        if T.scenario == "battle" or T.scenario == "siege" then
+            -- A learned promotion is not among the new owner's free promotions.
+            king:SetHasPromotion(id.PROMOTION_COVER_1, true)
+            if TRAIT == id.PROMOTION_KING_THEODORIC then
+                king:SetHasPromotion(id.PROMOTION_KING_THEODORIC_CAVALRY, true)
+            end
+        end
         act[T.scenario](city, king)
     elseif T.scenario == "guard" then
         local king = kings(BARB)[1]

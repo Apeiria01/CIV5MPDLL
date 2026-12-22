@@ -2869,6 +2869,21 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	eOldOwner = pOldCity->getOwner();
 	eOriginalOwner = pOldCity->getOriginalOwner();
 	const int iOldCityID = pOldCity->GetID();
+
+	// The old city will be deleted. Snapshot only this conqueror's active
+	// siege and its victims before a change of borders can displace units.
+	int iSiegeRadius = 0, iSiegeDamage = 0;
+	std::vector<int> viSiegeVictims;
+	if(bConquest && !bGift && pOldCity->GetSiegeCaptureEffect(GetID(), iSiegeRadius, iSiegeDamage))
+	{
+		int iLoop = 0;
+		for(CvUnit* pTarget = GET_PLAYER(eOldOwner).firstUnit(&iLoop); pTarget; pTarget = GET_PLAYER(eOldOwner).nextUnit(&iLoop))
+		{
+			if(!pTarget->isDelayedDeath() && !pTarget->IsDead() && !pTarget->IsCivilianUnit() &&
+			   plotDistance(iOldCityX, iOldCityY, pTarget->getX(), pTarget->getY()) <= iSiegeRadius)
+				viSiegeVictims.push_back(pTarget->GetID());
+		}
+	}
 	iGameTurnFounded = pOldCity->getGameTurnFounded();
 	iPopulation = pOldCity->getPopulation();
 	iOldPopulation = iPopulation;
@@ -3180,7 +3195,6 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	}
 
 	// Population change for capturing a city
-	int iPopulationToCapital = 0;
 	if(!bRecapture && bConquest)	// Don't drop it if we're recapturing our own City
 	{
 		int iPercentPopulationRetained = /*50*/ GC.getCITY_CAPTURE_POPULATION_PERCENT();
@@ -3190,33 +3204,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		iPercentPopulationRetained -= GC.getGame().GetGameLeagues()->GetGlobalWarCasualtiesChanges();
 		iPercentPopulationRetained = iPercentPopulationRetained > 100 ? 100 : iPercentPopulationRetained;
 		iPopulation = max(1, iPopulation * iPercentPopulationRetained / 100);
-
-		// Some units leave a single citizen in a foreign city and bring part of the others home
-		int iPercentToCapital = 0;
-		for(int iUnit = 0; iUnit < pCityPlot->getNumUnits(); iUnit++)
-		{
-			const CvUnit* pConqueror = pCityPlot->getUnitByIndex(iUnit);
-			if(pConqueror != NULL && pConqueror->getOwner() == GetID())
-				iPercentToCapital = max(iPercentToCapital, pConqueror->GetCapturedPopulationToCapitalPercent());
-		}
-		if(iPercentToCapital > 0 && eOriginalOwner != GetID())
-		{
-			iPopulation = 1;
-			iPopulationToCapital = (iOldPopulation - 1) * iPercentToCapital / 100;
-		}
 	}
 
 	pNewCity->setPopulation(iPopulation);
-	if(iPopulationToCapital > 0 && getCapitalCity() != NULL && getCapitalCity() != pNewCity)
-	{
-		getCapitalCity()->changePopulation(iPopulationToCapital);
-		if(GetID() == GC.getGame().getActivePlayer())
-		{
-			CvString strText;
-			strText.Format("[COLOR_POSITIVE_TEXT]+%d[ENDCOLOR][ICON_CITIZEN]", iPopulationToCapital);
-			SHOW_PLOT_POPUP(getCapitalCity()->plot(), GetID(), strText, 0.0);
-		}
-	}
 	pNewCity->setHighestPopulation(iHighestPopulation);
 	pNewCity->setName(strName);
 	pNewCity->setNeverLost(false);
@@ -3692,6 +3682,15 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	// The captured city changes what the remaining plots are worth, for both sides
 	invalidatePlotFoundValues();
 	GET_PLAYER(eOldOwner).invalidatePlotFoundValues();
+
+	// Resolve before a captured city can be liberated or disbanded. Lethal
+	// hits can remove other units, so look each ID up again before applying damage.
+	for(size_t i = 0; i < viSiegeVictims.size(); ++i)
+	{
+		CvUnit* pTarget = GET_PLAYER(eOldOwner).getUnit(viSiegeVictims[i]);
+		if(pTarget && !pTarget->isDelayedDeath() && !pTarget->IsDead())
+			pTarget->changeDamage(iSiegeDamage, GetID());
+	}
 
 	bool bDisbanded = false;
 
@@ -4639,6 +4638,17 @@ bool CvPlayer::CanLiberatePlayerCity(PlayerTypes ePlayer)
 //	--------------------------------------------------------------------------------
 CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer /* = 0 */, int iNumGoodyHutsPopped)
 {
+	return initUnitInternal(eUnit, iX, iY, eUnitAI, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped, false);
+}
+
+// Keep the network-registered initUnit signature separate from the upgrade path.
+CvUnit* CvPlayer::initUnitForUpgrade(const CvUnit& kOriginal, UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, int iNumGoodyHutsPopped)
+{
+	return initUnitInternal(eUnit, iX, iY, eUnitAI, NO_DIRECTION, false, false, 0, iNumGoodyHutsPopped, kOriginal.IsNoAutoDisband());
+}
+
+CvUnit* CvPlayer::initUnitInternal(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer, int iNumGoodyHutsPopped, bool bProtectedUpgrade)
+{
 	CvAssertMsg(eUnit != NO_UNIT, "Unit is not assigned a valid value");
 	if (eUnit == NO_UNIT)
 		return NULL;
@@ -4652,12 +4662,10 @@ CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI,
 	CvAssertMsg(pUnit != NULL, "Unit is not assigned a valid value");
 	if(NULL != pUnit)
 	{
-		pUnit->init(pUnit->GetID(), eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped);
-
-		if(isBarbarian())
-		{
-			CvBarbarianTribes::DoUnitCreated(pUnit);
-		}
+		const int iUnitID = pUnit->GetID();
+		pUnit->init(iUnitID, eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped, bProtectedUpgrade);
+		if(bProtectedUpgrade && getUnit(iUnitID) != pUnit)
+			return NULL;
 
 	// Zurich CS UA: count great person births (all sources)
 	SpecialUnitTypes eSpecialUnitGP = (SpecialUnitTypes)GC.getInfoTypeForString("SPECIALUNIT_PEOPLE", true);
@@ -8292,7 +8300,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 				}
 			}
 
-			CvUnit* pNewUnit = initUnit(eUpgradeUnit, pPlot->getX(), pPlot->getY(), newAIDefault, NO_DIRECTION, false, false, 0, pUnit->GetNumGoodyHutsPopped());
+			CvUnit* pNewUnit = initUnitForUpgrade(*pUnit, eUpgradeUnit, pPlot->getX(), pPlot->getY(), newAIDefault, pUnit->GetNumGoodyHutsPopped());
 			pUnit->finishMoves();
 			if(!GetPlayerTraits()->IsGoodyUnitUpgradeFirst()) pUnit->SetBeenPromotedFromGoody(true);
 
@@ -12798,6 +12806,9 @@ void CvPlayer::DoCombatStrengthChangeFromKill(CvUnit* pAttackingUnit, CvUnit* pD
 		if (pInfo.GetRangedCombatStrengthChangeAfterKilling() != 0) {
 			pAttackingUnit->ChangeRangedCombatStrengthChangeFromKilledUnits(pInfo.GetRangedCombatStrengthChangeAfterKilling());
 		}
+		// Includes kills outside normal combat resolution (embarked troops, garrisons and area damage).
+		if(pDefendingUnit)
+			pAttackingUnit->DoKillRewards(*pDefendingUnit);
 		// Increment total kills for per-kill stacking bonuses
 		pAttackingUnit->ChangeTotalKills(1);
 	}

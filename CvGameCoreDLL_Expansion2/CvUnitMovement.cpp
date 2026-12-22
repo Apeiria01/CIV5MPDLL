@@ -19,7 +19,11 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 	CvTeam& kUnitTeam = GET_TEAM(eUnitTeam);
 	int iMoveDenominator = GC.getMOVE_DENOMINATOR();
 	bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, pToPlot));
-	FeatureTypes eFeature = pToPlot->getFeatureType();
+	// An ignored feature costs the same as the underlying terrain. Keep
+	// hills, river crossings, actual roads and zone-of-control rules intact.
+	const FeatureTypes ePlotFeature = pToPlot->getFeatureType();
+	const bool bIgnoreFeature = ePlotFeature != NO_FEATURE && pUnit->IsIgnoreFeatureCost(ePlotFeature);
+	const FeatureTypes eFeature = bIgnoreFeature ? NO_FEATURE : ePlotFeature;
 	CvFeatureInfo* pFeatureInfo = (eFeature > NO_FEATURE) ? GC.getFeatureInfo(eFeature) : 0;
 	TerrainTypes eTerrain = pToPlot->getTerrainType();
 	CvTerrainInfo* pTerrainInfo = (eTerrain > NO_TERRAIN) ? GC.getTerrainInfo(eTerrain) : 0;
@@ -45,7 +49,7 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 	}
 
 	// Is a unit's movement consumed for entering rough terrain?
-	if(pToPlot->isRoughGround() && pUnit->IsRoughTerrainEndsTurn())
+	if(pToPlot->isRoughGround() && pUnit->IsRoughTerrainEndsTurn() && (!bIgnoreFeature || pToPlot->isHills() || pToPlot->isMountain()))
 	{
 		iRegularCost = INT_MAX;
 	}
@@ -75,7 +79,7 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 		}
 
 #if defined(MOD_PROMOTIONS_HALF_MOVE)
-		else if((pToPlot->getFeatureType() == NO_FEATURE) ? pUnit->isTerrainHalfMove(pToPlot->getTerrainType()) : pUnit->isFeatureHalfMove(pToPlot->getFeatureType()))
+		else if((eFeature == NO_FEATURE) ? pUnit->isTerrainHalfMove(eTerrain) : pUnit->isFeatureHalfMove(eFeature))
 		{
 			iRegularCost *= 2;
 		}
@@ -102,7 +106,7 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 		iRouteCost = std::max(iFromMovementCost,iMovementCost);
 		iRouteFlatCost = std::max(iFromFlatMovementCost * iBaseMoves, iFlatMovementCost * iBaseMoves);
 	}
-	else if((MOD_TRAIT_WOOD_AS_ROAD_SP || pUnit->getOwner() == pToPlot->getOwner()) && (eFeature == FEATURE_FOREST || eFeature == FEATURE_JUNGLE) && pTraits->IsMoveFriendlyWoodsAsRoad())
+	else if((MOD_TRAIT_WOOD_AS_ROAD_SP || pUnit->getOwner() == pToPlot->getOwner()) && (ePlotFeature == FEATURE_FOREST || ePlotFeature == FEATURE_JUNGLE) && pTraits->IsMoveFriendlyWoodsAsRoad())
 	{
 		CvRouteInfo* pRoadInfo = GC.getRouteInfo(ROUTE_ROAD);
 		iRouteCost = pRoadInfo->getMovementCost();
@@ -112,13 +116,6 @@ void CvUnitMovement::GetCostsForMove(const CvUnit* pUnit, const CvPlot* pFromPlo
 	{
 		iRouteCost = INT_MAX;
 		iRouteFlatCost = INT_MAX;
-	}
-
-	// Some units pass a feature at a fixed cost, whatever terrain and rivers are there
-	const int iFeatureCostPercent = pUnit->GetFeatureMoveCostPercent(eFeature);
-	if(iFeatureCostPercent > 0)
-	{
-		iRouteFlatCost = std::min(iRouteFlatCost, iMoveDenominator * iFeatureCostPercent / 100);
 	}
 
 	TeamTypes eTeam = pToPlot->getTeam();

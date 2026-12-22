@@ -8,6 +8,7 @@
 #include "CvNotifications.h"
 #include "CvTypes.h"
 #include "CvUnitMovement.h"
+#include <map>
 
 typedef CvBarbarianTribes::Tribe Tribe;
 typedef CvBarbarianTribes::Campaign Campaign;
@@ -408,7 +409,7 @@ template<class Rate> static bool GoToBest(CvUnit* pUnit, const Reach& kReach, co
 struct KnownWays
 {
 	std::vector<bool> vbUnderFire;									// plots within range of an enemy city
-	std::vector<std::pair<int, std::vector<int> > > vWays;			// with their goals
+	std::map<std::pair<int, std::vector<int> >, std::vector<int> > mWays;	// goal and movement rules
 };
 static KnownWays s_kKnownWays;
 
@@ -472,7 +473,8 @@ static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, in
 			{
 				if(kPlot.isRoute() && !kPlot.IsRoutePillaged())
 					iNextCost = iCost + COST_ROAD;
-				else if(kPlot.isRoughGround() && !kUnit.ignoreTerrainCost())
+				else if(kPlot.isRoughGround() && !kUnit.ignoreTerrainCost() &&
+					(kPlot.isHills() || kPlot.isMountain() || !kUnit.IsIgnoreFeatureCost(kPlot.getFeatureType())))
 					iNextCost = iCost + COST_ROUGH;
 			}
 			if(IsUnderFire(kPlot))
@@ -507,19 +509,42 @@ static int GetMaxCost()
 }
 
 //	--------------------------------------------------------------------------------
-/// The way from every plot to a goal for such a unit
-static std::vector<int> GetWay(const CvUnit& kUnit, const CvPlot& kGoal)
+/// Share a cost map only when the movement rules used by MeasureWay agree.
+static std::vector<int> WayProfile(const CvUnit& kUnit)
 {
-	std::vector<std::pair<int, std::vector<int> > >& vWays = s_kKnownWays.vWays;
-	const int iKey = 2 * kGoal.GetPlotIndex() + (IsShip(kUnit) ? 1 : 0);
-	for(size_t i = 0; i < vWays.size(); i++)
+	std::vector<int> viProfile;
+	viProfile.reserve(12);
+	viProfile.push_back(kUnit.getDomainType());
+	viProfile.push_back(kUnit.isEmbarked());
+	viProfile.push_back(kUnit.ignoreTerrainCost());
+	viProfile.push_back(kUnit.IsImmobile());
+	viProfile.push_back(kUnit.IsHoveringUnit());
+	viProfile.push_back(kUnit.canMoveImpassable());
+	viProfile.push_back(kUnit.canMoveAllTerrain());
+#if defined(MOD_PATHFINDER_CROSS_MOUNTAINS)
+	viProfile.push_back(kUnit.canCrossMountains());
+#endif
+#if defined(MOD_PATHFINDER_CROSS_ICE)
+	viProfile.push_back(kUnit.canCrossIce());
+#endif
+	// Special impassability rules can also depend on tech exceptions and transports.
+	viProfile.push_back(kUnit.getImpassableCount() > 0 ? kUnit.GetID() : -1);
+	for(int i = 0; i < GC.getNumFeatureInfos(); i++)
 	{
-		if(vWays[i].first == iKey)
-			return vWays[i].second;
+		if(kUnit.IsIgnoreFeatureCost((FeatureTypes)i))
+			viProfile.push_back(i);
 	}
-	vWays.push_back(std::make_pair(iKey, std::vector<int>()));
-	MeasureWay(std::vector<int>(1, kGoal.GetPlotIndex()), kUnit, GetMaxCost(), vWays.back().second);
-	return vWays.back().second;
+	return viProfile;
+}
+
+//	--------------------------------------------------------------------------------
+/// References remain valid while other goals are inserted during the tribe's turn.
+static const std::vector<int>& GetWay(const CvUnit& kUnit, const CvPlot& kGoal)
+{
+	std::vector<int>& viCosts = s_kKnownWays.mWays[std::make_pair(kGoal.GetPlotIndex(), WayProfile(kUnit))];
+	if(viCosts.empty())
+		MeasureWay(std::vector<int>(1, kGoal.GetPlotIndex()), kUnit, GetMaxCost(), viCosts);
+	return viCosts;
 }
 
 //	--------------------------------------------------------------------------------
@@ -700,13 +725,6 @@ static bool IsResting(const Tribe& kTribe, const CvUnit& kUnit, const CvPlot& kC
 	return pKing != NULL && DistanceTo(kUnit, *pKing->plot()) <= 1 && DistanceTo(kUnit, kCity) > 1 && DistanceTo(*pKing, kCity) <= 2 * GC.getBARBARIAN_TRIBE_MEETING_DISTANCE();
 }
 
-//	--------------------------------------------------------------------------------
-/// Hit points that a city regains each turn
-static int GetHeal(const CvCity& kCity)
-{
-	return GC.getCITY_HIT_POINTS_HEALED_PER_TURN() + kCity.getExtraDamageHeal() + kCity.getExtraDamageHealPercent() * kCity.GetMaxHitPoints() / 100;
-}
-
 // One who storms a city
 struct Stormer
 {
@@ -721,7 +739,7 @@ struct Stormer
 //	--------------------------------------------------------------------------------
 /// In how many turns would these units take a city? Only so many of them find a place beside it, each blow costs them hit points, its
 /// other defenders keep some of them busy, and it heals every turn
-static int EstimateSiege(const Tribe& kTribe, const std::vector<int>& viUnits, CvCity& kCity, const Ways& kWays)
+static int EstimateSiege(const Tribe& kTribe, const std::vector<int>& viUnits, CvCity& kCity, const Ways& kWays, int iMarchTurns = 0)
 {
 	int aiPlaces[2] = {0, 0};
 	for(int iDirection = 0; iDirection < NUM_DIRECTION_TYPES; iDirection++)
@@ -766,6 +784,8 @@ static int EstimateSiege(const Tribe& kTribe, const std::vector<int>& viUnits, C
 	std::sort(avStormers[0].begin(), avStormers[0].end());
 	std::sort(avStormers[1].begin(), avStormers[1].end());
 	int iLeft = GetHitPointsLeft(kCity);
+	for(int i = 0; i < iMarchTurns && iLeft < kCity.GetMaxHitPoints(); i++)
+		iLeft = min(kCity.GetMaxHitPoints(), iLeft + kCity.GetHealingPerTurn(i));
 	for(int iTurn = 1; iTurn <= 2 * GC.getBARBARIAN_INVASION_SIEGE_TURNS(); iTurn++)
 	{
 		int iAll = iShots;			// if they spare nobody
@@ -788,7 +808,7 @@ static int EstimateSiege(const Tribe& kTribe, const std::vector<int>& viUnits, C
 		}
 		if(iAll * iFree / 100 >= iLeft)
 			return iTurn;
-		const int iProgress = iCareful * iFree / 100 - GetHeal(kCity);
+		const int iProgress = iCareful * iFree / 100 - kCity.GetHealingPerTurn(iMarchTurns + iTurn - 1);
 		if(iProgress <= 0)
 			return NEVER;
 		iLeft = min(iLeft - iProgress, kCity.GetMaxHitPoints());
@@ -984,9 +1004,10 @@ static CvCity* FindCityToTake(const Tribe& kTribe, const Troops& kTroops, const 
 		if((int)viUnits.size() < iMinUnits)
 			continue;
 		viUnits.push_back(kTribe.iUnitID);
-		const int iTurns = EstimateSiege(kTribe, viUnits, *pCity, kWays);
+		const int iMarchTurns = GetMarchTurns(kTribe, *pCity, kWays);
+		const int iTurns = EstimateSiege(kTribe, viUnits, *pCity, kWays, iMarchTurns);
 		// Two tribes rather go after two players than after the same
-		const int iScore = Discount(*pCity, iTurns + GetMarchTurns(kTribe, *pCity, kWays) + (CountRivals(kTribe, pCity->getOwner()) > 0 ? 5 : 0));
+		const int iScore = Discount(*pCity, iTurns + iMarchTurns + (CountRivals(kTribe, pCity->getOwner()) > 0 ? 5 : 0));
 		if(iTurns <= iMaxTurns && iScore < iBestScore)
 		{
 			iBestScore = iScore;
@@ -1824,8 +1845,8 @@ static Siege PlanSiege(const Tribe& kTribe, CvCity& kCity, bool bBegin)
 			vSoon.push_back(vAll[i]);
 	}
 	const int iNow = SumBlows(vCareful);
-	const int iHeal = GetHeal(kCity);
-	if(iNow > iHeal && (3 * iNow - 2 * iHeal >= iLeft || iNow * 100 >= SumBlows(Choose(vSoon, kRoom, true)) * 90))
+	const int iHeal = kCity.GetHealingPerTurn();
+	if(iNow > iHeal && (3 * iNow - iHeal - kCity.GetHealingPerTurn(1) >= iLeft || iNow * 100 >= SumBlows(Choose(vSoon, kRoom, true)) * 90))
 	{
 		kSiege.eAssault = ASSAULT_CAREFUL;
 		GivePlaces(kSiege, kPlace, vAll, vCareful, kRoom);
@@ -1904,7 +1925,7 @@ static bool WouldGo(const CvUnit& kUnit, const CvPlot& kPlot)
 		return false;
 	if(GetDistance(kPlot, *pGoal) <= iThere)
 		return true;
-	const std::vector<int> viCosts = GetWay(kUnit, *pGoal);
+	const std::vector<int>& viCosts = GetWay(kUnit, *pGoal);
 	const int iCost = viCosts[kPlot.GetPlotIndex()];
 	const int iCostHere = viCosts[kUnit.plot()->GetPlotIndex()];
 	return iCost >= 0 && (iCostHere < 0 || iCost < iCostHere);
@@ -1955,7 +1976,7 @@ template<class Rate> static bool GoOrChange(CvUnit* pUnit, const Reach& kReach, 
 static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, const CvPlot& kGoal, const CvPlot& kCity, int iMinDistance, bool bResting)
 {
 	const Campaign& kCampaign = kTribe.kCampaign;
-	const std::vector<int> viCosts = GetWay(*pKing, kGoal);
+	const std::vector<int>& viCosts = GetWay(*pKing, kGoal);
 	const CvUnit* pMiddle = FindMiddle(kCampaign.viUnits, IsShip(*pKing));
 	const int iRiskCost = COST_FLAT * (bResting ? 10 : 2);
 	return GoOrChange(pKing, kReach, [&](const CvPlot& kPlot) -> int
@@ -1984,7 +2005,7 @@ static bool StepBack(const Tribe& kTribe, CvUnit* pUnit, const CvPlot& kCity, co
 	{
 		if(pSiege == NULL || !pSiege->IsLeaver(*pUnit) || DistanceTo(*pUnit, kCity) > 1)
 			return false;
-		const std::vector<int> viCosts = GetWay(*pUnit, kCity);
+		const std::vector<int>& viCosts = GetWay(*pUnit, kCity);
 		return GoToBest(pUnit, Reach(*pUnit), [&](const CvPlot& kPlot) -> int
 		{
 			const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -1998,7 +2019,7 @@ static bool StepBack(const Tribe& kTribe, CvUnit* pUnit, const CvPlot& kCity, co
 		return StepKing(kTribe, pUnit, kReach, *pMeeting, kCity, iMinDistance, true);
 
 	const CvPlot& kGoal = *GetRestPlot(kTribe, *pUnit, kCity);
-	const std::vector<int> viCosts = GetWay(*pUnit, kGoal);
+	const std::vector<int>& viCosts = GetWay(*pUnit, kGoal);
 	return GoOrChange(pUnit, kReach, [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -2047,7 +2068,7 @@ static bool StepShoot(const Tribe& kTribe, CvUnit* pUnit, CvCity& kCity, const S
 	const int iRange = pUnit->GetRange();
 	const int iMinDistance = kSiege.IsStormer(*pUnit) ? 1 : max(2, iRange);
 	const bool bVisible = kPlot.isVisible(BARBARIAN_TEAM);
-	const std::vector<int> viCosts = GetWay(*pUnit, kPlot);
+	const std::vector<int>& viCosts = GetWay(*pUnit, kPlot);
 	return GoToBest(pUnit, kReach, [&](const CvPlot& kPlace) -> int
 	{
 		const int iCost = viCosts[kPlace.GetPlotIndex()];
@@ -2138,7 +2159,7 @@ static bool StepOn(const Tribe& kTribe, CvUnit* pUnit, const Reach& kReach, cons
 		iMinDistance = max(2, pUnit->IsCanAttackRanged() ? pUnit->GetRange() : 0);
 
 	// On the march the fast ones wait for the rest
-	const std::vector<int> viCosts = GetWay(*pUnit, kGoal);
+	const std::vector<int>& viCosts = GetWay(*pUnit, kGoal);
 	int iCount = 0;
 	const CvUnit* pMiddle = bAttack ? NULL : FindMiddle(kCampaign.viUnits, IsShip(*pUnit), &iCount);
 	const int iMiddleCost = (pMiddle != NULL && !IsUnderFire(*pUnit->plot())) ? viCosts[pMiddle->plot()->GetPlotIndex()] : 0;
@@ -2206,7 +2227,7 @@ static bool StepGuard(const Tribe& kTribe, CvUnit* pUnit, const CvCity& kBase)
 	const bool bKingsPlace = pKing != NULL && !IsShip(*pKing) && !kTribe.kCampaign.IsActive() && kBase.GetID() == CvBarbarianTribes::GetBases(kTribe)[0]->GetID();
 	const bool bHolds = !IsShip(*pUnit) && !bKingsPlace && HasRoom(kHome, *pUnit);
 	const bool bHurt = pUnit->getDamage() > 0 && GC.getBARBARIAN_KING_CITY_HEAL() > 0;
-	const std::vector<int> viCosts = GetWay(*pUnit, kHome);
+	const std::vector<int>& viCosts = GetWay(*pUnit, kHome);
 	return GoOrChange(pUnit, kReach, [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -2250,7 +2271,7 @@ static bool StepKingHome(CvUnit* pKing, const CvCity& kBase)
 	if(pKing->atPlot(kHome))
 		return false;
 	MakeRoomForKing(*pKing, kHome);
-	const std::vector<int> viCosts = GetWay(*pKing, kHome);
+	const std::vector<int>& viCosts = GetWay(*pKing, kHome);
 	return GoOrChange(pKing, Reach(*pKing), [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];

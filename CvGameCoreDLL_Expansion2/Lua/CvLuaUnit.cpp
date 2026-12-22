@@ -977,8 +977,21 @@ int CvLuaUnit::lKill(lua_State* L)
 	const bool bDelay = lua_toboolean(L, 2);
 	const PlayerTypes ePlayer = GetCulprit(L, 3, pkUnit);
 
-	if(!CvBarbarianTribes::IsSpared(*pkUnit))
-		pkUnit->kill(bDelay, ePlayer);
+	// Reject automatic disband before kill() sends notifications or invokes UnitPrekill.
+	// Explicitly attributed kills still go through.
+	if(pkUnit->IsCreatingProtectedUpgrade() && (lua_isnoneornil(L, 3) || ePlayer == NO_PLAYER))
+		return 0;
+
+	// The AI's city-capture cleanup uses Kill() with no arguments. Do not
+	// swallow explicit calls from other handlers of the same event.
+	if(lua_gettop(L) == 1 && CvBarbarianTribes::IsSpared(*pkUnit))
+		return 0;
+
+	// SP replaces obsolete barbarians with Kill() followed by InitUnit().
+	if(!bDelay && lua_isnoneornil(L, 3) && pkUnit->isBarbarian() && pkUnit->GetBarbarianTribe() >= 0)
+		CvBarbarianTribes::DoUnitDeleted(*pkUnit);
+
+	pkUnit->kill(bDelay, ePlayer);
 	return 0;
 }
 
@@ -3970,6 +3983,7 @@ int CvLuaUnit::lGetDamageFixValueToUnit(lua_State* L)
 	if(bIsAttack)
 	{
 		iResult += pkUnit->GetAttackInflictDamageChange();
+		iResult += pkUnit->GetFeatureFirstAttackDamage();
 		iResult += pkUnit->GetAttackInflictDamageChangeMaxHPPercent() * pkOtherUnit->GetMaxHitPoints() / 100;
 		iResult += pkUnit->GetOriginalCapitalDamageFixTotal();
 
@@ -4013,6 +4027,7 @@ int CvLuaUnit::lGetDamageFixValueToCity(lua_State* L)
 
 	int iResult = 0;
 	iResult += pkUnit->GetSiegeInflictDamageChange();
+	iResult += pkUnit->GetFeatureFirstAttackDamage();
 	iResult += pkUnit->GetOriginalCapitalDamageFixTotal();
 	iResult += pkUnit->GetOriginalCapitalSpecialDamageFixTotal() / 2;
 	iResult += pkUnit->GetFixDamagePerPromotionTotal() * pkUnit->GetNumPromotions() / 100;

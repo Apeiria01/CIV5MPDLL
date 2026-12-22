@@ -458,6 +458,7 @@ CvCity::CvCity() :
 	, m_paiNumBuildingClasses()
 	, m_paiNumActiveBuildingClasses()
 	, m_bActiveBuildingClassCountsValid(false)
+	, m_aiSieges("CvCity::m_aiSieges", m_syncArchive)
 {
 	OBJECT_ALLOCATED
 	FSerialization::citiesToCheck.insert(this);
@@ -1225,6 +1226,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	m_iThingsProduced = 0;
 	m_iDemandResourceCounter = 0;
 	m_iResistanceTurns = 0;
+	m_aiSieges.reset();
 	m_iRazingTurns = 0;
 	m_iCountExtraLuxuries = 0;
 	m_iCheapestPlotInfluence = 0;
@@ -2230,7 +2232,11 @@ void CvCity::kill()
 #endif
 	}
 	const int iWorkPlotDistance = getWorkPlotDistance();
-	GET_PLAYER(getOwner()).deleteCity(m_iID);
+	const int iCityID = GetID();
+	GET_PLAYER(eOwner).deleteCity(iCityID);
+	// Direct destruction has no conqueror. Transfers go through CvPlayer::acquireCity instead.
+	if(eOwner == BARBARIAN_PLAYER)
+		CvBarbarianTribes::DoCityLost(iCityID, NO_PLAYER);
 	GET_PLAYER(eOwner).GetCityConnections()->Update();
 	kDeferHooks.Flush();
 
@@ -2280,72 +2286,13 @@ void CvCity::doTurn()
 	{
 		CvAssertMsg(m_iDamage <= GetMaxHitPoints(), "Somehow a city has more damage than hit points. Please show this to a gameplay programmer immediately.");
 
-		int iHitsHealed = GC.getCITY_HIT_POINTS_HEALED_PER_TURN();
-		if(isCapital() && !GET_PLAYER(getOwner()).isMinorCiv())
-		{
-			iHitsHealed++;
-		}
-		int iBuildingDefense = m_pCityBuildings->GetBuildingDefense();
-		int iBuildingDefenseMod = 100 + m_pCityBuildings->GetBuildingDefenseMod() + GET_PLAYER(m_eOwner).getCityDefenseModifierGlobal();
-		iBuildingDefense *= iBuildingDefenseMod;
-		iBuildingDefense /= 100;
-		iHitsHealed += iBuildingDefense / 500;
-
-
-		//cities heal much faster if process defense
-
 #if defined(MOD_ROG_CORE)
 		for (int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
 		{
 			ChangeNumTimesAttackedThisTurn((PlayerTypes)iPlayerLoop, (-1 * GetNumTimesAttackedThisTurn((PlayerTypes)iPlayerLoop)));
 		}
-
-		if (getProductionProcess() != NO_PROCESS)
-		{
-			CvProcessInfo* pkProcessInfo = GC.getProcessInfo(getProductionProcess());
-			if (pkProcessInfo && pkProcessInfo->getDefenseValue() != 0)
-			{
-				int iPile = getYieldRate(YIELD_PRODUCTION, false) * pkProcessInfo->getDefenseValue();
-				iHitsHealed += iPile / 100;
-			}
-		}
-
-		iHitsHealed += getExtraDamageHeal();
 #endif
-		iHitsHealed += getExtraDamageHealPercent() * GetMaxHitPoints() / 100;
-
-#if defined(MOD_SP_UNIQUE_CITYSTATE)
-		if (MOD_SP_UNIQUE_CITYSTATE)
-		{
-			// Valletta: if an enemy combatant's owner is allied/friendly with a city-state that has this UA,
-			// and that enemy has >= threshold combat units in this city's inner ring, the city cannot heal
-			int iSiegeCount[MAX_PLAYERS] = { 0 };
-			for (int iI = 1; iI <= 6; iI++)   // inner ring = plotCity indices 1..6
-			{
-				CvPlot* pPlot = plotCity(getX(), getY(), iI);
-				if (pPlot == NULL) continue;
-				for (int iU = 0; iU < pPlot->getNumUnits(); iU++)
-				{
-					CvUnit* pUnit = pPlot->getUnitByIndex(iU);
-					if (pUnit && pUnit->IsCombatUnit() && GET_TEAM(getTeam()).isAtWar(pUnit->getTeam()))
-						iSiegeCount[pUnit->getOwner()]++;
-				}
-			}
-			for (int iP = 0; iP < MAX_PLAYERS; iP++)
-			{
-				if (iSiegeCount[iP] <= 0) continue;
-				CvPlayerCityStateUA* pUA = GET_PLAYER((PlayerTypes)iP).GetPlayerCityStateUA();
-				int iThreshold = pUA ? pUA->GetEnemyCityNoHealBesiegeCount() : 0;
-				if (iThreshold > 0 && iSiegeCount[iP] >= iThreshold)
-				{
-					iHitsHealed = 0;
-					break;
-				}
-			}
-		}
-#endif
-
-		changeDamage(-iHitsHealed);
+		changeDamage(-GetHealingPerTurn());
 	}
 	if(getDamage() < 0)
 	{
@@ -2607,6 +2554,9 @@ void CvCity::doTurn()
 		}
 #endif
 		// XXX
+
+		// Keep the last turn of siege active through healing, growth and production.
+		DoSiegeTurn();
 	}
 }
 
@@ -12622,6 +12572,151 @@ void CvCity::changeNukeModifier(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+// Each player can maintain one siege. Use one synced vector so cities without
+// an active siege never allocate per-player state.
+namespace
+{
+	enum CitySiegeField
+	{
+		SIEGE_ATTACKER, SIEGE_TURNS, SIEGE_RADIUS, SIEGE_DAMAGE, NUM_SIEGE_FIELDS
+	};
+}
+
+// Hit points this city could recover on its next turn (offset zero), or
+// later in a projected siege. A full city may still take damage before then.
+int CvCity::GetHealingPerTurn(int iTurnsAhead) const
+{
+	VALIDATE_OBJECT
+	if(GetSiegeTurns() > iTurnsAhead)
+		return 0;
+#if defined(MOD_API_UNIFIED_YIELDS_MORE)
+	if(HasPlague() && (GetPlagueTurns() <= 0 || GetPlagueTurns() > iTurnsAhead))
+		return 0;
+#endif
+
+	int iHitsHealed = GC.getCITY_HIT_POINTS_HEALED_PER_TURN();
+	if(isCapital() && !GET_PLAYER(getOwner()).isMinorCiv())
+	{
+		iHitsHealed++;
+	}
+	int iBuildingDefense = m_pCityBuildings->GetBuildingDefense();
+	int iBuildingDefenseMod = 100 + m_pCityBuildings->GetBuildingDefenseMod() + GET_PLAYER(m_eOwner).getCityDefenseModifierGlobal();
+	iBuildingDefense *= iBuildingDefenseMod;
+	iBuildingDefense /= 100;
+	iHitsHealed += iBuildingDefense / 500;
+
+#if defined(MOD_ROG_CORE)
+	if (getProductionProcess() != NO_PROCESS)
+	{
+		CvProcessInfo* pkProcessInfo = GC.getProcessInfo(getProductionProcess());
+		if (pkProcessInfo && pkProcessInfo->getDefenseValue() != 0)
+		{
+			int iPile = getYieldRate(YIELD_PRODUCTION, false) * pkProcessInfo->getDefenseValue();
+			iHitsHealed += iPile / 100;
+		}
+	}
+
+	iHitsHealed += getExtraDamageHeal();
+#endif
+	iHitsHealed += getExtraDamageHealPercent() * GetMaxHitPoints() / 100;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		// Valletta: if an enemy combatant's owner is allied/friendly with a city-state that has this UA,
+		// and that enemy has >= threshold combat units in this city's inner ring, the city cannot heal
+		int iSiegeCount[MAX_PLAYERS] = { 0 };
+		for (int iI = 1; iI <= 6; iI++)   // inner ring = plotCity indices 1..6
+		{
+			CvPlot* pPlot = plotCity(getX(), getY(), iI);
+			if (pPlot == NULL) continue;
+			for (int iU = 0; iU < pPlot->getNumUnits(); iU++)
+			{
+				CvUnit* pUnit = pPlot->getUnitByIndex(iU);
+				if (pUnit && pUnit->IsCombatUnit() && GET_TEAM(getTeam()).isAtWar(pUnit->getTeam()))
+					iSiegeCount[pUnit->getOwner()]++;
+			}
+		}
+		for (int iP = 0; iP < MAX_PLAYERS; iP++)
+		{
+			if (iSiegeCount[iP] <= 0) continue;
+			CvPlayerCityStateUA* pUA = GET_PLAYER((PlayerTypes)iP).GetPlayerCityStateUA();
+			int iThreshold = pUA ? pUA->GetEnemyCityNoHealBesiegeCount() : 0;
+			if (iThreshold > 0 && iSiegeCount[iP] >= iThreshold)
+				return 0;
+		}
+	}
+#endif
+
+	return iHitsHealed;
+}
+
+void CvCity::ApplySiege(PlayerTypes eAttacker, int iTurns, int iRadius, int iDamage)
+{
+	VALIDATE_OBJECT
+	if(iTurns <= 0 || eAttacker < 0 || eAttacker >= MAX_PLAYERS || eAttacker == getOwner())
+		return;
+
+	size_t i = 0;
+	while(i < m_aiSieges.size() && m_aiSieges[i + SIEGE_ATTACKER] != eAttacker)
+		i += NUM_SIEGE_FIELDS;
+
+	if(i == m_aiSieges.size())
+	{
+		m_aiSieges.resize(i + NUM_SIEGE_FIELDS);
+		m_aiSieges.setAt(i + SIEGE_ATTACKER, eAttacker);
+	}
+
+	// Refresh the attacking player's record, never add turns or damage.
+	m_aiSieges.setAt(i + SIEGE_TURNS, iTurns);
+	m_aiSieges.setAt(i + SIEGE_RADIUS, max(0, iRadius));
+	m_aiSieges.setAt(i + SIEGE_DAMAGE, max(0, iDamage));
+	UpdateResistanceBanner();
+}
+
+bool CvCity::GetSiegeCaptureEffect(PlayerTypes eAttacker, int& iRadius, int& iDamage) const
+{
+	VALIDATE_OBJECT
+	iRadius = iDamage = 0;
+	for(size_t i = 0; i < m_aiSieges.size(); i += NUM_SIEGE_FIELDS)
+	{
+		if(m_aiSieges[i + SIEGE_ATTACKER] == eAttacker)
+		{
+			iRadius = m_aiSieges[i + SIEGE_RADIUS];
+			iDamage = m_aiSieges[i + SIEGE_DAMAGE];
+			return iDamage > 0;
+		}
+	}
+	return false;
+}
+
+void CvCity::DoSiegeTurn()
+{
+	if(m_aiSieges.size() == 0)
+		return;
+
+	for(size_t i = m_aiSieges.size(); i > 0; )
+	{
+		i -= NUM_SIEGE_FIELDS;
+		const int iTurns = m_aiSieges[i + SIEGE_TURNS] - 1;
+		if(iTurns > 0)
+			m_aiSieges.setAt(i + SIEGE_TURNS, iTurns);
+		else
+		{
+			for(int j = 0; j < NUM_SIEGE_FIELDS; ++j)
+				m_aiSieges.erase(i);
+		}
+	}
+	UpdateResistanceBanner();
+}
+
+void CvCity::UpdateResistanceBanner()
+{
+	auto_ptr<ICvCity1> pCity = GC.WrapCityPointer(this);
+	DLLUI->SetSpecificCityInfoDirty(pCity.get(), CITY_UPDATE_TYPE_BANNER);
+}
+
+//	--------------------------------------------------------------------------------
 bool CvCity::IsResistance() const
 {
 	VALIDATE_OBJECT
@@ -12632,7 +12727,15 @@ bool CvCity::IsResistance() const
 int CvCity::GetResistanceTurns() const
 {
 	VALIDATE_OBJECT
-	return m_iResistanceTurns;
+	return max((int)m_iResistanceTurns, GetSiegeTurns());
+}
+
+int CvCity::GetSiegeTurns() const
+{
+	int iTurns = 0;
+	for(size_t i = 0; i < m_aiSieges.size(); i += NUM_SIEGE_FIELDS)
+		iTurns = max(iTurns, m_aiSieges[i + SIEGE_TURNS]);
+	return iTurns;
 }
 
 //	--------------------------------------------------------------------------------
@@ -12641,10 +12744,10 @@ void CvCity::ChangeResistanceTurns(int iChange)
 	VALIDATE_OBJECT
 	if(iChange != 0)
 	{
-		m_iResistanceTurns += iChange;
-
-		auto_ptr<ICvCity1> pCity = GC.WrapCityPointer(this);
-		DLLUI->SetSpecificCityInfoDirty(pCity.get(), CITY_UPDATE_TYPE_BANNER);
+		// A caller may clear occupation with -GetResistanceTurns(), which
+		// also includes any longer siege. Never make the native timer negative.
+		m_iResistanceTurns = max(0, m_iResistanceTurns + iChange);
+		UpdateResistanceBanner();
 	}
 }
 
@@ -12652,7 +12755,7 @@ void CvCity::ChangeResistanceTurns(int iChange)
 void CvCity::DoResistanceTurn()
 {
 	VALIDATE_OBJECT
-	if(IsResistance())
+	if(m_iResistanceTurns > 0)
 	{
 		ChangeResistanceTurns(-1);
 	}
@@ -18113,6 +18216,11 @@ void CvCity::setDamage(int iValue, bool noMessage)
 	else if(iValue > GetMaxHitPoints())
 		iValue = GetMaxHitPoints();
 
+	// Block healing, including scripted heals. Keep the mandatory HP clamp
+	// and the one-HP recovery after a non-capturing attacker sacks the city.
+	if(m_aiSieges.size() != 0 && iValue < getDamage() && iValue < GetMaxHitPoints() - 1)
+		return;
+
 	if(iValue != getDamage())
 	{
 		int iOldValue = getDamage();
@@ -22466,6 +22574,12 @@ void CvCity::read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(170, kStream, m_iReligiousUnrestModifier, 0);
 	MOD_SERIALIZE_READ(170, kStream, m_iClassDivideUnrestModifier, 0);
 	MOD_SERIALIZE_READ(170, kStream, m_iEthnicConflictUnrestModifier, 0);
+	if(uiVersion >= 7)
+	{
+		kStream >> m_aiSieges;
+		if(m_aiSieges.size() % NUM_SIEGE_FIELDS != 0 || m_aiSieges.size() > MAX_PLAYERS * NUM_SIEGE_FIELDS)
+			m_aiSieges.reset();
+	}
 
 	// The active class counter is derived state and is rebuilt lazily on first use, once the
 	// whole game state (including team techs/obsolete building counts) is available.
@@ -22479,7 +22593,7 @@ void CvCity::write(FDataStream& kStream) const
 	VALIDATE_OBJECT
 
 	// Current version number
-	uint uiVersion = 6;
+	uint uiVersion = 7;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -22862,6 +22976,7 @@ void CvCity::write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE(kStream, m_iReligiousUnrestModifier);
 	MOD_SERIALIZE_WRITE(kStream, m_iClassDivideUnrestModifier);
 	MOD_SERIALIZE_WRITE(kStream, m_iEthnicConflictUnrestModifier);
+	kStream << m_aiSieges;
 }
 
 
@@ -26811,7 +26926,7 @@ void CvCity::SetPlagueType(int iValue)
 		m_iPlagueType = iValue;
 	}
 }
-bool CvCity::HasPlague()
+bool CvCity::HasPlague() const
 {
 	return(m_iPlagueType >= 0);
 }

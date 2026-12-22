@@ -440,8 +440,8 @@ public:
 	bool GetTerrainHalfMove(int i) const;
 	bool GetFeatureHalfMove(int i) const;
 #endif
-	int GetFeatureMoveCostPercent(int i) const;
-	int GetFeatureTurnStartPromotion(int i) const;
+	bool IsFeatureIgnoreTerrainCost(int i) const;
+	int GetFeatureFirstAttackDamage(int i) const;
 	bool GetTerrainImpassable(int i) const;
 	int  GetTerrainPassableTech(int i) const;
 	bool GetFeatureImpassable(int i) const;
@@ -551,13 +551,17 @@ public:
 	int GetNearbyEnemyStrengthRange() const;
 	int GetRangedStrengthFromCombatPercent() const;
 	int GetMoveShotDamagePercent() const;
-	bool IsTakePromotionsFromKills() const;
-	bool IsCannotBeTaken() const;
-	bool IsRemoveAfterAttack() const;
+	const std::vector<std::pair<int, int> >& GetKillRewards() const;
+	int GetImprovementPillageGoldModifier() const;
+	int GetImprovementPillageHeal() const;
 	int GetCityAttackPillagePlots() const;
-	int GetCapturedPopulationToCapitalPercent() const;
+	int GetPillageExtraPlots() const;
+	int GetCityAttackSiegeTurns() const;
+	int GetSiegeCaptureRadius() const;
+	int GetSiegeCaptureDamage() const;
 	int GetGarrisonedFortHeal() const;
 	bool IsNoAutoDisband() const;
+	bool IsKeepBaseCombatOnUpgrade() const;
 
 	int GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const;
 	int GetExploreYield(YieldTypes eIndex) const;
@@ -970,8 +974,8 @@ protected:
 	bool* m_pbTerrainHalfMove;
 	bool* m_pbFeatureHalfMove;
 #endif
-	std::vector<int> m_viFeatureMoveCostPercent;
-	std::vector<int> m_viFeatureTurnStartPromotion;
+	std::vector<bool> m_vbFeatureIgnoreTerrainCost;
+	std::vector<int> m_viFeatureFirstAttackDamage;
 	bool* m_pbTerrainImpassable;
 	bool* m_pbFeatureImpassable;
 	bool* m_pbUnitCombat;
@@ -1050,13 +1054,17 @@ protected:
 	int m_iNearbyEnemyStrengthRange = 0;
 	int m_iRangedStrengthFromCombatPercent = 0;
 	int m_iMoveShotDamagePercent = 0;
-	bool m_bTakePromotionsFromKills = false;
-	bool m_bCannotBeTaken = false;
-	bool m_bRemoveAfterAttack = false;
+	std::vector<std::pair<int, int> > m_vKillRewards; // defeated unit class, promotion ID
+	int m_iImprovementPillageGoldModifier = 0;
+	int m_iImprovementPillageHeal = 0;
 	int m_iCityAttackPillagePlots = 0;
-	int m_iCapturedPopulationToCapitalPercent = 0;
+	int m_iPillageExtraPlots = 0;
+	int m_iCityAttackSiegeTurns = 0;
+	int m_iSiegeCaptureRadius = 0;
+	int m_iSiegeCaptureDamage = 0;
 	int m_iGarrisonedFortHeal = 0;
 	bool m_bNoAutoDisband = false;
+	bool m_bKeepBaseCombatOnUpgrade = false;
 
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiInstantYieldPerReligionFollowerConverted;
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;

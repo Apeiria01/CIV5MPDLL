@@ -221,24 +221,39 @@ ALTER TABLE UnitPromotions ADD NearbyEnemyStrengthRange INTEGER DEFAULT 0;
 ALTER TABLE UnitPromotions ADD RangedStrengthFromCombatPercent INTEGER DEFAULT 0;
 -- After every tile moved, a random enemy unit next to the unit takes this percentage of its ranged damage.
 ALTER TABLE UnitPromotions ADD MoveShotDamagePercent INTEGER DEFAULT 0;
--- Killing a unit gives all its promotions, except those that its unit type has for free, that expire or that CannotBeTaken.
-ALTER TABLE UnitPromotions ADD TakePromotionsFromKills BOOLEAN DEFAULT 0;
-ALTER TABLE UnitPromotions ADD CannotBeTaken BOOLEAN DEFAULT 0;
--- Lost after the unit's next attack.
-ALTER TABLE UnitPromotions ADD RemoveAfterAttack BOOLEAN DEFAULT 0;
--- A melee attack on a city pillages this many random improvements of the city, with the usual gold and healing.
+-- Each promotion can teach one or more permanent promotions on defeating a particular unit class.
+-- Unique replacements share their class. A reward already on the winner is not awarded a second time.
+CREATE TABLE IF NOT EXISTS UnitPromotions_KillRewards (
+    PromotionType TEXT NOT NULL REFERENCES UnitPromotions(Type),
+    KilledUnitClassType TEXT NOT NULL REFERENCES UnitClasses(Type),
+    GrantedPromotionType TEXT NOT NULL REFERENCES UnitPromotions(Type)
+);
+-- A multi-column PRIMARY KEY is not portable through the MPMP Maker XML exporter.
+CREATE UNIQUE INDEX IF NOT EXISTS UnitPromotions_KillRewards_Key
+    ON UnitPromotions_KillRewards(PromotionType, KilledUnitClassType, GrantedPromotionType);
+-- Extra percent gold and flat HP for improvements. Pillaging a route alone never pays these bonuses.
+ALTER TABLE UnitPromotions ADD ImprovementPillageGoldModifier INTEGER DEFAULT 0;
+ALTER TABLE UnitPromotions ADD ImprovementPillageHeal INTEGER DEFAULT 0;
+-- Pillage random additional improvements worked by the target city, without triggering further raids.
 ALTER TABLE UnitPromotions ADD CityAttackPillagePlots INTEGER DEFAULT 0;
--- A city captured by the unit keeps 1 population, and the capital receives this percentage of the population lost.
-ALTER TABLE UnitPromotions ADD CapturedPopulationToCapitalPercent INTEGER DEFAULT 0;
+ALTER TABLE UnitPromotions ADD PillageExtraPlots INTEGER DEFAULT 0;
+-- Damaging a city prevents healing and causes resistance for this many defending city turns.
+-- On conquest by that attacker during the siege, hit military units of the previous owner within the radius.
+ALTER TABLE UnitPromotions ADD CityAttackSiegeTurns INTEGER DEFAULT 0;
+ALTER TABLE UnitPromotions ADD SiegeCaptureRadius INTEGER DEFAULT 0;
+ALTER TABLE UnitPromotions ADD SiegeCaptureDamage INTEGER DEFAULT 0;
 -- A fortress, that is a unit bound to the improvement on this tile, regains this many HP each turn while the unit is in it.
 ALTER TABLE UnitPromotions ADD GarrisonedFortHeal INTEGER DEFAULT 0;
 -- Never disbanded for lack of gold or by a computer player who has better units, and scripts cannot remove it while it is upgraded.
 ALTER TABLE UnitPromotions ADD NoAutoDisband BOOLEAN DEFAULT 0;
+-- When this promotion survives an upgrade, retain any higher base strength.
+-- Ranged strength carries over only if the new unit has a ranged attack.
+ALTER TABLE UnitPromotions ADD KeepBaseCombatOnUpgrade BOOLEAN DEFAULT 0;
 
--- Entering a tile with the feature costs this percentage of 1 movement, whatever else is there, or the usual cost if 0.
-ALTER TABLE UnitPromotions_Features ADD MoveCostPercent INTEGER DEFAULT 0;
--- A unit that starts its turn on the feature receives this promotion.
-ALTER TABLE UnitPromotions_Features ADD TurnStartPromotionType TEXT DEFAULT NULL;
+-- Pay the underlying terrain cost, still respecting hills, rivers, roads and zones of control.
+ALTER TABLE UnitPromotions_Features ADD IgnoreFeatureCost BOOLEAN DEFAULT 0;
+-- Extra damage on the first attack of the turn if launched from this feature.
+ALTER TABLE UnitPromotions_Features ADD FirstAttackDamage INTEGER DEFAULT 0;
 
 -- The improvement can also be built on unowned land and on the land of enemies.
 ALTER TABLE Builds ADD OutsideBorders BOOLEAN DEFAULT 0;

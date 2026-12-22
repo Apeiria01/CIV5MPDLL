@@ -143,7 +143,7 @@ public:
 	static CvUnit* Provide(PlayerTypes player, int id);
 	
 
-	void init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0);
+	void init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0, bool bProtectedUpgrade = false);
 	void initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0);
 
 	
@@ -1094,17 +1094,16 @@ public:
 
 	void UpdatePromotionEffects();
 	int GetNearbyEnemyStrengthBonus() const;
-	int GetFeatureMoveCostPercent(FeatureTypes eFeature) const;
-	void DoTurnStartPromotions();
-	void DoRemovePromotionsAfterAttack();
+	bool IsIgnoreFeatureCost(FeatureTypes eFeature) const;
+	int GetFeatureFirstAttackDamage() const;
+	void RecordAttack();
 	int GetMoveShotDamagePercent() const;
-	bool IsTakePromotionsFromKills() const;
-	void DoTakePromotions(const CvUnit& kLoser);
-	void DoPillageCityPlots(CvCity& kCity);
-	int GetCapturedPopulationToCapitalPercent() const;
+	void DoKillRewards(const CvUnit& kLoser);
+	void DoCityAttackEffects(CvCity& kCity, int iDamage);
 	bool IsFortress() const;
 	int GetFortressHeal() const;
 	bool IsNoAutoDisband() const;
+	bool IsCreatingProtectedUpgrade() const { return m_bCreatingProtectedUpgrade; }
 
 	// The barbarian king whom the unit follows, see CvBarbarianTribes
 	int GetBarbarianTribe() const { return m_iBarbarianTribe; }
@@ -2200,6 +2199,8 @@ public:
 	void RemoveDebuffWhenDoTurn();
 	void RemoveDebuffWhenDoneTurn();
 	bool CanRemoveDebuff(AutoRemoveInfo& kAutoRemoveInfo) const;
+	int GetPromotionTurnsRemaining(PromotionTypes ePromotion) const;
+	void SetPromotionTurnsRemaining(PromotionTypes ePromotion, int iTurns);
 #endif
 
 #ifdef MOD_PROMOTION_CITY_DESTROYER
@@ -2256,7 +2257,8 @@ protected:
 	typedef enum Flags
 	{
 	    UNITFLAG_EVALUATING_MISSION = 0x1,
-	    UNITFLAG_ALREADY_GOT_GOODY_UPGRADE = 0x2
+	    UNITFLAG_ALREADY_GOT_GOODY_UPGRADE = 0x2,
+	    UNITFLAG_FIRST_ATTACK_SPENT = 0x4
 	};
 
 	FAutoArchiveClassContainer<CvUnit> m_syncArchive;
@@ -2788,15 +2790,20 @@ protected:
 		int iRangedStrengthFromCombatPercent = 0;
 		int iMoveShotDamagePercent = 0;
 		int iCityAttackPillagePlots = 0;
-		int iCapturedPopulationToCapitalPercent = 0;
+		int iImprovementPillageGoldModifier = 0;
+		int iImprovementPillageHeal = 0;
+		int iPillageExtraPlots = 0;
+		int iCityAttackSiegeTurns = 0;
+		int iSiegeCaptureRadius = 0;
+		int iSiegeCaptureDamage = 0;
 		int iGarrisonedFortHeal = 0;
-		bool bTakePromotionsFromKills = false;
 		bool bNoAutoDisband = false;
-		std::vector<int> viRemoveAfterAttack;			// promotions
-		std::vector<int> viFeatureMoveCostPercent;		// by feature, or empty
-		std::vector<int> viTurnStartPromotions;			// by feature, or empty
+		std::vector<std::pair<int, int> > vKillRewards;	// defeated unit class and granted promotion
+		std::vector<bool> vbIgnoreFeatureCost;		// by feature, or empty
+		std::vector<int> viFeatureFirstAttackDamage;			// by feature, or empty
 	};
 	PromotionEffects m_kPromotionEffects;
+	bool m_bCreatingProtectedUpgrade = false;  // transient, only during init()
 
 	int m_iBarbarianTribe = -1;			// the row of its king in BarbarianKings, or -1
 
@@ -2854,6 +2861,8 @@ protected:
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;
 
 private:
+	void HealFromPillagedImprovement();
+	void PillageExtraImprovements(CvCity& kCity, int iCount);
 
 	mutable MissionQueue m_missionQueue;
 };

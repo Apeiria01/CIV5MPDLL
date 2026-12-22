@@ -949,15 +949,19 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iNearbyEnemyStrengthRange = kResults.GetInt("NearbyEnemyStrengthRange");
 	m_iRangedStrengthFromCombatPercent = kResults.GetInt("RangedStrengthFromCombatPercent");
 	m_iMoveShotDamagePercent = kResults.GetInt("MoveShotDamagePercent");
-	m_bTakePromotionsFromKills = kResults.GetBool("TakePromotionsFromKills");
-	m_bCannotBeTaken = kResults.GetBool("CannotBeTaken");
-	m_bRemoveAfterAttack = kResults.GetBool("RemoveAfterAttack");
+	m_iImprovementPillageGoldModifier = kResults.GetInt("ImprovementPillageGoldModifier");
+	m_iImprovementPillageHeal = kResults.GetInt("ImprovementPillageHeal");
 	m_iCityAttackPillagePlots = kResults.GetInt("CityAttackPillagePlots");
-	m_iCapturedPopulationToCapitalPercent = kResults.GetInt("CapturedPopulationToCapitalPercent");
+	m_iPillageExtraPlots = kResults.GetInt("PillageExtraPlots");
+	m_iCityAttackSiegeTurns = kResults.GetInt("CityAttackSiegeTurns");
+	m_iSiegeCaptureRadius = kResults.GetInt("SiegeCaptureRadius");
+	m_iSiegeCaptureDamage = kResults.GetInt("SiegeCaptureDamage");
 	m_iGarrisonedFortHeal = kResults.GetInt("GarrisonedFortHeal");
 	m_bNoAutoDisband = kResults.GetBool("NoAutoDisband");
-	m_bUnitEffects = m_iNearbyEnemyStrengthPercent != 0 || m_iRangedStrengthFromCombatPercent != 0 || m_iMoveShotDamagePercent != 0 || m_bTakePromotionsFromKills ||
-		m_bRemoveAfterAttack || m_iCityAttackPillagePlots != 0 || m_iCapturedPopulationToCapitalPercent != 0 || m_iGarrisonedFortHeal != 0 || m_bNoAutoDisband;
+	m_bKeepBaseCombatOnUpgrade = kResults.GetBool("KeepBaseCombatOnUpgrade");
+	m_bUnitEffects = m_iNearbyEnemyStrengthPercent != 0 || m_iRangedStrengthFromCombatPercent != 0 || m_iMoveShotDamagePercent != 0 ||
+		m_iImprovementPillageGoldModifier != 0 || m_iImprovementPillageHeal != 0 || m_iCityAttackPillagePlots != 0 || m_iPillageExtraPlots != 0 ||
+		m_iCityAttackSiegeTurns != 0 || m_iSiegeCaptureRadius != 0 || m_iSiegeCaptureDamage != 0 || m_iGarrisonedFortHeal != 0 || m_bNoAutoDisband;
 
 	m_iFixDamagePerPromotionMod = kResults.GetInt("FixDamagePerPromotionMod");
 	m_iFixReducePerPromotionMod = kResults.GetInt("FixReducePerPromotionMod");
@@ -978,6 +982,27 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	const int iNumRouteTypes = kUtility.MaxRows("Routes");
 
 	const char* szPromotionType = GetType();
+
+	// Resolve class and reward IDs once, in a fixed order even if multiple rewards match.
+	{
+		m_vKillRewards.clear();
+		const std::string strKey("UnitPromotions_KillRewards");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(!pResults)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT c.ID AS ClassID, p.ID AS RewardID FROM UnitPromotions_KillRewards r "
+				"JOIN UnitClasses c ON c.Type = r.KilledUnitClassType "
+				"JOIN UnitPromotions p ON p.Type = r.GrantedPromotionType "
+				"WHERE r.PromotionType = ? ORDER BY c.ID, p.ID");
+		}
+		if(!pResults) return false;
+		pResults->Bind(1, szPromotionType);
+		while(pResults->Step())
+			m_vKillRewards.push_back(std::make_pair(pResults->GetInt("ClassID"), pResults->GetInt("RewardID")));
+		pResults->Reset();
+		m_bUnitEffects = m_bUnitEffects || !m_vKillRewards.empty();
+	}
 
 #if defined(MOD_PROMOTION_AURA_PROMOTION)
 	{
@@ -1140,8 +1165,8 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 #if defined(MOD_PROMOTIONS_HALF_MOVE)
 		kUtility.InitializeArray(m_pbFeatureHalfMove, iNumFeatures, false);
 #endif
-		m_viFeatureMoveCostPercent.assign(iNumFeatures, 0);
-		m_viFeatureTurnStartPromotion.assign(iNumFeatures, NO_PROMOTION);
+		m_vbFeatureIgnoreTerrainCost.assign(iNumFeatures, false);
+		m_viFeatureFirstAttackDamage.assign(iNumFeatures, 0);
 		kUtility.InitializeArray(m_pbFeatureImpassable, iNumFeatures, false);
 
 		std::string sqlKey = "UnitPromotions_Features";
@@ -1176,9 +1201,9 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 			m_pbFeatureHalfMove[iFeatureID] = bHalfMove;
 #endif
 
-			m_viFeatureMoveCostPercent[iFeatureID] = pResults->GetInt("MoveCostPercent");
-			m_viFeatureTurnStartPromotion[iFeatureID] = GC.getInfoTypeForString(pResults->GetText("TurnStartPromotionType"), true);
-			m_bUnitEffects = m_bUnitEffects || m_viFeatureMoveCostPercent[iFeatureID] != 0 || m_viFeatureTurnStartPromotion[iFeatureID] != NO_PROMOTION;
+			m_vbFeatureIgnoreTerrainCost[iFeatureID] = pResults->GetBool("IgnoreFeatureCost");
+			m_viFeatureFirstAttackDamage[iFeatureID] = pResults->GetInt("FirstAttackDamage");
+			m_bUnitEffects = m_bUnitEffects || m_vbFeatureIgnoreTerrainCost[iFeatureID] || m_viFeatureFirstAttackDamage[iFeatureID] != 0;
 
 			const bool bImpassable = pResults->GetBool("Impassable");
 			m_pbFeatureImpassable[iFeatureID] = bImpassable;
@@ -3791,16 +3816,16 @@ bool CvPromotionEntry::GetFeatureHalfMove(int i) const
 }
 #endif
 
-/// Percentage of 1 movement that entering this feature costs, or 0 for the usual cost
-int CvPromotionEntry::GetFeatureMoveCostPercent(int i) const
+/// Use the underlying terrain cost when entering this feature.
+bool CvPromotionEntry::IsFeatureIgnoreTerrainCost(int i) const
 {
-	return (i > -1 && i < (int)m_viFeatureMoveCostPercent.size()) ? m_viFeatureMoveCostPercent[i] : 0;
+	return i >= 0 && i < (int)m_vbFeatureIgnoreTerrainCost.size() && m_vbFeatureIgnoreTerrainCost[i];
 }
 
-/// Promotion for a unit that starts its turn on this feature, or NO_PROMOTION
-int CvPromotionEntry::GetFeatureTurnStartPromotion(int i) const
+/// Extra damage if the first attack originates on this feature.
+int CvPromotionEntry::GetFeatureFirstAttackDamage(int i) const
 {
-	return (i > -1 && i < (int)m_viFeatureTurnStartPromotion.size()) ? m_viFeatureTurnStartPromotion[i] : NO_PROMOTION;
+	return (i >= 0 && i < (int)m_viFeatureFirstAttackDamage.size()) ? m_viFeatureFirstAttackDamage[i] : 0;
 }
 
 /// Returns an array that indicates if a terrain type is impassable
@@ -4181,19 +4206,19 @@ int CvPromotionEntry::GetMoveShotDamagePercent() const
 	return m_iMoveShotDamagePercent;
 }
 
-bool CvPromotionEntry::IsTakePromotionsFromKills() const
+const std::vector<std::pair<int, int> >& CvPromotionEntry::GetKillRewards() const
 {
-	return m_bTakePromotionsFromKills;
+	return m_vKillRewards;
 }
 
-bool CvPromotionEntry::IsCannotBeTaken() const
+int CvPromotionEntry::GetImprovementPillageGoldModifier() const
 {
-	return m_bCannotBeTaken;
+	return m_iImprovementPillageGoldModifier;
 }
 
-bool CvPromotionEntry::IsRemoveAfterAttack() const
+int CvPromotionEntry::GetImprovementPillageHeal() const
 {
-	return m_bRemoveAfterAttack;
+	return m_iImprovementPillageHeal;
 }
 
 int CvPromotionEntry::GetCityAttackPillagePlots() const
@@ -4201,9 +4226,24 @@ int CvPromotionEntry::GetCityAttackPillagePlots() const
 	return m_iCityAttackPillagePlots;
 }
 
-int CvPromotionEntry::GetCapturedPopulationToCapitalPercent() const
+int CvPromotionEntry::GetPillageExtraPlots() const
 {
-	return m_iCapturedPopulationToCapitalPercent;
+	return m_iPillageExtraPlots;
+}
+
+int CvPromotionEntry::GetCityAttackSiegeTurns() const
+{
+	return m_iCityAttackSiegeTurns;
+}
+
+int CvPromotionEntry::GetSiegeCaptureRadius() const
+{
+	return m_iSiegeCaptureRadius;
+}
+
+int CvPromotionEntry::GetSiegeCaptureDamage() const
+{
+	return m_iSiegeCaptureDamage;
 }
 
 int CvPromotionEntry::GetGarrisonedFortHeal() const
@@ -4214,6 +4254,11 @@ int CvPromotionEntry::GetGarrisonedFortHeal() const
 bool CvPromotionEntry::IsNoAutoDisband() const
 {
 	return m_bNoAutoDisband;
+}
+
+bool CvPromotionEntry::IsKeepBaseCombatOnUpgrade() const
+{
+	return m_bKeepBaseCombatOnUpgrade;
 }
 
 int CvPromotionEntry::GetHeavyChargeAddMoves() const

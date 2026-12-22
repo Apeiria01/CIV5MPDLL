@@ -1,8 +1,9 @@
 -- What each barbarian king can do, measured on a flat piece of land (or a coast) that this script prepares in a running game.
--- Needs a database with Super Power and the Barbarian King mod. Pass this file twice:
+-- Requires Super Power and an updated Barbarian King database with class rewards,
+-- feature attacks, pillage bonuses and siege settings. Pass this file twice:
 --   --setup barbarian_king_abilities.lua --check barbarian_king_abilities.lua --steps 30
 -- The kings belong to player 0 here, as after their capture. An earlier --setup file can set KING_ABILITY to run one test only:
--- vercingetorix, theodoric, arminius, rollo, alfred, genseric, modu, upgrades or keep. KING_ABILITY = "units" only creates the kings.
+-- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades or keep. KING_ABILITY = "units" only creates the kings.
 -- Save that game, load it and set KING_SAVED = true: the tests then use the kings from the save.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL = 0, 1
@@ -156,87 +157,80 @@ end
 function test.theodoric()
     local c = meadow()
     local t = king("THEODORIC", c)
-    local gifts, rest_ = {"SHOCK_1", "EXTRA_SIGHT_I", "MARCH"}, {"KNIGHT_COMBAT", "MORAL_WEAKEN_1", "RANGE", "CORPS_1", "SIGHT_PENALTY", "ANTI_AIR"}
+    local function reward(class)
+        local row = assert(GameInfo.UnitPromotions_KillRewards{PromotionType = "PROMOTION_KING_THEODORIC",
+            KilledUnitClassType = "UNITCLASS_" .. class}(), "missing reward for " .. class)
+        return assert(id[row.GrantedPromotionType])
+    end
+    local cavalry, sword, spear = reward("HORSEMAN"), reward("SWORDSMAN"), reward("SPEARMAN")
+    assert(sword ~= spear, "classes sharing one combat type must remain distinct")
+    equal(reward("KNIGHT"), cavalry, "same award for two heavy cavalry classes")
     local function victim(p, owner)
         local foe = put(owner or BARB, "HORSEMAN", p)
-        for _, g in ipairs(gifts) do foe:SetHasPromotion(id["PROMOTION_" .. g], true) end
-        for _, g in ipairs(rest_) do foe:SetHasPromotion(id["PROMOTION_" .. g], true) end
+        foe:SetHasPromotion(id.PROMOTION_MARCH, true)
         hurt(foe, 1)
         return foe
     end
-    local foe = victim(at(c, 0))
+    local before = t:MaxMoves()
+    victim(at(c, 0))
     go(t, at(c, 0))
-    assert(foe:IsDead() or foe:IsDelayedDeath() or foe:GetDamage() >= foe:GetMaxHitPoints() or at(c, 0):GetNumUnits() <= 1, "the enemy should be dead")
-    for _, g in ipairs(gifts) do assert(has(t, g), "should have taken " .. g) end
-    for _, g in ipairs(rest_) do assert(not has(t, g), "should not have taken " .. g) end
-    -- The same when he is wild, is attacked and wins
+    assert(t:IsHasPromotion(cavalry) and not t:IsHasPromotion(spear), "wrong class reward")
+    assert(not has(t, "MARCH"), "the victim's own promotions must never be copied")
+    equal(t:MaxMoves(), before + MOVE, "cavalry movement")
+    t:SetMoves(t:MaxMoves()); t:SetMadeAttack(false)
+    local second = at(t:GetPlot(), 0)
+    victim(second)
+    go(t, second)
+    equal(t:MaxMoves(), before + MOVE, "repeated kills do not stack the same promotion")
+    local upgraded = assert(t:UpgradeTo(id.UNIT_LONGSWORDSMAN, true), "cannot upgrade after learning")
+    assert(upgraded:IsHasPromotion(cavalry), "learned promotion lost during upgrade")
     local d = put(BARB, "BARBARIAN_KING_THEODORIC", at(c, 3, 2))
     go(victim(at(c, 3, 3), HERO), at(c, 3, 2))
-    for _, g in ipairs(gifts) do assert(has(d, g), "should have taken " .. g .. " in defense") end
-    for _, g in ipairs(rest_) do assert(not has(d, g), "should not have taken " .. g .. " in defense") end
-    -- Nobody else does that
-    local s, other = put(HERO, "SWORDSMAN", at(c, 5, 2)), victim(at(c, 5, 3))
+    assert(d:IsHasPromotion(cavalry) and not has(d, "MARCH"), "class award for winning on defense")
+    local s = put(HERO, "SWORDSMAN", at(c, 5, 2))
+    victim(at(c, 5, 3))
     go(s, at(c, 5, 3))
-    for _, g in ipairs(gifts) do assert(not has(s, g), "a swordsman took " .. g) end
-    say("theodoric: took %s and left %s, as attacker and as defender", table.concat(gifts, ", "), table.concat(rest_, ", "))
+    assert(not s:IsHasPromotion(cavalry), "an unpromoted unit learned a tactic")
+    say("theodoric: class reward once, retained on upgrade, earned on attack and defense")
 end
 
 function test.arminius()
     local c = meadow()
-    at(c, 0):SetFeatureType(id.FEATURE_FOREST)
-    at(c, 0, 2):SetFeatureType(id.FEATURE_JUNGLE)
-    at(c, 0, 2):SetPlotType(PlotTypes.PLOT_HILLS, false, false)
-    at(c, 0, 3):SetFeatureType(id.FEATURE_FOREST)
-    local wood = math.floor(MOVE * 34 / 100)
+    local forest, jungle = at(c, 0), at(c, 0, 2)
+    forest:SetFeatureType(id.FEATURE_FOREST)
+    jungle:SetPlotType(PlotTypes.PLOT_HILLS, false, false)
+    jungle:SetFeatureType(id.FEATURE_JUNGLE)
     local a = king("ARMINIUS", c)
-    local full = a:MovesLeft()
-    for i, p in ipairs({at(c, 0), at(c, 0, 2), at(c, 0, 3)}) do
-        local before = a:MovesLeft()
+    local function step(p, expected)
+        a:SetMoves(a:MaxMoves())
         go(a, p)
-        equal(a:GetPlot():GetX() .. "," .. a:GetPlot():GetY(), p:GetX() .. "," .. p:GetY(), "he should have entered woods " .. i)
-        equal(before - a:MovesLeft(), wood, "movement spent on woods " .. i)
+        equal(a:GetPlot():GetPlotIndex(), p:GetPlotIndex(), "step destination")
+        equal(a:MaxMoves() - a:MovesLeft(), expected, "movement cost")
     end
-    local h = put(HERO, "HORSEMAN", c)
-    go(h, at(c, 0))
-    local usual = h:MaxMoves() - h:MovesLeft()
-    assert(usual > MOVE, "a horseman should need more than 1 movement for a forest, not " .. usual)
-    h:Kill()
-    assert(not has(a, "KING_AMBUSH"), "no ambush on the turn he arrives")
+    step(forest, MOVE)
+    step(jungle, MOVE * (1 + GameDefines.HILLS_EXTRA_MOVEMENT))
+    step(forest, MOVE)
+    step(c, MOVE)
+    local q = at(c, 1)
+    local enemy = put(BARB, "INFANTRY", q)
+    local plain = a:GetDamageFixValueToUnit(enemy, true)
+    a:SetXY(jungle:GetX(), jungle:GetY())
+    equal(a:GetDamageFixValueToUnit(enemy, true), plain + 25, "jungle ambush")
+    a:SetXY(forest:GetX(), forest:GetY())
+    equal(a:GetDamageFixValueToUnit(enemy, true), plain + 25, "forest ambush after moving")
+    a:SetMoves(a:MaxMoves())
+    go(a, q)
+    assert(enemy:GetDamage() >= 25 and a:GetDamage() > 0, "ambush hits and still receives retaliation")
+    a:SetMadeAttack(false)
+    equal(a:GetDamageFixValueToUnit(enemy, true), plain, "refunding an attack must not restore the ambush")
+    enemy:Kill()
     rest(a)
     wait()
-    assert(has(a, "KING_AMBUSH"), "he started the turn in a forest")
-    a:SetXY(at(c, 0, 2):GetX(), at(c, 0, 2):GetY())   -- jungle
-    rest(a)
-    wait()
-    assert(not has(a, "KING_AMBUSH"), "he started the turn in a jungle")
-    a:SetXY(at(c, 0):GetX(), at(c, 0):GetY())
-    rest(a)
-    wait()
-    assert(has(a, "KING_AMBUSH"), "he started the turn in a forest again")
+    local other = put(BARB, "INFANTRY", q)
+    equal(a:GetDamageFixValueToUnit(other, true), plain + 25, "ambush resets next turn")
     a:SetXY(c:GetX(), c:GetY())
-    rest(a)
-    wait()
-    assert(not has(a, "KING_AMBUSH"), "he did not use the ambush, and started the next turn on open ground")
-    a:Kill()
-    -- 20 more damage, once. Fights have a random part, so compare the averages of several.
-    local sum = {[false] = 0, [true] = 0}
-    local ROUNDS = 12
-    for i = 1, 2 * ROUNDS do
-        local ambush = i % 2 == 0
-        local me, foe = king("ARMINIUS", c), put(BARB, "INFANTRY", at(c, 2))
-        if ambush then me:SetHasPromotion(id.PROMOTION_KING_AMBUSH, true) end
-        go(me, at(c, 2))
-        sum[ambush] = sum[ambush] + foe:GetDamage()
-        if not me:IsDead() and not me:IsDelayedDeath() then
-            assert(not has(me, "KING_AMBUSH"), "the ambush is good for one attack")
-            assert(has(me, "KING_ARMINIUS"), "the ability itself stays")
-            me:Kill()
-        end
-        foe:Kill()
-    end
-    local extra = (sum[true] - sum[false]) / ROUNDS
-    say("arminius: woods cost %d of %d (a horseman pays %d), damage with ambush +%.1f on average", wood, MOVE, usual, extra)
-    assert(extra > 16 and extra < 24, "the ambush should add 20 damage")
+    equal(a:GetDamageFixValueToUnit(other, true), plain, "no ambush after leaving woods")
+    say("arminius: terrain, hills and attack origin respected, ambush once per turn")
 end
 
 local function rivalCity(population)
@@ -257,6 +251,33 @@ local function improved(center)
     return whole, pillaged
 end
 
+function test.fritigern()
+    local city, p = rivalCity(5)
+    local farm
+    for i = 0, 5 do if not at(p, i):IsWater() then farm = at(p, i); break end end
+    farm:SetOwner(RIVAL, city:GetID(), true, true)
+    farm:SetImprovementType(id.IMPROVEMENT_FARM)
+    local f = king("FRITIGERN", farm)
+    local moves, gold = f:MovesLeft(), hero:GetGold()
+    f:SetDamage(90)
+    f:PushMission(MissionTypes.MISSION_PILLAGE)
+    assert(farm:IsImprovementPillaged(), "farm intact")
+    equal(f:MovesLeft(), moves, "free pillage")
+    equal(90 - f:GetDamage(), GameDefines.PILLAGE_HEAL_AMOUNT + 20, "improvement healing")
+    local loot = hero:GetGold() - gold
+    local healed = 90 - f:GetDamage()
+    -- The roll uses the unit ID and plot seed. Repeat it in the same turn without the ability.
+    farm:SetImprovementPillaged(false)
+    f:SetHasPromotion(id.PROMOTION_KING_FRITIGERN, false)
+    f:SetMoves(f:MaxMoves()); f:SetDamage(90)
+    gold = hero:GetGold()
+    f:PushMission(MissionTypes.MISSION_PILLAGE)
+    assert(farm:IsImprovementPillaged(), "control pillage failed")
+    equal(90 - f:GetDamage(), GameDefines.PILLAGE_HEAL_AMOUNT, "healing after removing the ability")
+    equal(loot, 2 * (hero:GetGold() - gold), "doubled gold for the same improvement")
+    say("fritigern: %d gold and %d HP without spending movement", loot, healed)
+end
+
 function test.rollo()
     local city, p, sea = rivalCity(5)
     for direction = 0, 5 do
@@ -267,6 +288,20 @@ function test.rollo()
     assert(farms >= 3, "not enough farms")
     local r = king("ROLLO", sea)
     equal(r:GetMaxHitPoints(), 250, "maximum HP")
+    sea:SetOwner(RIVAL, city:GetID(), true, true)
+    sea:SetImprovementType(id.IMPROVEMENT_FISHING_BOATS)
+    r:SetDamage(120)
+    local gold = hero:GetGold()
+    r:PushMission(MissionTypes.MISSION_PILLAGE)
+    local leftAfterRaid = improved(p)
+    equal(leftAfterRaid, farms - 2, "one fishing boat and exactly two extra improvements")
+    equal(120 - r:GetDamage(), 3 * GameDefines.PILLAGE_HEAL_AMOUNT, "healing per improvement")
+    assert(hero:GetGold() > gold, "no gold for the raid")
+    say("rollo: pillaged one fishing boat and two extra plots for %d HP", 120 - r:GetDamage())
+    for _, q in ipairs(around(p, 3)) do
+        if q:GetOwner() == RIVAL and q:IsImprovementPillaged() then q:SetImprovementPillaged(false) end
+    end
+    sea:SetImprovementType(-1)
     r:SetBaseCombatStrength(6)                          -- at full strength the first attack takes a new city
     local left, gone, rounds = farms, 0, 0
     while left > 0 and rounds < 4 do
@@ -287,30 +322,70 @@ function test.rollo()
     city:SetDamage(0); r:SetDamage(0); r:SetMoves(r:MaxMoves()); r:SetMadeAttack(false)
     go(r, p)
     assert(city:GetDamage() > 0, "the last attack should hurt the city")
+    -- A killing blow still raids the old city's improvements before ownership changes.
+    local restored = {}
+    for _, q in ipairs(around(p, 3)) do
+        if q:GetOwner() == RIVAL and q:IsImprovementPillaged() then
+            q:SetImprovementPillaged(false)
+            restored[#restored + 1] = q
+        end
+    end
+    city:SetDamage(city:GetMaxHitPoints() - 1)
+    r:SetBaseCombatStrength(100); r:SetDamage(0); r:SetMoves(r:MaxMoves()); r:SetMadeAttack(false)
+    go(r, p)
+    equal(p:GetPlotCity():GetOwner(), HERO, "capturing attack")
+    local razed = 0
+    for _, q in ipairs(restored) do if q:IsImprovementPillaged() then razed = razed + 1 end end
+    equal(razed, 2, "extra pillage on capture")
+    say("rollo: two additional plots on capturing blow")
     r:Kill()
 end
 
 function test.genseric()
-    local capital = assert(hero:GetCapitalCity(), "player 0 has no capital")
     local city, p, sea = rivalCity(7)
     local g = king("GENSERIC", sea)
     equal(g:GetMaxHitPoints(), 250, "maximum HP")
-    g:SetBaseCombatStrength(6)                          -- at full strength the first attack takes a new city
-    local gold = hero:GetGold()
+    g:SetBaseCombatStrength(6)
     go(g, p)
-    equal(p:GetPlotCity():GetOwner(), RIVAL, "owner of the city after the first attack")
-    local damage, loot = city:GetDamage(), hero:GetGold() - gold
-    say("genseric: %d damage to the city brought %d gold", damage, loot)
-    assert(damage > 0 and math.abs(loot - 3 * damage) <= 3, "he should steal 300% of the damage in gold")
-    local before = capital:GetPopulation()
-    city:SetDamage(city:GetMaxHitPoints() - 1)
+    equal(p:GetPlotCity():GetOwner(), RIVAL, "owner after the first attack")
+    local damage = city:GetDamage()
+    assert(damage > 0 and city:IsResistance(), "no siege on hit")
+    equal(city:GetResistanceTurns(), 2, "siege duration")
+    city:SetDamage(0)
+    equal(city:GetDamage(), damage, "no healing under siege")
     g:SetDamage(0); g:SetMoves(g:MaxMoves()); g:SetMadeAttack(false)
     go(g, p)
+    equal(city:GetResistanceTurns(), 2, "refresh without stacking")
+    local function place(owner, kind, distance)
+        for _, q in ipairs(around(p, distance)) do
+            if not q:IsWater() and not q:IsMountain() and not q:IsImpassable() and not q:IsCity()
+                and q:GetNumUnits() == 0 and Map.PlotDistance(p:GetX(), p:GetY(), q:GetX(), q:GetY()) == distance
+                and (q:GetOwner() == -1 or q:GetOwner() == owner or q:GetOwner() == RIVAL) then
+                return put(owner, kind, q)
+            end
+        end
+        error("no plot at range " .. distance)
+    end
+    local near, far = place(RIVAL, "SWORDSMAN", 5), place(RIVAL, "SWORDSMAN", 6)
+    local friend, civilian = place(HERO, "SWORDSMAN", 4), place(RIVAL, "WORKER", 3)
+    local weak = place(RIVAL, "SWORDSMAN", 4)
+    hurt(weak, 29)
+    local weakID = weak:GetID()
+    -- A different unit captures the city for the same player.
+    city:SetDamage(city:GetMaxHitPoints() - 1)
+    local army = place(HERO, "SWORDSMAN", 1)
+    army:SetBaseCombatStrength(100)
+    go(army, p)
     local now = p:GetPlotCity()
     equal(now and now:GetOwner(), HERO, "owner of the captured city")
-    equal(now:GetPopulation(), 1, "population of the captured city")
-    equal(capital:GetPopulation() - before, 3, "people who moved from a city of 7 to the capital")
-    say("genseric: city of 7 captured, 1 stays, capital %d -> %d", before, capital:GetPopulation())
+    equal(near:GetDamage(), 30, "old owner's military at the boundary")
+    equal(far:GetDamage(), 0, "outside radius")
+    equal(friend:GetDamage(), 0, "friendly unit")
+    equal(civilian:GetDamage(), 0, "civilian")
+    weak = rival:GetUnitByID(weakID)
+    assert(not weak or weak:IsDead() or weak:IsDelayedDeath(), "lethal damage on capture")
+    assert(now:GetPopulation() > 1, "the old population transfer still ran")
+    say("genseric: two-turn resistance, no healing, capture by another unit, damage only within five")
 end
 
 function test.alfred()
@@ -357,6 +432,8 @@ function test.alfred()
     rest(a, fort)
     wait()
     equal(fort:GetDamage(), 50, "50 HP lost without him")
+    a = assert(a:UpgradeTo(id.UNIT_LONGSWORDSMAN, true), "upgrade during burh cooldown")
+    assert(has(a, "KING_BURH_COOLDOWN"), "upgrade cleared the burh cooldown")
     rest(a, fort)
     for _ = 1, 4 do
         wait()
@@ -413,7 +490,7 @@ function test.modu()
     assert(not m:IsOutOfAttacks() and m:GetNumAttacksMadeThisTurn() == 0, "a shot on the move is no attack")
     equal(m:GetExperience(), learned, "experience after the shots")
     equal(m:GetDamage(), 0, "nobody should shoot back")
-    -- One third of what a real shot does
+    -- Half of what a real shot does
     local target, real = foes[4], 0
     local ROUNDS = 10
     for _ = 1, ROUNDS do
@@ -424,7 +501,7 @@ function test.modu()
     end
     local share = (sum / shots) / (real / ROUNDS) * 100
     say("modu: %d steps, %d shots of %.1f damage on average, %.0f%% of a real shot (%.1f)", steps, shots, sum / shots, share, real / ROUNDS)
-    assert(share > 20 and share < 45, "a shot on the move should do about a third of the damage")
+    assert(share > 35 and share < 66, "a shot on the move should do about half the damage")
     -- He can kill that way. With nobody around nothing happens, and others do not shoot
     for _, f in ipairs(foes) do f:Kill() end
     local weak = put(BARB, "INFANTRY", at(c, 3, 2))
@@ -482,7 +559,16 @@ end
 -- Nobody but his owner gets rid of a king: not a script that removes new units while he is upgraded, and not an empty treasury
 function test.keep()
     local c, removing = meadow(), false
-    GameEvents.UnitCreated.Add(function(who, unit) if removing and who == HERO then hero:GetUnitByID(unit):Kill(true) end end)
+    local replacement, prekill = nil, 0
+    GameEvents.UnitPrekill.Add(function(who, unit)
+        if removing and who == HERO and unit == replacement then prekill = prekill + 1 end
+    end)
+    GameEvents.UnitCreated.Add(function(who, unit)
+        if removing and who == HERO then
+            replacement = unit
+            hero:GetUnitByID(unit):Kill(true)
+        end
+    end)
     local function upgrade(unit)
         removing = true
         local new = assert(unit:UpgradeTo(id.UNIT_LONGSWORDSMAN, true), "no upgrade")
@@ -490,7 +576,9 @@ function test.keep()
         return new
     end
     assert(upgrade(put(HERO, "SWORDSMAN", at(c, 0))):IsDelayedDeath(), "the script should have removed an ordinary unit")
+    equal(prekill, 1, "ordinary replacement prekill callbacks")
     local new = upgrade(king("THEODORIC", c))
+    equal(prekill, 1, "protected upgrades must not fire UnitPrekill on the replacement")
     assert(not new:IsDelayedDeath() and has(new, "BARBARIAN_KING"), "the script removed the upgraded king")
 
     -- The weakest unit is disbanded first, and that would be him
@@ -519,7 +607,7 @@ function test.keep()
 end
 
 -- ------------------------------------------------------------------ run them one after the other, at the start of player 0's turns
-local ORDER = {"vercingetorix", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "alfred", "keep"}
+local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "alfred", "keep"}
 if KING_ABILITY then ORDER = {KING_ABILITY} end
 local last, current, begun = nil, 0, false
 local running

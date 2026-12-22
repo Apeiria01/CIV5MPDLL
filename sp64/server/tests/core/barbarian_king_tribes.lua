@@ -4,8 +4,8 @@
 -- BARBARIAN_CITY_CHANCE_PERCENT=100, BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER=0, BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING=0. The capitals
 -- of the civilizations are out of reach with BARBARIAN_INVASION_RANGE=12 and BARBARIAN_INVASION_FAR_RANGE=0. Pass this file twice:
 --   --spec barbarian_king_tribes.json --setup barbarian_king_tribes.lua --check barbarian_king_tribes.lua --steps 700
--- An earlier --setup file can set KING_TEST = {"invade", "burn"} to run only these tests. Two are not among the usual ones, because they
--- need other numbers: "capital" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
+-- An earlier --setup file can set KING_TEST = {"invade", "burn"} to run only these tests. Some need other settings:
+-- "capital" or "relocate" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
 for slot = SET.MAX_CIV_PLAYERS - 1, SET.MAX_MAJOR_CIVS, -1 do if Players[slot]:IsAlive() then TOWN = slot end end
@@ -369,11 +369,11 @@ local function bonus(unit, against)
 end
 
 -- They burn the city and go on with the next one of the same civilization. Each makes all of them stronger for good, and brings a unit
-function test.burn()
+function test.burn(full)
     target(false)
     local near = found(RIVAL, NEXT)
     found(OTHER, at(0, 10))   -- as close, but another civilization
-    local t = troops(many(ARMY, 120))
+    local t = troops(many(full and SET.BARBARIAN_TRIBE_MAX_UNITS or ARMY, full and 180 or 120))
     local bystander = put(HERO, "WARRIOR", at(-10, 8), 20)
     local before, level = tribe().Burned, function() return math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) end
     local base, kingly = live(t[1]):GetMaxHitPoints() - level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, king():GetMaxHitPoints() - level() * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS
@@ -387,6 +387,13 @@ function test.burn()
     assert(not TARGET:IsCity() or not NEXT:IsCity(), "both cities are left")
     equal(#arrivals, SET.BARBARIAN_TRIBE_CITY_UNITS, "free units for the city")
     equal(arrivals[1] and arrivals[1].tribe, k.Tribe, "tribe of a free unit")
+    if full then
+        local survivors = count(t, function() return true end)
+        equal(survivors, SET.BARBARIAN_TRIBE_MAX_UNITS, "survivors at the production limit")
+        assert(survivors + #arrivals > SET.BARBARIAN_TRIBE_MAX_UNITS, "city reward capped")
+        say("overflow: survivors=%d, recruits=%d", survivors, #arrivals)
+        return
+    end
     equal(k.Strategy, INVADE, "strategy after the first city")
     equal(k.TargetPlayer, RIVAL, "target after the first city")
     equal(k.CommitUntil, first + scaled(SET.BARBARIAN_INVASION_COMMIT_TURNS), "they keep it up until")
@@ -403,6 +410,9 @@ function test.burn()
     assert(not TARGET:IsCity() and not NEXT:IsCity(), "a city is left")
     say("burn: the first city after %d turns, the second after %d, level %d", first - start, now() - 1 - start, level())
 end
+
+-- Reaching the training limit must not cancel a reward for taking a city.
+function test.overflow() test.burn(true) end
 
 -- The last blows cost some of them their lives, the king takes the city, and the rest turn to the next one in the same turn
 function test.toll()
@@ -526,7 +536,7 @@ end
 
 -- Super Power's scripts replace outdated barbarians by new units, which take over from the old ones. Nobody takes over from the dead
 function test.upgrade()
-    local t = troops(many(ARMY, 300))
+    local t = troops(many(ARMY, 300), nil, "SWORDSMAN")
     local strength = siege(t, target(true))
     local k = turn()
     equal(k.Strategy, INVADE, "strategy")
@@ -535,7 +545,21 @@ function test.upgrade()
     local function replace(which)
         local p = live(army[which]):GetPlot()
         remove(army[which])
-        army[which] = put(BARB, "SPEARMAN", p, strength)
+        if which == 1 then
+            local stranger = put(BARB, "SCOUT", p)
+            equal(live(stranger):GetBarbarianTribe(), -1, "unrelated spawn on the same tile")
+            remove(stranger)
+        elseif which == 2 then
+            for _, q in ipairs(ring(p, 1)) do
+                if q:GetNumUnits() == 0 and not q:IsCity() then
+                    local other = put(BARB, "LONGSWORDSMAN", q)
+                    equal(live(other):GetBarbarianTribe(), -1, "intervening spawn elsewhere")
+                    remove(other)
+                    break
+                end
+            end
+        end
+        army[which] = put(BARB, "LONGSWORDSMAN", p, strength)
         equal(live(army[which]):GetBarbarianTribe(), k.Tribe, "tribe of a new unit")
     end
     for i = 1, 4 do replace(i) end
@@ -732,7 +756,7 @@ end
 
 -- Without a civilization nearby they go further. They hold the capital that they find, train troops there, have a bonus against the one
 -- who founded it, and do not rest after the campaign. All that is over when they lose it
-function test.capital()
+function test.capital(relocate)
     assert(SET.BARBARIAN_INVASION_FAR_RANGE >= 20, "BARBARIAN_INVASION_FAR_RANGE is too low for this test")
     TARGET:GetPlotCity():Kill()
     local prize = Players[OTHER]:GetCapitalCity()
@@ -767,11 +791,24 @@ function test.capital()
     k = turn()
     equal(k.Strategy, GATHER, "strategy without troops")
     equal(k.NextTurn, turns, "next campaign")
+    if relocate then
+        local survivor = king()
+        HOME:GetPlotCity():Kill()
+        local moved = tribe(place)
+        equal(moved.UnitID, survivor:GetID(), "king after relocation")
+        equal(moved.Tribe, k.Tribe, "tribe after relocation")
+        equal(moved.CityID, place:GetPlotCity():GetID(), "new home")
+        equal(#moved.Held, 1, "occupied capital after relocation")
+        return
+    end
     Players[OTHER]:AcquireCity(place:GetPlotCity(), true, false)
     victim, one = put(OTHER, "WARRIOR", at(-12, 1), 20), member(nil, at(-10, 1), 20)
     equal(#tribe().Held, 0, "cities that they hold after they have lost it")
     equal(bonus(live(one), live(victim)), math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "strength against the one who has it back")
 end
+
+-- Run separately with the capital setup, as this removes HOME from the map.
+function test.relocate() test.capital(true) end
 
 -- City-states are worth more to a tribe than civilizations: of two cities that it would take as soon, it goes for the city-state's, and
 -- warns its ally. It holds the capital of a city-state, which falls with it, and whoever takes the city from the tribe can give it back
@@ -861,8 +898,12 @@ function fleet.invade()
     say("fleet: the city fell after %d turns", now() - start)
 end
 
--- A raid at sea: fishing boats, but no farms. It ends as soon as there are none left
+-- Test ordinary naval targeting. Rollo's extra pillages can reach farms and
+-- are covered separately in barbarian_king_abilities.lua.
 function fleet.raid()
+    local trait = id.PROMOTION_KING_ROLLO
+    assert(king():IsHasPromotion(trait), "missing Rollo's promotion")
+    king():SetHasPromotion(trait, false)
     target(true)
     local field = farm(ring(TARGET, 2)[1], RIVAL)
     local boats = {farm(ring(TARGET, 2, true)[1], RIVAL, "FISHING_BOATS"), farm(ring(TARGET, 3, true)[2], RIVAL, "FISHING_BOATS")}
@@ -876,6 +917,7 @@ function fleet.raid()
     local attack = k.PhaseTurn
     wait(25, function(k) return k.Strategy == GATHER end, "the end of the raid")
     assert(now() - 1 - attack < scaled(SET.BARBARIAN_RAID_TURNS), "they do not go home when there is nothing left for them")
+    king():SetHasPromotion(trait, true)
     assert(not field:IsImprovementPillaged(), "a ship has pillaged a farm")
     for i, b in ipairs(boats) do equal(b:GetImprovementType(), -1, "fishing boats " .. i) end   -- nothing is left of them
 end
@@ -893,7 +935,7 @@ function fleet.train()
 end
 
 -- ------------------------------------------------------------------ run them one after the other
-local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind"}
+local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind", "overflow"}
 if GameInfo.BarbarianKings({Type = "BARBARIAN_KING_ROLLO"})() then test, ORDER = fleet, {"invade", "raid", "train"} end
 for _, which in ipairs(KING_TEST or ORDER) do T.order[#T.order + 1] = which end
 

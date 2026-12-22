@@ -721,6 +721,9 @@ public:
 	void ChangeResistanceTurns(int iChange);
 	void DoResistanceTurn();
 
+	void ApplySiege(PlayerTypes eAttacker, int iTurns, int iRadius, int iDamage);
+	bool GetSiegeCaptureEffect(PlayerTypes eAttacker, int& iRadius, int& iDamage) const;
+
 	bool IsRazing() const;
 	int GetRazingTurns() const;
 	void ChangeRazingTurns(int iChange);
@@ -1128,6 +1131,7 @@ public:
 	int GetPower() const;
 
 	int getDamage() const;
+	int GetHealingPerTurn(int iTurnsAhead = 0) const;
 	void setDamage(int iValue, bool noMessage=false);
 	void changeDamage(int iChange);
 
@@ -1539,7 +1543,7 @@ public:
 
 	int GetPlagueType() const;
 	void SetPlagueType(int iValue);
-	bool HasPlague();
+	bool HasPlague() const;
 
 	void ChangeLoyaltyCounter(int iValue);
 	void SetLoyaltyCounter(int iValue);
@@ -1972,6 +1976,12 @@ protected:
 	// Non-obsolete buildings per class; not serialized (rebuilt lazily on first use).
 	std::vector<int> m_paiNumActiveBuildingClasses;
 	bool m_bActiveBuildingClassCountsValid;
+
+	// Sparse records by attacking player, independent of occupation resistance.
+	FAutoVariable<std::vector<int>, CvCity> m_aiSieges;
+	int GetSiegeTurns() const;
+	void DoSiegeTurn();
+	void UpdateResistanceBanner();
 };
 
 namespace FSerialization

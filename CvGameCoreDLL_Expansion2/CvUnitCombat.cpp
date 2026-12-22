@@ -763,7 +763,7 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 //		plot         	-	The plot of the defending unit/city
 //		pkCombatInfo 	-	Output combat info
 //	---------------------------------------------------------------------------
-void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo)
+void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo, bool bMoveShot)
 {
 	BATTLE_STARTED(BATTLE_TYPE_RANGED, plot);
 	pkCombatInfo->setBattleType(BATTLE_TYPE_RANGED);
@@ -805,6 +805,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefende
 		ctx.pDefenderUnit = pkDefender;
 		ctx.pAttackerUnit = &kAttacker;
 		ctx.piAttackInflictDamage = &iDamage;
+		ctx.bMoveShot = bMoveShot;
 		ctx.bRanged = true;
 		ctx.pCombatInfo = pkCombatInfo;
 		InterveneInflictDamage(&ctx);
@@ -1384,6 +1385,7 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 					}
 					bBarbarian = pCity->isBarbarian();
 					pCity->changeDamage(iDamage);
+					pkAttacker->DoCityAttackEffects(*pCity, iDamage);
 
 					if(pCity->getOwner() == GC.getGame().getActivePlayer())
 					{
@@ -1612,6 +1614,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 		pkAttacker->changeDamage(iDefenderDamageInflicted, pkDefender->getOwner());
 #endif
 		pkDefender->changeDamage(iAttackerDamageInflicted);
+		pkAttacker->DoCityAttackEffects(*pkDefender, iAttackerDamageInflicted);
 
 #if defined(MOD_ROG_CORE)
 		pkDefender->ChangeNumTimesAttackedThisTurn(pkAttacker->getOwner(), 1);
@@ -1685,8 +1688,6 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			// Barb goes away after ransom, unless he is a king
 			if(!CvBarbarianTribes::IsKing(pkAttacker))
 				pkAttacker->kill(true, NO_PLAYER);
-			else
-				pkAttacker->DoPillageCityPlots(*pkDefender);
 
 			// Treat this as a conquest
 			bCityConquered = true;
@@ -1760,7 +1761,6 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			pkAttacker->changeMoves(-GC.getMOVE_DENOMINATOR());
 
 			ApplyPostCityCombatEffects(pkAttacker, pkDefender, iAttackerDamageInflicted);
-			pkAttacker->DoPillageCityPlots(*pkDefender);
 		}
 	}
 
@@ -2326,6 +2326,7 @@ void CvUnitCombat::ResolveAirUnitVsCombat(const CvCombatInfo& kCombatInfo, uint 
 #else
 					pkAttacker->changeDamage(iDefenderDamageInflicted, pCity->getOwner());
 #endif
+					pkAttacker->DoCityAttackEffects(*pCity, iAttackerDamageInflicted);
 
 #if defined(MOD_GLOBAL_RANGE_ATTACK_KILL_POPULATION_OF_HEAVY)
 					DoKillHeavilyDamagedCityPopulation(kCombatInfo);
@@ -3820,7 +3821,7 @@ void CvUnitCombat::ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID
 	// The attacker can be gone by now, so look him up again
 	pAttacker = ::getUnit(kAttackerID);
 	if(pAttacker != NULL)
-		pAttacker->DoRemovePromotionsAfterAttack();
+		pAttacker->RecordAttack();
 
 	// Clear popup blocking after combat resolves
 	if(eAttackingPlayer == GC.getGame().getActivePlayer())
@@ -4718,9 +4719,6 @@ void CvUnitCombat::ApplyPostCombatTraitEffects(CvUnit* pkWinner, CvUnit* pkLoser
 		}
 	}
 
-	if(pkWinner->IsTakePromotionsFromKills())
-		pkWinner->DoTakePromotions(*pkLoser);
-
 	kPlayer.DoCombatStrengthChangeFromKill(pkWinner, pkLoser, pkLoser->getX(), pkLoser->getY(), iExistingDelay);
 
 	// Earn bonuses for kills?
@@ -4948,6 +4946,8 @@ void UnitAttackInflictDamageIntervene(InflictDamageContext* ctx)
 		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalDamageFixTotal() * iScale / 100;
 #endif
 		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetAttackInflictDamageChange() * iScale / 100;
+		if(!ctx->bMoveShot) // Free shots neither use nor benefit from a first attack.
+			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFeatureFirstAttackDamage() * iScale / 100;
 		if (ctx->pDefenderUnit != nullptr)
 		{
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
@@ -5078,6 +5078,7 @@ void SiegeInflictDamageIntervene(InflictDamageContext* ctx)
 #endif
 
 		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChange() * iScale / 100;
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFeatureFirstAttackDamage() * iScale / 100;
 		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChangeMaxHPPercent() * ctx->pDefenderCity->GetMaxHitPoints() * iScale / 10000;
 	}
 }
@@ -5982,7 +5983,7 @@ void CvUnitCombat::DoMoveShot(CvUnit& kShooter)
 	CvPlot* pTargetPlot = pTarget->plot();
 
 	CvCombatInfo kCombatInfo;
-	GenerateRangedCombatInfo(kShooter, pTarget, *pTargetPlot, &kCombatInfo);
+	GenerateRangedCombatInfo(kShooter, pTarget, *pTargetPlot, &kCombatInfo, true);
 	const int iDamage = kCombatInfo.getDamageInflicted(BATTLE_UNIT_ATTACKER) * kShooter.GetMoveShotDamagePercent() / 100;
 	const bool bKilled = iDamage >= pTarget->GetCurrHitPoints();
 

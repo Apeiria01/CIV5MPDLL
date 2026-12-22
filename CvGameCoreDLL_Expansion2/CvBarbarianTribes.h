@@ -97,7 +97,6 @@ public:
 	static bool HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer);
 
 	static bool IsKing(const CvUnit* pUnit);
-	static bool IsKingUnitType(UnitTypes eUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
 
 	// What its members are better at than other barbarians
@@ -144,10 +143,12 @@ private:
 		int iY;
 		int iCombat;
 		int iRangedCombat;
+		std::vector<std::pair<uint, int> > vPromotions;	// type hash and turns remaining, -1 for permanent
 	};
-	// A member who was deleted without a fight. If a script puts another unit in his place, that one takes over (DoUnitCreated)
+	// A script may replace an old unit with its upgrade on the same tile (DoUnitCreated).
 	struct DeletedUnit
 	{
+		UnitTypes eType = NO_UNIT;
 		int iTribe = -1;
 		int iUnitID = -1;
 		int iPlot = -1;
@@ -156,6 +157,7 @@ private:
 
 	static int GetBurnLevel(const Tribe& kTribe);
 	static const Tribe* FindTribeOfCity(int iCityID);
+	static bool HasAvailableKing();
 	static int ChooseKing(const CvPlot* pPlot);
 	static void FoundCity(CvPlot* pPlot, int iKing);
 	static void AddCityBuildings(CvCity& kCity);
@@ -173,7 +175,7 @@ private:
 	static std::vector<bool> m_vbKingSeen;
 	static std::vector<Tribe> m_vTribes;
 	static std::vector<Surrender> m_vSurrenders;
-	static DeletedUnit m_kDeletedUnit;
+	static std::vector<DeletedUnit> m_vDeletedUnits;
 	static PlayerTypes m_eSparedPlayer;
 };
 
