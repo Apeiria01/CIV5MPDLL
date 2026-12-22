@@ -14,6 +14,7 @@
 #include "CvBuildingCityAura.h"
 #include "CvPlayerChronicle.h"
 #include "CvPlayerRelic.h"
+#include "CvModEvents.h"
 #include "CvCityStateUAClasses.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -2610,6 +2611,7 @@ void CvCity::doTurn()
 #endif
 		// XXX
 	}
+	ModEvents::OnCityTurn(*this);
 }
 
 
@@ -27494,6 +27496,5 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
 

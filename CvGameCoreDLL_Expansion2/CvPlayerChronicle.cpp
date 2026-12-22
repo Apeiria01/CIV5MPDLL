@@ -107,6 +107,13 @@ namespace
 		return szText ? std::string(szText) : std::string();
 	}
 
+	static std::string IntToString(int iValue)
+	{
+		std::ostringstream kOut;
+		kOut << iValue;
+		return kOut.str();
+	}
+
 	static std::string TrimLine(const std::string& sValue)
 	{
 		std::string sOut(sValue);
@@ -1494,7 +1501,7 @@ namespace
 void PlayerChronicle::OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, bool bConquest, PlayerTypes eOldOwner)
 {
 	EventContext kContext;
-	kContext.sCityToken = std::string("@CITY~") + std::to_string((int)kCity.GetID());
+	kContext.sCityToken = std::string("@CITY~") + IntToString((int)kCity.GetID());
 	const char* szConquest = (bConquest && eOldOwner != kPlayer.GetID()) ? "1" : "0";
 	ApplyEventRules(kPlayer, "CITY_CAPTURED", "CONQUEST", szConquest, kContext);
 }
@@ -1535,7 +1542,7 @@ void PlayerChronicle::OnBuildingConstructed(CvPlayer& kPlayer, CvCity& kCity, Bu
 void PlayerChronicle::OnCityFounded(CvPlayer& kPlayer, CvCity& kCity)
 {
 	EventContext kContext;
-	kContext.sCityToken = std::string("@CITY~") + std::to_string((int)kCity.GetID());
+	kContext.sCityToken = std::string("@CITY~") + IntToString((int)kCity.GetID());
 	const bool bSelfFounded = kCity.getOwner() == kPlayer.GetID()
 		&& !kCity.IsOriginalCapital()
 		&& kCity.getOriginalOwner() == kPlayer.GetID();
@@ -1550,7 +1557,7 @@ void PlayerChronicle::OnAllianceChanged(CvPlayer& kPlayer, PlayerTypes eMinor,
 		return;
 	}
 	EventContext kContext;
-	kContext.sMinorToken = std::string("@PLAYER~") + std::to_string((int)eMinor);
+	kContext.sMinorToken = std::string("@PLAYER~") + IntToString((int)eMinor);
 	ApplyEventRules(kPlayer, "ALLIANCE_CHANGED", "ALLY_CHANGED", "1", kContext, (int)eMinor);
 }
 
@@ -1558,7 +1565,7 @@ void PlayerChronicle::OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit)
 {
 	EventContext kContext;
 	const CvUnitEntry* pUnitInfo = GC.getUnitInfo(kUnit.getUnitType());
-	kContext.sUnitToken = std::string("@UNIT~") + std::to_string((int)kUnit.GetID())
+	kContext.sUnitToken = std::string("@UNIT~") + IntToString((int)kUnit.GetID())
 		+ "~" + (pUnitInfo && pUnitInfo->GetType() ? pUnitInfo->GetType() : "");
 	ApplyEventRules(kPlayer, "UNIT_CREATED", "UNIT_IS_GREAT_PERSON",
 		kUnit.IsGreatPerson() ? "1" : "0", kContext);

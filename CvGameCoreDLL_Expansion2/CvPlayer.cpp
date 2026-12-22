@@ -14,6 +14,7 @@
 #include "CvPlayerChronicle.h"
 #include "CvPlayerFief.h"
 #include "CvPlayerRelic.h"
+#include "CvModEvents.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -83,7 +84,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 21;
+const int g_CurrentCvPlayerVersion = 22;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -622,6 +623,7 @@ CvPlayer::CvPlayer() :
 	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
 	, m_strPlayerFiefState("CvPlayer::m_strPlayerFiefState", m_syncArchive)
 	, m_strPlayerRelicState("CvPlayer::m_strPlayerRelicState", m_syncArchive)
+	, m_strPlayerEventState("CvPlayer::m_strPlayerEventState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1649,6 +1651,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_strPolicySlotState = "";
 	m_strPlayerFiefState = "";
 	m_strPlayerRelicState = "";
+	m_strPlayerEventState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -3872,6 +3875,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	{
 		BuildingCityAura::OnCityAcquired(*pNewCity, eOldOwner);
 		PlayerChronicle::OnCityCaptured(*this, *pNewCity, bConquest, eOldOwner);
+		ModEvents::OnCityCaptured(*this, *pNewCity, eOldOwner);
 	}
 
 	// End of the suppression window: single unified publish after all buildings
@@ -5567,6 +5571,7 @@ void CvPlayer::doTurn()
 
 	PlayerFief::ValidateAll(*this);
 	PlayerRelic::OnPlayerTurn(*this);
+	ModEvents::OnPlayerTurn(*this);
 
 	// Class-divide unrest depends on specialist counts, which change without publishing a
 	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
@@ -8948,6 +8953,7 @@ void CvPlayer::found(int iX, int iY)
 		LuaSupport::CallHook(pkScriptSystem, "PlayerCityFounded", args.get(), bResult);
 	}
 	PlayerChronicle::OnCityFounded(*this, *pCity);
+	ModEvents::OnCityFounded(*this, *pCity);
 }
 
 //	--------------------------------------------------------------------------------
@@ -17391,6 +17397,7 @@ void CvPlayer::DoUnitKilledCombat(CvUnit* pKillingUnit, PlayerTypes eKilledPlaye
 	}
 
 	CvPlayerAI &pKilledPlayer = GET_PLAYER(eKilledPlayer);
+	ModEvents::OnUnitKilled((PlayerTypes)GetID(), eKilledPlayer);
 #ifdef MOD_GLOBAL_WAR_CASUALTIES
 	if (MOD_GLOBAL_WAR_CASUALTIES)
 	{
@@ -28491,6 +28498,18 @@ void CvPlayer::setPlayerRelicState(const std::string& szNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerEventState() const
+{
+	return m_strPlayerEventState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerEventState(const std::string& szNewValue)
+{
+	m_strPlayerEventState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32297,6 +32316,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		kStream >> m_strPlayerRelicState;
 	}
+	if (uiVersion >= 22)
+	{
+		kStream >> m_strPlayerEventState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -33070,6 +33093,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_strPolicySlotState;
 	kStream << m_strPlayerFiefState;
 	kStream << m_strPlayerRelicState;
+	kStream << m_strPlayerEventState;
 }
 
 //	--------------------------------------------------------------------------------

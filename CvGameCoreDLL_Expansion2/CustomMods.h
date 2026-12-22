@@ -1354,6 +1354,18 @@ enum BattleTypeTypes
 #define GAMEEVENT_PlayerChronicleChanged		"PlayerChronicleChanged",		"is"
 #define GAMEEVENT_PlayerRelicChanged			"PlayerRelicChanged",			"is"
 #define GAMEEVENT_PlayerFiefChanged			"PlayerFiefChanged",			"is"
+#define GAMEEVENT_PlayerModEventQueued		"PlayerModEventQueued",		"is"
+#define GAMEEVENT_PlayerModEventChanged		"PlayerModEventChanged",		"is"
+#define GAMEEVENT_PlayerModEventChoiceActivated	"PlayerModEventChoiceActivated",	"isi"
+#define GAMEEVENT_CityModEventQueued		"CityModEventQueued",		"is"
+#define GAMEEVENT_CityModEventChanged		"CityModEventChanged",		"is"
+#define GAMEEVENT_CityModEventChoiceActivated	"CityModEventChoiceActivated",	"isi"
+#define GAMEEVENT_PlayerModEventCanTake		"PlayerModEventCanTake",		"is"
+#define GAMEEVENT_PlayerModEventCanActivate	"PlayerModEventCanActivate",	"is"
+#define GAMEEVENT_PlayerModEventActivated	"PlayerModEventActivated",	"is"
+#define GAMEEVENT_CityModEventActivated		"CityModEventActivated",	"is"
+#define GAMEEVENT_PlayerModEventOverrideAIChoice	"PlayerModEventOverrideAIChoice",	"is"
+#define GAMEEVENT_CityModEventOverrideAIChoice	"CityModEventOverrideAIChoice",	"is"
 #define GAMEEVENT_TradeRouteMove                "TradeRouteMove",               "iiiiiiii"
 
 

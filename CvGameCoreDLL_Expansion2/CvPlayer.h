@@ -1858,6 +1858,8 @@ public:
 	void setPlayerFiefState(const std::string& szNewValue);
 	std::string getPlayerRelicState() const;
 	void setPlayerRelicState(const std::string& szNewValue);
+	std::string getPlayerEventState() const;
+	void setPlayerEventState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3558,6 +3560,8 @@ protected:
 	FAutoVariable<CvString, CvPlayer> m_strPlayerFiefState;
 	// Serialized per-player relic/treasure state; appended to the sync archive.
 	FAutoVariable<CvString, CvPlayer> m_strPlayerRelicState;
+	// Serialized per-player event state (including per-city event state); appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerEventState;
 };
 
 extern bool CancelActivePlayerEndTurn();

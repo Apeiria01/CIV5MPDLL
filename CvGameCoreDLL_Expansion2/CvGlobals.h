@@ -732,6 +732,12 @@ public:
 	// use very sparingly - this is costly
 	CvString getDefineSTRING(const char* szName, bool bReportErrors = true);
 
+	// Public wrapper for modules that need a numeric Defines value.
+	int getDefineINTValue(const char* szName, bool bReportErrors = true)
+	{
+		return getDefineINT(szName, bReportErrors);
+	}
+
 	// -- ints --
 
 	inline int getAI_ATTEMPT_RUSH_OVER_X_TURNS_TO_BUILD()

@@ -22,6 +22,7 @@
 #include "../CvPolicySlots.h"
 #include "../CvPlayerFief.h"
 #include "../CvPlayerRelic.h"
+#include "../CvModEvents.h"
 #include "CvLuaMajorCivIndex.h"
 #include "CvLuaPlot.h"
 #include "CvLuaUnit.h"
@@ -1105,6 +1106,18 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(GetRelicThemeCulture);
 	Method(EnsureRelicBuilding);
 	Method(EnsureRelicBuildings);
+	Method(GetModEventDone);
+	Method(GetModEventQueue);
+	Method(IsModEventDone);
+	Method(IsModEventChoiceValid);
+	Method(ChooseModEventChoice);
+	Method(PreviewModEventChoice);
+	Method(CheckModEvents);
+	Method(ResetModEventState);
+	Method(GetModEventCounter);
+	Method(GetModEventFlag);
+	Method(GetModEventState);
+	Method(ClearModEventState);
 	Method(SetScriptData);
 
 	Method(GetNumPlots);
@@ -15690,5 +15703,116 @@ int CvLuaPlayer::lEnsureRelicBuildings(lua_State* L)
 	CvPlayerAI* pkPlayer = GetInstance(L);
 	const char* szType = luaL_checkstring(L, 2);
 	PlayerRelic::EnsureBuildings(*pkPlayer, szType);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetModEventDone(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const std::vector<ModEvents::DoneEntry> vDone = ModEvents::GetDone(*pkPlayer);
+	lua_newtable(L);
+	for (size_t i = 0; i < vDone.size(); ++i)
+	{
+		lua_newtable(L);
+		lua_pushinteger(L, vDone[i].iChoice);
+		lua_setfield(L, -2, "opt");
+		lua_pushinteger(L, vDone[i].iTurn);
+		lua_setfield(L, -2, "turn");
+		lua_pushboolean(L, vDone[i].bSuccess ? 1 : 0);
+		lua_setfield(L, -2, "success");
+		lua_setfield(L, -2, vDone[i].sType.c_str());
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetModEventQueue(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const std::vector<std::string> vQueue = ModEvents::GetQueue(*pkPlayer);
+	lua_newtable(L);
+	for (size_t i = 0; i < vQueue.size(); ++i)
+	{
+		lua_pushstring(L, vQueue[i].c_str());
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lIsModEventDone(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushboolean(L, ModEvents::IsDone(*pkPlayer, szType) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lIsModEventChoiceValid(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::IsChoiceValid(*pkPlayer, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lChooseModEventChoice(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::ChooseChoice(*pkPlayer, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lPreviewModEventChoice(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushinteger(L, ModEvents::PreviewChoice(*pkPlayer, szType, iChoice));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lCheckModEvents(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	lua_pushboolean(L, ModEvents::CheckPlayer(*pkPlayer) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lResetModEventState(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	ModEvents::ResetState(*pkPlayer);
+	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetModEventCounter(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szKey = luaL_checkstring(L, 2);
+	lua_pushinteger(L, ModEvents::GetCounter(*pkPlayer, szKey));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetModEventFlag(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szKey = luaL_checkstring(L, 2);
+	lua_pushboolean(L, ModEvents::GetFlag(*pkPlayer, szKey) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetModEventState(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	lua_pushstring(L, pkPlayer->getPlayerEventState().c_str());
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lClearModEventState(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	pkPlayer->setPlayerEventState("");
 	return 0;
 }

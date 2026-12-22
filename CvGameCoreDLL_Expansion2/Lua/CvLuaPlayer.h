@@ -936,6 +936,18 @@ protected:
 	static int lGetRelicThemeCulture(lua_State* L);
 	static int lEnsureRelicBuilding(lua_State* L);
 	static int lEnsureRelicBuildings(lua_State* L);
+	static int lGetModEventDone(lua_State* L);
+	static int lGetModEventQueue(lua_State* L);
+	static int lIsModEventDone(lua_State* L);
+	static int lIsModEventChoiceValid(lua_State* L);
+	static int lChooseModEventChoice(lua_State* L);
+	static int lPreviewModEventChoice(lua_State* L);
+	static int lCheckModEvents(lua_State* L);
+	static int lResetModEventState(lua_State* L);
+	static int lGetModEventCounter(lua_State* L);
+	static int lGetModEventFlag(lua_State* L);
+	static int lGetModEventState(lua_State* L);
+	static int lClearModEventState(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 

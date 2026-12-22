@@ -506,7 +506,8 @@ namespace
 			ParsedStateCache kEntry;
 			kEntry.sRaw = sRaw;
 			kEntry.kStates = ParseStates(sRaw);
-			it = g_parsedStateCache.insert(std::make_pair(iPlayer, kEntry)).first;
+			g_parsedStateCache[iPlayer] = kEntry;
+			it = g_parsedStateCache.find(iPlayer);
 		}
 		return it->second.kStates;
 	}
@@ -840,6 +841,24 @@ bool PlayerRelic::Grant(CvPlayer& kPlayer, const char* szType, const char* szIte
 	NotifyChanged(kPlayer, *pDef);
 	SyncDerived(kPlayer);
 	return true;
+}
+
+bool PlayerRelic::GrantItem(CvPlayer& kPlayer, const char* szItem)
+{
+	if (!szItem)
+	{
+		return false;
+	}
+	EnsureCache();
+	for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
+	{
+		const RelicDef& kDef = g_cache.vRelics[i];
+		if (FindItem(kDef, szItem))
+		{
+			return Grant(kPlayer, kDef.sType.c_str(), szItem);
+		}
+	}
+	return false;
 }
 
 bool PlayerRelic::Clear(CvPlayer& kPlayer, const char* szType, const char* szItem)

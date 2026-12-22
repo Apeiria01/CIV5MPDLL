@@ -28,6 +28,7 @@
 #include "CvEnumSerialization.h"
 #include "CvNotifications.h"
 #include "CvInfosSerializationHelper.h"
+#include "CvModEvents.h"
 #include "CvPlayerManager.h"
 
 #include "CvDllUnit.h"
@@ -4166,6 +4167,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 #endif
 
 	gDLL->GameplayWarStateChanged(GetID(), eIndex, bNewValue);
+	ModEvents::OnWarStateChanged(GetID(), eIndex, bNewValue);
 
 #ifndef FINAL_RELEASE
 	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)

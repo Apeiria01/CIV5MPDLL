@@ -14,6 +14,7 @@
 #include "CvLuaUnit.h"
 #include "NetworkMessageUtil.h"
 #include <CvGameCoreUtils.h>
+#include "../CvModEvents.h"
 
 //Utility macro for registering methods
 #define Method(Name)			\
@@ -572,6 +573,10 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 
 	Method(GetBaseYieldRateFromBuildings);
 	Method(GetBaseYieldRateFromRelic);
+	Method(GetModCityEventQueue);
+	Method(IsModCityEventChoiceValid);
+	Method(ChooseModCityEventChoice);
+	Method(PreviewModCityEventChoice);
 	Method(ChangeBaseYieldRateFromBuildings);
 
 	Method(GetBaseYieldRateFromSpecialists);
@@ -4094,6 +4099,46 @@ int CvLuaCity::lGetBaseYieldRateFromRelic(lua_State* L)
 	const YieldTypes eIndex = (YieldTypes)lua_tointeger(L, 2);
 
 	lua_pushinteger(L, pkCity->GetBaseYieldRateFromRelic(eIndex));
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetModCityEventQueue(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const std::vector<std::string> vQueue = ModEvents::GetCityQueue(*pkCity);
+	lua_newtable(L);
+	for (size_t i = 0; i < vQueue.size(); ++i)
+	{
+		lua_pushstring(L, vQueue[i].c_str());
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lIsModCityEventChoiceValid(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::IsCityChoiceValid(*pkCity, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lChooseModCityEventChoice(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::ChooseCityChoice(*pkCity, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lPreviewModCityEventChoice(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushinteger(L, ModEvents::PreviewCityChoice(*pkCity, szType, iChoice));
 	return 1;
 }
 //------------------------------------------------------------------------------
