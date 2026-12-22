@@ -577,6 +577,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(IsModCityEventChoiceValid);
 	Method(ChooseModCityEventChoice);
 	Method(PreviewModCityEventChoice);
+	Method(CheckModCityEvents);
 	Method(ChangeBaseYieldRateFromBuildings);
 
 	Method(GetBaseYieldRateFromSpecialists);
@@ -4139,6 +4140,13 @@ int CvLuaCity::lPreviewModCityEventChoice(lua_State* L)
 	const char* szType = luaL_checkstring(L, 2);
 	const int iChoice = luaL_checkint(L, 3);
 	lua_pushinteger(L, ModEvents::PreviewCityChoice(*pkCity, szType, iChoice));
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lCheckModCityEvents(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	lua_pushboolean(L, ModEvents::CheckCity(*pkCity) ? 1 : 0);
 	return 1;
 }
 //------------------------------------------------------------------------------

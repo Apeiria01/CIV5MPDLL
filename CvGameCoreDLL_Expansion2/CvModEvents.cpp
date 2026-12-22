@@ -2499,6 +2499,7 @@ void ModEvents::OnPlayerTurn(CvPlayer& kPlayer)
 	State kState;
 	EnsureState(kPlayer, kState);
 	TryTriggerPlayerEvent(kPlayer, kState, true);
+	SaveState(kPlayer, kState);
 }
 
 void ModEvents::OnCityTurn(CvCity& kCity)
@@ -2511,6 +2512,7 @@ void ModEvents::OnCityTurn(CvCity& kCity)
 	State kState;
 	EnsureState(kPlayer, kState);
 	TryTriggerCityEvent(kCity, kPlayer, kState, true);
+	SaveState(kPlayer, kState);
 }
 
 void ModEvents::OnUnitKilled(PlayerTypes eKiller, PlayerTypes eKilled)
@@ -2576,6 +2578,20 @@ void ModEvents::OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, PlayerTypes eOl
 	}
 }
 
+void ModEvents::OnCityDestroyed(CvPlayer& kPlayer, int iCityID)
+{
+	if (!kPlayer.isAlive() || !HasEventsForPlayer(kPlayer))
+	{
+		return;
+	}
+	State kState;
+	EnsureState(kPlayer, kState);
+	if (kState.mCities.erase(iCityID) > 0)
+	{
+		SaveState(kPlayer, kState);
+	}
+}
+
 void ModEvents::OnWarStateChanged(TeamTypes eTeamA, TeamTypes eTeamB, bool bWar)
 {
 	for (int i = 0; i < MAX_PLAYERS; ++i)
@@ -2623,7 +2639,9 @@ bool ModEvents::CheckPlayer(CvPlayer& kPlayer)
 	}
 	State kState;
 	EnsureState(kPlayer, kState);
-	return TryTriggerPlayerEvent(kPlayer, kState, false);
+	const bool bFired = TryTriggerPlayerEvent(kPlayer, kState, false);
+	SaveState(kPlayer, kState);
+	return bFired;
 }
 
 bool ModEvents::CheckCity(CvCity& kCity)
@@ -2635,7 +2653,9 @@ bool ModEvents::CheckCity(CvCity& kCity)
 	}
 	State kState;
 	EnsureState(kPlayer, kState);
-	return TryTriggerCityEvent(kCity, kPlayer, kState, false);
+	const bool bFired = TryTriggerCityEvent(kCity, kPlayer, kState, false);
+	SaveState(kPlayer, kState);
+	return bFired;
 }
 
 std::vector<ModEvents::DoneEntry> ModEvents::GetDone(CvPlayer& kPlayer)

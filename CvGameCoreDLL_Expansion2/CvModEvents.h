@@ -35,6 +35,7 @@ namespace ModEvents
 	void OnUnitKilled(PlayerTypes eKiller, PlayerTypes eKilled);
 	void OnCityFounded(CvPlayer& kPlayer, CvCity& kCity);
 	void OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, PlayerTypes eOldOwner);
+	void OnCityDestroyed(CvPlayer& kPlayer, int iCityID);
 	void OnWarStateChanged(TeamTypes eTeamA, TeamTypes eTeamB, bool bWar);
 
 	bool CheckPlayer(CvPlayer& kPlayer);

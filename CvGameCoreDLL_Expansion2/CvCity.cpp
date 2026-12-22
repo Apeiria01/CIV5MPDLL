@@ -2163,6 +2163,7 @@ void CvCity::kill()
 	CvPlot* pPlot = plot();
 	PlayerTypes eOwner = getOwner();
 	bool bCapital = isCapital();
+	const int iCityID = m_iID;
 
 	IDInfo* pUnitNode;
 	CvUnit* pLoopUnit;
@@ -2234,6 +2235,7 @@ void CvCity::kill()
 #endif
 	}
 	GET_PLAYER(getOwner()).deleteCity(m_iID);
+	ModEvents::OnCityDestroyed(GET_PLAYER(eOwner), iCityID);
 	GET_PLAYER(eOwner).GetCityConnections()->Update();
 	kDeferHooks.Flush();
 
@@ -27496,5 +27498,4 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
