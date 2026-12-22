@@ -1097,6 +1097,15 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(ClearFiefSlot);
 	Method(FindFiefSlotByFounder);
 	Method(ValidateFiefs);
+	Method(GetFiefUnlockedMax);
+	Method(IsFiefSlotUnlocked);
+	Method(GetFiefCandidates);
+	Method(GetFiefSlotTitles);
+	Method(CanEnfeoffFief);
+	Method(EnfeoffFief);
+	Method(RepairFief);
+	Method(StripFief);
+	Method(CanStripFief);
 	Method(GetRelicMask);
 	Method(SetRelicMask);
 	Method(GrantRelic);
@@ -15627,6 +15636,140 @@ int CvLuaPlayer::lValidateFiefs(lua_State* L)
 	CvPlayerAI* pkPlayer = GetInstance(L);
 	const char* szType = luaL_checkstring(L, 2);
 	lua_pushboolean(L, PlayerFief::Validate(*pkPlayer, szType) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefUnlockedMax(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	lua_pushinteger(L, PlayerFief::GetUnlockedMax(*pkPlayer, szType));
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lIsFiefSlotUnlocked(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerFief::IsSlotUnlocked(*pkPlayer, szType, iSlot) ? 1 : 0);
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefCandidates(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	const int iMaxGroups = luaL_optint(L, 4, 0);
+	const int iMaxPerGroup = luaL_optint(L, 5, 0);
+	const std::vector<PlayerFief::Candidate> vCandidates =
+		PlayerFief::GetCandidates(*pkPlayer, szType, iSlot, iMaxGroups, iMaxPerGroup);
+	lua_newtable(L);
+	for (size_t i = 0; i < vCandidates.size(); ++i)
+	{
+		const PlayerFief::Candidate& kCandidate = vCandidates[i];
+		lua_newtable(L);
+		lua_pushinteger(L, kCandidate.iX);
+		lua_setfield(L, -2, "x");
+		lua_pushinteger(L, kCandidate.iY);
+		lua_setfield(L, -2, "y");
+		lua_pushinteger(L, kCandidate.iDist);
+		lua_setfield(L, -2, "dist");
+		lua_pushstring(L, kCandidate.sJunKey.c_str());
+		lua_setfield(L, -2, "junKey");
+		lua_pushstring(L, kCandidate.sSeatKey.c_str());
+		lua_setfield(L, -2, "seatKey");
+		lua_pushstring(L, kCandidate.sCountyKey.c_str());
+		lua_setfield(L, -2, "countyKey");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lGetFiefSlotTitles(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	const std::vector<PlayerFief::SlotTitle> vTitles = PlayerFief::GetSlotTitles(*pkPlayer, szType, iSlot);
+	lua_newtable(L);
+	for (size_t i = 0; i < vTitles.size(); ++i)
+	{
+		lua_newtable(L);
+		lua_pushinteger(L, vTitles[i].iSlot);
+		lua_setfield(L, -2, "slot");
+		lua_pushinteger(L, vTitles[i].iTitleIndex);
+		lua_setfield(L, -2, "titleIndex");
+		lua_pushstring(L, vTitles[i].sCountyKey.c_str());
+		lua_setfield(L, -2, "countyKey");
+		lua_pushstring(L, vTitles[i].sTitleKey.c_str());
+		lua_setfield(L, -2, "titleKey");
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lCanEnfeoffFief(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iUnitID = luaL_checkint(L, 3);
+	const int iSlot = luaL_checkint(L, 4);
+	std::string sWhy;
+	const bool bOk = PlayerFief::CanEnfeoff(*pkPlayer, szType, iUnitID, iSlot, sWhy);
+	lua_pushboolean(L, bOk ? 1 : 0);
+	lua_pushstring(L, sWhy.c_str());
+	return 2;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lEnfeoffFief(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iUnitID = luaL_checkint(L, 3);
+	const int iSlot = luaL_checkint(L, 4);
+	const int iX = luaL_checkint(L, 5);
+	const int iY = luaL_checkint(L, 6);
+	const char* szCounty = luaL_optstring(L, 7, "");
+	const char* szJun = luaL_optstring(L, 8, "");
+	std::string sWhy;
+	const bool bOk = PlayerFief::Enfeoff(*pkPlayer, szType, iUnitID, iSlot, iX, iY, szCounty, szJun, sWhy);
+	lua_pushboolean(L, bOk ? 1 : 0);
+	lua_pushstring(L, sWhy.c_str());
+	return 2;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lRepairFief(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	std::string sWhy;
+	const bool bOk = PlayerFief::Repair(*pkPlayer, szType, iSlot, sWhy);
+	lua_pushboolean(L, bOk ? 1 : 0);
+	lua_pushstring(L, sWhy.c_str());
+	return 2;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lStripFief(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	std::string sWhy;
+	const bool bOk = PlayerFief::Strip(*pkPlayer, szType, iSlot, sWhy);
+	lua_pushboolean(L, bOk ? 1 : 0);
+	lua_pushstring(L, sWhy.c_str());
+	return 2;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lCanStripFief(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iSlot = luaL_checkint(L, 3);
+	lua_pushboolean(L, PlayerFief::CanStrip(*pkPlayer, szType, iSlot) ? 1 : 0);
 	return 1;
 }
 //----------------------------------------------------------------------------

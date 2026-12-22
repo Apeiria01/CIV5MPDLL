@@ -12,6 +12,7 @@
 #include "CvStructs.h"
 #include "CvTreasury.h"
 #include "CustomMods.h"
+#include "CvPlayerChronicle.h"
 
 #include <map>
 #include <vector>
@@ -349,6 +350,8 @@ namespace
 		const int iNewRank = GetRankRaw(kUnit, kLadder);
 		if (bFireEvent && iNewRank > iOldRank)
 		{
+			PlayerChronicle::OnPromotionRankChanged(GET_PLAYER(kUnit.getOwner()), kUnit,
+				kLadder.sType.c_str(), iOldRank, iNewRank);
 			GAMEEVENTINVOKE_HOOK(GAMEEVENT_PromotionRankChanged,
 				(int)kUnit.getOwner(), kUnit.GetID(), kLadder.iID, iOldRank, iNewRank, (int)eTopPromotion, iReason);
 		}

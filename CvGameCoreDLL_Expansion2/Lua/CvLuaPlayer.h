@@ -927,6 +927,15 @@ protected:
 	static int lClearFiefSlot(lua_State* L);
 	static int lFindFiefSlotByFounder(lua_State* L);
 	static int lValidateFiefs(lua_State* L);
+	static int lGetFiefUnlockedMax(lua_State* L);
+	static int lIsFiefSlotUnlocked(lua_State* L);
+	static int lGetFiefCandidates(lua_State* L);
+	static int lGetFiefSlotTitles(lua_State* L);
+	static int lCanEnfeoffFief(lua_State* L);
+	static int lEnfeoffFief(lua_State* L);
+	static int lRepairFief(lua_State* L);
+	static int lStripFief(lua_State* L);
+	static int lCanStripFief(lua_State* L);
 	static int lGetRelicMask(lua_State* L);
 	static int lSetRelicMask(lua_State* L);
 	static int lGrantRelic(lua_State* L);

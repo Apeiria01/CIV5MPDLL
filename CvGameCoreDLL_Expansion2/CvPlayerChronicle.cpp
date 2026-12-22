@@ -1431,7 +1431,8 @@ namespace
 	static void ApplyEventRules(CvPlayer& kPlayer, const char* szEventType,
 		const char* szFilterType, const char* szFilterValue,
 		const EventContext& kContext, int iMinorForAlliance = -1,
-		const char* szFilterType2 = nullptr, const char* szFilterValue2 = nullptr)
+		const char* szFilterType2 = nullptr, const char* szFilterValue2 = nullptr,
+		int iPointMultiplier = 1)
 	{
 		EnsureCache();
 		for (size_t i = 0; i < g_cache.vChronicles.size(); ++i)
@@ -1484,7 +1485,8 @@ namespace
 					}
 				}
 
-				PlayerChronicle::AddCounter(kPlayer, kDef.sType.c_str(), kRule.sCounterType.c_str(), kRule.iPoints);
+				PlayerChronicle::AddCounter(kPlayer, kDef.sType.c_str(), kRule.sCounterType.c_str(),
+					kRule.iPoints * iPointMultiplier);
 				if (kRule.bLogEntry)
 				{
 					const char* szKind = (kRule.sCounterType.compare(0, 4, "SVC_") == 0) ? "S" : "W";
@@ -1569,6 +1571,21 @@ void PlayerChronicle::OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit)
 		+ "~" + (pUnitInfo && pUnitInfo->GetType() ? pUnitInfo->GetType() : "");
 	ApplyEventRules(kPlayer, "UNIT_CREATED", "UNIT_IS_GREAT_PERSON",
 		kUnit.IsGreatPerson() ? "1" : "0", kContext);
+}
+
+void PlayerChronicle::OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit,
+	const char* szLadder, int iOldRank, int iNewRank)
+{
+	if (iNewRank <= iOldRank || !szLadder)
+	{
+		return;
+	}
+	EventContext kContext;
+	const CvUnitEntry* pUnitInfo = GC.getUnitInfo(kUnit.getUnitType());
+	kContext.sUnitToken = std::string("@UNIT~") + IntToString((int)kUnit.GetID())
+		+ "~" + (pUnitInfo && pUnitInfo->GetType() ? pUnitInfo->GetType() : "");
+	ApplyEventRules(kPlayer, "PROMOTION_RANK_CHANGED", "LADDER", szLadder, kContext,
+		-1, nullptr, nullptr, iNewRank - iOldRank);
 }
 
 void PlayerChronicle::OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject)

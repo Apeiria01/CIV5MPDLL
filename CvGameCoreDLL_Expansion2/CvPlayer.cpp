@@ -5571,6 +5571,7 @@ void CvPlayer::doTurn()
 	doUpdateCacheOnTurn();
 
 	PlayerFief::ValidateAll(*this);
+	PlayerFief::AI_DoTurn(*this);
 	PlayerRelic::OnPlayerTurn(*this);
 	ModEvents::OnPlayerTurn(*this);
 	UnitActions::OnPlayerTurn(*this);
