@@ -1229,7 +1229,7 @@ public:
 	void ChangeBuildingYieldChange(BuildingClassTypes eBuildingClass, YieldTypes eYield, int iChange);
 
 	int GetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot) const;
-	void SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex);
+	bool SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex);
 	bool IsHoldingGreatWork(BuildingClassTypes eBuildingClass) const;
 	int GetNumGreatWorksInBuilding(BuildingClassTypes eBuildingClass) const;
   

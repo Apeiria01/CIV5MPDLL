@@ -3505,9 +3505,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 								{
 									if (paGreatWorkData[jJ].m_eBuildingType == iI)
 									{
-										pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork);
-										paGreatWorkData[jJ].m_bTransferred = true;
-										iCaptureGreatWorks++;
+										if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork))
+										{
+											paGreatWorkData[jJ].m_bTransferred = true;
+											iCaptureGreatWorks++;
+										}
 									}
 								}
 							}
@@ -3534,9 +3536,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 			GreatWorkSlotType eGreatWorkSlot = CultureHelpers::GetGreatWorkSlot(eType);
 			if (pNewCity->GetCityBuildings()->GetNextAvailableGreatWorkSlot(eGreatWorkSlot, &eBuildingClass, &iSlot))
 			{
-				pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork);
-				paGreatWorkData[jJ].m_bTransferred = true;
-				iCaptureGreatWorks++;
+				if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork))
+				{
+					paGreatWorkData[jJ].m_bTransferred = true;
+					iCaptureGreatWorks++;
+				}
 			}
 			else
 			{
@@ -3545,9 +3549,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				CvCity *pGWCity = GetCulture()->GetClosestAvailableGreatWorkSlot(pCityPlot->getX(), pCityPlot->getY(), eGreatWorkSlot, &eGWBuildingClass, &iGWSlot);
 				if (pGWCity)
 				{
-					pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork);
-					paGreatWorkData[jJ].m_bTransferred = true;
-					iCaptureGreatWorks++;
+					if (pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork))
+					{
+						paGreatWorkData[jJ].m_bTransferred = true;
+						iCaptureGreatWorks++;
+					}
 				}
 			}
 		}

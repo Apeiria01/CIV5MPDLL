@@ -9994,7 +9994,10 @@ bool CvUnit::createGreatWork()
 #else
 		int iGWindex = pCulture->CreateGreatWork(eGreatWorkType, eClass, m_eOwner, kPlayer.GetCurrentEra(), getName());
 #endif
-		pCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, iGWindex);
+		if (!pCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, iGWindex))
+		{
+			return false;
+		}
 
 		if(pPlot->isActiveVisible(false))
 		{

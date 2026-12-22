@@ -5149,10 +5149,12 @@ int CvLuaCity::lSetBuildingGreatWork(lua_State* L)
 	const BuildingClassTypes iIndex = toValue<BuildingClassTypes>(L, 2);
 	const int iSlot = lua_tointeger(L, 3);
 	const int iGreatWorkIndex = lua_tointeger(L, 4);
-	if(iIndex != NO_BUILDING)
+	bool bResult = false;
+	if(iIndex != NO_BUILDINGCLASS)
 	{
-		pkCity->GetCityBuildings()->SetBuildingGreatWork(iIndex, iSlot, iGreatWorkIndex);
+		bResult = pkCity->GetCityBuildings()->SetBuildingGreatWork(iIndex, iSlot, iGreatWorkIndex);
 	}
+	lua_pushboolean(L, bResult ? 1 : 0);
 	return 1;
 }
 //------------------------------------------------------------------------------

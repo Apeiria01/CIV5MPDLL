@@ -5788,11 +5788,11 @@ int CvCityBuildings::GetBuildingGreatWork(BuildingClassTypes eBuildingClass, int
 }
 
 /// Accessor: Set yield boost for a specific building by yield type
-void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
+bool CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
 {
 	if (m_pCity && !PlayerRelic::CanStore(*m_pCity, eBuildingClass, iGreatWorkIndex))
 	{
-		return;
+		return false;
 	}
 	for(std::vector<BuildingGreatWork>::iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
@@ -5812,7 +5812,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 			}
 
 			GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
-			return;
+			return true;
 		}
 	}
 
@@ -5826,6 +5826,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 	}
 
 	GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
+	return true;
 }
 
 /// Accessor: Is there a Great Work inside this building?
