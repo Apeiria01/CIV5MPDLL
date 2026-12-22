@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS Building_CityAuraSource (
     DisallowPuppet     boolean not null default 0,
     RequireCityStateCapitalInRange boolean not null default 0,
     RemoveOnCapture    boolean not null default 0,
+    CivType            text default null references Civilizations(Type),
     PRIMARY KEY (BuildingType, AuraType)
 );
 
@@ -86,4 +87,10 @@ CREATE TABLE IF NOT EXISTS CityStateRelationTiers (
     MaxInfluence integer not null,
     Priority     integer default 0,
     PRIMARY KEY (TierSet, Tier)
+);
+
+CREATE TABLE IF NOT EXISTS BuildingCityAura_LegacyBuildings (
+    AuraType     text not null references Building_CityAuras(Type),
+    BuildingType text not null references Buildings(Type),
+    PRIMARY KEY (AuraType, BuildingType)
 );

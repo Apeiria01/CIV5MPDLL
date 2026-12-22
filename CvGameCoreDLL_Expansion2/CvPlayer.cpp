@@ -5575,6 +5575,8 @@ void CvPlayer::doTurn()
 	PlayerRelic::OnPlayerTurn(*this);
 	ModEvents::OnPlayerTurn(*this);
 	UnitActions::OnPlayerTurn(*this);
+	PlayerChronicle::RunAutoSync(*this);
+	BuildingCityAura::OnPlayerTurn(*this);
 
 	// Class-divide unrest depends on specialist counts, which change without publishing a
 	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
@@ -16156,6 +16158,7 @@ void CvPlayer::setHasPolicy(PolicyTypes eIndex, bool bNewValue)
 		m_pPlayerPolicies->SetPolicy(eIndex, bNewValue);
 #endif
 		processPolicies(eIndex, bNewValue ? 1 : -1);
+		BuildingCityAura::RefreshAllDefense(*this);
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 		// Diplomatic prestige must be applied through this unified setHasPolicy entry

@@ -36,6 +36,13 @@ namespace
 		bool bDisallowPuppet;
 		bool bRequireCityStateCapitalInRange;
 		bool bRemoveOnCapture;
+		int iCivType;
+	};
+
+	struct LegacyBuildingRow
+	{
+		std::string sAura;
+		int iBuilding;
 	};
 
 	struct ClaimRule
@@ -107,6 +114,7 @@ namespace
 		std::vector<AuraRow> vAuras;
 		std::map<std::string, int> mAuraByType;
 		std::map<std::string, std::vector<RelationRow>> mTiers;
+		std::vector<LegacyBuildingRow> vLegacyBuildings;
 
 		Cache() : bLoaded(false) {}
 	};
@@ -193,7 +201,29 @@ namespace
 				kRow.bDisallowPuppet = kSources.GetInt("DisallowPuppet") != 0;
 				kRow.bRequireCityStateCapitalInRange = kSources.GetInt("RequireCityStateCapitalInRange") != 0;
 				kRow.bRemoveOnCapture = kSources.GetInt("RemoveOnCapture") != 0;
+				const std::string sCiv = GetTextOrEmpty(kSources, "CivType");
+				kRow.iCivType = sCiv.empty() ? -1 : GC.getInfoTypeForString(sCiv.c_str(), true);
 				g_cache.vAuras[iAura].vSources.push_back(kRow);
+			}
+		}
+
+		Database::Results kLegacy;
+		if (pDB->SelectAll(kLegacy, "BuildingCityAura_LegacyBuildings"))
+		{
+			while (kLegacy.Step())
+			{
+				const std::string sAura = GetTextOrEmpty(kLegacy, "AuraType");
+				const std::string sBuilding = GetTextOrEmpty(kLegacy, "BuildingType");
+				const int iAura = FindAuraIndex(sAura);
+				const int iBuilding = GC.getInfoTypeForString(sBuilding.c_str(), true);
+				if (iAura < 0 || iBuilding < 0)
+				{
+					continue;
+				}
+				LegacyBuildingRow kRow;
+				kRow.sAura = sAura;
+				kRow.iBuilding = iBuilding;
+				g_cache.vLegacyBuildings.push_back(kRow);
 			}
 		}
 
@@ -1237,6 +1267,11 @@ void BuildingCityAura::OnCityAcquired(CvCity& kCity, PlayerTypes eOldOwner)
 		return;
 	}
 	RemoveAuraSourceBuildings(kCity, false, true);
+	RefreshAllDefense(GET_PLAYER(kCity.getOwner()));
+	if (eOldOwner != NO_PLAYER)
+	{
+		RefreshAllDefense(GET_PLAYER(eOldOwner));
+	}
 }
 
 void BuildingCityAura::OnCityPuppetChanged(CvCity& kCity)
@@ -1244,6 +1279,7 @@ void BuildingCityAura::OnCityPuppetChanged(CvCity& kCity)
 	if (kCity.IsPuppet())
 	{
 		RemoveAuraSourceBuildings(kCity, true, false);
+		RefreshAllDefense(GET_PLAYER(kCity.getOwner()));
 	}
 }
 
@@ -1258,4 +1294,71 @@ void BuildingCityAura::OnCityCompletion(CvPlayer& kPlayer, int iCityID)
 		}
 		GrantCityYields(kPlayer, g_cache.vAuras[iAura].sType.c_str(), iCityID);
 	}
+	RefreshAllDefense(kPlayer);
+}
+
+void BuildingCityAura::RefreshAllDefense(CvPlayer& kProvider)
+{
+	if (!IsMajorProvider(kProvider))
+	{
+		return;
+	}
+	EnsureCache();
+	for (size_t i = 0; i < g_cache.vAuras.size(); ++i)
+	{
+		RefreshDefense(kProvider, g_cache.vAuras[i].sType.c_str());
+	}
+}
+
+void BuildingCityAura::OnPlayerTurn(CvPlayer& kPlayer)
+{
+	if (!kPlayer.isAlive())
+	{
+		return;
+	}
+	EnsureCache();
+	const int iCiv = (int)kPlayer.getCivilizationType();
+	for (size_t i = 0; i < g_cache.vAuras.size(); ++i)
+	{
+		const AuraRow& kAura = g_cache.vAuras[i];
+		for (size_t s = 0; s < kAura.vSources.size(); ++s)
+		{
+			const SourceRow& kSource = kAura.vSources[s];
+			const bool bCivMismatch = (kSource.iCivType >= 0 && iCiv != kSource.iCivType);
+			if (!kSource.bDisallowPuppet && !bCivMismatch)
+			{
+				continue;
+			}
+			const BuildingTypes eBuilding = (BuildingTypes)kSource.iBuilding;
+			int iLoop;
+			for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+			{
+				if (kSource.bDisallowPuppet && !pCity->IsPuppet() && !bCivMismatch)
+				{
+					continue;
+				}
+				CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+				if (pBuildings && pBuildings->GetNumBuilding(eBuilding) > 0)
+				{
+					pBuildings->SetNumRealBuilding(eBuilding, 0);
+					pCity->updateStrengthValue();
+				}
+			}
+		}
+	}
+	for (size_t i = 0; i < g_cache.vLegacyBuildings.size(); ++i)
+	{
+		const BuildingTypes eBuilding = (BuildingTypes)g_cache.vLegacyBuildings[i].iBuilding;
+		int iLoop;
+		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+			if (pBuildings && pBuildings->GetNumRealBuilding(eBuilding) > 0)
+			{
+				pBuildings->SetNumRealBuilding(eBuilding, 0);
+				pCity->updateStrengthValue();
+			}
+		}
+	}
+	RefreshAllDefense(kPlayer);
 }

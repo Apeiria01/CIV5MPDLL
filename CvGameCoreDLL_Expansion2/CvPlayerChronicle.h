@@ -92,6 +92,9 @@ namespace PlayerChronicle
 	void OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit);
 	void OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit, const char* szLadder, int iOldRank, int iNewRank);
 	void OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject);
+
+	bool RunSyncPhase(CvPlayer& kPlayer, const char* szType, const char* szPhase);
+	void RunAutoSync(CvPlayer& kPlayer);
 }
 
 #endif

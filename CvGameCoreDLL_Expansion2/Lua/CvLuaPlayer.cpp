@@ -1077,6 +1077,7 @@ void CvLuaPlayer::PushMethods(lua_State* L, int t)
 	Method(AddChronicleLog);
 	Method(GetChronicleLog);
 	Method(SyncChronicleLinkedCounter);
+	Method(RunChronicleSyncPhase);
 	Method(GetPolicySlotSetOptions);
 	Method(GetPolicySlotSetCapacity);
 	Method(GetPolicySlotSetSlots);
@@ -15396,6 +15397,15 @@ int CvLuaPlayer::lSyncChronicleLinkedCounter(lua_State* L)
 	const char* szType = luaL_checkstring(L, 2);
 	PlayerChronicle::SyncLinkedPromotionRankCounter(*pkPlayer, szType);
 	return 0;
+}
+//----------------------------------------------------------------------------
+int CvLuaPlayer::lRunChronicleSyncPhase(lua_State* L)
+{
+	CvPlayerAI* pkPlayer = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const char* szPhase = luaL_checkstring(L, 3);
+	lua_pushboolean(L, PlayerChronicle::RunSyncPhase(*pkPlayer, szType, szPhase) ? 1 : 0);
+	return 1;
 }
 //----------------------------------------------------------------------------
 int CvLuaPlayer::lGetPolicySlotSetOptions(lua_State* L)

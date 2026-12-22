@@ -9,6 +9,8 @@
 #include "CvBuildingClasses.h"
 #include "CvProjectClasses.h"
 #include "CvInfos.h"
+#include "CvPlayerFief.h"
+#include "CvMinorCivAI.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -66,6 +68,32 @@ namespace
 		}
 	};
 
+	struct SyncRuleDef
+	{
+		std::string sPhase;
+		std::string sRuleType;
+		std::string sCounterType;
+		std::string sFiefType;
+		std::string sRankLadder;
+		int iRankCap;
+		bool bSetMask;
+		bool bSetList;
+		bool bAddToCounter;
+		bool bLogEntry;
+		std::string sGuardFlag;
+		int iSortOrder;
+
+		SyncRuleDef()
+			: iRankCap(0)
+			, bSetMask(false)
+			, bSetList(false)
+			, bAddToCounter(false)
+			, bLogEntry(false)
+			, iSortOrder(0)
+		{
+		}
+	};
+
 	struct ChronicleDef
 	{
 		std::string sType;
@@ -76,6 +104,7 @@ namespace
 		std::map<int, std::map<std::string, int>> mTierValues;
 		std::vector<LegacyKey> vLegacyKeys;
 		std::vector<EventRule> vEventRules;
+		std::vector<SyncRuleDef> vSyncRules;
 	};
 
 	struct Cache
@@ -346,6 +375,36 @@ namespace
 			}
 		}
 
+		Database::Results kSyncRules;
+		if (pDB->SelectAll(kSyncRules, "PlayerChronicle_SyncRules"))
+		{
+			while (kSyncRules.Step())
+			{
+				const int iChronicle = FindChronicleIndex(GetTextOrEmpty(kSyncRules, "ChronicleType"));
+				if (iChronicle < 0)
+				{
+					continue;
+				}
+				SyncRuleDef kRow;
+				kRow.sPhase = GetTextOrEmpty(kSyncRules, "Phase");
+				kRow.sRuleType = GetTextOrEmpty(kSyncRules, "RuleType");
+				kRow.sCounterType = GetTextOrEmpty(kSyncRules, "CounterType");
+				kRow.sFiefType = GetTextOrEmpty(kSyncRules, "FiefType");
+				kRow.sRankLadder = GetTextOrEmpty(kSyncRules, "RankLadder");
+				kRow.iRankCap = kSyncRules.GetInt("RankCap");
+				kRow.bSetMask = kSyncRules.GetInt("SetMask") != 0;
+				kRow.bSetList = kSyncRules.GetInt("SetList") != 0;
+				kRow.bAddToCounter = kSyncRules.GetInt("AddToCounter") != 0;
+				kRow.bLogEntry = kSyncRules.GetInt("LogEntry") != 0;
+				kRow.sGuardFlag = GetTextOrEmpty(kSyncRules, "GuardFlag");
+				kRow.iSortOrder = kSyncRules.GetInt("SortOrder");
+				if (!kRow.sPhase.empty() && !kRow.sRuleType.empty())
+				{
+					g_cache.vChronicles[iChronicle].vSyncRules.push_back(kRow);
+				}
+			}
+		}
+
 		for (size_t i = 0; i < g_cache.vChronicles.size(); ++i)
 		{
 			ChronicleDef& kDef = g_cache.vChronicles[i];
@@ -360,6 +419,18 @@ namespace
 			std::sort(kDef.vTiers.begin(), kDef.vTiers.end(), [](const TierDef& a, const TierDef& b)
 			{
 				return a.iTierOrder < b.iTierOrder;
+			});
+			std::sort(kDef.vSyncRules.begin(), kDef.vSyncRules.end(), [](const SyncRuleDef& a, const SyncRuleDef& b)
+			{
+				if (a.iSortOrder != b.iSortOrder)
+				{
+					return a.iSortOrder < b.iSortOrder;
+				}
+				if (a.sPhase != b.sPhase)
+				{
+					return a.sPhase < b.sPhase;
+				}
+				return a.sRuleType < b.sRuleType;
 			});
 		}
 	}
@@ -1600,4 +1671,319 @@ void PlayerChronicle::OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, Proje
 	ApplyEventRules(kPlayer, "PROJECT_COMPLETED",
 		"PROJECT_MAX_GLOBAL", pProject->GetMaxGlobalInstances() == 1 ? "1" : "0",
 		kContext, -1, "PROJECT_TYPE", pProject->GetType());
+}
+
+namespace
+{
+	static bool StartsWith(const std::string& sValue, const char* szPrefix)
+	{
+		if (!szPrefix)
+		{
+			return false;
+		}
+		const size_t iLen = strlen(szPrefix);
+		return sValue.size() >= iLen && sValue.compare(0, iLen, szPrefix) == 0;
+	}
+
+	static void CollectSelfFoundedCities(CvPlayer& kPlayer, std::vector<std::string>& vTokens)
+	{
+		int iLoop;
+		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			if (!pCity->IsOriginalCapital() && pCity->getOriginalOwner() == kPlayer.GetID())
+			{
+				vTokens.push_back(std::string("@CITY~") + IntToString((int)pCity->GetID()));
+			}
+		}
+	}
+
+	static void CollectOwnedWonders(CvPlayer& kPlayer, bool bWorld, std::vector<std::string>& vTokens)
+	{
+		const int iPalaceClass = GC.getInfoTypeForString("BUILDINGCLASS_PALACE", true);
+		int iLoop;
+		for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
+		{
+			CvCityBuildings* pBuildings = pCity->GetCityBuildings();
+			if (!pBuildings)
+			{
+				continue;
+			}
+			for (int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); ++iBuilding)
+			{
+				CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)iBuilding);
+				if (!pBuilding)
+				{
+					continue;
+				}
+				const int iClass = pBuilding->GetBuildingClassType();
+				if (iPalaceClass >= 0 && iClass == iPalaceClass)
+				{
+					continue;
+				}
+				CvBuildingClassInfo* pClass = GC.getBuildingClassInfo((BuildingClassTypes)iClass);
+				if (!pClass)
+				{
+					continue;
+				}
+				const bool bMatch = bWorld ? (pClass->getMaxGlobalInstances() == 1)
+					: (pClass->getMaxPlayerInstances() == 1);
+				if (!bMatch)
+				{
+					continue;
+				}
+				if (pBuildings->GetNumBuilding((BuildingTypes)iBuilding) <= 0)
+				{
+					continue;
+				}
+				if (pBuildings->GetBuildingOriginalOwner((BuildingTypes)iBuilding) != (int)kPlayer.GetID())
+				{
+					continue;
+				}
+				vTokens.push_back(std::string("@BUILDING~")
+					+ (pBuilding->GetType() ? pBuilding->GetType() : ""));
+			}
+		}
+	}
+
+	static void LogSyncDelta(CvPlayer& kPlayer, const char* szType, const std::string& sCounter,
+		const std::vector<std::string>& vTokens, int iOldCount, int iNewCount)
+	{
+		if (iNewCount <= iOldCount)
+		{
+			return;
+		}
+		const char* szKind = StartsWith(sCounter, "SVC_") ? "S" : "W";
+		for (int i = iOldCount; i < iNewCount; ++i)
+		{
+			const std::string sToken = (i >= 0 && i < (int)vTokens.size()) ? vTokens[i] : std::string();
+			PlayerChronicle::AddLog(kPlayer, szType, szKind, sCounter.c_str(), sToken.c_str());
+		}
+	}
+
+	static void ApplySyncRule(CvPlayer& kPlayer, const char* szType, const SyncRuleDef& kRule)
+	{
+		if (kRule.sRuleType == "FIEF_SLOTS")
+		{
+			const std::vector<PlayerFief::SlotInfo> vSlots =
+				PlayerFief::GetSlots(kPlayer, kRule.sFiefType.c_str());
+			int iCount = 0;
+			int iMask = 0;
+			for (size_t i = 0; i < vSlots.size(); ++i)
+			{
+				const int iSlot = vSlots[i].iSlot;
+				if (iSlot >= 1 && iSlot <= 7)
+				{
+					++iCount;
+					iMask |= (1 << iSlot);
+				}
+			}
+			if (kRule.bSetMask)
+			{
+				PlayerChronicle::SetHouMask(kPlayer, szType, iMask);
+			}
+			if (!kRule.sCounterType.empty())
+			{
+				if (kRule.bAddToCounter)
+				{
+					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iCount);
+				}
+				else
+				{
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iCount);
+				}
+			}
+		}
+		else if (kRule.sRuleType == "ALLIES")
+		{
+			std::vector<int> vAllies;
+			for (int i = 0; i < MAX_CIV_PLAYERS; ++i)
+			{
+				CvPlayer& kMinor = GET_PLAYER((PlayerTypes)i);
+				if (kMinor.isAlive() && kMinor.isMinorCiv() && kMinor.GetMinorCivAI()
+					&& kMinor.GetMinorCivAI()->GetAlly() == kPlayer.GetID())
+				{
+					vAllies.push_back(i);
+				}
+			}
+			if (kRule.bSetList)
+			{
+				PlayerChronicle::SetAllies(kPlayer, szType, vAllies);
+			}
+			if (!kRule.sCounterType.empty())
+			{
+				if (kRule.bAddToCounter)
+				{
+					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), (int)vAllies.size());
+				}
+				else
+				{
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), (int)vAllies.size());
+				}
+			}
+		}
+		else if (kRule.sRuleType == "UNIT_RANK")
+		{
+			int iSum = 0;
+			int iUnitLoop;
+			for (CvUnit* pUnit = kPlayer.firstUnit(&iUnitLoop); pUnit != NULL; pUnit = kPlayer.nextUnit(&iUnitLoop))
+			{
+				if (pUnit->IsDead())
+				{
+					continue;
+				}
+				int iRank = PromotionRank::GetRank(*pUnit, kRule.sRankLadder.c_str());
+				if (kRule.iRankCap > 0)
+				{
+					iRank = std::min(iRank, kRule.iRankCap);
+				}
+				if (iRank > 0)
+				{
+					iSum += iRank;
+				}
+			}
+			if (!kRule.sCounterType.empty())
+			{
+				if (kRule.bAddToCounter)
+				{
+					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iSum);
+				}
+				else
+				{
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iSum);
+				}
+			}
+		}
+		else if (kRule.sRuleType == "SELF_FOUNDED_CITIES")
+		{
+			std::vector<std::string> vTokens;
+			CollectSelfFoundedCities(kPlayer, vTokens);
+			const int iNew = (int)vTokens.size();
+			if (!kRule.sCounterType.empty())
+			{
+				const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
+				if (kRule.bLogEntry)
+				{
+					if (iNew > iOld)
+					{
+						LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
+						PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+					}
+				}
+				else if (kRule.bAddToCounter)
+				{
+					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+				}
+				else
+				{
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+				}
+			}
+		}
+		else if (kRule.sRuleType == "WORLD_WONDERS" || kRule.sRuleType == "NATIONAL_WONDERS")
+		{
+			std::vector<std::string> vTokens;
+			CollectOwnedWonders(kPlayer, kRule.sRuleType == "WORLD_WONDERS", vTokens);
+			const int iNew = (int)vTokens.size();
+			if (!kRule.sCounterType.empty())
+			{
+				const int iOld = PlayerChronicle::GetCounter(kPlayer, szType, kRule.sCounterType.c_str());
+				if (kRule.bLogEntry)
+				{
+					LogSyncDelta(kPlayer, szType, kRule.sCounterType, vTokens, iOld, iNew);
+					if (iNew != iOld)
+					{
+						PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+					}
+				}
+				else if (kRule.bAddToCounter)
+				{
+					PlayerChronicle::AddCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+				}
+				else
+				{
+					PlayerChronicle::SetCounter(kPlayer, szType, kRule.sCounterType.c_str(), iNew);
+				}
+			}
+		}
+	}
+}
+
+bool PlayerChronicle::RunSyncPhase(CvPlayer& kPlayer, const char* szType, const char* szPhase)
+{
+	EnsureCache();
+	if (!szType || !szPhase)
+	{
+		return false;
+	}
+	const ChronicleDef* pDef = FindChronicleForPlayer(kPlayer, szType);
+	if (!pDef)
+	{
+		return false;
+	}
+	std::vector<const SyncRuleDef*> vRules;
+	std::string sGuardFlag;
+	for (size_t i = 0; i < pDef->vSyncRules.size(); ++i)
+	{
+		const SyncRuleDef& kRule = pDef->vSyncRules[i];
+		if (kRule.sPhase != szPhase)
+		{
+			continue;
+		}
+		vRules.push_back(&kRule);
+		if (!kRule.sGuardFlag.empty())
+		{
+			sGuardFlag = kRule.sGuardFlag;
+		}
+	}
+	if (vRules.empty())
+	{
+		return false;
+	}
+	if (!sGuardFlag.empty() && GetFlag(kPlayer, szType, sGuardFlag.c_str()))
+	{
+		return false;
+	}
+	for (size_t i = 0; i < vRules.size(); ++i)
+	{
+		ApplySyncRule(kPlayer, szType, *vRules[i]);
+	}
+	if (!sGuardFlag.empty())
+	{
+		SetFlag(kPlayer, szType, sGuardFlag.c_str(), true);
+	}
+	return true;
+}
+
+void PlayerChronicle::RunAutoSync(CvPlayer& kPlayer)
+{
+	if (!kPlayer.isAlive() || !kPlayer.isHuman())
+	{
+		return;
+	}
+	EnsureCache();
+	std::set<std::string> sSeenPhases;
+	std::vector<std::string> vPhases;
+	for (size_t i = 0; i < g_cache.vChronicles.size(); ++i)
+	{
+		const ChronicleDef& kDef = g_cache.vChronicles[i];
+		if (!FindChronicleForPlayer(kPlayer, kDef.sType.c_str()))
+		{
+			continue;
+		}
+		for (size_t r = 0; r < kDef.vSyncRules.size(); ++r)
+		{
+			const std::string& sPhase = kDef.vSyncRules[r].sPhase;
+			if (sSeenPhases.insert(sPhase).second)
+			{
+				vPhases.push_back(sPhase);
+			}
+		}
+	}
+	for (size_t p = 0; p < vPhases.size(); ++p)
+	{
+		for (size_t i = 0; i < g_cache.vChronicles.size(); ++i)
+		{
+			RunSyncPhase(kPlayer, g_cache.vChronicles[i].sType.c_str(), vPhases[p].c_str());
+		}
+	}
 }

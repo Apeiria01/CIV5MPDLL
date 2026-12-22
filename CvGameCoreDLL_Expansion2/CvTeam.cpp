@@ -29,6 +29,7 @@
 #include "CvNotifications.h"
 #include "CvInfosSerializationHelper.h"
 #include "CvModEvents.h"
+#include "CvBuildingCityAura.h"
 #include "CvPlayerManager.h"
 
 #include "CvDllUnit.h"
@@ -1982,6 +1983,14 @@ void CvTeam::meet(TeamTypes eTeam, bool bSuppressMessages)
 		GET_TEAM(eTeam).makeHasMet(GetID(), bSuppressMessages);
 		UnitPromotionEffects::OnTeamMeet(eTeam, GetID());
 		TraitEffects::OnTeamMeet(eTeam, GetID());
+		for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
+		{
+			CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+			if (kPlayer.isAlive() && (kPlayer.getTeam() == GetID() || kPlayer.getTeam() == eTeam))
+			{
+				BuildingCityAura::RefreshAllDefense(kPlayer);
+			}
+		}
 
 		ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 		if(pkScriptSystem)

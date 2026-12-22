@@ -70,12 +70,14 @@ namespace BuildingCityAura
 		int* piBase = nullptr, int* piExtra = nullptr);
 
 	void RefreshDefense(CvPlayer& kProvider, const char* szType);
+	void RefreshAllDefense(CvPlayer& kProvider);
 	bool GrantCityYields(CvPlayer& kPlayer, const char* szType, int iCityID);
 
 	bool CanConstruct(const CvCity& kCity, BuildingTypes eBuilding);
 	void OnCityAcquired(CvCity& kCity, PlayerTypes eOldOwner);
 	void OnCityPuppetChanged(CvCity& kCity);
 	void OnCityCompletion(CvPlayer& kPlayer, int iCityID);
+	void OnPlayerTurn(CvPlayer& kPlayer);
 }
 
 #endif

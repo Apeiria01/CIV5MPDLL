@@ -907,6 +907,7 @@ protected:
 	static int lAddChronicleLog(lua_State* L);
 	static int lGetChronicleLog(lua_State* L);
 	static int lSyncChronicleLinkedCounter(lua_State* L);
+	static int lRunChronicleSyncPhase(lua_State* L);
 	static int lGetPolicySlotSetOptions(lua_State* L);
 	static int lGetPolicySlotSetCapacity(lua_State* L);
 	static int lGetPolicySlotSetSlots(lua_State* L);

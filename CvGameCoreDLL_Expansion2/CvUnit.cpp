@@ -42,6 +42,7 @@
 #include "CvMilitaryAI.h"
 #include "CvTypes.h"
 #include "CvCityStateUAClasses.h"
+#include "CvBuildingCityAura.h"
 
 #include "CvDllPlot.h"
 #include "CvDllUnit.h"
@@ -22284,6 +22285,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		}
 	}
 #endif
+	BuildingCityAura::RefreshAllDefense(GET_PLAYER(getOwner()));
 }
 
 //	---------------------------------------------------------------------------
