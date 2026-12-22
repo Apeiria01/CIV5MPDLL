@@ -1525,7 +1525,8 @@ void PlayerChronicle::OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit)
 }
 
 void PlayerChronicle::OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit,
-	const char* szLadder, int iOldRank, int iNewRank)
+	const char* szLadder, int iOldRank, int iNewRank,
+	int iReason, const char* szChronicleType, const char* szChronicleLogKind)
 {
 	if (iNewRank <= iOldRank || !szLadder)
 	{
@@ -1537,6 +1538,15 @@ void PlayerChronicle::OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit,
 		+ "~" + (pUnitInfo && pUnitInfo->GetType() ? pUnitInfo->GetType() : "");
 	ApplyEventRules(kPlayer, "PROMOTION_RANK_CHANGED", "LADDER", szLadder, kContext,
 		-1, nullptr, nullptr, iNewRank - iOldRank);
+
+	// 编年流水：仅点数晋升/购爵/折算记录 M 条目（0/1/2 与 PromotionRank 的原因枚举一致）
+	if (szChronicleType && szChronicleType[0] != '\0'
+		&& szChronicleLogKind && szChronicleLogKind[0] != '\0'
+		&& (iReason == 0 || iReason == 1 || iReason == 2))
+	{
+		const std::string sB = IntToString(iNewRank) + "~" + kContext.sUnitToken;
+		AddLog(kPlayer, szChronicleType, "M", szChronicleLogKind, sB.c_str());
+	}
 }
 
 void PlayerChronicle::OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject)

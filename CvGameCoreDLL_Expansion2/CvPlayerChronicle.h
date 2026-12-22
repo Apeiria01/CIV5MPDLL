@@ -97,7 +97,8 @@ namespace PlayerChronicle
 	void OnCityFounded(CvPlayer& kPlayer, CvCity& kCity);
 	void OnAllianceChanged(CvPlayer& kPlayer, PlayerTypes eMinor, PlayerTypes eOldAlly, PlayerTypes eNewAlly);
 	void OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit);
-	void OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit, const char* szLadder, int iOldRank, int iNewRank);
+	void OnPromotionRankChanged(CvPlayer& kPlayer, CvUnit& kUnit, const char* szLadder, int iOldRank, int iNewRank,
+	int iReason, const char* szChronicleType, const char* szChronicleLogKind);
 	void OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, ProjectTypes eProject);
 
 	bool RunSyncPhase(CvPlayer& kPlayer, const char* szType, const char* szPhase);

@@ -47,6 +47,8 @@ namespace
 		bool bBlockPointsUntilRanked;
 		bool bBlockPurchaseIfOtherRank;
 		bool bCombatOnly;
+		std::string sChronicleType;
+		std::string sChronicleLogKind;
 		std::vector<RankRow> vRanks;
 	};
 
@@ -318,7 +320,8 @@ namespace
 		if (bFireEvent && iNewRank > iOldRank)
 		{
 			PlayerChronicle::OnPromotionRankChanged(GET_PLAYER(kUnit.getOwner()), kUnit,
-				kLadder.sType.c_str(), iOldRank, iNewRank);
+				kLadder.sType.c_str(), iOldRank, iNewRank, iReason,
+				kLadder.sChronicleType.c_str(), kLadder.sChronicleLogKind.c_str());
 			GAMEEVENTINVOKE_HOOK(GAMEEVENT_PromotionRankChanged,
 				(int)kUnit.getOwner(), kUnit.GetID(), kLadder.iID, iOldRank, iNewRank, (int)eTopPromotion, iReason);
 		}
@@ -544,6 +547,8 @@ static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
 				kLadder.bBlockPointsUntilRanked = kLadders.GetInt("BlockPointsUntilRanked") != 0;
 				kLadder.bBlockPurchaseIfOtherRank = kLadders.GetInt("BlockPurchaseIfOtherRank") != 0;
 				kLadder.bCombatOnly = kLadders.GetInt("CombatOnly") != 0;
+				kLadder.sChronicleType = GetTextOrEmpty(kLadders, "ChronicleType");
+				kLadder.sChronicleLogKind = GetTextOrEmpty(kLadders, "ChronicleLogKind");
 				if (kLadder.sType.empty())
 				{
 					continue;

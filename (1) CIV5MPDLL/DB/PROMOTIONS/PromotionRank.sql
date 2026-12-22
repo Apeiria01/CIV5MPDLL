@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS PromotionRankLadders (
     GatePointsType           text default null,
     BlockPointsUntilRanked   integer default 0,
     BlockPurchaseIfOtherRank integer default 0,
-    CombatOnly               integer default 0
+    CombatOnly               integer default 0,
+    ChronicleType            text not null default '',
+    ChronicleLogKind         text not null default ''
 );
 
 CREATE TABLE IF NOT EXISTS UnitPromotions_Rank (
