@@ -1323,8 +1323,25 @@ namespace
 
 	static std::string ResolveLogContext(CvPlayer& kPlayer, const std::string& sToken)
 	{
-		if (sToken.empty() || sToken[0] != '@')
+		if (sToken.empty())
 		{
+			return sToken;
+		}
+		if (sToken[0] != '@')
+		{
+			// Merit logs store "level~context"; resolve a trailing stable
+			// context token while keeping the non-localized level prefix.
+			const size_t iSep = sToken.find("~@");
+			if (iSep != std::string::npos)
+			{
+				const std::string sPrefix = sToken.substr(0, iSep + 1);
+				const std::string sTail = sToken.substr(iSep + 1);
+				const std::string sResolved = ResolveLogContext(kPlayer, sTail);
+				if (sResolved != sTail)
+				{
+					return sPrefix + sResolved;
+				}
+			}
 			return sToken;
 		}
 		const std::vector<std::string> vParts = Split(sToken, '~');
