@@ -78,8 +78,12 @@ namespace
 		int iDivisor;
 		int iInputCap;
 		int iCapPerEvent;
+		std::string sFormulaType;
+		int iElitePoints;
 		LuaFormulaTypes eFormula;
 		bool bEnabled;
+
+		RuleDef() : iElitePoints(0), eFormula(NO_LUA_FORMULA), bEnabled(true) {}
 	};
 
 	struct Cache
@@ -90,6 +94,7 @@ namespace
 		std::vector<BirthDef> vBirths;
 		std::vector<RuleDef> vRules;
 		std::map<std::string, int> mLadderByType;
+		std::map<int, int> mMaxBirthRankByLadder;
 
 		Cache() : bLoaded(false) {}
 	};
@@ -440,6 +445,35 @@ static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
 
 	static int ComputeBattlePoints(const RuleDef& kRule, int iAttPlayer, int iAttUnit, int iDefPlayer, int iDefUnit, int iDefUnitType, int iAttDamage, int iDefDamage, bool bKill)
 	{
+		if (kRule.sFormulaType == "ELITE_KILL")
+		{
+			int iMaxBirthRank = 0;
+			std::map<int, int>::const_iterator itMax = g_cache.mMaxBirthRankByLadder.find(kRule.iLadder);
+			if (itMax != g_cache.mMaxBirthRankByLadder.end())
+			{
+				iMaxBirthRank = itMax->second;
+			}
+			bool bElite = false;
+			if (iMaxBirthRank > 0)
+			{
+				for (size_t i = 0; i < g_cache.vBirths.size(); ++i)
+				{
+					if ((int)g_cache.vBirths[i].eUnit == iDefUnitType
+						&& g_cache.vBirths[i].iLadder == kRule.iLadder
+						&& g_cache.vBirths[i].iRank >= iMaxBirthRank)
+					{
+						bElite = true;
+						break;
+					}
+				}
+			}
+			int iPoints = bElite ? kRule.iElitePoints : kRule.iBasePoints;
+			if (kRule.iCapPerEvent > 0 && iPoints > kRule.iCapPerEvent)
+			{
+				iPoints = kRule.iCapPerEvent;
+			}
+			return std::max(0, iPoints);
+		}
 		if (kRule.eFormula != NO_LUA_FORMULA)
 		{
 			return EvaluateBattleFormula(kRule.eFormula, iAttPlayer, iAttUnit, iDefPlayer, iDefUnit, iDefUnitType, iAttDamage, iDefDamage);
@@ -633,6 +667,16 @@ static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
 			}
 		}
 
+		for (size_t i = 0; i < g_cache.vBirths.size(); ++i)
+		{
+			const int iLadder = g_cache.vBirths[i].iLadder;
+			int& iMax = g_cache.mMaxBirthRankByLadder[iLadder];
+			if (g_cache.vBirths[i].iRank > iMax)
+			{
+				iMax = g_cache.vBirths[i].iRank;
+			}
+		}
+
 		Database::Results kRules;
 		if (pDB->SelectAll(kRules, "PromotionRankRules"))
 		{
@@ -659,6 +703,8 @@ static void LoadUnitState(CvUnit& kUnit, std::map<std::string, int>& kPoints)
 				kRule.iDivisor = kRules.GetInt("Divisor");
 				kRule.iInputCap = kRules.GetInt("InputCap");
 				kRule.iCapPerEvent = kRules.GetInt("CapPerEvent");
+				kRule.sFormulaType = GetTextOrEmpty(kRules, "FormulaType");
+				kRule.iElitePoints = kRules.GetInt("ElitePoints");
 				kRule.eFormula = NO_LUA_FORMULA;
 				const std::string sFormula = GetTextOrEmpty(kRules, "Formula");
 				if (!sFormula.empty())

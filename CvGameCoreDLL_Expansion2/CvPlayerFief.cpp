@@ -731,8 +731,9 @@ std::vector<PlayerFief::Candidate> PlayerFief::GetCandidates(CvPlayer& kPlayer, 
 	{
 		return vOut;
 	}
-	const int iGroupsLimit = iMaxGroups > 0 ? iMaxGroups : std::max(1, pDef->iEnfeoffMaxGroups);
-	const int iPerGroupLimit = iMaxPerGroup > 0 ? iMaxPerGroup : std::max(1, pDef->iEnfeoffMaxPerGroup);
+	// 0 = 不限制；显式参数优先，其次取 PlayerFiefs 的配置。
+	const int iGroupsLimit = iMaxGroups > 0 ? iMaxGroups : pDef->iEnfeoffMaxGroups;
+	const int iPerGroupLimit = iMaxPerGroup > 0 ? iMaxPerGroup : pDef->iEnfeoffMaxPerGroup;
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
@@ -834,7 +835,7 @@ std::vector<PlayerFief::Candidate> PlayerFief::GetCandidates(CvPlayer& kPlayer, 
 	std::set<long long> sClaimed;
 	int iGroups = 0;
 	const bool bTitleSlot = HasSlotTitles(*pDef, iSlot);
-	for (size_t iSeat = 0; iSeat < vSeats.size() && iGroups < iGroupsLimit; ++iSeat)
+	for (size_t iSeat = 0; iSeat < vSeats.size() && (iGroupsLimit <= 0 || iGroups < iGroupsLimit); ++iSeat)
 	{
 		const SeatInfo& kSeat = vSeats[iSeat];
 		std::vector<std::string> vPool;
@@ -898,7 +899,7 @@ std::vector<PlayerFief::Candidate> PlayerFief::GetCandidates(CvPlayer& kPlayer, 
 			return a.pPlot->getY() < b.pPlot->getY();
 		});
 		int iItems = 0;
-		for (size_t iHit = 0; iHit < vHits.size() && iItems < iPerGroupLimit; ++iHit)
+		for (size_t iHit = 0; iHit < vHits.size() && (iPerGroupLimit <= 0 || iItems < iPerGroupLimit); ++iHit)
 		{
 			const Hit& kHit = vHits[iHit];
 			std::string sCountyKey;

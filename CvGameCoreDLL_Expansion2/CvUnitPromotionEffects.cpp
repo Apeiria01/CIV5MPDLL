@@ -12,6 +12,7 @@
 #include "CvLuaFormula.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@ namespace
 		int iRangeAttackExperiencePerHit;
 		int iRangeAttackYieldType;
 		int iRangeAttackYieldFormula;
+		std::string sRangeAttackYieldScale;
 		bool bCanRebaseAnyOwnedCity;
 		bool bRestoreMovesOnRebase;
 		std::string sUnitNameKey;
@@ -92,6 +94,7 @@ namespace
 		int iSetOpponentMoves;
 		int iHealSelf;
 		int iAddMoves;
+		std::string sOverflowResearchScale;
 		int iOverflowResearchFormula;
 
 		BattleEffectDef()
@@ -215,6 +218,7 @@ namespace
 				kDef.iRangeAttackExperiencePerHit = kPromotions.GetInt("RangeAttackExperiencePerHit");
 				kDef.iRangeAttackYieldType = ResolveText(kPromotions, "RangeAttackYieldType");
 				kDef.iRangeAttackYieldFormula = ResolveText(kPromotions, "RangeAttackYieldFormula");
+				kDef.sRangeAttackYieldScale = GetTextOrEmpty(kPromotions, "RangeAttackYieldScale");
 				kDef.bCanRebaseAnyOwnedCity = kPromotions.GetInt("CanRebaseAnyOwnedCity") != 0;
 				kDef.bRestoreMovesOnRebase = kPromotions.GetInt("RestoreMovesOnRebase") != 0;
 				kDef.sUnitNameKey = GetTextOrEmpty(kPromotions, "UnitNameKey");
@@ -286,6 +290,7 @@ namespace
 				kRow.iHealSelf = kBattleRows.GetInt("HealSelf");
 				kRow.iAddMoves = kBattleRows.GetInt("AddMoves");
 				kRow.iOverflowResearchFormula = ResolveText(kBattleRows, "OverflowResearchFormula");
+				kRow.sOverflowResearchScale = GetTextOrEmpty(kBattleRows, "OverflowResearchScale");
 				g_cache.vBattleEffects.push_back(kRow);
 			}
 		}
@@ -644,7 +649,11 @@ bool UnitPromotionEffects::OnRangeAttackAt(CvUnit& kUnit, int iX, int iY)
 			kUnit.changeExperience(pRule->iRangeAttackExperiencePerHit);
 #endif
 		}
-		if (pRule->iRangeAttackYieldFormula >= 0)
+		if (pRule->sRangeAttackYieldScale == "LOG_DAMAGE_ERA")
+		{
+			iYieldAmount += (int)std::ceil(std::log(2.0 * iDamage + 1.0)) * (1 + iEra);
+		}
+		else if (pRule->iRangeAttackYieldFormula >= 0)
 		{
 			iYieldAmount += EvaluateFormula(pRule->iRangeAttackYieldFormula, iDamage, iEra);
 		}
@@ -764,9 +773,17 @@ void UnitPromotionEffects::OnBattleResolved(const CvCombatInfo& kInfo, int iBatt
 				}
 			}
 		}
-		if (kEffect.iOverflowResearchFormula >= 0 && kEffect.sTrigger == "ATTACKER")
+		if (kEffect.sTrigger == "ATTACKER")
 		{
-			int iAmount = EvaluateFormula(kEffect.iOverflowResearchFormula, iDefDamage, iEra);
+			int iAmount = 0;
+			if (kEffect.sOverflowResearchScale == "LOG_DAMAGE_ERA")
+			{
+				iAmount = (int)std::ceil(std::log(2.0 * iDefDamage + 1.0)) * (1 + iEra);
+			}
+			else if (kEffect.iOverflowResearchFormula >= 0)
+			{
+				iAmount = EvaluateFormula(kEffect.iOverflowResearchFormula, iDefDamage, iEra);
+			}
 			if (iAmount > 0 && pAttacker)
 			{
 				CvPlayer& kOwner = GET_PLAYER(pAttacker->getOwner());

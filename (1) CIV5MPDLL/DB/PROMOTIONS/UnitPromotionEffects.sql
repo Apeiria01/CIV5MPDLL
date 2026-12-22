@@ -16,6 +16,7 @@ alter table UnitPromotions add RangeAttackNonLethal boolean default 0;
 alter table UnitPromotions add RangeAttackExperiencePerHit integer default 0;
 alter table UnitPromotions add RangeAttackYieldType text default null references Yields(Type);
 alter table UnitPromotions add RangeAttackYieldFormula text default null references LuaFormula(Type);
+alter table UnitPromotions add RangeAttackYieldScale text not null default '';
 
 alter table UnitPromotions add CanRebaseAnyOwnedCity boolean default 0;
 alter table UnitPromotions add RestoreMovesOnRebase boolean default 0;
@@ -43,5 +44,6 @@ create table UnitPromotions_BattleEffects (
     SetOpponentMoves integer default -1,
     HealSelf integer default -1,
     AddMoves integer default -1,
+    OverflowResearchScale text not null default '',
     OverflowResearchFormula text references LuaFormula(Type)
 );

@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS PromotionRankRules (
     Divisor     integer default 0,
     InputCap    integer default 0,
     CapPerEvent integer default 0,
+    FormulaType text not null default '',
+    ElitePoints integer not null default 0,
     Formula     text default null references LuaFormula(Type),
     Enabled     integer default 1
 );
