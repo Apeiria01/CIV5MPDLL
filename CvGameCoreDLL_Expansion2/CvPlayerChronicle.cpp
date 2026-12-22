@@ -769,10 +769,6 @@ std::vector<PlayerChronicle::CounterInfo> PlayerChronicle::GetCounterInfos(CvPla
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	for (size_t i = 0; i < pDef->vCounters.size(); ++i)
 	{
 		const CounterDef& kCounter = pDef->vCounters[i];
@@ -794,7 +790,6 @@ std::vector<PlayerChronicle::CounterInfo> PlayerChronicle::GetCounterInfos(CvPla
 		}
 		vOut.push_back(kInfo);
 	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return vOut;
 }
 
@@ -809,11 +804,6 @@ double PlayerChronicle::GetPoints(CvPlayer& kPlayer, const char* szType)
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return GetPointsTimes100(*pDef, *pState) / 100.0;
 }
 
@@ -828,11 +818,6 @@ int PlayerChronicle::GetTier(CvPlayer& kPlayer, const char* szType)
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return GetTierForPoints(*pDef, GetPointsTimes100(*pDef, *pState));
 }
 
@@ -851,11 +836,6 @@ int PlayerChronicle::GetTierValue(CvPlayer& kPlayer, const char* szType, const c
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	const int iTier = GetTierForPoints(*pDef, GetPointsTimes100(*pDef, *pState));
 	std::map<int, std::map<std::string, int>>::const_iterator it = pDef->mTierValues.find(iTier);
 	if (it == pDef->mTierValues.end())
@@ -878,11 +858,6 @@ std::vector<PlayerChronicle::BreakdownEntry> PlayerChronicle::GetBreakdown(CvPla
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	const std::string sPrefix = szPrefix ? szPrefix : "";
 	for (size_t i = 0; i < pDef->vCounters.size(); ++i)
 	{
@@ -925,11 +900,6 @@ int PlayerChronicle::GetCounter(CvPlayer& kPlayer, const char* szType, const cha
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
-	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	std::map<std::string, int>::const_iterator it = pState->mCounters.find(szCounterType);
 	return it == pState->mCounters.end() ? 0 : it->second;
 }
@@ -1104,10 +1074,6 @@ std::vector<int> PlayerChronicle::GetAllies(CvPlayer& kPlayer, const char* szTyp
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	for (std::set<int>::const_iterator it = pState->sAllies.begin(); it != pState->sAllies.end(); ++it)
 	{
 		vOut.push_back(*it);
@@ -1149,10 +1115,6 @@ int PlayerChronicle::GetHouMask(CvPlayer& kPlayer, const char* szType)
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	return pState->iHouMask;
 }
 
@@ -1192,10 +1154,6 @@ bool PlayerChronicle::GetFlag(CvPlayer& kPlayer, const char* szType, const char*
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	return pState->sFlags.find(sFlag) != pState->sFlags.end();
 }
 
@@ -1291,6 +1249,11 @@ bool PlayerChronicle::AddLog(CvPlayer& kPlayer, const char* szType, const char* 
 	return true;
 }
 
+namespace
+{
+	static std::string ResolveLogContext(CvPlayer& kPlayer, const std::string& sToken);
+}
+
 std::vector<PlayerChronicle::LogEntry> PlayerChronicle::GetLog(CvPlayer& kPlayer, const char* szType)
 {
 	std::vector<LogEntry> vOut;
@@ -1303,10 +1266,6 @@ std::vector<PlayerChronicle::LogEntry> PlayerChronicle::GetLog(CvPlayer& kPlayer
 	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
 	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	if (pState->sLog.empty())
 	{
 		return vOut;
@@ -1317,6 +1276,7 @@ std::vector<PlayerChronicle::LogEntry> PlayerChronicle::GetLog(CvPlayer& kPlayer
 		LogEntry kEntry;
 		if (ParseLogEntry(vRaw[i], kEntry))
 		{
+			kEntry.sB = ResolveLogContext(kPlayer, kEntry.sB);
 			vOut.push_back(kEntry);
 		}
 	}
@@ -1345,11 +1305,11 @@ namespace
 {
 	struct EventContext
 	{
-		std::string sCityName;
-		std::string sBuildingName;
-		std::string sUnitName;
-		std::string sProjectName;
-		std::string sMinorName;
+		std::string sCityToken;
+		std::string sBuildingToken;
+		std::string sUnitToken;
+		std::string sProjectToken;
+		std::string sMinorToken;
 	};
 
 	static std::string LocalizedDescription(const char* szKey)
@@ -1361,27 +1321,85 @@ namespace
 		return std::string(Localization::Lookup(szKey).toUTF8());
 	}
 
+	static std::string ResolveLogContext(CvPlayer& kPlayer, const std::string& sToken)
+	{
+		if (sToken.empty() || sToken[0] != '@')
+		{
+			return sToken;
+		}
+		const std::vector<std::string> vParts = Split(sToken, '~');
+		if (vParts.empty())
+		{
+			return sToken;
+		}
+		if (vParts[0] == "@CITY" && vParts.size() >= 2)
+		{
+			CvCity* pCity = kPlayer.getCity(atoi(vParts[1].c_str()));
+			return pCity ? std::string(pCity->getName()) : std::string();
+		}
+		if (vParts[0] == "@BUILDING" && vParts.size() >= 2)
+		{
+			const int iBuilding = GC.getInfoTypeForString(vParts[1].c_str(), true);
+			CvBuildingEntry* pBuilding = iBuilding >= 0 ? GC.getBuildingInfo((BuildingTypes)iBuilding) : nullptr;
+			return pBuilding ? LocalizedDescription(pBuilding->GetDescription()) : std::string();
+		}
+		if (vParts[0] == "@PROJECT" && vParts.size() >= 2)
+		{
+			const int iProject = GC.getInfoTypeForString(vParts[1].c_str(), true);
+			CvProjectEntry* pProject = iProject >= 0 ? GC.getProjectInfo((ProjectTypes)iProject) : nullptr;
+			return pProject ? LocalizedDescription(pProject->GetDescription()) : std::string();
+		}
+		if (vParts[0] == "@PLAYER" && vParts.size() >= 2)
+		{
+			const int iPlayer = atoi(vParts[1].c_str());
+			if (iPlayer >= 0 && iPlayer < MAX_PLAYERS)
+			{
+				return std::string(GET_PLAYER((PlayerTypes)iPlayer).getName());
+			}
+			return std::string();
+		}
+		if (vParts[0] == "@UNIT" && vParts.size() >= 2)
+		{
+			CvUnit* pUnit = kPlayer.getUnit(atoi(vParts[1].c_str()));
+			if (pUnit)
+			{
+				return std::string(pUnit->getName().c_str());
+			}
+			if (vParts.size() >= 3)
+			{
+				const int iUnitType = GC.getInfoTypeForString(vParts[2].c_str(), true);
+				CvUnitEntry* pUnitInfo = iUnitType >= 0 ? GC.getUnitInfo((UnitTypes)iUnitType) : nullptr;
+				if (pUnitInfo)
+				{
+					return LocalizedDescription(pUnitInfo->GetDescription());
+				}
+			}
+			return std::string();
+		}
+		return sToken;
+	}
+
 	static std::string ResolveEventContext(const EventRule& kRule, const EventContext& kContext)
 	{
 		if (kRule.sContextType == "CITY_NAME")
 		{
-			return kContext.sCityName;
+			return kContext.sCityToken;
 		}
 		if (kRule.sContextType == "BUILDING_NAME")
 		{
-			return kContext.sBuildingName;
+			return kContext.sBuildingToken;
 		}
 		if (kRule.sContextType == "UNIT_NAME")
 		{
-			return kContext.sUnitName;
+			return kContext.sUnitToken;
 		}
 		if (kRule.sContextType == "PROJECT_NAME")
 		{
-			return kContext.sProjectName;
+			return kContext.sProjectToken;
 		}
 		if (kRule.sContextType == "MINOR_NAME")
 		{
-			return kContext.sMinorName;
+			return kContext.sMinorToken;
 		}
 		return std::string();
 	}
@@ -1459,7 +1477,7 @@ namespace
 void PlayerChronicle::OnCityCaptured(CvPlayer& kPlayer, CvCity& kCity, bool bConquest, PlayerTypes eOldOwner)
 {
 	EventContext kContext;
-	kContext.sCityName = kCity.getName().c_str();
+	kContext.sCityToken = std::string("@CITY~") + std::to_string((int)kCity.GetID());
 	const char* szConquest = (bConquest && eOldOwner != kPlayer.GetID()) ? "1" : "0";
 	ApplyEventRules(kPlayer, "CITY_CAPTURED", "CONQUEST", szConquest, kContext);
 }
@@ -1493,14 +1511,14 @@ void PlayerChronicle::OnBuildingConstructed(CvPlayer& kPlayer, CvCity& kCity, Bu
 	}
 
 	EventContext kContext;
-	kContext.sBuildingName = LocalizedDescription(pBuilding->GetDescription());
+	kContext.sBuildingToken = std::string("@BUILDING~") + (pBuilding->GetType() ? pBuilding->GetType() : "");
 	ApplyEventRules(kPlayer, "BUILDING_CONSTRUCTED", "BUILDING_CLASS_KIND", sKind.c_str(), kContext);
 }
 
 void PlayerChronicle::OnCityFounded(CvPlayer& kPlayer, CvCity& kCity)
 {
 	EventContext kContext;
-	kContext.sCityName = kCity.getName().c_str();
+	kContext.sCityToken = std::string("@CITY~") + std::to_string((int)kCity.GetID());
 	const bool bSelfFounded = kCity.getOwner() == kPlayer.GetID()
 		&& !kCity.IsOriginalCapital()
 		&& kCity.getOriginalOwner() == kPlayer.GetID();
@@ -1515,14 +1533,16 @@ void PlayerChronicle::OnAllianceChanged(CvPlayer& kPlayer, PlayerTypes eMinor,
 		return;
 	}
 	EventContext kContext;
-	kContext.sMinorName = GET_PLAYER(eMinor).getName();
+	kContext.sMinorToken = std::string("@PLAYER~") + std::to_string((int)eMinor);
 	ApplyEventRules(kPlayer, "ALLIANCE_CHANGED", "ALLY_CHANGED", "1", kContext, (int)eMinor);
 }
 
 void PlayerChronicle::OnUnitCreated(CvPlayer& kPlayer, CvUnit& kUnit)
 {
 	EventContext kContext;
-	kContext.sUnitName = kUnit.getName().c_str();
+	const CvUnitEntry* pUnitInfo = GC.getUnitInfo(kUnit.getUnitType());
+	kContext.sUnitToken = std::string("@UNIT~") + std::to_string((int)kUnit.GetID())
+		+ "~" + (pUnitInfo && pUnitInfo->GetType() ? pUnitInfo->GetType() : "");
 	ApplyEventRules(kPlayer, "UNIT_CREATED", "UNIT_IS_GREAT_PERSON",
 		kUnit.IsGreatPerson() ? "1" : "0", kContext);
 }
@@ -1535,7 +1555,7 @@ void PlayerChronicle::OnProjectCompleted(CvPlayer& kPlayer, CvCity& kCity, Proje
 		return;
 	}
 	EventContext kContext;
-	kContext.sProjectName = LocalizedDescription(pProject->GetDescription());
+	kContext.sProjectToken = std::string("@PROJECT~") + (pProject->GetType() ? pProject->GetType() : "");
 	ApplyEventRules(kPlayer, "PROJECT_COMPLETED",
 		"PROJECT_MAX_GLOBAL", pProject->GetMaxGlobalInstances() == 1 ? "1" : "0",
 		kContext, -1, "PROJECT_TYPE", pProject->GetType());
