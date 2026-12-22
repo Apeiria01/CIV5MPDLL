@@ -15480,7 +15480,7 @@ CvString CvCity::getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade) cons
 			const int iBonus = pTraits->GetBuildingClassYieldChange((BuildingClassTypes)iBuildingClass, eIndex);
 			if (iBonus > 0)
 			{
-				iTraitBuildingClass += iBonus * GetNumBuildingClass((BuildingClassTypes)iBuildingClass);
+				iTraitBuildingClass += iBonus * GetNumBuildingClassActive((BuildingClassTypes)iBuildingClass);
 			}
 		}
 	}
@@ -27494,7 +27494,6 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
 
 
 
