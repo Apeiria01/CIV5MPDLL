@@ -6801,8 +6801,8 @@ void CvUnit::ChangePromotionBuilds(BuildTypes eIndex,int iChange)
 /// what improvements can this unit build from its promotions
 bool CvUnit::IsPromotionBuilds(BuildTypes eIndex) const
 {
-	CvAssertMsg(i < GC.getNumBuildInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
+	CvAssertMsg(eIndex < GC.getNumBuildInfos(), "Index out of bounds");
+	CvAssertMsg(eIndex > -1, "Index out of bounds");
 	auto it = m_piGetPromotionBuilds.find(eIndex);
 	if (it != m_piGetPromotionBuilds.end()) return it->second > 0;
 	else return false;

@@ -6978,8 +6978,8 @@ void CvDiplomacyAI::DoUpdateWarGoals()
 /// How many turns have we been at war with this Team?
 int CvDiplomacyAI::GetTeamNumTurnsAtWar(TeamTypes eTeam) const
 {
-	CvAssertMsg(ePlayer >= 0, "DIPLOMACY_AI: Invalid Team Index.");
-	CvAssertMsg(ePlayer < MAX_CIV_TEAMS, "DIPLOMACY_AI: Invalid Team Index.");
+	CvAssertMsg(eTeam >= 0, "DIPLOMACY_AI: Invalid Team Index.");
+	CvAssertMsg(eTeam < MAX_CIV_TEAMS, "DIPLOMACY_AI: Invalid Team Index.");
 	int iMaxTurns = 0;
 	
 	for (int i = 0; i < MAX_CIV_PLAYERS; ++i) {

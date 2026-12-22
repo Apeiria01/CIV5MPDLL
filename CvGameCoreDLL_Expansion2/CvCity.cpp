@@ -16126,8 +16126,8 @@ int CvCity::GetBaseYieldRateFromReligion(YieldTypes eIndex) const
 int CvCity::GetBaseYieldRateFromOtherYield(YieldTypes eYield) const
 {
 	VALIDATE_OBJECT
-	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
-	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+	CvAssertMsg(eYield >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
 	int iResult = 0;
 
 	if (!m_bHasYieldFromOtherYield)
