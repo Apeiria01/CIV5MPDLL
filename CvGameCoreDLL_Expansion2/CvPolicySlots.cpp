@@ -54,6 +54,9 @@ namespace
 		int iPolicyType;
 		int iPromotionType;
 		int iUnitCombatType;
+		bool bUnitCombatTypeSpecified;
+
+		PromotionSyncDef() : iPolicyType(-1), iPromotionType(-1), iUnitCombatType(-1), bUnitCombatTypeSpecified(false) {}
 	};
 
 	struct LegacyKeyDef
@@ -234,7 +237,12 @@ namespace
 				kRow.iPolicyType = GC.getInfoTypeForString(GetTextOrEmpty(kPromoSync, "PolicyType").c_str(), true);
 				kRow.iPromotionType = GC.getInfoTypeForString(GetTextOrEmpty(kPromoSync, "PromotionType").c_str(), true);
 				const std::string sCombat = GetTextOrEmpty(kPromoSync, "UnitCombatType");
+				kRow.bUnitCombatTypeSpecified = !sCombat.empty();
 				kRow.iUnitCombatType = sCombat.empty() ? -1 : GC.getInfoTypeForString(sCombat.c_str(), true);
+				if (kRow.bUnitCombatTypeSpecified && kRow.iUnitCombatType < 0)
+				{
+					continue;
+				}
 				if (kRow.iPolicyType >= 0 && kRow.iPromotionType >= 0)
 				{
 					g_cache.vSets[iSet].vPromotionSync.push_back(kRow);
@@ -280,7 +288,10 @@ namespace
 	{
 		if (g_cache.bLoaded) return;
 		LoadCacheInternal();
-		g_cache.bLoaded = true;
+		if (GC.GetGameDatabase() != nullptr)
+		{
+			g_cache.bLoaded = true;
+		}
 	}
 
 	static const OptionDef* FindOption(const SetDef& kSet, int iOptionIndex)
@@ -477,6 +488,7 @@ namespace
 			if (bUnlocked) ++iCap;
 		}
 		if (kSet.iMaxSlots > 0 && iCap > kSet.iMaxSlots) iCap = kSet.iMaxSlots;
+		if (iCap > 4) iCap = 4;
 		if (iCap < 0) iCap = 0;
 		return iCap;
 	}
@@ -768,26 +780,32 @@ bool PolicySlots::ToggleOption(CvPlayer& kPlayer, const char* szSetType, int iOp
 		return ClearSlot(kPlayer, szSetType, iExisting);
 	}
 
-	int iTarget = 0;
-	for (int i = 0; i < iCap && i < 4; ++i)
-	{
-		if (pState->aiSlots[i] < 0)
-		{
-			iTarget = i;
-			break;
-		}
-	}
-	int iReplaced = -1;
-	if (iTarget == 0 && pState->aiSlots[0] >= 0)
-	{
-		iTarget = std::max(0, std::min(iSelectedSlot > 0 ? iSelectedSlot - 1 : 0, iCap - 1));
-		iReplaced = pState->aiSlots[iTarget];
-	}
 	if (iCap <= 0)
 	{
 		if (bChanged) SaveMap(kPlayer, kMap);
 		return false;
 	}
+	int iTarget = -1;
+	if (iSelectedSlot >= 1 && iSelectedSlot <= iCap)
+	{
+		iTarget = iSelectedSlot - 1;
+	}
+	if (iTarget < 0)
+	{
+		for (int i = 0; i < iCap && i < 4; ++i)
+		{
+			if (pState->aiSlots[i] < 0)
+			{
+				iTarget = i;
+				break;
+			}
+		}
+	}
+	if (iTarget < 0)
+	{
+		iTarget = 0;
+	}
+	const int iReplaced = pState->aiSlots[iTarget];
 	if (!SetPolicyEnabled(kPlayer, *pSet, iOptionIndex, true))
 	{
 		return false;

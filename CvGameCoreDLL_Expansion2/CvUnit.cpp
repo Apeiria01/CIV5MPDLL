@@ -33889,6 +33889,11 @@ int CvUnit::GetFortifyTurnsInflictDamageChange() const
 }
 int CvUnit::GetBuildingInflictDamageFromPromotions() const
 {
+	if (!MOD_HAN_MOD_OPTIONS)
+	{
+		return 0;
+	}
+
 	const CvPlayer& kPlayer = GET_PLAYER(getOwner());
 	std::vector<std::pair<BuildingTypes, int>> tBest;
 

@@ -163,7 +163,12 @@ void TraitEffects::OnMinorQuestCompleted(PlayerTypes eMajor, PlayerTypes eMinor)
 		UnitAITypes eUnitAI = pTrait->GetMinorQuestRewardUnitAI();
 		if (eUnitAI == NO_UNITAI)
 		{
-			eUnitAI = UNITAI_ATTACK;
+			const CvUnitEntry* pUnitInfo = GC.getUnitInfo(eUnit);
+			eUnitAI = pUnitInfo ? (UnitAITypes)pUnitInfo->GetDefaultUnitAIType() : NO_UNITAI;
+			if (eUnitAI == NO_UNITAI)
+			{
+				eUnitAI = UNITAI_ATTACK;
+			}
 		}
 
 		for (int i = 0; i < iCount; ++i)

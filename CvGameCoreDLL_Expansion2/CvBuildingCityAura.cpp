@@ -135,6 +135,12 @@ namespace
 		return ToLowerCopy(sLeft) == ToLowerCopy(sRight);
 	}
 
+	static bool IsMajorProvider(const CvPlayer& kPlayer)
+	{
+		return kPlayer.isAlive() && !kPlayer.isMinorCiv() && !kPlayer.isBarbarian()
+			&& (int)kPlayer.GetID() < MAX_MAJOR_CIVS;
+	}
+
 	static int FindAuraIndex(const std::string& sType)
 	{
 		std::map<std::string, int>::const_iterator it = g_cache.mAuraByType.find(sType);
@@ -365,7 +371,10 @@ namespace
 			return;
 		}
 		LoadCacheInternal();
-		g_cache.bLoaded = true;
+		if (GC.GetGameDatabase() != nullptr)
+		{
+			g_cache.bLoaded = true;
+		}
 	}
 
 	static const AuraRow* FindAura(const char* szType)
@@ -427,7 +436,7 @@ namespace
 	static std::vector<SourceCity> GetSourceCities(const CvPlayer& kPlayer, const AuraRow& kAura)
 	{
 		std::vector<SourceCity> vOut;
-		std::map<int, bool> mSeen;
+		std::map<int, bool> kSeen;
 		int iLoop = 0;
 		for (const CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
 		{
@@ -454,11 +463,11 @@ namespace
 				continue;
 			}
 			const int iCityID = pCity->GetID();
-			if (mSeen.find(iCityID) != mSeen.end())
+			if (kSeen.find(iCityID) != kSeen.end())
 			{
 				continue;
 			}
-			mSeen[iCityID] = true;
+			kSeen[iCityID] = true;
 			SourceCity kCity;
 			kCity.iCityID = iCityID;
 			kCity.iX = pCity->getX();
@@ -477,7 +486,7 @@ namespace
 	static void AppendTargetClaims(const AuraRow& kAura, const ClaimRule& kRule,
 		const std::vector<SourceCity>& vSources, int iRange, const char* szTargetKind,
 		int iTargetPlayer, int iTargetCity, int iTargetX, int iTargetY, int iPop, int iUnits,
-		std::map<int, int>& mSourceUse, BuildingCityAura::ClaimSet& kOut)
+		std::map<int, int>& kSourceUse, BuildingCityAura::ClaimSet& kOut)
 	{
 		std::vector<Candidate> vCandidates;
 		for (size_t i = 0; i < vSources.size(); ++i)
@@ -506,29 +515,21 @@ namespace
 		{
 			iCap = 1;
 		}
-		const int iCandidateCount = (int)vCandidates.size();
-		int iCount = iCandidateCount < iCap ? iCandidateCount : iCap;
-		if (iCount <= 0)
+		if (vCandidates.empty())
 		{
 			return;
 		}
 
-		std::vector<int> vCandidateSources;
-		for (int i = 0; i < iCount; ++i)
-		{
-			vCandidateSources.push_back(vCandidates[i].kSource.iCityID);
-		}
-
 		std::vector<BuildingCityAura::Claim> vLocal;
-		for (int i = 0; i < iCount; ++i)
+		for (int i = 0; i < (int)vCandidates.size() && (int)vLocal.size() < iCap; ++i)
 		{
 			const Candidate& kCandidate = vCandidates[i];
 			const int iSourceCity = kCandidate.kSource.iCityID;
-			if (kRule.iMaxClaimsPerSource > 0 && mSourceUse[iSourceCity] >= kRule.iMaxClaimsPerSource)
+			if (kRule.iMaxClaimsPerSource > 0 && kSourceUse[iSourceCity] >= kRule.iMaxClaimsPerSource)
 			{
 				continue;
 			}
-			mSourceUse[iSourceCity] += 1;
+			kSourceUse[iSourceCity] += 1;
 
 			BuildingCityAura::Claim kClaim;
 			kClaim.sTargetKind = szTargetKind;
@@ -539,19 +540,24 @@ namespace
 			kClaim.iTargetCity = iTargetCity;
 			kClaim.iMinor = EqualsIgnoreCase(szTargetKind, kTargetCityState) ? iTargetPlayer : -1;
 			kClaim.iDist = kCandidate.iDist;
-			kClaim.iRank = i + 1;
+			kClaim.iRank = (int)vLocal.size() + 1;
 			kClaim.iCount = 0;
 			kClaim.iCap = iCap;
 			kClaim.iPop = iPop;
 			kClaim.iUnits = iUnits;
-			kClaim.vCandidateSources = vCandidateSources;
 			vLocal.push_back(kClaim);
 		}
 
 		const int iActualCount = (int)vLocal.size();
+		std::vector<int> vCandidateSources;
+		for (int i = 0; i < iActualCount; ++i)
+		{
+			vCandidateSources.push_back(vLocal[i].iSourceCity);
+		}
 		for (size_t i = 0; i < vLocal.size(); ++i)
 		{
 			vLocal[i].iCount = iActualCount;
+			vLocal[i].vCandidateSources = vCandidateSources;
 			kOut.vClaims.push_back(vLocal[i]);
 		}
 	}
@@ -559,6 +565,10 @@ namespace
 	static BuildingCityAura::ClaimSet ComputeClaims(const CvPlayer& kPlayer, const AuraRow& kAura)
 	{
 		BuildingCityAura::ClaimSet kOut;
+		if (!IsMajorProvider(kPlayer))
+		{
+			return kOut;
+		}
 		const std::vector<SourceCity> vSources = GetSourceCities(kPlayer, kAura);
 		if (vSources.empty())
 		{
@@ -573,7 +583,7 @@ namespace
 		const ClaimRule* pCityStateRule = FindClaimRule(kAura, kTargetCityState);
 		if (pCityStateRule)
 		{
-			std::map<int, int> mSourceUse;
+			std::map<int, int> kSourceUse;
 			const std::string sTierSet = pCityStateRule->sRelationTierSet.empty()
 				? kAura.sType : pCityStateRule->sRelationTierSet;
 			for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_PLAYERS - 1; ++iMinor)
@@ -598,14 +608,14 @@ namespace
 				}
 				AppendTargetClaims(kAura, *pCityStateRule, vSources, iRange, kTargetCityState,
 					iMinor, pCap->GetID(), pCap->getX(), pCap->getY(), pCap->getPopulation(),
-					kMinor.getNumUnits(), mSourceUse, kOut);
+					kMinor.getNumUnits(), kSourceUse, kOut);
 			}
 		}
 
 		const ClaimRule* pPuppetRule = FindClaimRule(kAura, kTargetPuppet);
 		if (pPuppetRule)
 		{
-			std::map<int, int> mSourceUse;
+			std::map<int, int> kSourceUse;
 			const int iPlayerID = (int)kPlayer.GetID();
 			const int iUnits = kPlayer.getNumUnits();
 			int iLoop = 0;
@@ -617,7 +627,7 @@ namespace
 				}
 				AppendTargetClaims(kAura, *pPuppetRule, vSources, iRange, kTargetPuppet,
 					iPlayerID, pCity->GetID(), pCity->getX(), pCity->getY(), pCity->getPopulation(),
-					iUnits, mSourceUse, kOut);
+					iUnits, kSourceUse, kOut);
 			}
 		}
 
@@ -728,7 +738,7 @@ int BuildingCityAura::GetRange(const CvPlayer& kPlayer, const char* szType)
 
 const char* BuildingCityAura::GetRelationTier(const CvPlayer& kMajor, PlayerTypes eMinor, const char* szTierSet)
 {
-	if (!szTierSet || eMinor < 0 || eMinor >= MAX_PLAYERS)
+	if (!szTierSet || !IsMajorProvider(kMajor) || eMinor < 0 || eMinor >= MAX_PLAYERS)
 	{
 		return "neutral";
 	}
@@ -982,7 +992,7 @@ int BuildingCityAura::GetDefenseForCity(const CvCity& kCity)
 		for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; ++iPlayer)
 		{
 			CvPlayer& kProvider = GET_PLAYER((PlayerTypes)iPlayer);
-			if (!kProvider.isAlive() || kProvider.isMinorCiv())
+			if (!IsMajorProvider(kProvider))
 			{
 				continue;
 			}

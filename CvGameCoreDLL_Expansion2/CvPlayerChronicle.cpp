@@ -364,7 +364,10 @@ namespace
 			return;
 		}
 		LoadCacheInternal();
-		g_cache.bLoaded = true;
+		if (GC.GetGameDatabase() != nullptr)
+		{
+			g_cache.bLoaded = true;
+		}
 	}
 
 	static const ChronicleDef* FindChronicleForPlayer(CvPlayer& kPlayer, const char* szType)
@@ -383,7 +386,7 @@ namespace
 		if (!kDef.sCivType.empty())
 		{
 			const int iCiv = GC.getInfoTypeForString(kDef.sCivType.c_str(), true);
-			if (iCiv >= 0 && (int)kPlayer.getCivilizationType() != iCiv)
+			if (iCiv < 0 || (int)kPlayer.getCivilizationType() != iCiv)
 			{
 				return nullptr;
 			}
@@ -391,9 +394,9 @@ namespace
 		return &kDef;
 	}
 
-	static void ParseStates(const std::string& sData, std::map<std::string, State>& mStates)
+	static void ParseStates(const std::string& sData, std::map<std::string, State>& kStates)
 	{
-		mStates.clear();
+		kStates.clear();
 		if (sData.empty())
 		{
 			return;
@@ -427,7 +430,7 @@ namespace
 					{
 						sCurrent = sCurrent.substr(10);
 					}
-					mStates[sCurrent] = State();
+					kStates[sCurrent] = State();
 				}
 				continue;
 			}
@@ -442,7 +445,7 @@ namespace
 			}
 			const std::string sKey = sLine.substr(0, iEq);
 			const std::string sValue = sLine.substr(iEq + 1);
-			State& kState = mStates[sCurrent];
+			State& kState = kStates[sCurrent];
 			if (sKey == "tier")
 			{
 				kState.iLastTier = atoi(sValue.c_str());
@@ -485,11 +488,11 @@ namespace
 		}
 	}
 
-	static std::string SerializeStates(const std::map<std::string, State>& mStates)
+	static std::string SerializeStates(const std::map<std::string, State>& kStates)
 	{
 		std::ostringstream kOut;
 		kOut << "v1\n";
-		for (std::map<std::string, State>::const_iterator it = mStates.begin(); it != mStates.end(); ++it)
+		for (std::map<std::string, State>::const_iterator it = kStates.begin(); it != kStates.end(); ++it)
 		{
 			kOut << "[CHRONICLE:" << it->first << "]\n";
 			kOut << "tier=" << it->second.iLastTier << "\n";
@@ -526,9 +529,9 @@ namespace
 		return kOut.str();
 	}
 
-	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& mStates)
+	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& kStates)
 	{
-		kPlayer.setPlayerChronicleState(SerializeStates(mStates));
+		kPlayer.setPlayerChronicleState(SerializeStates(kStates));
 	}
 
 	static bool FindScriptSegment(const std::string& sData, const std::string& sPrefix, std::string& sBody)
@@ -621,20 +624,20 @@ namespace
 		}
 	}
 
-	static State* EnsureState(std::map<std::string, State>& mStates, CvPlayer& kPlayer, const ChronicleDef& kDef,
+	static State* EnsureState(std::map<std::string, State>& kStates, CvPlayer& kPlayer, const ChronicleDef& kDef,
 		const std::string& sType, bool& bCreated)
 	{
-		std::map<std::string, State>::iterator it = mStates.find(sType);
-		if (it != mStates.end())
+		std::map<std::string, State>::iterator it = kStates.find(sType);
+		if (it != kStates.end())
 		{
 			bCreated = false;
 			return &it->second;
 		}
 		State kState;
 		MigrateFromScriptData(kPlayer, kDef, kState);
-		mStates[sType] = kState;
+		kStates[sType] = kState;
 		bCreated = true;
-		return &mStates[sType];
+		return &kStates[sType];
 	}
 
 	static int GetPointsTimes100(const ChronicleDef& kDef, const State& kState)
@@ -762,13 +765,13 @@ std::vector<PlayerChronicle::CounterInfo> PlayerChronicle::GetCounterInfos(CvPla
 	{
 		return vOut;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	for (size_t i = 0; i < pDef->vCounters.size(); ++i)
 	{
@@ -802,13 +805,13 @@ double PlayerChronicle::GetPoints(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0.0;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return GetPointsTimes100(*pDef, *pState) / 100.0;
@@ -821,13 +824,13 @@ int PlayerChronicle::GetTier(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return GetTierForPoints(*pDef, GetPointsTimes100(*pDef, *pState));
@@ -844,13 +847,13 @@ int PlayerChronicle::GetTierValue(CvPlayer& kPlayer, const char* szType, const c
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	const int iTier = GetTierForPoints(*pDef, GetPointsTimes100(*pDef, *pState));
@@ -871,13 +874,13 @@ std::vector<PlayerChronicle::BreakdownEntry> PlayerChronicle::GetBreakdown(CvPla
 	{
 		return vOut;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	const std::string sPrefix = szPrefix ? szPrefix : "";
@@ -918,13 +921,13 @@ int PlayerChronicle::GetCounter(CvPlayer& kPlayer, const char* szType, const cha
 	{
 		return -1;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	std::map<std::string, int>::const_iterator it = pState->mCounters.find(szCounterType);
@@ -939,13 +942,13 @@ int PlayerChronicle::AddCounter(CvPlayer& kPlayer, const char* szType, const cha
 	{
 		return -1;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	const int iNewValue = std::max(0, (pState->mCounters.count(szCounterType) ? pState->mCounters[szCounterType] : 0) + iDelta);
 	pState->mCounters[szCounterType] = iNewValue;
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return iNewValue;
 }
@@ -958,12 +961,12 @@ int PlayerChronicle::SetCounter(CvPlayer& kPlayer, const char* szType, const cha
 	{
 		return -1;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	pState->mCounters[szCounterType] = std::max(0, iValue);
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return pState->mCounters[szCounterType];
 }
@@ -975,10 +978,10 @@ void PlayerChronicle::ResetCounters(CvPlayer& kPlayer, const char* szType)
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	for (size_t i = 0; i < pDef->vCounters.size(); ++i)
 	{
 		if (pDef->vCounters[i].bScoring)
@@ -986,7 +989,7 @@ void PlayerChronicle::ResetCounters(CvPlayer& kPlayer, const char* szType)
 			pState->mCounters.erase(pDef->vCounters[i].sType);
 		}
 	}
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }
 
@@ -998,23 +1001,23 @@ bool PlayerChronicle::CheckTierChange(CvPlayer& kPlayer, const char* szType, int
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	const int iCurrentTier = GetTierForPoints(*pDef, GetPointsTimes100(*pDef, *pState));
 	iNewTier = iCurrentTier;
 	if (pState->iLastTier < 0)
 	{
 		pState->iLastTier = iCurrentTier;
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncLinkedInternal(kPlayer, *pDef, *pState);
 		return false;
 	}
 	if (iCurrentTier > pState->iLastTier)
 	{
 		pState->iLastTier = iCurrentTier;
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncLinkedInternal(kPlayer, *pDef, *pState);
 		return true;
 	}
@@ -1029,12 +1032,12 @@ void PlayerChronicle::ResetTierNotice(CvPlayer& kPlayer, const char* szType)
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	pState->iLastTier = -1;
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }
 
@@ -1049,16 +1052,16 @@ bool PlayerChronicle::RecordAlliance(CvPlayer& kPlayer, const char* szType, int 
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (pState->sAllies.find(iMinor) != pState->sAllies.end())
 	{
 		return false;
 	}
 	pState->sAllies.insert(iMinor);
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return true;
 }
@@ -1074,17 +1077,17 @@ bool PlayerChronicle::RecordEnfeoffment(CvPlayer& kPlayer, const char* szType, i
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	const int iBit = 1 << iSlot;
 	if ((pState->iHouMask & iBit) != 0)
 	{
 		return false;
 	}
 	pState->iHouMask |= iBit;
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return true;
 }
@@ -1097,13 +1100,13 @@ std::vector<int> PlayerChronicle::GetAllies(CvPlayer& kPlayer, const char* szTyp
 	{
 		return vOut;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	for (std::set<int>::const_iterator it = pState->sAllies.begin(); it != pState->sAllies.end(); ++it)
 	{
@@ -1119,10 +1122,10 @@ void PlayerChronicle::SetAllies(CvPlayer& kPlayer, const char* szType, const std
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	pState->sAllies.clear();
 	for (size_t i = 0; i < vAllies.size(); ++i)
 	{
@@ -1131,7 +1134,7 @@ void PlayerChronicle::SetAllies(CvPlayer& kPlayer, const char* szType, const std
 			pState->sAllies.insert(vAllies[i]);
 		}
 	}
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }
 
@@ -1142,13 +1145,13 @@ int PlayerChronicle::GetHouMask(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	return pState->iHouMask;
 }
@@ -1160,12 +1163,12 @@ void PlayerChronicle::SetHouMask(CvPlayer& kPlayer, const char* szType, int iMas
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	pState->iHouMask = iMask;
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }
 
@@ -1175,20 +1178,25 @@ bool PlayerChronicle::GetFlag(CvPlayer& kPlayer, const char* szType, const char*
 	{
 		return false;
 	}
+	const std::string sFlag = SanitizeLogField(szFlag);
+	if (sFlag.empty())
+	{
+		return false;
+	}
 	const ChronicleDef* pDef = FindChronicleForPlayer(kPlayer, szType);
 	if (!pDef)
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
-	return pState->sFlags.find(szFlag) != pState->sFlags.end();
+	return pState->sFlags.find(sFlag) != pState->sFlags.end();
 }
 
 void PlayerChronicle::SetFlag(CvPlayer& kPlayer, const char* szType, const char* szFlag, bool bValue)
@@ -1197,24 +1205,29 @@ void PlayerChronicle::SetFlag(CvPlayer& kPlayer, const char* szType, const char*
 	{
 		return;
 	}
+	const std::string sFlag = SanitizeLogField(szFlag);
+	if (sFlag.empty())
+	{
+		return;
+	}
 	const ChronicleDef* pDef = FindChronicleForPlayer(kPlayer, szType);
 	if (!pDef)
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bValue)
 	{
-		pState->sFlags.insert(szFlag);
+		pState->sFlags.insert(sFlag);
 	}
 	else
 	{
-		pState->sFlags.erase(szFlag);
+		pState->sFlags.erase(sFlag);
 	}
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }
 
@@ -1225,10 +1238,10 @@ bool PlayerChronicle::AddLog(CvPlayer& kPlayer, const char* szType, const char* 
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	const std::string sKind = SanitizeLogField(szKind);
 	const std::string sA = SanitizeLogField(szA);
 	const std::string sB = SanitizeLogField(szB);
@@ -1273,7 +1286,7 @@ bool PlayerChronicle::AddLog(CvPlayer& kPlayer, const char* szType, const char* 
 		kLog << vEntries[i];
 	}
 	pState->sLog = kLog.str();
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 	return true;
 }
@@ -1286,13 +1299,13 @@ std::vector<PlayerChronicle::LogEntry> PlayerChronicle::GetLog(CvPlayer& kPlayer
 	{
 		return vOut;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	if (pState->sLog.empty())
 	{
@@ -1317,13 +1330,13 @@ void PlayerChronicle::SyncLinkedPromotionRankCounter(CvPlayer& kPlayer, const ch
 	{
 		return;
 	}
-	std::map<std::string, State> mStates;
-	ParseStates(kPlayer.getPlayerChronicleState(), mStates);
+	std::map<std::string, State> kStates;
+	ParseStates(kPlayer.getPlayerChronicleState(), kStates);
 	bool bCreated = false;
-	State* pState = EnsureState(mStates, kPlayer, *pDef, szType, bCreated);
+	State* pState = EnsureState(kStates, kPlayer, *pDef, szType, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	SyncLinkedInternal(kPlayer, *pDef, *pState);
 }

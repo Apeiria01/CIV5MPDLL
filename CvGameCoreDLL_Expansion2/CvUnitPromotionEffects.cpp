@@ -87,6 +87,7 @@ namespace
 		int iPromotion;
 		std::string sTrigger;
 		int iBattleType;
+		bool bBattleTypeSpecified;
 		bool bRequireNotCity;
 		int iSetOpponentMoves;
 		int iHealSelf;
@@ -96,6 +97,7 @@ namespace
 		BattleEffectDef()
 			: iPromotion(-1)
 			, iBattleType(-1)
+			, bBattleTypeSpecified(false)
 			, bRequireNotCity(false)
 			, iSetOpponentMoves(-1)
 			, iHealSelf(-1)
@@ -194,7 +196,6 @@ namespace
 		Database::Connection* pDB = GC.GetGameDatabase();
 		if (!pDB)
 		{
-			g_cache.bLoaded = true;
 			return;
 		}
 
@@ -272,7 +273,14 @@ namespace
 					continue;
 				}
 				kRow.sTrigger = GetTextOrEmpty(kBattleRows, "Trigger");
-				kRow.iBattleType = ResolveText(kBattleRows, "BattleType");
+				const std::string sBattleType = GetTextOrEmpty(kBattleRows, "BattleType");
+				kRow.bBattleTypeSpecified = !sBattleType.empty();
+				kRow.iBattleType = sBattleType.empty() ? -1 : GC.getInfoTypeForString(sBattleType.c_str(), true);
+				if (kRow.bBattleTypeSpecified && kRow.iBattleType < 0)
+				{
+					// Invalid BattleType must not degrade into "match every battle".
+					continue;
+				}
 				kRow.bRequireNotCity = kBattleRows.GetInt("RequireNotCity") != 0;
 				kRow.iSetOpponentMoves = kBattleRows.GetInt("SetOpponentMoves");
 				kRow.iHealSelf = kBattleRows.GetInt("HealSelf");
@@ -572,7 +580,7 @@ bool UnitPromotionEffects::CanRangeAttackAt(const CvUnit& kUnit, int iX, int iY)
 	for (int i = 0; i < iCount; ++i)
 	{
 		CvUnit* pTarget = pPlot->getUnitByIndex(i);
-		if (!pTarget || pTarget->GetBaseCombatStrength() <= 0)
+		if (!pTarget || pTarget->IsDead() || pTarget->isDelayedDeath() || pTarget->GetBaseCombatStrength() <= 0)
 		{
 			continue;
 		}
@@ -604,7 +612,7 @@ bool UnitPromotionEffects::OnRangeAttackAt(CvUnit& kUnit, int iX, int iY)
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
 	if (!pPlot)
 	{
-		return true;
+		return false;
 	}
 	CvPlayer& kPlayer = GET_PLAYER(kUnit.getOwner());
 	const int iEra = (int)kPlayer.GetCurrentEra();
@@ -614,7 +622,7 @@ bool UnitPromotionEffects::OnRangeAttackAt(CvUnit& kUnit, int iX, int iY)
 	for (int i = 0; i < iCount; ++i)
 	{
 		CvUnit* pTarget = pPlot->getUnitByIndex(i);
-		if (!pTarget || pTarget->GetBaseCombatStrength() <= 0)
+		if (!pTarget || pTarget->IsDead() || pTarget->isDelayedDeath() || pTarget->GetBaseCombatStrength() <= 0)
 		{
 			continue;
 		}

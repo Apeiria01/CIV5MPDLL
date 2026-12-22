@@ -29,6 +29,7 @@ namespace PlayerRelic
 
 	bool CanStore(const CvCity& kCity, BuildingClassTypes eBuildingClass, int iGreatWorkIndex);
 	bool CanStoreType(const CvCity& kCity, BuildingClassTypes eBuildingClass, GreatWorkType eGreatWork);
+	bool IsRelicBuildingClass(BuildingClassTypes eBuildingClass);
 
 	// Derived effects computed from relic state (no policy carriers).
 	int GetHappiness(const CvPlayer& kPlayer);

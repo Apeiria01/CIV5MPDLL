@@ -65,7 +65,7 @@ namespace lua {
 			lua_pushstring(l, pUnitInfo->GetType());
 			lua_setfield(l, -2, "Type");
 			const ProjectTypes eProject = (ProjectTypes)pUnitInfo->GetProjectPrereq();
-			const char* szProject = "";
+			const char* szProject = nullptr;
 			if (eProject != NO_PROJECT)
 			{
 				CvProjectEntry* pProjectInfo = GC.getProjectInfo(eProject);
@@ -74,7 +74,14 @@ namespace lua {
 					szProject = pProjectInfo->GetType();
 				}
 			}
-			lua_pushstring(l, szProject);
+			if (szProject)
+			{
+				lua_pushstring(l, szProject);
+			}
+			else
+			{
+				lua_pushnil(l);
+			}
 			lua_setfield(l, -2, "ProjectPrereq");
 			lua_pushinteger(l, i);
 			lua_pushvalue(l, -2);

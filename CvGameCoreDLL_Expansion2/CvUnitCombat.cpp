@@ -1774,6 +1774,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bCityConquered);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, pkAttacker != NULL && pkAttacker->IsDead(), false);
 	BATTLE_FINISHED(false);
 	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_MELEE);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);

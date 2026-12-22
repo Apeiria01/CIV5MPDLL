@@ -14934,7 +14934,7 @@ int CvLuaPlayer::lGetBuildingCityAuraClaims(lua_State* L)
 
 	lua_newtable(L);
 	const int iByMinor = lua_gettop(L);
-	std::map<int, const BuildingCityAura::Claim*> mMinor;
+	std::map<int, const BuildingCityAura::Claim*> kMinorById;
 	for (size_t i = 0; i < kClaims.vClaims.size(); ++i)
 	{
 		const BuildingCityAura::Claim& kClaim = kClaims.vClaims[i];
@@ -14942,12 +14942,12 @@ int CvLuaPlayer::lGetBuildingCityAuraClaims(lua_State* L)
 		{
 			continue;
 		}
-		if (mMinor.find(kClaim.iTargetPlayer) == mMinor.end())
+		if (kMinorById.find(kClaim.iTargetPlayer) == kMinorById.end())
 		{
-			mMinor[kClaim.iTargetPlayer] = &kClaim;
+			kMinorById[kClaim.iTargetPlayer] = &kClaim;
 		}
 	}
-	for (std::map<int, const BuildingCityAura::Claim*>::const_iterator it = mMinor.begin(); it != mMinor.end(); ++it)
+	for (std::map<int, const BuildingCityAura::Claim*>::const_iterator it = kMinorById.begin(); it != kMinorById.end(); ++it)
 	{
 		const BuildingCityAura::Claim& kClaim = *it->second;
 		lua_newtable(L);

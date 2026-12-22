@@ -167,7 +167,6 @@ namespace
 		Database::Connection* pDB = GC.GetGameDatabase();
 		if (!pDB)
 		{
-			g_cache.bLoaded = true;
 			return;
 		}
 
@@ -336,7 +335,7 @@ namespace
 		if (!kDef.sCivType.empty())
 		{
 			const int iCiv = GC.getInfoTypeForString(kDef.sCivType.c_str(), true);
-			if (iCiv >= 0 && (int)kPlayer.getCivilizationType() != iCiv)
+			if (iCiv < 0 || (int)kPlayer.getCivilizationType() != iCiv)
 			{
 				return nullptr;
 			}
@@ -362,10 +361,10 @@ namespace
 
 	static std::map<std::string, State> ParseStates(const std::string& sData)
 	{
-		std::map<std::string, State> mStates;
+		std::map<std::string, State> kStates;
 		if (sData.empty())
 		{
-			return mStates;
+			return kStates;
 		}
 		std::istringstream kStream(sData);
 		std::string sLine;
@@ -392,23 +391,23 @@ namespace
 				else if (sHeader.compare(0, 6, "RELIC:") == 0)
 				{
 					sRelic = sHeader.substr(6);
-					mStates[sRelic];
+					kStates[sRelic];
 				}
 				continue;
 			}
 			if (!sRelic.empty() && !sLine.empty())
 			{
-				mStates[sRelic].sItems.insert(SanitizeValue(sLine.c_str()));
+				kStates[sRelic].sItems.insert(SanitizeValue(sLine.c_str()));
 			}
 		}
-		return mStates;
+		return kStates;
 	}
 
-	static std::string SerializeStates(const std::map<std::string, State>& mStates)
+	static std::string SerializeStates(const std::map<std::string, State>& kStates)
 	{
 		std::ostringstream kOut;
 		kOut << "v1\n";
-		for (std::map<std::string, State>::const_iterator it = mStates.begin(); it != mStates.end(); ++it)
+		for (std::map<std::string, State>::const_iterator it = kStates.begin(); it != kStates.end(); ++it)
 		{
 			kOut << "[RELIC:" << it->first << "]\n";
 			for (std::set<std::string>::const_iterator itItem = it->second.sItems.begin();
@@ -474,24 +473,24 @@ namespace
 	}
 
 	static State* EnsureState(CvPlayer& kPlayer, const RelicDef& kDef,
-		std::map<std::string, State>& mStates, bool& bCreated)
+		std::map<std::string, State>& kStates, bool& bCreated)
 	{
-		std::map<std::string, State>::iterator it = mStates.find(kDef.sType);
-		if (it != mStates.end())
+		std::map<std::string, State>::iterator it = kStates.find(kDef.sType);
+		if (it != kStates.end())
 		{
 			bCreated = false;
 			return &it->second;
 		}
 		State kState;
 		MigrateLegacy(kPlayer, kDef, kState);
-		mStates[kDef.sType] = kState;
+		kStates[kDef.sType] = kState;
 		bCreated = true;
-		return &mStates[kDef.sType];
+		return &kStates[kDef.sType];
 	}
 
-	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& mStates)
+	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& kStates)
 	{
-		kPlayer.setPlayerRelicState(SerializeStates(mStates));
+		kPlayer.setPlayerRelicState(SerializeStates(kStates));
 	}
 
 	static int CountItems(const RelicDef& kDef, const State& kState)
@@ -601,7 +600,7 @@ namespace
 			return 0;
 		}
 		EnsureCache();
-		const std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+		const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 		int iTotal = 0;
 		for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 		{
@@ -610,8 +609,8 @@ namespace
 			{
 				continue;
 			}
-			std::map<std::string, State>::const_iterator it = mStates.find(kDef.sType);
-			if (it == mStates.end())
+			std::map<std::string, State>::const_iterator it = kStates.find(kDef.sType);
+			if (it == kStates.end())
 			{
 				continue;
 			}
@@ -681,6 +680,12 @@ namespace
 			{
 				continue;
 			}
+			// Only unbuildable relic carriers are cleaned up automatically; never
+			// delete a normally buildable/shared building from a city.
+			if (pBuilding->GetProductionCost() >= 0)
+			{
+				continue;
+			}
 			const BuildingClassTypes eClass = (BuildingClassTypes)pBuilding->GetBuildingClassType();
 			int iLoop;
 			for (CvCity* pCity = kPlayer.firstCity(&iLoop); pCity != NULL; pCity = kPlayer.nextCity(&iLoop))
@@ -721,12 +726,12 @@ int PlayerRelic::GetMask(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncDerived(kPlayer);
 	}
 	SyncCounter(kPlayer, *pDef, *pState);
@@ -750,9 +755,9 @@ bool PlayerRelic::SetMask(CvPlayer& kPlayer, const char* szType, int iMask)
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	pState->sItems.clear();
 	for (size_t i = 0; i < pDef->vItems.size(); ++i)
 	{
@@ -762,7 +767,7 @@ bool PlayerRelic::SetMask(CvPlayer& kPlayer, const char* szType, int iMask)
 			pState->sItems.insert(kItem.sItem);
 		}
 	}
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncCounter(kPlayer, *pDef, *pState);
 	NotifyChanged(kPlayer, *pDef);
 	SyncDerived(kPlayer);
@@ -781,12 +786,12 @@ bool PlayerRelic::Has(CvPlayer& kPlayer, const char* szType, const char* szItem)
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncDerived(kPlayer);
 	}
 	SyncCounter(kPlayer, *pDef, *pState);
@@ -805,9 +810,9 @@ bool PlayerRelic::Grant(CvPlayer& kPlayer, const char* szType, const char* szIte
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (pState->sItems.find(pItem->sItem) != pState->sItems.end())
 	{
 		EnsureBuilding(kPlayer, szType, szItem);
@@ -818,7 +823,7 @@ bool PlayerRelic::Grant(CvPlayer& kPlayer, const char* szType, const char* szIte
 		return false;
 	}
 	pState->sItems.insert(pItem->sItem);
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	SyncCounter(kPlayer, *pDef, *pState);
 	NotifyChanged(kPlayer, *pDef);
 	SyncDerived(kPlayer);
@@ -837,13 +842,13 @@ bool PlayerRelic::Clear(CvPlayer& kPlayer, const char* szType, const char* szIte
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	const bool bExisted = pState->sItems.erase(pItem->sItem) > 0;
 	if (bCreated || bExisted)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncCounter(kPlayer, *pDef, *pState);
 		NotifyChanged(kPlayer, *pDef);
 		SyncDerived(kPlayer);
@@ -858,12 +863,12 @@ int PlayerRelic::GetCount(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncDerived(kPlayer);
 	}
 	SyncCounter(kPlayer, *pDef, *pState);
@@ -877,12 +882,12 @@ int PlayerRelic::GetThemeCulture(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncCounter(kPlayer, *pDef, *pState);
 		SyncDerived(kPlayer);
 	}
@@ -930,6 +935,10 @@ int PlayerRelic::EnsureBuilding(CvPlayer& kPlayer, const char* szType, const cha
 	{
 		return -1;
 	}
+	if (pItem->iBuilding < 0)
+	{
+		return -1;
+	}
 	const int iExisting = FindRelicCity(kPlayer, *pItem);
 	if (iExisting >= 0)
 	{
@@ -951,12 +960,12 @@ void PlayerRelic::EnsureBuildings(CvPlayer& kPlayer, const char* szType)
 	{
 		return;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 		SyncCounter(kPlayer, *pDef, *pState);
 		SyncDerived(kPlayer);
 	}
@@ -985,12 +994,12 @@ void PlayerRelic::OnPlayerTurn(CvPlayer& kPlayer)
 		{
 			continue;
 		}
-		std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+		std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 		bool bCreated = false;
-		State* pState = EnsureState(kPlayer, kDef, mStates, bCreated);
+		State* pState = EnsureState(kPlayer, kDef, kStates, bCreated);
 		if (bCreated)
 		{
-			SaveStates(kPlayer, mStates);
+			SaveStates(kPlayer, kStates);
 			SyncCounter(kPlayer, kDef, *pState);
 			SyncDerived(kPlayer);
 		}
@@ -1080,13 +1089,15 @@ bool PlayerRelic::CanStoreType(const CvCity& kCity, BuildingClassTypes eBuilding
 			{
 				const int iCiv = GC.getInfoTypeForString(kDef.sCivType.c_str(), true);
 				CvPlayer& kOwner = GET_PLAYER(kCity.getOwner());
-				if (iCiv >= 0 && (int)kOwner.getCivilizationType() != iCiv)
+				if (iCiv < 0 || (int)kOwner.getCivilizationType() != iCiv)
 				{
 					return false;
 				}
 			}
 		}
-		if (kCity.GetNumBuildingClass(eBuildingClass) <= 0)
+		const BuildingTypes eCivBuilding = (BuildingTypes)kCity.getCivilizationInfo().getCivilizationBuildings((int)eBuildingClass);
+		if (eCivBuilding == NO_BUILDING || !kCity.GetCityBuildings()
+			|| kCity.GetCityBuildings()->GetNumBuilding(eCivBuilding) <= 0)
 		{
 			return false;
 		}
@@ -1097,6 +1108,12 @@ bool PlayerRelic::CanStoreType(const CvCity& kCity, BuildingClassTypes eBuilding
 		return false;
 	}
 	return true;
+}
+
+bool PlayerRelic::IsRelicBuildingClass(BuildingClassTypes eBuildingClass)
+{
+	EnsureCache();
+	return g_cache.sRelicBuildingClasses.find((int)eBuildingClass) != g_cache.sRelicBuildingClasses.end();
 }
 
 int PlayerRelic::GetHappiness(const CvPlayer& kPlayer)
@@ -1116,7 +1133,7 @@ int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, Buildi
 		return 0;
 	}
 	EnsureCache();
-	const std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	int iTotal = 0;
 	for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 	{
@@ -1125,8 +1142,8 @@ int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, Buildi
 		{
 			continue;
 		}
-		std::map<std::string, State>::const_iterator it = mStates.find(kDef.sType);
-		if (it == mStates.end())
+		std::map<std::string, State>::const_iterator it = kStates.find(kDef.sType);
+		if (it == kStates.end())
 		{
 			continue;
 		}
@@ -1172,7 +1189,7 @@ int PlayerRelic::GetCityBuildingYield(const CvCity& kCity, YieldTypes eYield)
 		return 0;
 	}
 	EnsureCache();
-	const std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerRelicState());
+	const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	int iTotal = 0;
 	for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 	{
@@ -1181,8 +1198,8 @@ int PlayerRelic::GetCityBuildingYield(const CvCity& kCity, YieldTypes eYield)
 		{
 			continue;
 		}
-		std::map<std::string, State>::const_iterator it = mStates.find(kDef.sType);
-		if (it == mStates.end())
+		std::map<std::string, State>::const_iterator it = kStates.find(kDef.sType);
+		if (it == kStates.end())
 		{
 			continue;
 		}

@@ -739,7 +739,10 @@ namespace
 			return;
 		}
 		LoadCacheInternal();
-		g_cache.bLoaded = true;
+		if (GC.GetGameDatabase() != nullptr)
+		{
+			g_cache.bLoaded = true;
+		}
 	}
 }
 
@@ -779,7 +782,12 @@ int PromotionRank::GetRank(CvUnit& kUnit, const char* szLadder)
 {
 	EnsureCache();
 	const LadderDef* pLadder = FindLadder(szLadder);
-	return pLadder ? GetRankRaw(kUnit, *pLadder) : 0;
+	if (!pLadder)
+	{
+		return 0;
+	}
+	EnsureUnitMigrated(kUnit);
+	return GetRankRaw(kUnit, *pLadder);
 }
 
 int PromotionRank::GetNextPoints(CvUnit& kUnit, const char* szLadder)
@@ -790,6 +798,7 @@ int PromotionRank::GetNextPoints(CvUnit& kUnit, const char* szLadder)
 	{
 		return 0;
 	}
+	EnsureUnitMigrated(kUnit);
 	const int iRank = GetRankRaw(kUnit, *pLadder);
 	for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
 	{
@@ -939,6 +948,7 @@ bool PromotionRank::CanBuyRank(CvUnit& kUnit, const char* szLadder, int iRank)
 	{
 		return false;
 	}
+	EnsureUnitMigrated(kUnit);
 	const RankRow* pRow = FindRank(*pLadder, iRank);
 	if (!pRow || pRow->iPurchaseCost <= 0)
 	{
@@ -988,6 +998,7 @@ bool PromotionRank::CanConvertRank(CvUnit& kUnit, const char* szLadderFrom, cons
 	{
 		return false;
 	}
+	EnsureUnitMigrated(kUnit);
 	const int iSourceRank = GetRankRaw(kUnit, *pSource);
 	const int iTargetRank = GetRankRaw(kUnit, *pTarget);
 	const int iSourceIndex = g_cache.mLadderByType.find(pSource->sType)->second;
@@ -1012,12 +1023,15 @@ bool PromotionRank::ConvertRank(CvUnit& kUnit, const char* szLadderFrom, const c
 	}
 	const LadderDef* pSource = FindLadder(szLadderFrom);
 	const LadderDef* pTarget = FindLadder(szLadderTo);
+	const int iSourceRank = GetRankRaw(kUnit, *pSource);
+	const int iTargetRank = GetRankRaw(kUnit, *pTarget);
 	const int iSourceIndex = g_cache.mLadderByType.find(pSource->sType)->second;
 	const int iTargetIndex = g_cache.mLadderByType.find(pTarget->sType)->second;
 	for (size_t i = 0; i < g_cache.vConversions.size(); ++i)
 	{
 		const ConversionDef& kConv = g_cache.vConversions[i];
-		if (kConv.iSourceLadder == iSourceIndex && kConv.iTargetLadder == iTargetIndex)
+		if (kConv.iSourceLadder == iSourceIndex && kConv.iTargetLadder == iTargetIndex
+			&& iSourceRank == kConv.iSourceRank && iTargetRank < kConv.iTargetRank)
 		{
 			const RankRow* pRow = FindRank(*pTarget, kConv.iTargetRank);
 			if (!pRow)
@@ -1047,6 +1061,7 @@ bool PromotionRank::GrantRank(CvUnit& kUnit, const char* szLadder, int iRank, in
 	{
 		return false;
 	}
+	EnsureUnitMigrated(kUnit);
 	const RankRow* pRow = FindRank(*pLadder, iRank);
 	if (!pRow)
 	{
@@ -1075,10 +1090,12 @@ bool PromotionRank::RevokeRank(CvUnit& kUnit, const char* szLadder, int iRank, i
 	{
 		return false;
 	}
-	if (!FindRank(*pLadder, iRank))
+	const RankRow* pRevokedRank = FindRank(*pLadder, iRank);
+	if (!pRevokedRank)
 	{
 		return false;
 	}
+	EnsureUnitMigrated(kUnit);
 	const int iOldRank = GetRankRaw(kUnit, *pLadder);
 	bool bRemoved = false;
 	for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
@@ -1088,6 +1105,28 @@ bool PromotionRank::RevokeRank(CvUnit& kUnit, const char* szLadder, int iRank, i
 		{
 			kUnit.setHasPromotion(kRow.ePromotion, false);
 			bRemoved = true;
+		}
+	}
+	if (pRevokedRank->iPointsRequired > 0)
+	{
+		// Keep the point total below the revoked rank so later point gains or
+		// refreshes cannot silently restore the revoked promotion.
+		int iRemainingPoints = 0;
+		for (size_t i = 0; i < pLadder->vRanks.size(); ++i)
+		{
+			const RankRow& kRow = pLadder->vRanks[i];
+			if (kRow.iRankOrder < iRank && kRow.iPointsRequired > iRemainingPoints)
+			{
+				iRemainingPoints = kRow.iPointsRequired;
+			}
+		}
+		std::map<std::string, int> kPoints;
+		LoadUnitState(kUnit, kPoints);
+		int& iPoints = kPoints[pLadder->sType];
+		if (iPoints > iRemainingPoints)
+		{
+			iPoints = iRemainingPoints;
+			SetUnitState(kUnit, kPoints);
 		}
 	}
 	const int iNewRank = GetRankRaw(kUnit, *pLadder);
@@ -1309,6 +1348,14 @@ void PromotionRank::OnBattleResolved(const CvCombatInfo& kInfo, bool bAttackerDe
 		return;
 	}
 	CvUnit* pDefender = kInfo.getUnit(BATTLE_UNIT_DEFENDER);
+	if (pAttacker->IsDead())
+	{
+		bAttackerDead = true;
+	}
+	if (pDefender && pDefender->IsDead())
+	{
+		bDefenderDead = true;
+	}
 	CvCity* pDefCity = kInfo.getCity(BATTLE_UNIT_DEFENDER);
 	if (!pDefCity)
 	{
@@ -1402,6 +1449,10 @@ void PromotionRank::OnCityCaptured(CvUnit& kUnit, int iX, int iY)
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
 	CvCity* pCity = pPlot ? pPlot->getPlotCity() : nullptr;
 	if (!pCity)
+	{
+		return;
+	}
+	if (pCity->getOwner() != kUnit.getOwner())
 	{
 		return;
 	}

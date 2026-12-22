@@ -118,7 +118,6 @@ namespace
 		Database::Connection* pDB = GC.GetGameDatabase();
 		if (!pDB)
 		{
-			g_cache.bLoaded = true;
 			return;
 		}
 		Database::Results kFiefs;
@@ -139,6 +138,12 @@ namespace
 				if (!sImprovement.empty())
 				{
 					kDef.iValidateImprovement = GC.getInfoTypeForString(sImprovement.c_str(), true);
+					if (kDef.iValidateImprovement < 0)
+					{
+						// A configured but unresolved improvement invalidates the fief
+						// instead of silently disabling the validation.
+						kDef.iValidateImprovement = -2;
+					}
 				}
 				kDef.sRankLadder = GetTextOrEmpty(kFiefs, "RankLadder");
 				kDef.iMaintainRank = kFiefs.GetInt("MaintainRank");
@@ -187,7 +192,7 @@ namespace
 		if (!kDef.sCivType.empty())
 		{
 			const int iCiv = GC.getInfoTypeForString(kDef.sCivType.c_str(), true);
-			if (iCiv >= 0 && (int)kPlayer.getCivilizationType() != iCiv)
+			if (iCiv < 0 || (int)kPlayer.getCivilizationType() != iCiv)
 			{
 				return nullptr;
 			}
@@ -272,10 +277,10 @@ namespace
 
 	static std::map<std::string, State> ParseStates(const std::string& sData)
 	{
-		std::map<std::string, State> mStates;
+		std::map<std::string, State> kStates;
 		if (sData.empty())
 		{
-			return mStates;
+			return kStates;
 		}
 		std::istringstream kStream(sData);
 		std::string sLine;
@@ -317,7 +322,7 @@ namespace
 					bInFief = true;
 					bInSlot = false;
 					iSlot = -1;
-					mStates[sFief];
+					kStates[sFief];
 				}
 				else if (sHeader.compare(0, 5, "SLOT:") == 0 && bInFief)
 				{
@@ -326,7 +331,7 @@ namespace
 					{
 						PlayerFief::SlotInfo kSlot;
 						kSlot.iSlot = iSlot;
-						mStates[sFief].mSlots[iSlot] = kSlot;
+						kStates[sFief].mSlots[iSlot] = kSlot;
 						bInSlot = true;
 					}
 				}
@@ -343,7 +348,7 @@ namespace
 			}
 			const std::string sKey = sLine.substr(0, iEq);
 			const std::string sValue = sLine.substr(iEq + 1);
-			PlayerFief::SlotInfo& kSlot = mStates[sFief].mSlots[iSlot];
+			PlayerFief::SlotInfo& kSlot = kStates[sFief].mSlots[iSlot];
 			if (sKey == "county")
 			{
 				kSlot.sCountyKey = SanitizeValue(sValue.c_str());
@@ -381,14 +386,14 @@ namespace
 				kSlot.iLostTurn = atoi(sValue.c_str());
 			}
 		}
-		return mStates;
+		return kStates;
 	}
 
-	static std::string SerializeStates(const std::map<std::string, State>& mStates)
+	static std::string SerializeStates(const std::map<std::string, State>& kStates)
 	{
 		std::ostringstream kOut;
 		kOut << "v1\n";
-		for (std::map<std::string, State>::const_iterator it = mStates.begin(); it != mStates.end(); ++it)
+		for (std::map<std::string, State>::const_iterator it = kStates.begin(); it != kStates.end(); ++it)
 		{
 			kOut << "[FIEF:" << it->first << "]\n";
 			for (std::map<int, PlayerFief::SlotInfo>::const_iterator itSlot = it->second.mSlots.begin(); itSlot != it->second.mSlots.end(); ++itSlot)
@@ -410,24 +415,24 @@ namespace
 		return kOut.str();
 	}
 
-	static State* EnsureState(CvPlayer& kPlayer, const FiefDef& kDef, std::map<std::string, State>& mStates, bool& bCreated)
+	static State* EnsureState(CvPlayer& kPlayer, const FiefDef& kDef, std::map<std::string, State>& kStates, bool& bCreated)
 	{
-		std::map<std::string, State>::iterator it = mStates.find(kDef.sType);
-		if (it != mStates.end())
+		std::map<std::string, State>::iterator it = kStates.find(kDef.sType);
+		if (it != kStates.end())
 		{
 			bCreated = false;
 			return &it->second;
 		}
 		State kState;
 		MigrateLegacy(kPlayer, kDef, kState);
-		mStates[kDef.sType] = kState;
+		kStates[kDef.sType] = kState;
 		bCreated = true;
-		return &mStates[kDef.sType];
+		return &kStates[kDef.sType];
 	}
 
-	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& mStates)
+	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& kStates)
 	{
-		kPlayer.setPlayerFiefState(SerializeStates(mStates));
+		kPlayer.setPlayerFiefState(SerializeStates(kStates));
 	}
 
 	static void SanitizeSlot(const FiefDef& kDef, PlayerFief::SlotInfo& kSlot)
@@ -473,12 +478,12 @@ int PlayerFief::GetCount(CvPlayer& kPlayer, const char* szType)
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	int iCount = 0;
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
@@ -499,12 +504,12 @@ std::vector<PlayerFief::SlotInfo> PlayerFief::GetSlots(CvPlayer& kPlayer, const 
 	{
 		return vOut;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
 	{
@@ -523,12 +528,12 @@ bool PlayerFief::GetSlot(CvPlayer& kPlayer, const char* szType, int iSlot, SlotI
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	std::map<int, SlotInfo>::const_iterator it = pState->mSlots.find(iSlot);
 	if (it == pState->mSlots.end())
@@ -552,11 +557,11 @@ bool PlayerFief::SetSlot(CvPlayer& kPlayer, const char* szType, const SlotInfo& 
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	pState->mSlots[kCopy.iSlot] = kCopy;
-	SaveStates(kPlayer, mStates);
+	SaveStates(kPlayer, kStates);
 	return true;
 }
 
@@ -567,13 +572,13 @@ bool PlayerFief::ClearSlot(CvPlayer& kPlayer, const char* szType, int iSlot)
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	const bool bExisted = pState->mSlots.erase(iSlot) > 0;
 	if (bCreated || bExisted)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	return bExisted;
 }
@@ -589,12 +594,12 @@ int PlayerFief::FindSlotByFounder(CvPlayer& kPlayer, const char* szType, int iUn
 	{
 		return 0;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	if (bCreated)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
 	{
@@ -661,7 +666,7 @@ namespace
 
 void PlayerFief::ValidateAll(CvPlayer& kPlayer)
 {
-	if (!kPlayer.isAlive())
+	if (!kPlayer.isAlive() || kPlayer.isMinorCiv() || kPlayer.isBarbarian())
 	{
 		return;
 	}
@@ -669,7 +674,7 @@ void PlayerFief::ValidateAll(CvPlayer& kPlayer)
 	for (size_t i = 0; i < g_cache.vFiefs.size(); ++i)
 	{
 		const FiefDef& kDef = g_cache.vFiefs[i];
-		if (kDef.iValidateImprovement < 0 && kDef.iMaintainRank <= 0)
+		if (kDef.iValidateImprovement == -1 && kDef.iMaintainRank <= 0)
 		{
 			continue;
 		}
@@ -688,9 +693,9 @@ bool PlayerFief::Validate(CvPlayer& kPlayer, const char* szType)
 	{
 		return false;
 	}
-	std::map<std::string, State> mStates = ParseStates(kPlayer.getPlayerFiefState());
+	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
-	State* pState = EnsureState(kPlayer, *pDef, mStates, bCreated);
+	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
 	bool bChanged = false;
 	const int iTurn = GC.getGame().getGameTurn();
 	for (std::map<int, PlayerFief::SlotInfo>::iterator it = pState->mSlots.begin();
@@ -707,8 +712,9 @@ bool PlayerFief::Validate(CvPlayer& kPlayer, const char* szType)
 		{
 			sNewState = "LOST";
 		}
-		else if (pDef->iValidateImprovement >= 0
-			&& (int)pPlot->getImprovementType() != pDef->iValidateImprovement)
+		else if (pDef->iValidateImprovement == -2
+			|| (pDef->iValidateImprovement >= 0
+				&& (int)pPlot->getImprovementType() != pDef->iValidateImprovement))
 		{
 			sNewState = "LOST";
 		}
@@ -733,7 +739,7 @@ bool PlayerFief::Validate(CvPlayer& kPlayer, const char* szType)
 	}
 	if (bCreated || bChanged)
 	{
-		SaveStates(kPlayer, mStates);
+		SaveStates(kPlayer, kStates);
 	}
 	if (bChanged)
 	{

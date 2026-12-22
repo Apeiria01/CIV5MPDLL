@@ -30,6 +30,7 @@ CvAStar.cpp
 CvBarbarians.cpp
 CvBeliefClasses.cpp
 CvBuilderTaskingAI.cpp
+CvBuildingCityAura.cpp
 CvBuildingClasses.cpp
 CvBuildingProductionAI.cpp
 CvCity.cpp
@@ -72,11 +73,15 @@ CvNotificationClasses.cpp
 CvNotifications.cpp
 CvPlayer.cpp
 CvPlayerAI.cpp
+CvPlayerChronicle.cpp
+CvPlayerFief.cpp
 CvPlayerManager.cpp
+CvPlayerRelic.cpp
 CvPlot.cpp
 CvPlotManager.cpp
 CvPolicyAI.cpp
 CvPolicyClasses.cpp
+CvPolicySlots.cpp
 CvPopupInfoSerialization.cpp
 CvPopupReturn.cpp
 CvPreGame.cpp
@@ -85,13 +90,6 @@ CvProjectClasses.cpp
 CvProjectProductionAI.cpp
 CvPromotionClasses.cpp
 CvPromotionRank.cpp
-CvBuildingCityAura.cpp
-CvPlayerChronicle.cpp
-CvPolicySlots.cpp
-CvPlayerFief.cpp
-CvPlayerRelic.cpp
-CvUnitPromotionEffects.cpp
-CvTraitEffects.cpp
 CvRandom.cpp
 CvReligionClasses.cpp
 CvReplayInfo.cpp
@@ -107,6 +105,7 @@ CvTechAI.cpp
 CvTechClasses.cpp
 CvTradeClasses.cpp
 CvTraitClasses.cpp
+CvTraitEffects.cpp
 CvCityStateUAClasses.cpp
 CvTreasury.cpp
 CvTypes.cpp
@@ -117,6 +116,7 @@ CvUnitCycler.cpp
 CvUnitMission.cpp
 CvUnitMovement.cpp
 CvUnitProductionAI.cpp
+CvUnitPromotionEffects.cpp
 CvVotingClasses.cpp
 CvWonderProductionAI.cpp
 CvWorldBuilderMapLoader.cpp

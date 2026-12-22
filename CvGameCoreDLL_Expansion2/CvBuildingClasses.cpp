@@ -5882,6 +5882,10 @@ int CvCityBuildings::GetNumAvailableGreatWorkSlots() const
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+		{
+			continue;
+		}
 		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
 		{
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
@@ -5916,6 +5920,10 @@ int CvCityBuildings::GetNumAvailableGreatWorkSlots(GreatWorkSlotType eSlotType) 
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+		{
+			continue;
+		}
 		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
 		{
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
@@ -5953,6 +5961,10 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(BuildingClassTypes *eBuildin
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
 			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
@@ -5986,6 +5998,10 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(GreatWorkSlotType eGreatWork
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
 			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
