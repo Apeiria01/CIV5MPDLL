@@ -15131,6 +15131,14 @@ static void PushChronicleCounterInfo(lua_State* L, const PlayerChronicle::Counte
 	lua_setfield(L, -2, "sortOrder");
 	lua_pushinteger(L, kInfo.iValue);
 	lua_setfield(L, -2, "value");
+	lua_pushstring(L, kInfo.sNameKey.c_str());
+	lua_setfield(L, -2, "nameKey");
+	lua_pushstring(L, kInfo.sUnitKey.c_str());
+	lua_setfield(L, -2, "unitKey");
+	lua_pushstring(L, kInfo.sArtKey.c_str());
+	lua_setfield(L, -2, "artKey");
+	lua_pushstring(L, kInfo.sGlyphKey.c_str());
+	lua_setfield(L, -2, "glyphKey");
 }
 
 static void PushChronicleBreakdownEntry(lua_State* L, const PlayerChronicle::BreakdownEntry& kEntry)

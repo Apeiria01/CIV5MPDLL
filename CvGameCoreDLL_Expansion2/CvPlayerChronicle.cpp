@@ -28,6 +28,10 @@ namespace
 		int iOverflowPointsTimes100;
 		int iSortOrder;
 		bool bScoring;
+		std::string sNameKey;
+		std::string sUnitKey;
+		std::string sArtKey;
+		std::string sGlyphKey;
 	};
 
 	struct TierDef
@@ -242,6 +246,10 @@ namespace
 				kRow.iOverflowPointsTimes100 = kCounters.GetInt("OverflowPointsTimes100");
 				kRow.iSortOrder = kCounters.GetInt("SortOrder");
 				kRow.bScoring = kCounters.GetInt("Scoring") != 0;
+				kRow.sNameKey = GetTextOrEmpty(kCounters, "NameKey");
+				kRow.sUnitKey = GetTextOrEmpty(kCounters, "UnitKey");
+				kRow.sArtKey = GetTextOrEmpty(kCounters, "ArtKey");
+				kRow.sGlyphKey = GetTextOrEmpty(kCounters, "GlyphKey");
 				if (!kRow.sType.empty())
 				{
 					g_cache.vChronicles[iChronicle].vCounters.push_back(kRow);
@@ -729,6 +737,10 @@ std::vector<PlayerChronicle::CounterInfo> PlayerChronicle::GetCounterInfos(CvPla
 		kInfo.iOverflowPointsTimes100 = kCounter.iOverflowPointsTimes100;
 		kInfo.iSortOrder = kCounter.iSortOrder;
 		kInfo.iValue = 0;
+		kInfo.sNameKey = kCounter.sNameKey;
+		kInfo.sUnitKey = kCounter.sUnitKey;
+		kInfo.sArtKey = kCounter.sArtKey;
+		kInfo.sGlyphKey = kCounter.sGlyphKey;
 		std::map<std::string, int>::const_iterator it = pState->mCounters.find(kCounter.sType);
 		if (it != pState->mCounters.end())
 		{

@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS PlayerChronicle_Counters (
     OverflowPointsTimes100  integer not null default 0,
     SortOrder               integer not null default 0,
     Scoring                 integer not null default 1,
+    NameKey                 text not null default '',
+    UnitKey                 text not null default '',
+    ArtKey                  text not null default '',
+    GlyphKey                text not null default '',
     PRIMARY KEY (ChronicleType, CounterType)
 );
 

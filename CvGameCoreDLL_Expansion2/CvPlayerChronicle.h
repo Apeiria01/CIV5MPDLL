@@ -35,6 +35,10 @@ namespace PlayerChronicle
 		int iOverflowPointsTimes100;
 		int iSortOrder;
 		int iValue;
+		std::string sNameKey;
+		std::string sUnitKey;
+		std::string sArtKey;
+		std::string sGlyphKey;
 	};
 
 	struct LogEntry
