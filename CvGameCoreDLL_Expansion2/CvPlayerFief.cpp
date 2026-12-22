@@ -481,10 +481,6 @@ int PlayerFief::GetCount(CvPlayer& kPlayer, const char* szType)
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	int iCount = 0;
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
 	{
@@ -507,10 +503,6 @@ std::vector<PlayerFief::SlotInfo> PlayerFief::GetSlots(CvPlayer& kPlayer, const 
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
 	{
 		if (IsValidSlot(*pDef, it->first))
@@ -531,10 +523,6 @@ bool PlayerFief::GetSlot(CvPlayer& kPlayer, const char* szType, int iSlot, SlotI
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	std::map<int, SlotInfo>::const_iterator it = pState->mSlots.find(iSlot);
 	if (it == pState->mSlots.end())
 	{
@@ -597,10 +585,6 @@ int PlayerFief::FindSlotByFounder(CvPlayer& kPlayer, const char* szType, int iUn
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerFiefState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-	}
 	for (std::map<int, SlotInfo>::const_iterator it = pState->mSlots.begin(); it != pState->mSlots.end(); ++it)
 	{
 		if (IsValidSlot(*pDef, it->first) && it->second.iFounder == iUnit)

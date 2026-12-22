@@ -903,6 +903,19 @@ int BuildingCityAura::GetUpkeep(const CvPlayer& kPlayer, const char* szType)
 		{
 			continue;
 		}
+		bool bHasUpkeepRule = false;
+		for (size_t i = 0; i < kAura.vSourceModifiers.size(); ++i)
+		{
+			if (EqualsIgnoreCase(kAura.vSourceModifiers[i].sKind, kKindUpkeep))
+			{
+				bHasUpkeepRule = true;
+				break;
+			}
+		}
+		if (!bHasUpkeepRule)
+		{
+			continue;
+		}
 		const ClaimSet kClaims = ComputeClaims(kPlayer, kAura);
 		if (kClaims.vClaims.empty())
 		{
@@ -939,6 +952,19 @@ int BuildingCityAura::GetCityUpkeep(const CvPlayer& kPlayer, const char* szType,
 	{
 		const AuraRow& kAura = g_cache.vAuras[iAura];
 		if (szType && !EqualsIgnoreCase(kAura.sType, szType))
+		{
+			continue;
+		}
+		bool bHasUpkeepRule = false;
+		for (size_t i = 0; i < kAura.vSourceModifiers.size(); ++i)
+		{
+			if (EqualsIgnoreCase(kAura.vSourceModifiers[i].sKind, kKindUpkeep))
+			{
+				bHasUpkeepRule = true;
+				break;
+			}
+		}
+		if (!bHasUpkeepRule)
 		{
 			continue;
 		}
@@ -1226,6 +1252,10 @@ void BuildingCityAura::OnCityCompletion(CvPlayer& kPlayer, int iCityID)
 	EnsureCache();
 	for (size_t iAura = 0; iAura < g_cache.vAuras.size(); ++iAura)
 	{
+		if (g_cache.vAuras[iAura].vYields.empty())
+		{
+			continue;
+		}
 		GrantCityYields(kPlayer, g_cache.vAuras[iAura].sType.c_str(), iCityID);
 	}
 }

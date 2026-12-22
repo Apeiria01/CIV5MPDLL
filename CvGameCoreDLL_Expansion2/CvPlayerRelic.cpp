@@ -488,6 +488,29 @@ namespace
 		return &kStates[kDef.sType];
 	}
 
+	struct ParsedStateCache
+	{
+		std::string sRaw;
+		std::map<std::string, State> kStates;
+	};
+
+	static std::map<int, ParsedStateCache> g_parsedStateCache;
+
+	static const std::map<std::string, State>& GetParsedStatesCached(const CvPlayer& kPlayer)
+	{
+		const int iPlayer = (int)kPlayer.GetID();
+		const std::string sRaw = kPlayer.getPlayerRelicState();
+		std::map<int, ParsedStateCache>::iterator it = g_parsedStateCache.find(iPlayer);
+		if (it == g_parsedStateCache.end() || it->second.sRaw != sRaw)
+		{
+			ParsedStateCache kEntry;
+			kEntry.sRaw = sRaw;
+			kEntry.kStates = ParseStates(sRaw);
+			it = g_parsedStateCache.insert(std::make_pair(iPlayer, kEntry)).first;
+		}
+		return it->second.kStates;
+	}
+
 	static void SaveStates(CvPlayer& kPlayer, const std::map<std::string, State>& kStates)
 	{
 		kPlayer.setPlayerRelicState(SerializeStates(kStates));
@@ -600,7 +623,7 @@ namespace
 			return 0;
 		}
 		EnsureCache();
-		const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
+		const std::map<std::string, State>& kStates = GetParsedStatesCached(kPlayer);
 		int iTotal = 0;
 		for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 		{
@@ -717,6 +740,7 @@ namespace
 void PlayerRelic::ResetCache()
 {
 	g_cache = Cache();
+	g_parsedStateCache.clear();
 }
 
 int PlayerRelic::GetMask(CvPlayer& kPlayer, const char* szType)
@@ -729,12 +753,6 @@ int PlayerRelic::GetMask(CvPlayer& kPlayer, const char* szType)
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-		SyncDerived(kPlayer);
-	}
-	SyncCounter(kPlayer, *pDef, *pState);
 	int iMask = 0;
 	for (size_t i = 0; i < pDef->vItems.size(); ++i)
 	{
@@ -789,12 +807,6 @@ bool PlayerRelic::Has(CvPlayer& kPlayer, const char* szType, const char* szItem)
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-		SyncDerived(kPlayer);
-	}
-	SyncCounter(kPlayer, *pDef, *pState);
 	return pState->sItems.find(pItem->sItem) != pState->sItems.end();
 }
 
@@ -866,11 +878,6 @@ int PlayerRelic::GetCount(CvPlayer& kPlayer, const char* szType)
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-		SyncDerived(kPlayer);
-	}
 	SyncCounter(kPlayer, *pDef, *pState);
 	return CountItems(*pDef, *pState);
 }
@@ -885,12 +892,6 @@ int PlayerRelic::GetThemeCulture(CvPlayer& kPlayer, const char* szType)
 	std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
 	bool bCreated = false;
 	State* pState = EnsureState(kPlayer, *pDef, kStates, bCreated);
-	if (bCreated)
-	{
-		SaveStates(kPlayer, kStates);
-		SyncCounter(kPlayer, *pDef, *pState);
-		SyncDerived(kPlayer);
-	}
 	int iTotal = 0;
 	for (size_t iTheme = 0; iTheme < pDef->vThemes.size(); ++iTheme)
 	{
@@ -1133,7 +1134,7 @@ int PlayerRelic::GetBuildingClassTourismModifier(const CvPlayer& kPlayer, Buildi
 		return 0;
 	}
 	EnsureCache();
-	const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
+	const std::map<std::string, State>& kStates = GetParsedStatesCached(kPlayer);
 	int iTotal = 0;
 	for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 	{
@@ -1189,7 +1190,7 @@ int PlayerRelic::GetCityBuildingYield(const CvCity& kCity, YieldTypes eYield)
 		return 0;
 	}
 	EnsureCache();
-	const std::map<std::string, State> kStates = ParseStates(kPlayer.getPlayerRelicState());
+	const std::map<std::string, State>& kStates = GetParsedStatesCached(kPlayer);
 	int iTotal = 0;
 	for (size_t i = 0; i < g_cache.vRelics.size(); ++i)
 	{

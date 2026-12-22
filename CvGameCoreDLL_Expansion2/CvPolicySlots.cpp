@@ -646,9 +646,9 @@ void PolicySlots::GetSlots(CvPlayer& kPlayer, const char* szSetType, int aiSlots
 	StateMap kMap = ParseAll(kPlayer);
 	bool bChanged = false;
 	State* pState = EnsureSetState(kPlayer, *pSet, kMap, bChanged);
-	if (SanitizeSlots(kPlayer, *pSet, *pState)) bChanged = true;
-	for (int i = 0; i < 4; ++i) aiSlots[i] = pState->aiSlots[i];
-	if (bChanged) SaveMap(kPlayer, kMap);
+	State kSanitized = *pState;
+	SanitizeSlots(kPlayer, *pSet, kSanitized);
+	for (int i = 0; i < 4; ++i) aiSlots[i] = kSanitized.aiSlots[i];
 }
 
 int PolicySlots::GetSlotOfOption(CvPlayer& kPlayer, const char* szSetType, int iOptionIndex)
