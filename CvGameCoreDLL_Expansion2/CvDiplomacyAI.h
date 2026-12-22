@@ -13,6 +13,7 @@
 #include "CvDiplomacyAIEnums.h"
 #include "CvDealClasses.h"
 #include "CvMinorCivAI.h"
+#include <vector>
 
 #define BULLY_DEBUGGING false
 
@@ -87,6 +88,27 @@ struct AidPointSpendBudget
 	bool bDenounceTargetFixed; // Once a denounce is bought, only that target may be pressed this turn
 	PlayerTypes eDenounceTarget;
 	int iDenouncePurchases;
+};
+
+// Per-turn, read-only evaluation data. It is a local stack object created by
+// DoCityStateAidPointAI and never serialized. State that an action can change (pool balances,
+// used-pool budget, quests after a reroll, cooldowns, etc.) is deliberately not stored here.
+struct AidPointTurnCache
+{
+	int iFocusCount;
+	bool bHasAnyAlly;
+	int aiQuestRank[MAX_CIV_PLAYERS];
+	bool abPoolStaticOk[MAX_CIV_PLAYERS]; // alive + met + not at war + MinorCivAI exists
+	int aiAnnexReserve[MAX_CIV_PLAYERS];
+	bool abRerollChecked[MAX_CIV_PLAYERS];
+	bool abRerollEligible[MAX_CIV_PLAYERS];
+	std::vector<int> viRerollRngDraws[MAX_CIV_PLAYERS];
+	bool bGreatPersonChoiceCached;
+	UnitTypes eGreatPersonChoice;
+	bool abGiftUnitChoiceCached[MAX_CIV_PLAYERS];
+	UnitTypes aeGiftUnitChoice[MAX_CIV_PLAYERS];
+	int aiActionCost[NUM_AID_POINT_ACTION_TYPES];
+	int iMinPositiveFixedCost;
 };
 #endif
 
@@ -1159,10 +1181,12 @@ public:
 	UnitTypes GetAidPointGreatPersonChoice();
 	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTypes eMinor);
 	// Unified evaluation layer: enumerate all legal plans, score them, then execute the best one.
-	bool IsAidPointPoolAvailable(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget);
-	bool CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost);
-	int GetAidPointPayerBonus(PlayerTypes eMinor, int iCost);
-	bool ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointSpendPlan& kBest);
+	void InitAidPointTurnCache(PlayerTypes eMajor, AidPointTurnCache& kCache);
+	bool IsAidPointPoolAvailable(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	bool IsAidPointPoolAffordableForFixedSpend(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	bool CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost, const AidPointTurnCache& kCache);
+	int GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, const AidPointTurnCache& kCache);
+	bool ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointTurnCache& kCache, AidPointSpendPlan& kBest);
 	bool ExecuteAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, AidPointSpendBudget& kBudget);
 	void LogAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, const char* szOutcome, int iPointsBefore, int iPointsAfter);
 #endif

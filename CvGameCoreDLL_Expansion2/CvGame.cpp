@@ -76,6 +76,12 @@
 //------------------------------------------------------------------------------
 const int g_CurrentCvGameVersion = 1;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Optional recorder for aid-point quest checks. Those checks call the normal synchronous RNG
+// through target-selection helpers, so a cached result must replay the same draws.
+std::vector<int>* g_pAidPointQuestRandRecord = NULL;
+#endif
+
 
 CvGameInitialItemsOverrides::CvGameInitialItemsOverrides()
 {
@@ -10296,6 +10302,10 @@ CvRandom& CvGame::getJonRand()
 /// Allows for logging.
 int CvGame::getJonRandNum(int iNum, const char* pszLog)
 {
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (g_pAidPointQuestRandRecord != NULL)
+		g_pAidPointQuestRandRecord->push_back(iNum);
+#endif
 #if defined(MOD_BUGFIX_RANDOM)
 	if (iNum > 0)
 		return m_jonRand.get(iNum, pszLog);
@@ -14673,5 +14683,4 @@ void CvGame::GenerateMPSignalNotification(PlayerTypes iFromPlayer, int iPlotX, i
 	}
 }
 #endif // MOD_API_MP_PLOT_SIGNAL
-
 
