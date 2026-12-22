@@ -1155,8 +1155,6 @@ public:
 	// Economic Aid point spending AI (see DoCityStateAidPointAI)
 	void DoCityStateAidPointAI();
 	bool IsCityStateQuestImpossible(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest);
-	bool WillCityStateQuestBeDoneByAI(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest);
-	bool HasRecentlyRerolledCityStateQuests(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, int iTurn);
 	int GetAidPointAnnexReserve(PlayerTypes eMinor);
 	UnitTypes GetAidPointGreatPersonChoice();
 	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTypes eMinor);

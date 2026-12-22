@@ -10335,6 +10335,46 @@ void CvMinorCivAI::SetPendingGiftUnit(PlayerTypes eMajor, UnitTypes eUnit)
 	}
 }
 
+// Read-only precheck for the aid-point reroll: can this city-state hand this major at least one
+// valid personal quest type other than the ones it currently holds? The AI calls this before
+// offering a reroll so a city-state with no eligible replacement is left alone for the turn.
+bool CvMinorCivAI::CanRerollPersonalQuestsForPlayer(PlayerTypes eMajor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	if(!GetPlayer()->isAlive() || !IsHasMetPlayer(eMajor)) return false;
+
+	std::vector<QuestTypes> veExclude;
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[eMajor].size(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = m_QuestsGiven[eMajor][iQuestLoop].GetType();
+		if(IsPersonalQuest(eQuest))
+			veExclude.push_back(eQuest);
+	}
+
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = (QuestTypes)iQuestLoop;
+		if(!IsPersonalQuest(eQuest))
+			continue;
+		if(!IsValidQuestForPlayer(eMajor, eQuest))
+			continue;
+
+		bool bExcluded = false;
+		for(uint iExcludeLoop = 0; iExcludeLoop < veExclude.size(); iExcludeLoop++)
+		{
+			if(veExclude[iExcludeLoop] == eQuest)
+			{
+				bExcluded = true;
+				break;
+			}
+		}
+		if(!bExcluded && GetPersonalityQuestBias(eQuest) > 0)
+			return true;
+	}
+
+	return false;
+}
+
 // Economic Aid point spending (Super Power V11): reroll this major's personal quests.
 // Global quest copies are kept; only personal quests are replaced. Returns true if at least one
 // personal quest is active afterwards, so the caller can decide whether to charge the aid points.

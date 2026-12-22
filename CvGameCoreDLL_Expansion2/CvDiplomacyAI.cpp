@@ -26215,108 +26215,6 @@ bool CvDiplomacyAI::IsCityStateQuestImpossible(CvMinorCivAI* pMinorAI, PlayerTyp
 	return false;
 }
 
-/// Will this AI actively work on the quest on its own, without spending aid points?
-bool CvDiplomacyAI::WillCityStateQuestBeDoneByAI(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest)
-{
-	if (pMinorAI == NULL)
-		return false;
-
-	const int iTurn = GC.getGame().getGameTurn();
-	const int iData1 = pMinorAI->GetQuestData1(ePlayer, eQuest);
-	const int iStart = pMinorAI->GetQuestStartTurn(ePlayer, eQuest);
-	const bool bMature = (iStart >= 0 && iTurn - iStart >= 5);
-
-	switch(GetQuestBehavior(eQuest))
-	{
-	case QB_DECLARE_WAR:
-	case QB_DENOUNCE_MAJOR:
-	{
-		PlayerTypes eTarget = (PlayerTypes)iData1;
-		if (eTarget < 0 || eTarget >= MAX_CIV_PLAYERS)
-			return false;
-
-		if (!GET_PLAYER(eTarget).isAlive())
-			return false;
-
-		if (IsCityStateQuestTargetExempt(eTarget))
-			return false;
-
-		// DoCityStateQuestAI declares war / denounces as soon as an operation is aimed at the target
-		return bMature && IsPreparingAttackOnPlayer(eTarget);
-	}
-
-	case QB_BULLY_CITY_STATE:
-	{
-		PlayerTypes eTarget = (PlayerTypes)iData1;
-		if (eTarget < MAX_MAJOR_CIVS || eTarget >= MAX_CIV_PLAYERS)
-			return false;
-
-		if (IsCityStateQuestTargetExempt(eTarget))
-			return false;
-
-		CvMinorCivAI* pTargetAI = GET_PLAYER(eTarget).GetMinorCivAI();
-		if (pTargetAI == NULL)
-			return false;
-
-		// The ordinary bully runs every turn when it can succeed, and DoCityStateAidPointAI can
-		// only buy a bully that is possible in the first place.
-		return pTargetAI->CanMajorBullyGold(ePlayer) || pTargetAI->CanMajorBullyUnit(ePlayer);
-	}
-
-	case QB_GIVE_GOLD:
-	case QB_DONATE_GOLD:
-	{
-		// Same reserve rule as DoCityStateQuestGoldDonation
-		int iGold = m_pPlayer->GetTreasury()->GetGold();
-		int iNetGold = m_pPlayer->GetTreasury()->CalculateBaseNetGold();
-		int iAvailable = iGold - max(100, iNetGold * 5);
-		if (iAvailable <= 0)
-			return false;
-
-		if (eQuest == g_QuestTypeIDs.GIVE_GOLD)
-			return (iAvailable / 2 >= GC.getMINOR_GOLD_GIFT_SMALL());
-
-		return true;
-	}
-
-	case QB_DISCONNECT_TRADE_ROUTE:
-		// DoCityStateQuestAI cuts the routes and keeps them cut every turn
-		return true;
-
-	default:
-		return false;
-	}
-}
-
-/// Did every currently active personal quest start too recently for a reroll? There is no save
-/// field for the last reroll turn, so the start turn of the surviving quests approximates it.
-bool CvDiplomacyAI::HasRecentlyRerolledCityStateQuests(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, int iTurn)
-{
-	if (pMinorAI == NULL)
-		return false;
-
-	bool bAnyQuest = false;
-
-	for (int iQuest = 0; iQuest < GC.getNumQuestInfos(); iQuest++)
-	{
-		QuestTypes eQuest = (QuestTypes)iQuest;
-
-		if (!pMinorAI->IsPersonalQuest(eQuest))
-			continue;
-
-		if (!IsCityStateQuestCurrent(pMinorAI, ePlayer, eQuest))
-			continue;
-
-		int iStart = pMinorAI->GetQuestStartTurn(ePlayer, eQuest);
-		if (iStart < 0 || iStart <= iTurn - 30)
-			return false;
-
-		bAnyQuest = true;
-	}
-
-	return bAnyQuest;
-}
-
 /// Annexation (Austria-style city-state buyout) is the highest priority use of aid points, so the
 /// pool of every city-state this AI could buy out keeps the buyout surcharge untouched. Mirrors
 /// CanMajorBuyout minus the gold and aid point checks: the pool must be allowed to accumulate the
@@ -26558,7 +26456,9 @@ namespace
 	const int AID_POINT_SCORE_EMERGENCY = 780;
 	const int AID_POINT_SCORE_PERMANENT_VOTE = 470;
 	const int AID_POINT_SCORE_GREAT_PERSON = 470;
-	const int AID_POINT_SCORE_REROLL_QUESTS = 360;
+	// Quest rerolls are rare but directly create new influence opportunities, so v4 puts them
+	// ahead of the ordinary purchases below the emergency / diplomatic-victory cases.
+	const int AID_POINT_SCORE_REROLL_QUESTS = 700;
 	const int AID_POINT_SCORE_GIFT_UNIT = 250;
 	const int AID_POINT_SCORE_BULLY_GOLD = 560;
 	const int AID_POINT_SCORE_HASTEN_CONGRESS = 560;
@@ -26858,8 +26758,9 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 			}
 		}
 
-		// 5. Reroll personal quests only where every remaining personal quest is provably
-		// impossible and none of the current quests is one the AI would work on anyway.
+		// 5. Reroll personal quests on a top-3 met city-state when there is no personal quest
+		// to replace, or at least one current personal quest is provably impossible. There is no
+		// cooldown: every turn is re-evaluated and the cost plus the pool budget are the limits.
 		{
 			const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_REROLL_QUESTS);
 			if (iCost > 0)
@@ -26869,15 +26770,19 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 					const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
 					if (!IsAidPointPoolAvailable(eMajor, eMinor, kBudget))
 						continue;
-					if (!IsCityStateInQuestFocus(eMinor, 3))
+					// The outer if already requires diplomatic prestige > 0. The rank is among
+					// met city-states and the top-3 allowance does not shrink with low prestige.
+					const int iRank = GetCityStateQuestRank(eMinor);
+					if (iRank < 1 || iRank > 3)
 						continue;
 					if (!CanAffordAidPointSpend(eMinor, iCost))
 						continue;
 
 					CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-					if (pMinorAI == NULL || HasRecentlyRerolledCityStateQuests(pMinorAI, eMajor, iTurn))
+					if (pMinorAI == NULL)
 						continue;
 
+					bool bHasPersonalQuest = false;
 					bool bImpossible = false;
 					for (int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos() && !bImpossible; iQuestLoop++)
 					{
@@ -26886,26 +26791,16 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 							continue;
 						if (!IsCityStateQuestCurrent(pMinorAI, eMajor, eQuest))
 							continue;
+						bHasPersonalQuest = true;
 						if (IsCityStateQuestImpossible(pMinorAI, eMajor, eQuest))
 							bImpossible = true;
 					}
-					if (!bImpossible)
+					if (bHasPersonalQuest && !bImpossible)
+						continue;
+					if (!pMinorAI->CanRerollPersonalQuestsForPlayer(eMajor))
 						continue;
 
-					bool bWillDo = false;
-					for (int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos() && !bWillDo; iQuestLoop++)
-					{
-						const QuestTypes eQuest = (QuestTypes)iQuestLoop;
-						if (!IsCityStateQuestCurrent(pMinorAI, eMajor, eQuest))
-							continue;
-						if (WillCityStateQuestBeDoneByAI(pMinorAI, eMajor, eQuest))
-							bWillDo = true;
-					}
-					if (bWillDo)
-						continue;
-
-					const int iRank = GetCityStateQuestRank(eMinor);
-					const int iRankBonus = (iRank >= 1 && iRank <= 3) ? (4 - iRank) * 30 : 0;
+					const int iRankBonus = (4 - iRank) * 30;
 					const int iScore = AID_POINT_SCORE_REROLL_QUESTS + iRankBonus
 						- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost);
 					kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_REROLL_QUESTS, eMinor, iCost, iScore);

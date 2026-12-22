@@ -573,6 +573,7 @@ public:
 	void ChangeEconomicAidPoints(PlayerTypes eMajor, int iDelta);
 	// Economic Aid point spending (Super Power V11)
 	// Reroll this major's personal quests (global quest copies are kept); returns false if no quest could be granted
+	bool CanRerollPersonalQuestsForPlayer(PlayerTypes eMajor);
 	bool DoRerollPersonalQuestsForPlayer(PlayerTypes eMajor);
 	// Preselected military gift unit for this major (NO_UNIT = none); DoSpawnUnit uses it instead of the random pick
 	UnitTypes GetPendingGiftUnit(PlayerTypes eMajor) const;
