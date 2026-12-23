@@ -83,8 +83,8 @@ inline void PlanAidPointSavings(const AidPointPoolState* pPools, int iNumPools, 
 			iVotePools++;
 	}
 
-	// Permanent votes: all pools that can still buy one except two, but at least one. Of the two, one saves
-	// for the emergency proposal and one stays free for denouncements and the like.
+	// Permanent votes: all pools that can still buy one except two, but at least one. The two are for the
+	// emergency proposal, unless a pool that has its vote already saves for it, and for denouncements.
 	bool bVoteSaving = false;
 	for (int iLeft = (iVotePools <= 3) ? (iVotePools > 0) : iVotePools - 2; iLeft > 0; iLeft--)
 	{
