@@ -26730,14 +26730,12 @@ int CvDiplomacyAI::GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPoint
 
 /// Points that a purchase with spare points (a routine denouncement, or a permanent vote without the
 /// United Nations strategy) leaves in the pool on top of the reserves: two quest rerolls where they are
-/// bought, the vote that a United Nations AI still wants here, and the annexation of a recent ally.
+/// bought, and the annexation of a recent ally, which is not reserved yet.
 int CvDiplomacyAI::GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache)
 {
 	int iFloor = 0;
 	if (IsAidPointRerollPool(eMinor, kCache))
 		iFloor = 2 * kCache.aiActionCost[AID_POINT_ACTION_REROLL_QUESTS];
-	else if (IsGoingForDiploVictory() && !m_pPlayer->HasAidPointPermanentVote(eMinor) && kCache.aeGoalAction[eMinor] == AID_POINT_SPEND_NONE)
-		iFloor = kCache.aiActionCost[AID_POINT_ACTION_PERMANENT_VOTE];
 
 	if (kCache.aiAnnexReserve[eMinor] <= 0 && m_pPlayer->IsAbleToAnnexCityStates() && GET_PLAYER(eMinor).GetMinorCivAI()->IsAllies(m_pPlayer->GetID()))
 		iFloor = max(iFloor, kCache.aiActionCost[AID_POINT_ACTION_ANNEX_CITY_STATE]);

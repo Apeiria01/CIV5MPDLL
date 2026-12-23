@@ -48,8 +48,13 @@ static void TestSavings()
 {
 	const AidPointPoolState akWide[7] = { Pool(90, true, 1), Pool(80, true, 2), Pool(70, true, 3), Pool(5), Pool(12), Pool(9), Pool(12) };
 	CheckPlan(akWide, 7, 0, "....E..", "one emergency pool outside the reroll pools, lowest index on a tie");
-	CheckPlan(akWide, 7, 60, "....VEV", "votes take the fullest half, the emergency proposal the next pool");
+	CheckPlan(akWide, 7, 60, "....VEV", "votes take all pools but two, the emergency proposal the next one");
 	CheckPlan(akWide, 7, 0, ".......", "no price, no goal", 0);
+
+	const AidPointPoolState akThreeWide[3] = { Pool(5), Pool(12), Pool(9) };
+	CheckPlan(akThreeWide, 3, 60, ".VE", "one free pool out of three");
+	const AidPointPoolState akSixWide[6] = { Pool(5), Pool(12), Pool(9), Pool(8), Pool(11), Pool(10) };
+	CheckPlan(akSixWide, 6, 60, ".VVEVV", "one free pool out of six");
 
 	const AidPointPoolState akOne[4] = { Pool(90, true, 1), Pool(80, true, 2), Pool(70, true, 3), Pool(5) };
 	CheckPlan(akOne, 4, 60, "...V", "a single pool saves for the vote");

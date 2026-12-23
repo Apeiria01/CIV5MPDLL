@@ -83,9 +83,10 @@ inline void PlanAidPointSavings(const AidPointPoolState* pPools, int iNumPools, 
 			iVotePools++;
 	}
 
-	// Permanent votes: the fullest half of the pools that can still buy one, at least one
+	// Permanent votes: all pools that can still buy one except two, but at least one. Of the two, one saves
+	// for the emergency proposal and one stays free for denouncements and the like.
 	bool bVoteSaving = false;
-	for (int iLeft = (iVotePools == 1) ? 1 : iVotePools / 2; iLeft > 0; iLeft--)
+	for (int iLeft = (iVotePools <= 3) ? (iVotePools > 0) : iVotePools - 2; iLeft > 0; iLeft--)
 	{
 		const int iPool = PickAidPointSavingsPool(pPools, pGoals, iNumPools, AID_POINT_GOAL_PERMANENT_VOTE, iVoteCost, 0);
 		if (iPool < 0)
