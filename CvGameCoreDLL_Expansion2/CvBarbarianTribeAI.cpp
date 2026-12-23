@@ -2146,8 +2146,7 @@ static bool StepOn(const Tribe& kTribe, CvUnit* pUnit, const Reach& kReach, cons
 			iMinDistance = min(iMinDistance, max(2, pUnit->baseMoves()));
 		return StepKing(kTribe, pUnit, kReach, bAttack ? kCity : kMeeting, kCity, iMinDistance, false);
 	}
-	if(bAttack && GoToLoot(pUnit, kReach, kTarget, pSiege != NULL))
-		return true;
+	// The siege comes before the loot: a blow is worth little without all the others
 	if(pSiege != NULL && pSiege->IsStormer(*pUnit))
 	{
 		if(DistanceTo(*pUnit, kCity) <= 1)
@@ -2155,6 +2154,8 @@ static bool StepOn(const Tribe& kTribe, CvUnit* pUnit, const Reach& kReach, cons
 		if(StepBeside(pUnit, kReach, kCity))
 			return true;
 	}
+	if(bAttack && (Plunder(pUnit, kCampaign.eEnemy) || GoToLoot(pUnit, kReach, kTarget, pSiege != NULL)))
+		return true;
 	if(pSiege != NULL)
 		iMinDistance = max(2, pUnit->IsCanAttackRanged() ? pUnit->GetRange() : 0);
 
@@ -2190,7 +2191,9 @@ static bool StepFollow(const Tribe& kTribe, CvUnit* pUnit, const CvCity* pCity, 
 	const CvPlot* pMeeting = GetMeetingPlot(kCampaign, *pUnit);
 	if(pSiege != NULL && pCity != NULL && StepStorm(kTribe, pUnit, *pCity, *pSiege))
 		return true;
-	if(bAttack && Plunder(pUnit, kCampaign.eEnemy))
+	// Whoever has a place beside the city takes it first (StepOn)
+	const bool bToPlace = pSiege != NULL && pCity != NULL && pSiege->IsStormer(*pUnit) && DistanceTo(*pUnit, *pCity->plot()) > 1;
+	if(bAttack && !bToPlace && Plunder(pUnit, kCampaign.eEnemy))
 		return true;
 	// On the march they only strike at what is close to their way, and rather go on than fight with somebody whom they cannot kill
 	const Reach kReach(*pUnit);
