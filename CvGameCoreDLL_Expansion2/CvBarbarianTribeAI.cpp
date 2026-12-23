@@ -9,6 +9,7 @@
 #include "CvTypes.h"
 #include "CvUnitMovement.h"
 #include <map>
+#include <set>
 
 typedef CvBarbarianTribes::Tribe Tribe;
 typedef CvBarbarianTribes::Campaign Campaign;
@@ -442,29 +443,49 @@ static bool GoTo(CvUnit* pUnit, const CvPlot& kGoal)
 
 //	--------------------------------------------------------------------------------
 /// Send a unit to the best place that it can get to in this turn. Of two places the one with the lower rate is better, and MAX_INT means
-/// not there. False = it is where it was, because there is none better
-template<class Rate> static bool GoToBest(CvUnit* pUnit, const Reach& kReach, const Rate& kRate)
+/// not there. What takes long to find out about a place is not in its rate but in kExtra, which comes on top of it: only places that could be
+/// the best are asked for that. False = it is where it was, because there is none better
+template<class Rate, class Extra> static bool GoToBest(CvUnit* pUnit, const Reach& kReach, const Rate& kRate, const Extra& kExtra)
 {
 	const int iUnitID = pUnit->GetID();
 	const CvPlot* pHere = pUnit->plot();
-	const int iRateHere = kRate(*pHere);
-	std::vector<std::pair<int, int> > vGoals;
+	int iRateHere = kRate(*pHere);
+	if(iRateHere != MAX_INT)
+		iRateHere += kExtra(*pHere);
+	std::set<std::pair<std::pair<int, int>, bool> > sGoals;		// rate and plot, and whether that is all
 	for(size_t i = 0; i < kReach.GetPlots().size(); i++)
 	{
 		const CvPlot& kPlot = *GC.getMap().plotByIndex(kReach.GetPlots()[i]);
 		const int iRate = (&kPlot != pHere) ? kRate(kPlot) : iRateHere;
 		if(iRate < iRateHere)
-			vGoals.push_back(std::make_pair(iRate, kPlot.GetPlotIndex()));
+			sGoals.insert(std::make_pair(std::make_pair(iRate, kPlot.GetPlotIndex()), false));
 	}
-	std::sort(vGoals.begin(), vGoals.end());
-	for(size_t i = 0; i < vGoals.size() && i < 3; i++)
+	for(int iTries = 0; iTries < 3 && !sGoals.empty();)
 	{
-		if(!GoTo(pUnit, *GC.getMap().plotByIndex(vGoals[i].second)))
+		const std::pair<int, int> kGoal = sGoals.begin()->first;
+		const bool bAll = sGoals.begin()->second;
+		const CvPlot& kPlot = *GC.getMap().plotByIndex(kGoal.second);
+		sGoals.erase(sGoals.begin());
+		if(!bAll)
+		{
+			const int iRate = kGoal.first + kExtra(kPlot);
+			if(iRate < iRateHere)
+				sGoals.insert(std::make_pair(std::make_pair(iRate, kGoal.second), true));
+			continue;
+		}
+		iTries++;
+		if(!GoTo(pUnit, kPlot))
 			continue;
 		pUnit = FindUnit(iUnitID);
 		return pUnit == NULL || pUnit->plot() != pHere;
 	}
 	return false;
+}
+
+//	--------------------------------------------------------------------------------
+template<class Rate> static bool GoToBest(CvUnit* pUnit, const Reach& kReach, const Rate& kRate)
+{
+	return GoToBest(pUnit, kReach, kRate, [](const CvPlot&) -> int { return 0; });
 }
 
 //	--------------------------------------------------------------------------------
@@ -516,14 +537,28 @@ static bool HasRoom(const CvPlot& kPlot, const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
+/// Can such a unit go this way? With bCross also over the sea if it is somebody on land
+static bool IsOnWay(const CvUnit& kUnit, const CvPlot& kPlot, bool bCross)
+{
+	if(kPlot.isCity())
+		return true;
+	// The king's ship may be able to cross the ocean, but the others cannot follow it there
+	return (IsShip(kUnit) ? kPlot.isShallowWater() : (bCross || !kPlot.isWater())) && kUnit.canEnterTerrain(kPlot, bCross ? CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE : 0);
+}
+
+//	--------------------------------------------------------------------------------
 /// The way from every plot to the closest of these places for such a unit, in half moves, or -1 = there is none or it is too long.
 /// Optionally rather around plots where there is no room, or also over the sea for somebody on land
 static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, int iMaxCost, std::vector<int>& viCosts, bool bAround = false, bool bCross = false)
 {
-	const byte bMoveFlags = bCross ? CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE : 0;
 	CvMap& kMap = GC.getMap();
 	viCosts.assign(kMap.numPlots(), -1);
-	std::vector<std::vector<int> > vviOpen(iMaxCost + 1);			// plots by cost
+	static std::vector<std::vector<int> > vviOpen;					// plots by cost, kept because so many lists take long to build
+	vviOpen.resize(max((int)vviOpen.size(), iMaxCost + 1));
+	for(size_t i = 0; i < vviOpen.size(); i++)
+	{
+		vviOpen[i].clear();
+	}
 	vviOpen[0] = viPlaces;
 	for(int iCost = 0; iCost <= iMaxCost; iCost++)
 	{
@@ -552,12 +587,14 @@ static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, in
 			for(int iDirection = 0; iNextCost <= iMaxCost && iDirection < NUM_DIRECTION_TYPES; iDirection++)
 			{
 				const CvPlot* pNext = plotDirection(kPlot.getX(), kPlot.getY(), (DirectionTypes)iDirection);
-				if(pNext == NULL || viCosts[pNext->GetPlotIndex()] >= 0)
+				if(pNext == NULL)
 					continue;
+				int& iKnown = viCosts[pNext->GetPlotIndex()];		// or -2 minus the cost of the shortest way so far
 				const int iStepCost = iNextCost + ((bCross && pNext->isWater() != kPlot.isWater()) ? COST_EMBARK : 0);
-				// The king's ship may be able to cross the ocean, but the others cannot follow it there
-				if(iStepCost <= iMaxCost && (pNext->isCity() || ((IsShip(kUnit) ? pNext->isShallowWater() : (bCross || !pNext->isWater())) && kUnit.canEnterTerrain(*pNext, bMoveFlags))))
-					vviOpen[iStepCost].push_back(pNext->GetPlotIndex());
+				if(iKnown >= 0 || iStepCost > iMaxCost || (iKnown < -1 && iStepCost >= -2 - iKnown) || (iKnown == -1 && !IsOnWay(kUnit, *pNext, bCross)))
+					continue;
+				iKnown = -2 - iStepCost;
+				vviOpen[iStepCost].push_back(pNext->GetPlotIndex());
 			}
 		}
 	}
@@ -575,6 +612,15 @@ static int GetMaxCost(int iRange)
 static int GetMaxCost()
 {
 	return GetMaxCost(max(GC.getBARBARIAN_INVASION_RANGE(), GC.getBARBARIAN_INVASION_FAR_RANGE()) + 2 * GC.getBARBARIAN_TRIBE_GUARD_RANGE());
+}
+
+//	--------------------------------------------------------------------------------
+/// Are there terrains or features on its ways that only this unit cannot enter? The deep ocean does not count for ships, because nobody's ways
+/// lead there (MeasureWay). Otherwise hardly two of the early ones would share theirs
+static bool HasImpassable(const CvUnit& kUnit)
+{
+	const bool bDeep = IsShip(kUnit) && kUnit.isTerrainImpassable((TerrainTypes)GC.getDEEP_WATER_TERRAIN());
+	return kUnit.getImpassableCount() > (bDeep ? 1 : 0);
 }
 
 //	--------------------------------------------------------------------------------
@@ -597,7 +643,7 @@ static std::vector<int> WayProfile(const CvUnit& kUnit)
 	viProfile.push_back(kUnit.canCrossIce());
 #endif
 	// Special impassability rules can also depend on tech exceptions and transports.
-	viProfile.push_back(kUnit.getImpassableCount() > 0 ? kUnit.GetID() : -1);
+	viProfile.push_back(HasImpassable(kUnit) ? kUnit.GetID() : -1);
 	for(int i = 0; i < GC.getNumFeatureInfos(); i++)
 	{
 		if(kUnit.IsIgnoreFeatureCost((FeatureTypes)i))
@@ -2165,6 +2211,20 @@ template<class Rate> static bool GoOrChange(CvUnit* pUnit, const Reach& kReach, 
 }
 
 //	--------------------------------------------------------------------------------
+/// The same for a king, who avoids places where his enemies could kill him in their next turn
+template<class Rate> static bool GoOrChangeSafely(CvUnit* pKing, const Reach& kReach, const Rate& kRate)
+{
+	const auto kDanger = [&](const CvPlot& kPlot) -> int { return IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()) ? COST_DEADLY : 0; };
+	if(GoToBest(pKing, kReach, kRate, kDanger))
+		return true;
+	return pKing->canMove() && !pKing->isInCombat() && ChangePlaces(pKing, [&](const CvPlot& kPlot) -> int
+	{
+		const int iRate = kRate(kPlot);
+		return (iRate == MAX_INT) ? MAX_INT : iRate + kDanger(kPlot);
+	});
+}
+
+//	--------------------------------------------------------------------------------
 /// The king follows a way, but only where his troops are, and the less he can take the further he keeps away from his enemies. He avoids
 /// places where they could kill him in their next turn, and rests where no city can hit him. In a siege that is all he fears, because
 /// he can only storm the city with the others from close by
@@ -2174,7 +2234,7 @@ static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, co
 	const std::vector<int>& viCosts = GetWay(*pKing, kGoal);
 	const CvUnit* pMiddle = FindMiddle(kCampaign.viUnits, IsShip(*pKing));
 	const int iRiskCost = bSiege ? 0 : COST_FLAT * (bResting ? 10 : 2);
-	return GoOrChange(pKing, kReach, [&](const CvPlot& kPlot) -> int
+	return GoOrChangeSafely(pKing, kReach, [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
 		if(iCost < 0)
@@ -2184,8 +2244,6 @@ static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, co
 			iRate += 1000 + 100 * DistanceTo(*pMiddle, kPlot);
 		if(!IsAshore(*pKing, kPlot, kGoal))
 			iRate += COST_NOT_ASHORE;
-		if(IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()))
-			iRate += COST_DEADLY;
 		return iRate;
 	});
 }
@@ -2476,12 +2534,10 @@ static bool StepKingHome(CvUnit* pKing, const CvCity& kBase)
 		return false;
 	MakeRoomForKing(*pKing, kHome);
 	const std::vector<int>& viCosts = GetWay(*pKing, kHome);
-	return GoOrChange(pKing, Reach(*pKing, MustCross(*pKing, kHome)), [&](const CvPlot& kPlot) -> int
+	return GoOrChangeSafely(pKing, Reach(*pKing, MustCross(*pKing, kHome)), [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
-		if(iCost < 0)
-			return MAX_INT;
-		return iCost + (IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()) ? COST_DEADLY : 0);
+		return (iCost >= 0) ? iCost : MAX_INT;
 	});
 }
 

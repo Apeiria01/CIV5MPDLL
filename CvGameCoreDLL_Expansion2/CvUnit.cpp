@@ -33992,14 +33992,6 @@ int CvUnit::GetNearbyEnemyStrengthBonus() const
 }
 
 //	--------------------------------------------------------------------------------
-/// Ignore this feature's movement cost, keeping the terrain underneath.
-bool CvUnit::IsIgnoreFeatureCost(FeatureTypes eFeature) const
-{
-	VALIDATE_OBJECT
-	return (size_t)eFeature < m_kPromotionEffects.vbIgnoreFeatureCost.size() && m_kPromotionEffects.vbIgnoreFeatureCost[eFeature];
-}
-
-//	--------------------------------------------------------------------------------
 /// Use the attack's origin, even when the unit started the turn on a different feature.
 int CvUnit::GetFeatureFirstAttackDamage() const
 {

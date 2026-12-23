@@ -1094,7 +1094,11 @@ public:
 
 	void UpdatePromotionEffects();
 	int GetNearbyEnemyStrengthBonus() const;
-	bool IsIgnoreFeatureCost(FeatureTypes eFeature) const;
+	// Ignore this feature's movement cost, keeping the terrain underneath. Every step of every path asks this, so it is inline
+	bool IsIgnoreFeatureCost(FeatureTypes eFeature) const
+	{
+		return (size_t)eFeature < m_kPromotionEffects.vbIgnoreFeatureCost.size() && m_kPromotionEffects.vbIgnoreFeatureCost[eFeature];
+	}
 	int GetFeatureFirstAttackDamage() const;
 	void RecordAttack();
 	int GetMoveShotDamagePercent() const;
