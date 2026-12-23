@@ -36,6 +36,7 @@ enum
 	COST_ROUGH = 4,
 	COST_IN_THE_WAY = 4,	// on top of that where an enemy stands, because they have to beat him
 	COST_UNDER_FIRE = 4,	// and within range of an enemy city
+	COST_EMBARK = 4,		// between land and water, because that ends the turn
 };
 
 // The way from every plot to the closest of some places for those on land [0] and for ships [1], in half moves, or -1 = there is none.
@@ -309,10 +310,11 @@ static bool IsDeadly(const CvUnit& kUnit, const CvPlot& kPlot, int iHitPoints, c
 				if(iDistance <= pEnemy->GetRange() + iSteps)
 					iDamage += pEnemy->GetRangeCombatDamage(&kUnit, NULL, false);
 			}
-			else if(IsShip(*pEnemy) == IsShip(kUnit) && iDistance <= pEnemy->baseMoves())
+			else if(IsShip(*pEnemy) == kPlot.isWater() && iDistance <= pEnemy->baseMoves())
 			{
+				const bool bEmbarked = kPlot.isWater() && !IsShip(kUnit);
 				const int iAttack = max(1, pEnemy->GetMaxAttackStrength(NULL, &kPlot, &kUnit));
-				const int iDefense = max(1, kUnit.GetMaxDefenseStrength(&kPlot, pEnemy));
+				const int iDefense = max(1, bEmbarked ? kUnit.GetEmbarkedUnitDefense() : kUnit.GetMaxDefenseStrength(&kPlot, pEnemy));
 				viBlows.push_back(pEnemy->getCombatDamage(iAttack, iDefense, pEnemy->getDamage(), false, false, false));
 			}
 		}
@@ -330,7 +332,14 @@ static bool IsDeadly(const CvUnit& kUnit, const CvPlot& kPlot, int iHitPoints, c
 //	THIS TURN
 //	--------------------------------------------------------------------------------
 
-/// Troops on land do not embark
+/// Is a place on another landmass, and can this unit get there over the sea? Troops do not embark for anything else
+static bool MustCross(const CvUnit& kUnit, const CvPlot& kGoal)
+{
+	return !IsShip(kUnit) && !kGoal.isWater() && kUnit.plot()->getArea() != kGoal.getArea() && kUnit.CanEverEmbark();
+}
+
+//	--------------------------------------------------------------------------------
+/// From one place on land to another nobody embarks
 static int GetRouteFlags(const CvUnit& kUnit, const CvPlot& kGoal)
 {
 	return (IsShip(kUnit) || kUnit.plot()->isWater() || kGoal.isWater()) ? 0 : CvUnit::MOVEFLAG_NO_WATER_ON_PATH;
@@ -338,11 +347,11 @@ static int GetRouteFlags(const CvUnit& kUnit, const CvPlot& kGoal)
 
 //	--------------------------------------------------------------------------------
 // Where a unit can get to in this turn. To ask the pathfinder for every plot would be slow, because it searches the whole land if there is
-// no way
+// no way. Troops on land only go on board if they have to cross the sea
 class Reach
 {
 public:
-	explicit Reach(const CvUnit& kUnit);
+	explicit Reach(const CvUnit& kUnit, bool bCross = false);
 
 	const std::vector<int>& GetPlots() const { return m_viPlots; }									// where it can stay, its own place included
 	bool HasMovesLeft(const CvPlot& kPlot) const { return m_viMoves[kPlot.GetPlotIndex()] > 0; }	// after it got there
@@ -355,11 +364,11 @@ private:
 	std::vector<int> m_viPlots;
 };
 
-Reach::Reach(const CvUnit& kUnit)
+Reach::Reach(const CvUnit& kUnit, bool bCross)
 {
 	CvMap& kMap = GC.getMap();
 	const CvPlot& kHere = *kUnit.plot();
-	const bool bAshore = !IsShip(kUnit) && !kHere.isWater();
+	const bool bAshore = !IsShip(kUnit) && !kHere.isWater() && !bCross;
 	m_viMoves.assign(kMap.numPlots(), -1);
 	m_vbStay.assign(kMap.numPlots(), false);
 	m_viMoves[kHere.GetPlotIndex()] = kUnit.movesLeft();
@@ -506,9 +515,10 @@ static bool HasRoom(const CvPlot& kPlot, const CvUnit& kUnit)
 
 //	--------------------------------------------------------------------------------
 /// The way from every plot to the closest of these places for such a unit, in half moves, or -1 = there is none or it is too long.
-/// Optionally rather around plots where there is no room
-static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, int iMaxCost, std::vector<int>& viCosts, bool bAround = false)
+/// Optionally rather around plots where there is no room, or also over the sea for somebody on land
+static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, int iMaxCost, std::vector<int>& viCosts, bool bAround = false, bool bCross = false)
 {
+	const byte bMoveFlags = bCross ? CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE : 0;
 	CvMap& kMap = GC.getMap();
 	viCosts.assign(kMap.numPlots(), -1);
 	std::vector<std::vector<int> > vviOpen(iMaxCost + 1);			// plots by cost
@@ -542,9 +552,10 @@ static void MeasureWay(const std::vector<int>& viPlaces, const CvUnit& kUnit, in
 				const CvPlot* pNext = plotDirection(kPlot.getX(), kPlot.getY(), (DirectionTypes)iDirection);
 				if(pNext == NULL || viCosts[pNext->GetPlotIndex()] >= 0)
 					continue;
+				const int iStepCost = iNextCost + ((bCross && pNext->isWater() != kPlot.isWater()) ? COST_EMBARK : 0);
 				// The king's ship may be able to cross the ocean, but the others cannot follow it there
-				if(pNext->isCity() || ((IsShip(kUnit) ? pNext->isShallowWater() : !pNext->isWater()) && kUnit.canEnterTerrain(*pNext)))
-					vviOpen[iNextCost].push_back(pNext->GetPlotIndex());
+				if(iStepCost <= iMaxCost && (pNext->isCity() || ((IsShip(kUnit) ? pNext->isShallowWater() : (bCross || !pNext->isWater())) && kUnit.canEnterTerrain(*pNext, bMoveFlags))))
+					vviOpen[iStepCost].push_back(pNext->GetPlotIndex());
 			}
 		}
 	}
@@ -597,9 +608,12 @@ static std::vector<int> WayProfile(const CvUnit& kUnit)
 /// References remain valid while other goals are inserted during the tribe's turn.
 static const std::vector<int>& GetWay(const CvUnit& kUnit, const CvPlot& kGoal)
 {
-	std::vector<int>& viCosts = s_kKnownWays.mWays[std::make_pair(kGoal.GetPlotIndex(), WayProfile(kUnit))];
+	const bool bCross = MustCross(kUnit, kGoal);
+	std::vector<int> viProfile = WayProfile(kUnit);
+	viProfile.push_back(bCross ? -2 : -1);							// no feature
+	std::vector<int>& viCosts = s_kKnownWays.mWays[std::make_pair(kGoal.GetPlotIndex(), viProfile)];
 	if(viCosts.empty())
-		MeasureWay(std::vector<int>(1, kGoal.GetPlotIndex()), kUnit, GetMaxCost(), viCosts);
+		MeasureWay(std::vector<int>(1, kGoal.GetPlotIndex()), kUnit, GetMaxCost(), viCosts, false, bCross);
 	return viCosts;
 }
 
@@ -638,14 +652,15 @@ bool CvBarbarianTribeAI::HasTarget(const CvPlot& kPlace, bool bShip)
 }
 
 //	--------------------------------------------------------------------------------
-/// The ways to these places for these units
-static void MeasureWays(const std::vector<int>& viPlaces, const std::vector<int>& viUnits, Ways& kWays)
+/// The ways to these places for these units, with bCross also those over the sea for the troops on land
+static void MeasureWays(const std::vector<int>& viPlaces, const std::vector<int>& viUnits, Ways& kWays, bool bCross = false)
 {
 	for(size_t i = 0; i < viUnits.size(); i++)
 	{
 		const CvUnit* pUnit = FindUnit(viUnits[i]);
-		if(pUnit != NULL && !pUnit->isEmbarked() && kWays.aviCosts[IsShip(*pUnit) ? 1 : 0].empty())
-			MeasureWay(viPlaces, *pUnit, GetMaxCost(), kWays.aviCosts[IsShip(*pUnit) ? 1 : 0]);
+		if(pUnit == NULL || !kWays.aviCosts[IsShip(*pUnit) ? 1 : 0].empty() || (!IsShip(*pUnit) && (bCross ? !pUnit->CanEverEmbark() : pUnit->isEmbarked())))
+			continue;
+		MeasureWay(viPlaces, *pUnit, GetMaxCost(), kWays.aviCosts[IsShip(*pUnit) ? 1 : 0], false, bCross && !IsShip(*pUnit));
 	}
 }
 
@@ -682,7 +697,7 @@ static const CvUnit* FindMiddle(const std::vector<int>& viUnits, bool bShips, in
 
 //	--------------------------------------------------------------------------------
 /// The ways to where the army of a campaign stands
-static void MeasureWaysOfArmy(const Tribe& kTribe, Ways& kWays)
+static void MeasureWaysOfArmy(const Tribe& kTribe, Ways& kWays, bool bCross = false)
 {
 	std::vector<int> viArmy = kTribe.kCampaign.viUnits;
 	viArmy.push_back(kTribe.iUnitID);
@@ -690,7 +705,7 @@ static void MeasureWaysOfArmy(const Tribe& kTribe, Ways& kWays)
 	{
 		const CvUnit* pMiddle = FindMiddle(viArmy, iSea == 1);
 		if(pMiddle != NULL)
-			MeasureWays(std::vector<int>(1, pMiddle->plot()->GetPlotIndex()), std::vector<int>(1, pMiddle->GetID()), kWays);
+			MeasureWays(std::vector<int>(1, pMiddle->plot()->GetPlotIndex()), std::vector<int>(1, pMiddle->GetID()), kWays, bCross);
 	}
 }
 
@@ -722,6 +737,31 @@ static int FindMeetingPlot(const std::vector<int>& viCosts, const CvPlot& kCity)
 }
 
 //	--------------------------------------------------------------------------------
+/// Where troops who come over the sea go ashore and meet: on the side of the city that they come from, and better not within its range
+static int FindLanding(const std::vector<int>& viCosts, const CvPlot& kCity)
+{
+	const int iDistance = GC.getBARBARIAN_TRIBE_MEETING_DISTANCE();
+	std::vector<CvPlot*> vpPlots;
+	AddRing(kCity, 1, 2 * iDistance, vpPlots);
+	int iBest = -1;
+	int iBestRate = MAX_INT;
+	for(size_t i = 0; i < vpPlots.size(); i++)
+	{
+		const CvPlot& kPlot = *vpPlots[i];
+		const int iCost = viCosts[kPlot.GetPlotIndex()];
+		if(iCost < 0 || kPlot.isWater() || kPlot.isCity() || kPlot.isMountain() || kPlot.getArea() != kCity.getArea())
+			continue;
+		const int iRate = iCost + COST_FLAT * 2 * abs(GetDistance(kPlot, kCity) - iDistance) + (IsUnderFire(kPlot) ? 40 : 0);
+		if(iRate < iBestRate)
+		{
+			iBestRate = iRate;
+			iBest = kPlot.GetPlotIndex();
+		}
+	}
+	return iBest;
+}
+
+//	--------------------------------------------------------------------------------
 static const CvPlot* GetMeetingPlot(const Campaign& kCampaign, const CvUnit& kUnit)
 {
 	return GC.getMap().plotByIndex(IsShip(kUnit) ? kCampaign.iSeaMeeting : kCampaign.iLandMeeting);
@@ -731,7 +771,7 @@ static const CvPlot* GetMeetingPlot(const Campaign& kCampaign, const CvUnit& kUn
 static bool IsAtMeeting(const Campaign& kCampaign, const CvUnit& kUnit)
 {
 	const CvPlot* pMeeting = GetMeetingPlot(kCampaign, kUnit);
-	if(pMeeting == NULL)
+	if(pMeeting == NULL || kUnit.isEmbarked())
 		return false;
 	const CvCity* pCity = GET_PLAYER(kCampaign.eEnemy).getCity(kCampaign.iCityID);
 	return DistanceTo(kUnit, *pMeeting) <= 3 || (pCity != NULL && DistanceTo(kUnit, *pCity->plot()) <= GC.getBARBARIAN_TRIBE_MEETING_DISTANCE());
@@ -1127,6 +1167,21 @@ static CvCity* FindCityToRaid(const Tribe& kTribe, const Troops& kTroops, const 
 }
 
 //	--------------------------------------------------------------------------------
+/// Does the king have to cross the sea to a city, with his army on land?
+static bool IsOverseas(const Tribe& kTribe, const CvCity& kCity)
+{
+	const CvUnit* pKing = FindUnit(kTribe.iUnitID);
+	return pKing != NULL && MustCross(*pKing, *kCity.plot());
+}
+
+//	--------------------------------------------------------------------------------
+/// The turns that an invasion goes on at least. A crossing takes long, and does not count
+static int GetCommitTurns(const Tribe& kTribe, const CvCity& kCity, const Ways& kWays)
+{
+	return ScaledTurns(GC.getBARBARIAN_INVASION_COMMIT_TURNS()) + (IsOverseas(kTribe, kCity) ? GetMarchTurns(kTribe, kCity, kWays) : 0);
+}
+
+//	--------------------------------------------------------------------------------
 /// Send the army of a campaign to a city
 static void MarchTo(Tribe& kTribe, const CvCity& kCity, const Ways& kWays)
 {
@@ -1137,6 +1192,12 @@ static void MarchTo(Tribe& kTribe, const CvCity& kCity, const Ways& kWays)
 	kCampaign.eEnemy = kCity.getOwner();
 	kCampaign.iCityID = kCity.GetID();
 	kCampaign.iLandMeeting = (iGo & GO_BY_LAND) ? FindMeetingPlot(kWays.aviCosts[0], *kCity.plot()) : -1;
+	if(IsOverseas(kTribe, kCity) && (iGo & GO_BY_LAND))
+	{
+		const int iLanding = FindLanding(kWays.aviCosts[0], *kCity.plot());
+		if(iLanding >= 0)
+			kCampaign.iLandMeeting = iLanding;
+	}
 	kCampaign.iSeaMeeting = (iGo & GO_BY_SEA) ? FindMeetingPlot(kWays.aviCosts[1], *kCity.plot()) : -1;
 	kCampaign.iPhaseTurn = iTurn;
 	kCampaign.iMeetingTurn = -1;
@@ -1177,7 +1238,7 @@ static void StartCampaign(Tribe& kTribe, CvBarbarianTribes::Strategy eStrategy, 
 	const std::vector<int> viReserves = GetReserves(kTribe, GetWaysTo(kTribe, kCity, kWays), kCity.plot());
 	kCampaign.viUnits.insert(kCampaign.viUnits.end(), viReserves.begin(), viReserves.end());
 	kCampaign.eStrategy = eStrategy;
-	kCampaign.iCommitUntil = GC.getGame().getGameTurn() + ScaledTurns(GC.getBARBARIAN_INVASION_COMMIT_TURNS());
+	kCampaign.iCommitUntil = GC.getGame().getGameTurn() + GetCommitTurns(kTribe, kCity, kWays);
 	MarchTo(kTribe, kCity, kWays);
 	kCampaign.iStrength = 0;
 	for(size_t i = 0; i < kCampaign.viUnits.size(); i++)
@@ -1198,6 +1259,39 @@ static void EndCampaign(Tribe& kTribe)
 	}
 	kTribe.kCampaign = Campaign();
 	kTribe.kCampaign.iNextTurn = GC.getGame().getGameTurn() + (bCapital ? 0 : ScaledTurns(GC.getBARBARIAN_TRIBE_PAUSE_TURNS()));
+}
+
+//	--------------------------------------------------------------------------------
+/// A tribe on land that has no city left to go for on its landmass, however strong they are, crosses the sea as soon as barbarians can. This
+/// finds the city overseas that the troops would take soonest, or NULL. The ways lead to these places, or to the army with none of them
+static CvCity* FindCityOverseas(const Tribe& kTribe, const Troops& kTroops, const Ways& kWaysOnLand, const std::vector<int>& viPlaces, Ways& kWays)
+{
+	if(CvBarbarianTribes::IsSeaTribe(kTribe) || !GET_TEAM(BARBARIAN_TEAM).canEmbark() || !GetTargets(kTribe, kWaysOnLand, GC.getBARBARIAN_INVASION_FAR_RANGE(), MAX_INT).empty())
+		return NULL;
+	// Only those who were in friendly territory at that time learned it from the technology
+	const std::vector<int> viMembers = GetMembers(kTribe);
+	const PromotionTypes ePromotion = GET_PLAYER(BARBARIAN_PLAYER).GetEmbarkationPromotion();
+	for(size_t i = 0; i < viMembers.size(); i++)
+	{
+		CvUnit* pUnit = FindUnit(viMembers[i]);
+		if(!IsShip(*pUnit) && !pUnit->CanEverEmbark() && ::IsPromotionValidForUnitCombatType(ePromotion, pUnit->getUnitType()))
+			pUnit->setHasPromotion(ePromotion, true);
+	}
+	if(!FindUnit(kTribe.iUnitID)->CanEverEmbark())
+		return NULL;
+
+	kWays = Ways();
+	if(viPlaces.empty())
+		MeasureWaysOfArmy(kTribe, kWays, true);
+	else
+		MeasureWays(viPlaces, viMembers, kWays, true);
+	CvCity* pCity = NULL;
+	for(int iRivals = 0; pCity == NULL && iRivals <= GetMaxRivals(); iRivals++)
+	{
+		const std::vector<CvCity*> vpCities = GetTargets(kTribe, kWays, GC.getBARBARIAN_INVASION_FAR_RANGE(), iRivals);
+		pCity = FindCityToTake(kTribe, kTroops, kWays, vpCities, GC.getBARBARIAN_INVASION_MIN_UNITS(), GC.getBARBARIAN_INVASION_SIEGE_TURNS());
+	}
+	return pCity;
 }
 
 //	--------------------------------------------------------------------------------
@@ -1247,7 +1341,14 @@ static void PrepareCampaign(Tribe& kTribe)
 		pCity = FindCityToRaid(kTribe, kTroops, kWays, vpCities);
 	}
 	if(pCity != NULL)
+	{
 		StartCampaign(kTribe, CvBarbarianTribes::STRATEGY_RAID, *pCity, kWays);
+		return;
+	}
+	Ways kWaysOverseas;
+	pCity = FindCityOverseas(kTribe, kTroops, kWays, viPlaces, kWaysOverseas);
+	if(pCity != NULL)
+		StartCampaign(kTribe, CvBarbarianTribes::STRATEGY_INVADE, *pCity, kWaysOverseas);
 }
 
 //	--------------------------------------------------------------------------------
@@ -1376,8 +1477,17 @@ static bool GoOnWith(Tribe& kTribe, bool bWait, const CvCity* pExcept = NULL)
 	if(pCity == NULL && bWait)
 		pCity = FindCityToTake(kTribe, kTroops, kWays, GetTargets(kTribe, kWays, GC.getBARBARIAN_INVASION_RANGE(), 0, eEnemy), 1, NEVER);
 	if(pCity == NULL)
+	{
+		Ways kWaysOverseas;
+		pCity = FindCityOverseas(kTribe, kTroops, kWays, std::vector<int>(), kWaysOverseas);
+		if(pCity != NULL)
+			kWays = kWaysOverseas;
+	}
+	if(pCity == NULL)
 		return false;
 	const bool bNewCity = pCity != GetTarget(kTribe);
+	if(bNewCity && IsOverseas(kTribe, *pCity))
+		kTribe.kCampaign.iCommitUntil = GC.getGame().getGameTurn() + GetCommitTurns(kTribe, *pCity, kWays);
 	MarchTo(kTribe, *pCity, kWays);
 	if(bNewCity)
 		Warn(kTribe, *pCity);
@@ -1389,7 +1499,7 @@ static bool GoOnWith(Tribe& kTribe, bool bWait, const CvCity* pExcept = NULL)
 static void TakeNextCity(Tribe& kTribe)
 {
 	if(GoOnWith(kTribe, true))
-		kTribe.kCampaign.iCommitUntil = GC.getGame().getGameTurn() + ScaledTurns(GC.getBARBARIAN_INVASION_COMMIT_TURNS());
+		kTribe.kCampaign.iCommitUntil = max(kTribe.kCampaign.iCommitUntil, GC.getGame().getGameTurn() + ScaledTurns(GC.getBARBARIAN_INVASION_COMMIT_TURNS()));
 	else
 		EndCampaign(kTribe);
 }
@@ -1421,7 +1531,7 @@ static void ReviewInvasion(Tribe& kTribe)
 	const int iMaxTurns = GC.getBARBARIAN_INVASION_SIEGE_TURNS() * (bMarch ? 1 : 2);
 	const bool bTooLong = !bMarch && iTurn >= kCampaign.iPhaseTurn + iMaxTurns;
 	Ways kWays;
-	MeasureWaysOfArmy(kTribe, kWays);
+	MeasureWaysOfArmy(kTribe, kWays, IsOverseas(kTribe, *pCity));
 	if(!bTooLong && EstimateSiege(kTribe, GetBesiegers(kTribe, *pCity->plot()), *pCity, kWays) <= iMaxTurns)
 	{
 		if(bMarch)
@@ -2083,7 +2193,7 @@ static bool StepBack(const Tribe& kTribe, CvUnit* pUnit, const CvPlot& kCity, co
 		if(pSiege == NULL || !pSiege->IsLeaver(*pUnit) || DistanceTo(*pUnit, kCity) > 1)
 			return false;
 		const std::vector<int>& viCosts = GetWay(*pUnit, kCity);
-		return GoToBest(pUnit, Reach(*pUnit), [&](const CvPlot& kPlot) -> int
+		return GoToBest(pUnit, Reach(*pUnit, MustCross(*pUnit, kCity)), [&](const CvPlot& kPlot) -> int
 		{
 			const int iCost = viCosts[kPlot.GetPlotIndex()];
 			return (iCost < 0) ? MAX_INT : iCost + ((GetDistance(kPlot, kCity) <= 1) ? 1000 : 0);
@@ -2091,7 +2201,7 @@ static bool StepBack(const Tribe& kTribe, CvUnit* pUnit, const CvPlot& kCity, co
 	}
 	if(Plunder(pUnit, kTribe.kCampaign.eEnemy))
 		return true;
-	const Reach kReach(*pUnit);
+	const Reach kReach(*pUnit, MustCross(*pUnit, *pMeeting));
 	if(pUnit->GetID() == kTribe.iUnitID)
 		return StepKing(kTribe, pUnit, kReach, *pMeeting, kCity, iMinDistance, true);
 
@@ -2127,7 +2237,7 @@ static bool StepShoot(const Tribe& kTribe, CvUnit* pUnit, CvCity& kCity, const S
 
 	if(pUnit->canEverRangeStrikeAt(kPlot.getX(), kPlot.getY()) && pUnit->canSetUpForRangedAttack(NULL))
 		pUnit->setSetUpForRangedAttack(true);
-	const Reach kReach(*pUnit);
+	const Reach kReach(*pUnit, MustCross(*pUnit, kPlot));
 	if(kSiege.bBlocked && Strike(pUnit, kReach, kPlot, 1, false))
 		return true;
 	if(iLeft > 1 && pUnit->canRangeStrikeAt(kPlot.getX(), kPlot.getY()))
@@ -2199,7 +2309,7 @@ static bool StepBeside(CvUnit* pUnit, const Reach& kReach, const CvPlot& kCity)
 			viPlaces.push_back(pPlot->GetPlotIndex());
 	}
 	std::vector<int> viCosts;
-	MeasureWay(viPlaces, *pUnit, MAX_COST_AROUND, viCosts, true);
+	MeasureWay(viPlaces, *pUnit, MAX_COST_AROUND, viCosts, true, MustCross(*pUnit, kCity));
 	return GoToBest(pUnit, kReach, [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -2275,7 +2385,7 @@ static bool StepFollow(const Tribe& kTribe, CvUnit* pUnit, const CvCity* pCity, 
 	if(bAttack && !bToPlace && Plunder(pUnit, kCampaign.eEnemy))
 		return true;
 	// On the march they only strike at what is close to their way, and rather go on than fight with somebody whom they cannot kill
-	const Reach kReach(*pUnit);
+	const Reach kReach(*pUnit, pCity != NULL && MustCross(*pUnit, *pCity->plot()));
 	const int iReach = max(pUnit->GetRange(), pUnit->baseMoves());
 	const int iRange = bAttack ? iReach : min(iReach, 2);
 	const bool bStay = pCity == NULL || pMeeting == NULL || IsResting(kTribe, *pUnit, *pCity->plot());
@@ -2300,7 +2410,7 @@ static bool StrikeAtHome(CvUnit* pUnit, const Reach& kReach, const CvPlot& kHome
 static bool StepGuard(const Tribe& kTribe, CvUnit* pUnit, const CvCity& kBase)
 {
 	const CvPlot& kHome = *kBase.plot();
-	const Reach kReach(*pUnit);
+	const Reach kReach(*pUnit, MustCross(*pUnit, kHome));
 	if(StrikeAtHome(pUnit, kReach, kHome, GC.getBARBARIAN_TRIBE_GUARD_RANGE(), true))
 		return true;
 
@@ -2354,7 +2464,7 @@ static bool StepKingHome(CvUnit* pKing, const CvCity& kBase)
 		return false;
 	MakeRoomForKing(*pKing, kHome);
 	const std::vector<int>& viCosts = GetWay(*pKing, kHome);
-	return GoOrChange(pKing, Reach(*pKing), [&](const CvPlot& kPlot) -> int
+	return GoOrChange(pKing, Reach(*pKing, MustCross(*pKing, kHome)), [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
 		if(iCost < 0)
