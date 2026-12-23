@@ -537,25 +537,34 @@ end
 -- He does not go where his enemies could kill him in their next turn, however much the siege needs him
 function test.careful()
     local city, t = target(true), troops(many(ARMY, 300))
-    -- Two defenders in the city who could kill him together wherever they reach him
+    -- Two defenders in the city who could kill him together, above all after his own blow. He is well enough to fight
+    local hp = math.ceil(king():GetMaxHitPoints() * 4 / 5)
     local guards, strength, near = {put(RIVAL, "WARRIOR", TARGET), put(RIVAL, "WARRIOR", TARGET)}, 1, ring(TARGET, 1)[1]
     local guard = live(guards[1])
     repeat
         strength = strength + 1
         power(guard, strength)
-    until 2 * guard:GetCombatDamage(guard:GetMaxAttackStrength(TARGET, near, king()), king():GetMaxDefenseStrength(near, guard), 0, false, false, false) > king():GetMaxHitPoints() * 1.1
+    until 2 * guard:GetCombatDamage(guard:GetMaxAttackStrength(TARGET, near, king()), king():GetMaxDefenseStrength(near, guard), 0, false, false, false) > hp * 1.2
     power(live(guards[2]), strength)
     siege(t, city)
-    upkeep = function() healall(t); healall(guards); heal(king()); city:SetDamage(0) end
+    upkeep = function() healall(t); healall(guards); heal(king(), hp); city:SetDamage(0) end
     equal(turn().Strategy, INVADE, "strategy")
     wait(20, function(k) return k.Phase == ATTACK end, "the attack")
     local fights = 0
-    for _ = 1, 5 do
+    -- It takes them some turns to surround the city
+    for turns = 1, 10 do
         equal(turn().Strategy, INVADE, "strategy")
-        local away = far(king():GetPlot(), TARGET)
-        assert(away > 2, "the king stands " .. away .. " tiles from enemies who could kill him")
+        local place, damage = king():GetPlot(), 0
+        for _, piece in ipairs(guards) do
+            local enemy = live(piece)
+            if enemy and far(place, enemy:GetPlot()) * SET.MOVE_DENOMINATOR <= enemy:MaxMoves() then
+                damage = damage + enemy:GetCombatDamage(enemy:GetMaxAttackStrength(enemy:GetPlot(), place, king()), king():GetMaxDefenseStrength(place, enemy), enemy:GetDamage(), false, false, false)
+            end
+        end
+        assert(damage < health(king()), "enemies could take " .. damage .. " of the " .. health(king()) .. " hit points of the king " .. far(place, TARGET) .. " tiles from the city")
         assert(far(king():GetPlot(), HOME) > SET.BARBARIAN_KING_LEASH, "the king has gone home")
         fights = fights + #strikes
+        if fights > 0 and turns >= 5 then break end
     end
     assert(fights > 0, "his troops do not fight without him")
     say("careful: %d blows without the king of %d, enemies of strength %d", fights, king():GetBaseCombatStrength(), strength)
