@@ -372,6 +372,10 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 			m_apaiInvisibleVisibilityCount[iI][iJ] = 0;
 		}
 	}
+	for(int iI = 0; iI < REALLY_MAX_TEAMS; ++iI)
+	{
+		m_apaiInvisibleVisibilityUnitCount[iI] = 0;
+	}
 
 	m_kArchaeologyData.Reset();
 
@@ -730,6 +734,11 @@ void CvPlot::updateVisibility()
 					gDLL->GameplayUnitVisibility(pDllUnit.get(), (pLoopUnit->getTeam() == eActiveTeam)?true:isInvisibleVisible(eActiveTeam, eInvisibleType), true, 0.01f);
 #endif
 				}
+				if (MOD_API_AREA_EFFECT_PROMOTIONS && pLoopUnit->IsHiddenByNearbyUnit(this))
+				{
+					auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pLoopUnit));
+					gDLL->GameplayUnitVisibility(pDllUnit.get(), (pLoopUnit->getTeam() == eActiveTeam) ? true : isInvisibleVisibleUnit(eActiveTeam), true, 0.01f);
+				}
 			}
 		}
 
@@ -754,6 +763,11 @@ void CvPlot::updateVisibility()
 #else
 						gDLL->GameplayUnitVisibility(pDllUnit.get(), (pLoopUnit->getTeam() == eActiveTeam)?true:isInvisibleVisible(eActiveTeam, eInvisibleType), true, 0.01f);
 #endif
+					}
+					if (MOD_API_AREA_EFFECT_PROMOTIONS && pLoopUnit->IsHiddenByNearbyUnit(this))
+					{
+						auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pLoopUnit));
+						gDLL->GameplayUnitVisibility(pDllUnit.get(), (pLoopUnit->getTeam() == eActiveTeam) ? true : isInvisibleVisibleUnit(eActiveTeam), true, 0.01f);
 					}
 				}
 			}
@@ -10323,6 +10337,7 @@ PlotVisibilityChangeResult CvPlot::changeVisibilityCount(TeamTypes eTeam, int iC
 
 		if(bAlwaysSeeInvisible)
 		{
+			changeInvisibleVisibilityCountUnit(eTeam, iChange);
 			for(int iI = 0; iI < NUM_INVISIBLE_TYPES; iI++)
 			{
 				changeInvisibleVisibilityCount(eTeam, (InvisibleTypes) iI, iChange);
@@ -11913,6 +11928,67 @@ void CvPlot::setCenterUnit(UnitHandle pNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+//	--------------------------------------------------------------------------------
+// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+//	--------------------------------------------------------------------------------
+int CvPlot::getInvisibleVisibilityCountUnit(TeamTypes eTeam) const
+{
+	CvAssertMsg(eTeam >= 0, "eTeam is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eTeam < MAX_TEAMS, "eTeam is expected to be within maximum bounds (invalid Index)");
+	if(eTeam < 0 || eTeam >= REALLY_MAX_TEAMS) return 0;
+	return m_apaiInvisibleVisibilityUnitCount[eTeam];
+}
+
+bool CvPlot::isInvisibleVisibleUnit(TeamTypes eTeam) const
+{
+	return (getInvisibleVisibilityCountUnit(eTeam) > 0);
+}
+
+void CvPlot::changeInvisibleVisibilityCountUnit(TeamTypes eTeam, int iChange)
+{
+	bool bOldInvisibleVisible = false;
+	bool bNewInvisibleVisible = false;
+
+	CvAssertMsg(eTeam >= 0, "eTeam is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eTeam < MAX_TEAMS, "eTeam is expected to be within maximum bounds (invalid Index)");
+	if(eTeam < 0 || eTeam >= REALLY_MAX_TEAMS) return;
+
+	if(iChange != 0)
+	{
+		bOldInvisibleVisible = isInvisibleVisibleUnit(eTeam);
+
+		m_apaiInvisibleVisibilityUnitCount[eTeam] = (short)(m_apaiInvisibleVisibilityUnitCount[eTeam] + iChange);
+		CvAssertFmt(m_apaiInvisibleVisibilityUnitCount[eTeam] >= 0, "Invisible Unit Visibility going negative for %d, %d", m_iX, m_iY);
+		if(m_apaiInvisibleVisibilityUnitCount[eTeam] < 0)
+			m_apaiInvisibleVisibilityUnitCount[eTeam] = 0;
+
+		bNewInvisibleVisible = isInvisibleVisibleUnit(eTeam);
+		if(bOldInvisibleVisible != bNewInvisibleVisible)
+		{
+			TeamTypes activeTeam = GC.getGame().getActiveTeam();
+			if(eTeam == activeTeam)
+			{
+				// for all units hidden by nearby unit promotions in this plot
+				// tell the engine to flip whether they are being drawn or not
+				IDInfo* pUnitNode = headUnitNode();
+				while(pUnitNode != NULL)
+				{
+					CvUnit* pLoopUnit = GetPlayerUnit(*pUnitNode);
+					pUnitNode = nextUnitNode(pUnitNode);
+
+					if(pLoopUnit != NULL && pLoopUnit->getTeam() != activeTeam && pLoopUnit->IsHiddenByNearbyUnit(pLoopUnit->plot()))
+					{
+						auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pLoopUnit));
+						gDLL->GameplayUnitVisibility(pDllUnit.get(), bNewInvisibleVisible, true);
+					}
+				}
+
+				updateCenterUnit();
+			}
+		}
+	}
+}
+
 int CvPlot::getInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInvisible) const
 {
 	CvAssertMsg(eTeam >= 0, "eTeam is expected to be non-negative (invalid Index)");
@@ -12595,6 +12671,7 @@ void CvPlot::read(FDataStream& kStream)
 	}
 
 	FDataStreamReadBlock(kStream, &m_apaiInvisibleVisibilityCount[0][0], REALLY_MAX_TEAMS * NUM_INVISIBLE_TYPES);
+	FDataStreamReadBlock(kStream, m_apaiInvisibleVisibilityUnitCount, REALLY_MAX_TEAMS);
 
 	//m_units.Read(kStream);
 	UINT uLength;
@@ -12759,6 +12836,8 @@ void CvPlot::write(FDataStream& kStream) const
 	}
 
 	kStream << m_apaiInvisibleVisibilityCount;
+	for(uint i = 0; i < REALLY_MAX_TEAMS; i++)
+		kStream << m_apaiInvisibleVisibilityUnitCount[i];
 
 	//  Write m_units.Write(kStream);
 	UINT uLength = (UINT)m_units.getLength();

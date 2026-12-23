@@ -14690,3 +14690,59 @@ void CvGame::GenerateMPSignalNotification(PlayerTypes iFromPlayer, int iPlotX, i
 #endif // MOD_API_MP_PLOT_SIGNAL
 
 
+
+//	--------------------------------------------------------------------------------
+// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+int CvGame::GetClosestCityDistanceInPlots(const CvPlot* pPlot, bool bMajorOnly) const
+{
+	if (pPlot == NULL)
+		return INT_MAX;
+
+	int iMinDistance = INT_MAX;
+	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iI);
+		if (!kPlayer.isAlive())
+			continue;
+		if (bMajorOnly && !kPlayer.isMajorCiv())
+			continue;
+
+		int iLoop = 0;
+		for (CvCity* pLoopCity = kPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kPlayer.nextCity(&iLoop))
+		{
+			int iDistance = plotDistance(pPlot->getX(), pPlot->getY(), pLoopCity->getX(), pLoopCity->getY());
+			if (iDistance < iMinDistance)
+				iMinDistance = iDistance;
+		}
+	}
+	return iMinDistance;
+}
+
+CvCity* CvGame::GetClosestCityByPlots(const CvPlot* pPlot, bool bMajorOnly) const
+{
+	if (pPlot == NULL)
+		return NULL;
+
+	CvCity* pClosestCity = NULL;
+	int iMinDistance = INT_MAX;
+	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iI);
+		if (!kPlayer.isAlive())
+			continue;
+		if (bMajorOnly && !kPlayer.isMajorCiv())
+			continue;
+
+		int iLoop = 0;
+		for (CvCity* pLoopCity = kPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kPlayer.nextCity(&iLoop))
+		{
+			int iDistance = plotDistance(pPlot->getX(), pPlot->getY(), pLoopCity->getX(), pLoopCity->getY());
+			if (iDistance < iMinDistance)
+			{
+				iMinDistance = iDistance;
+				pClosestCity = pLoopCity;
+			}
+		}
+	}
+	return pClosestCity;
+}

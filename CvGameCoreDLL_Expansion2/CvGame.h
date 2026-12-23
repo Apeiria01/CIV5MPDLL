@@ -1090,6 +1090,10 @@ public:
 		bool m_bExited;
 	};
 
+public:
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+	int GetClosestCityDistanceInPlots(const CvPlot* pPlot, bool bMajorOnly = false) const;
+	CvCity* GetClosestCityByPlots(const CvPlot* pPlot, bool bMajorOnly = false) const;
 };
 
 #endif

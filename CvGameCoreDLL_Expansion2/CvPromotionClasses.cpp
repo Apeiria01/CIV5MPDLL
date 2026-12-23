@@ -71,6 +71,23 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iRangedFlankAttackModifierPercent(0),
 	m_iNearbyEnemyCombatMod(0),
 	m_iNearbyEnemyCombatRange(0),
+	m_iNearbyCityCombatMod(0),
+	m_iNearbyFriendlyCityCombatMod(0),
+	m_iNearbyEnemyCityCombatMod(0),
+	m_bIsNearbyPromotion(false),
+	m_iNearbyRange(0),
+	m_iGiveCombatMod(0),
+	m_iGiveHPHealedIfEnemyKilled(0),
+	m_iGiveExperiencePercent(0),
+	m_iGiveOutsideFriendlyLandsModifier(0),
+	m_iGiveDomain(NO_DOMAIN),
+	m_iGiveExtraAttacks(0),
+	m_iGiveDefenseMod(0),
+	m_bGiveInvisibility(false),
+	m_bGiveOnlyOnStartingTurn(false),
+	m_iNearbyHealEnemyTerritory(0),
+	m_iNearbyHealNeutralTerritory(0),
+	m_iNearbyHealFriendlyTerritory(0),
 	m_iOpenDefensePercent(0),
 	m_iRoughDefensePercent(0),
 	m_iExtraAttacks(0),
@@ -724,6 +741,26 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iRangedFlankAttackModifierPercent = kResults.GetInt("RangedFlankAttackModifierPercent");
 	m_iNearbyEnemyCombatMod = kResults.GetInt("NearbyEnemyCombatMod");
 	m_iNearbyEnemyCombatRange = kResults.GetInt("NearbyEnemyCombatRange");
+	m_iNearbyCityCombatMod = kResults.GetInt("NearbyCityCombatMod");
+	m_iNearbyFriendlyCityCombatMod = kResults.GetInt("NearbyFriendlyCityCombatMod");
+	m_iNearbyEnemyCityCombatMod = kResults.GetInt("NearbyEnemyCityCombatMod");
+	m_bIsNearbyPromotion = kResults.GetBool("IsNearbyPromotion");
+	m_iNearbyRange = kResults.GetInt("NearbyRange");
+	m_iGiveCombatMod = kResults.GetInt("GiveCombatMod");
+	m_iGiveHPHealedIfEnemyKilled = kResults.GetInt("GiveHPHealedIfEnemyKilled");
+	m_iGiveExperiencePercent = kResults.GetInt("GiveExperiencePercent");
+	m_iGiveOutsideFriendlyLandsModifier = kResults.GetInt("GiveOutsideFriendlyLandsModifier");
+	{
+		const char* szGiveDomain = kResults.GetText("GiveDomain");
+		m_iGiveDomain = (szGiveDomain && szGiveDomain[0]) ? (int)GC.getInfoTypeForString(szGiveDomain, true) : NO_DOMAIN;
+	}
+	m_iGiveExtraAttacks = kResults.GetInt("GiveExtraAttacks");
+	m_iGiveDefenseMod = kResults.GetInt("GiveDefenseMod");
+	m_bGiveInvisibility = kResults.GetBool("GiveInvisibility");
+	m_bGiveOnlyOnStartingTurn = kResults.GetBool("GiveOnlyOnStartingTurn");
+	m_iNearbyHealEnemyTerritory = kResults.GetInt("NearbyHealEnemyTerritory");
+	m_iNearbyHealNeutralTerritory = kResults.GetInt("NearbyHealNeutralTerritory");
+	m_iNearbyHealFriendlyTerritory = kResults.GetInt("NearbyHealFriendlyTerritory");
 	m_iOpenDefensePercent = kResults.GetInt("OpenDefense");
 	m_iRoughDefensePercent = kResults.GetInt("RoughDefense");
 	m_iExtraAttacks = kResults.GetInt("ExtraAttacks");
@@ -4982,4 +5019,91 @@ void PromotionArrayHelpers::Write(FDataStream& kStream, const CvBitfield& kPromo
 			}
 		}
 	}
+}
+
+// Ported from Community-Patch-DLL: API_AREA_EFFECT_PROMOTIONS promotion fields
+//	--------------------------------------------------------------------------------
+int CvPromotionEntry::GetNearbyCityCombatMod() const
+{
+	return m_iNearbyCityCombatMod;
+}
+
+int CvPromotionEntry::GetNearbyFriendlyCityCombatMod() const
+{
+	return m_iNearbyFriendlyCityCombatMod;
+}
+
+int CvPromotionEntry::GetNearbyEnemyCityCombatMod() const
+{
+	return m_iNearbyEnemyCityCombatMod;
+}
+
+bool CvPromotionEntry::IsNearbyPromotion() const
+{
+	return m_bIsNearbyPromotion;
+}
+
+int CvPromotionEntry::GetNearbyRange() const
+{
+	return m_iNearbyRange;
+}
+
+int CvPromotionEntry::GetGiveCombatMod() const
+{
+	return m_iGiveCombatMod;
+}
+
+int CvPromotionEntry::GetGiveHPIfEnemyKilled() const
+{
+	return m_iGiveHPHealedIfEnemyKilled;
+}
+
+int CvPromotionEntry::GetGiveExperiencePercent() const
+{
+	return m_iGiveExperiencePercent;
+}
+
+int CvPromotionEntry::GetGiveOutsideFriendlyLandsModifier() const
+{
+	return m_iGiveOutsideFriendlyLandsModifier;
+}
+
+int CvPromotionEntry::GetGiveDomain() const
+{
+	return m_iGiveDomain;
+}
+
+int CvPromotionEntry::GetGiveExtraAttacks() const
+{
+	return m_iGiveExtraAttacks;
+}
+
+int CvPromotionEntry::GetGiveDefenseMod() const
+{
+	return m_iGiveDefenseMod;
+}
+
+bool CvPromotionEntry::IsGiveInvisibility() const
+{
+	return m_bGiveInvisibility;
+}
+
+bool CvPromotionEntry::IsGiveOnlyOnStartingTurn() const
+{
+	return m_bGiveOnlyOnStartingTurn;
+}
+
+int CvPromotionEntry::GetNearbyHealEnemyTerritory() const
+{
+	return m_iNearbyHealEnemyTerritory;
+}
+
+int CvPromotionEntry::GetNearbyHealNeutralTerritory() const
+{
+	return m_iNearbyHealNeutralTerritory;
+}
+
+int CvPromotionEntry::GetNearbyHealFriendlyTerritory() const
+{
+	return m_iNearbyHealFriendlyTerritory;
 }

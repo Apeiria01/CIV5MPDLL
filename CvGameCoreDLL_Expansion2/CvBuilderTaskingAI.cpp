@@ -1638,10 +1638,14 @@ void CvBuilderTaskingAI::AddChopDirectives(CvUnit* pUnit, CvPlot* pPlot, int iMo
 				break;
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
+			case YIELD_HEALTH:
+				iYieldDifferenceWeight += iDeltaYield * GC.getAI_CITIZEN_VALUE_HEALTH() * 2;
+				break;
+			case YIELD_DISEASE:
+				iYieldDifferenceWeight -= iDeltaYield * GC.getAI_CITIZEN_VALUE_HEALTH() * 2;
+				break;
 			case YIELD_GREAT_GENERAL_POINTS:
 			case YIELD_GREAT_ADMIRAL_POINTS:
-			case YIELD_HEALTH:
-			case YIELD_DISEASE:
 			case YIELD_CRIME:
 			case YIELD_LOYALTY:
 			case YIELD_SOVEREIGNTY:
@@ -2297,6 +2301,20 @@ int CvBuilderTaskingAI::ScorePlot(ImprovementTypes eImprovement, ImprovementType
 		int iMultiplier = pCityStrategy->GetYieldDeltaTimes100(eYield);
 		int iAbsMultiplier = abs(iMultiplier);
 		int iYieldDelta = m_aiProjectedPlotYields[ui] - m_aiCurrentPlotYields[ui];
+
+#if defined(MOD_API_UNIFIED_YIELDS_MORE)
+		if(eYield == YIELD_HEALTH || eYield == YIELD_DISEASE)
+		{
+			// Health is useful and Disease is harmful: reward raising Health and lowering Disease.
+			int iHealthDelta = (eYield == YIELD_DISEASE) ? (m_aiCurrentPlotYields[ui] - m_aiProjectedPlotYields[ui]) : iYieldDelta;
+			if(iHealthDelta != 0)
+			{
+				int iHealthWeight = max(abs(iMultiplier), 200);
+				iScore += iHealthDelta * iHealthWeight;
+			}
+			continue;
+		}
+#endif
 
 		// the multiplier being lower than zero means that we need more of this resource
 		if(iMultiplier < 0)

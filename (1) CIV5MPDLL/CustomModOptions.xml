@@ -897,6 +897,8 @@
     <!-- function City:IsSecondaryReligionActive() true/false -->
     <!-- function Player:IsSecondaryReligionActive() true/false -->
     <Row Class="2" Name="API_RELIGION_EXTENSIONS" Value="1"/>
+    <!-- * Enables the area effect promotion API (IsNearbyPromotion / Give* / NearbyCityCombatMod etc.) -->
+    <Row Class="2" Name="API_AREA_EFFECT_PROMOTIONS" Value="1"/>
 
     <!-- * Push various hard-coded values controlling the game out into XML - see DB/CONFIG/GameInXml.sql for specific values (v53) -->
     <Row Class="2" Name="CONFIG_GAME_IN_XML" Value="1"/>

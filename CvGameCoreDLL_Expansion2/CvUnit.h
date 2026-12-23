@@ -1252,6 +1252,56 @@ public:
 
 	int getNearbyEnemyCombatRange() const;
 	void changeNearbyEnemyCombatRange(int iChange);
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+	void ChangeNearbyPromotion(int iValue);
+	int GetNearbyPromotion() const;
+	bool isNearbyPromotion() const;
+	int GetNearbyUnitPromotionsRange() const;
+	void ChangeNearbyUnitPromotionRange(int iBonusRange);
+	void ChangeNearbyCityCombatMod(int iValue);
+	int getNearbyCityCombatMod() const;
+	void ChangeNearbyFriendlyCityCombatMod(int iValue);
+	int getNearbyFriendlyCityCombatMod() const;
+	void ChangeNearbyEnemyCityCombatMod(int iValue);
+	int getNearbyEnemyCityCombatMod() const;
+	int getGiveCombatMod() const;
+	void ChangeGiveCombatMod(int iValue);
+	int getGiveHPIfEnemyKilled() const;
+	void ChangeGiveHPIfEnemyKilled(int iValue);
+	int getGiveExperiencePercent() const;
+	void ChangeGiveExperiencePercent(int iValue);
+	int getGiveOutsideFriendlyLandsModifier() const;
+	void ChangeGiveOutsideFriendlyLandsModifier(int iValue);
+	const DomainTypes getGiveDomain() const;
+	void ChangeGiveDomain(DomainTypes eDomain);
+	int getGiveExtraAttacks() const;
+	void ChangeGiveExtraAttacks(int iValue);
+	int getGiveDefenseMod() const;
+	void ChangeGiveDefenseMod(int iValue);
+	int getNearbyHealEnemyTerritory() const;
+	void ChangeNearbyHealEnemyTerritory(int iValue);
+	int getNearbyHealNeutralTerritory() const;
+	void ChangeNearbyHealNeutralTerritory(int iValue);
+	int getNearbyHealFriendlyTerritory() const;
+	void ChangeNearbyHealFriendlyTerritory(int iValue);
+	void ChangeIsGiveInvisibility(int iValue);
+	int GetIsGiveInvisibility() const;
+	bool isGiveInvisibility() const;
+	bool isGiveOnlyOnStartingTurn() const;
+	void SetIsGiveOnlyOnStartingTurn(bool bNewValue);
+	int GetNearbyCityBonusCombatMod(const CvPlot* pAtPlot = NULL) const;
+	int GetGiveCombatModToUnit(const CvPlot* pAtPlot = NULL) const;
+	int GetGiveDefenseModToUnit() const;
+	int GetGiveExperiencePercentToUnit() const;
+	int GetGiveOutsideFriendlyLandsModifierToUnit() const;
+	int GetGiveExtraAttacksToUnit() const;
+	int GetGiveHPIfEnemyKilledToUnit() const;
+	int GetHealEnemyTerritoryFromNearbyUnit() const;
+	int GetHealNeutralTerritoryFromNearbyUnit() const;
+	int GetHealFriendlyTerritoryFromNearbyUnit() const;
+	bool IsHiddenByNearbyUnit(const CvPlot* pAtPlot = NULL) const;
+	void UpdateAreaEffect();
+
 
 	int getExtraCombatPercent() const;
 	void changeExtraCombatPercent(int iChange);
@@ -2347,6 +2397,25 @@ protected:
 	int m_iNeutralDamage;
 	int m_iNearbyEnemyCombatMod;
 	int m_iNearbyEnemyCombatRange;
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+	int m_iNearbyPromotion;
+	int m_iNearbyUnitPromotionRange;
+	int m_iNearbyCityCombatMod;
+	int m_iNearbyFriendlyCityCombatMod;
+	int m_iNearbyEnemyCityCombatMod;
+	int m_iGiveCombatMod;
+	int m_iGiveHPIfEnemyKilled;
+	int m_iGiveExperiencePercent;
+	int m_iGiveOutsideFriendlyLandsModifier;
+	int m_iGiveDomain;
+	int m_iGiveExtraAttacks;
+	int m_iGiveDefenseMod;
+	int m_iGiveInvisibility;
+	bool m_bGiveOnlyOnStartingTurn;
+	int m_iNearbyHealEnemyTerritory;
+	int m_iNearbyHealNeutralTerritory;
+	int m_iNearbyHealFriendlyTerritory;
+
 	FAutoVariable<int, CvUnit> m_iSameTileHeal;
 	FAutoVariable<int, CvUnit> m_iAdjacentTileHeal;
 	FAutoVariable<int, CvUnit> m_iAdjacentModifier;

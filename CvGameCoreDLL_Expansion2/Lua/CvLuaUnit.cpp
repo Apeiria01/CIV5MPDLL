@@ -758,6 +758,8 @@ void CvLuaUnit::PushMethods(lua_State* L, int t)
 #endif
 	Method(IsNearSapper);
 	Method(GetNearbyImprovementModifier);
+	Method(GetNearbyCityBonusCombatMod);
+	Method(GetGiveCombatModToUnit);
 	Method(IsFriendlyUnitAdjacent);
 	Method(GetNumEnemyUnitsAdjacent);
 	Method(GetNumNearByEnemyUnitsAdjacent);
@@ -6328,6 +6330,27 @@ int CvLuaUnit::lIsNearSapper(lua_State* L)
 
 //------------------------------------------------------------------------------
 //bool GetNearbyImprovementModifier();
+//------------------------------------------------------------------------------
+//int GetNearbyCityBonusCombatMod();
+int CvLuaUnit::lGetNearbyCityBonusCombatMod(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetNearbyCityBonusCombatMod();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetGiveCombatModToUnit();
+int CvLuaUnit::lGetGiveCombatModToUnit(lua_State* L)
+{
+	CvUnit* pkUnit = GetInstance(L);
+
+	const int iResult = pkUnit->GetGiveCombatModToUnit();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
 int CvLuaUnit::lGetNearbyImprovementModifier(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);

@@ -737,6 +737,10 @@ public:
 
 	int getInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInvisible) const;
 	bool isInvisibleVisible(TeamTypes eTeam, InvisibleTypes eInvisible) const;
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL): visibility of units hidden by nearby-unit promotions
+	int getInvisibleVisibilityCountUnit(TeamTypes eTeam) const;
+	bool isInvisibleVisibleUnit(TeamTypes eTeam) const;
+	void changeInvisibleVisibilityCountUnit(TeamTypes eTeam, int iChange);
 	void changeInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInvisible, int iChange);
 
 	int getNumUnits() const;
@@ -1020,6 +1024,7 @@ protected:
 	UnitHandle m_pCenterUnit;
 
 	short m_apaiInvisibleVisibilityCount[REALLY_MAX_TEAMS][NUM_INVISIBLE_TYPES];
+	short m_apaiInvisibleVisibilityUnitCount[REALLY_MAX_TEAMS];
 
 	int m_iArea;
 	int m_iLandmass;
