@@ -32240,7 +32240,24 @@ void CvPlayer::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsPerTurn, 0);
 	{
 		m_vecPermanentAllies.clear();
-		kStream >> m_vecPermanentAllies;
+		if (uiDllSaveVersion >= 172)
+		{
+			kStream >> m_vecPermanentAllies;
+		}
+		else
+		{
+			int iLegacyPrestigeExemptCount = 0;
+			MOD_SERIALIZE_READ(162, kStream, iLegacyPrestigeExemptCount, 0);
+			int iCount = 0;
+			MOD_SERIALIZE_READ(162, kStream, iCount, 0);
+			for (int j = 0; j < iCount; j++)
+			{
+				int iVal = 0;
+				MOD_SERIALIZE_READ(162, kStream, iVal, -1);
+				m_vecPermanentAllies.push_back(iVal);
+			}
+			(void)iLegacyPrestigeExemptCount;
+		}
 #if defined(MOD_GLOBAL_SUZERAIN)
 	m_eOverlord = NO_PLAYER;
 	m_vecVassals.clear();
@@ -32257,47 +32274,47 @@ void CvPlayer::Read(FDataStream& kStream)
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 		MOD_SERIALIZE_READ(163, kStream, m_eOverlord, NO_PLAYER);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalLoyalty, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalRank, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalRankTurn, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalGiftCount, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalProtectHandled, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalMemorials, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iVassalCourtPolicy, 0);
-		MOD_SERIALIZE_READ(168, kStream, m_iCourtPolicyRewardTurn, -1);
-		MOD_SERIALIZE_READ(168, kStream, m_iPrayerSubmissionTurn, -1);
-		MOD_SERIALIZE_READ(168, kStream, m_iPrayerSubmissions, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingInviteFrom, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingInviteTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderFrom, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderTarget, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPendingWarOrderTurn, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPendingDecrees, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalTitle, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiTributeRelief, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiLoanDueTurn, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiLoanAmount, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiConcubines, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiConcubineFavor, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iEmpress, -1);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiConcubineKind, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiOfficials, OFFICIAL_POSTS * 5, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiOfficialCandidates, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iOfficialAdvicePost, -1);
-		MOD_SERIALIZE_READ(165, kStream, m_iOfficialAdviceTurn, 0);
-		MOD_SERIALIZE_READ(168, kStream, m_iOfficialExamStart, -1);
-		MOD_SERIALIZE_READ(168, kStream, m_iOfficialExamTurn, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinces, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceCity, 0, -1);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceTreasury, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceAutonomy, 0, 2);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiOfficialAutonomy, 0, 1);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceWar, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceBorder, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceReport, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceChronicle, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceQueue, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiProvinceMission, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalLoyalty, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRank, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRankTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalGiftCount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalProtectHandled, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalMemorials, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iVassalCourtPolicy, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iCourtPolicyRewardTurn, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerSubmissionTurn, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerSubmissions, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingInviteFrom, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingInviteTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderFrom, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderTarget, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPendingDecrees, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalTitle, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiTributeRelief, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiLoanDueTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiLoanAmount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubines, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubineFavor, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmpress, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubineKind, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficials, OFFICIAL_POSTS * 5, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficialCandidates, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialAdvicePost, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialAdviceTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialExamStart, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialExamTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinces, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceCity, 0, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceTreasury, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceAutonomy, 0, 2);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficialAutonomy, 0, 1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceWar, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceBorder, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceReport, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceChronicle, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceQueue, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceMission, 0, 0);
 		// 168 stored one mission per province (8 ints); newer builds pack
 		// ProvinceMissionBlock() ints. Detect the old length and convert slot 0
 		// instead of reinterpreting the old data as a multi-slot block.
@@ -32317,44 +32334,44 @@ void CvPlayer::Read(FDataStream& kStream)
 				m_aiProvinceMission = vNew;
 			}
 		}
-		MOD_SERIALIZE_READ(168, kStream, m_iProvinceUnhappinessMod, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iFavourBonusTurn, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalBreachCount, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalPunishRight, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalRevoltPrep, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiWorksOrder, MAX_MAJOR_CIVS * 2, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiMemorialDefault, 7, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalBreachTurn, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iMandate, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iDaoPoints, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iDaoPerks, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiChronicle, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiEmpireSnapshot, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iDaoUCPicks, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iFengshanEra, -1);
-		MOD_SERIALIZE_READ(168, kStream, m_iChronicleEra, -1);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiCourtGiftLog, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(168, kStream, m_aiVassalWarSeen, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iBlessingFood, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iBlessingProduction, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iBlessingCulture, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iBlessingEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iProvinceUnhappinessMod, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iFavourBonusTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalBreachCount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalPunishRight, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRevoltPrep, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiWorksOrder, MAX_MAJOR_CIVS * 2, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMemorialDefault, 7, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalBreachTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iMandate, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoPoints, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoPerks, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiChronicle, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiEmpireSnapshot, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoUCPicks, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iFengshanEra, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iChronicleEra, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiCourtGiftLog, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalWarSeen, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingFood, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingProduction, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingCulture, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingEndTurn, 0);
 		{
 			int iPrayerCount = 0;
-			MOD_SERIALIZE_READ(165, kStream, iPrayerCount, 0);
+			MOD_SERIALIZE_READ(172, kStream, iPrayerCount, 0);
 			m_vPrayerRequests.clear();
 			for (int j = 0; j < iPrayerCount; j++)
 			{
 				TiandaoPrayerRequest req;
 				int iVassal = NO_PLAYER;
 				int iScience = 0, iCulture = 0, iFaith = 0, iGold = 0, iWish = 0, iTurn = 0;
-				MOD_SERIALIZE_READ(165, kStream, iVassal, NO_PLAYER);
-				MOD_SERIALIZE_READ(165, kStream, iScience, 0);
-				MOD_SERIALIZE_READ(165, kStream, iCulture, 0);
-				MOD_SERIALIZE_READ(165, kStream, iFaith, 0);
-				MOD_SERIALIZE_READ(165, kStream, iGold, 0);
-				MOD_SERIALIZE_READ(165, kStream, iWish, 0);
-				MOD_SERIALIZE_READ(165, kStream, iTurn, 0);
+				MOD_SERIALIZE_READ(172, kStream, iVassal, NO_PLAYER);
+				MOD_SERIALIZE_READ(172, kStream, iScience, 0);
+				MOD_SERIALIZE_READ(172, kStream, iCulture, 0);
+				MOD_SERIALIZE_READ(172, kStream, iFaith, 0);
+				MOD_SERIALIZE_READ(172, kStream, iGold, 0);
+				MOD_SERIALIZE_READ(172, kStream, iWish, 0);
+				MOD_SERIALIZE_READ(172, kStream, iTurn, 0);
 				req.eVassal = (PlayerTypes)iVassal;
 				req.iScience = iScience;
 				req.iCulture = iCulture;
@@ -32365,37 +32382,37 @@ void CvPlayer::Read(FDataStream& kStream)
 				m_vPrayerRequests.push_back(req);
 			}
 		}
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPrayerDenyStreak, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiTruceUntil, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPeaceRejects, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPressureOnCiv, MAX_MAJOR_CIVS, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiPrayerBlessing, NUM_YIELD_TYPES, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerBlessingEndTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerThresholdTurns, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerResearchCostModifier, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerPolicyCostModifier, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerHappinessEndTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerCorruptionTurns, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPrayerFreeTechs, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPunishEndTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPunishBy, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iPunishUnhappiness, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPunishFood, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iPunishProduction, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiWonderPool, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderPoolEra, -1);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderRequest, NO_BUILDING);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderConditionType, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderConditionValue, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderConditionTarget, NO_PLAYER);
-		MOD_SERIALIZE_READ(165, kStream, m_iWonderConditionDeadline, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiVassalWonderApproval, MAX_MAJOR_CIVS, NO_BUILDING);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiMonopolyResources, 0, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiMonopolyYieldBonuses, NUM_YIELD_TYPES, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iMonopolyHappiness, 0);
-		MOD_SERIALIZE_READ_VECTOR(165, kStream, m_aiEmbargoedResources, 0, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iEmbargoEndTurn, 0);
-		MOD_SERIALIZE_READ(165, kStream, m_iEmbargoBy, NO_PLAYER);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPrayerDenyStreak, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiTruceUntil, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPeaceRejects, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPressureOnCiv, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPrayerBlessing, NUM_YIELD_TYPES, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerBlessingEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerThresholdTurns, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerResearchCostModifier, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerPolicyCostModifier, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerHappinessEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerCorruptionTurns, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerFreeTechs, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishBy, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishUnhappiness, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishFood, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishProduction, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiWonderPool, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderPoolEra, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderRequest, NO_BUILDING);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionType, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionValue, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionTarget, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionDeadline, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalWonderApproval, MAX_MAJOR_CIVS, NO_BUILDING);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMonopolyResources, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMonopolyYieldBonuses, NUM_YIELD_TYPES, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iMonopolyHappiness, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiEmbargoedResources, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmbargoEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmbargoBy, NO_PLAYER);
 		{
 			int iVassalCount = 0;
 			MOD_SERIALIZE_READ(163, kStream, iVassalCount, 0);
@@ -33047,7 +33064,7 @@ void CvPlayer::Read(FDataStream& kStream)
 		kStream >> m_strPlayerEventState;
 	}
 	// Merged tdxjk field: read last to match the Write order.
-	MOD_SERIALIZE_READ(168, kStream, m_iProvinceMobilization, 0);
+	MOD_SERIALIZE_READ(172, kStream, m_iProvinceMobilization, 0);
 }
 
 //	--------------------------------------------------------------------------------

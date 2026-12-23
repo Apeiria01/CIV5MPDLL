@@ -643,13 +643,13 @@ FDataStream& operator>>(FDataStream& loadFrom, CvResolutionEffects& writeTo)
 	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalForcePeace, false);
 	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalNoDenounce, false);
 	MOD_SERIALIZE_READ(163, loadFrom, writeTo.bVassalGetUC, false);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalTechDiscount, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandCityPopulationPercent, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandGoldPercent, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandGoldPerTurnPercent, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandLuxuryResourcePercent, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandStrategicResourcePercent, 0);
-	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iVassalDemandCooldownTurns, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalTechDiscount, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandCityPopulationPercent, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandGoldPercent, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandGoldPerTurnPercent, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandLuxuryResourcePercent, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandStrategicResourcePercent, 0);
+	MOD_SERIALIZE_READ(172, loadFrom, writeTo.iVassalDemandCooldownTurns, 0);
 #endif
 
 

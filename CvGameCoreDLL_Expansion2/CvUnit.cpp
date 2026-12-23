@@ -5225,7 +5225,8 @@ bool CvUnit::canGift(bool bTestVisible, bool bTestTransport) const
 	if(GET_PLAYER(pPlot->getOwner()).isMinorCiv())
 	{
 		// Cannot gift to a city-state that already has a permanent ally
-		if (GET_PLAYER(pPlot->getOwner()).GetMinorCivAI()->HasPermanentAlly())
+		if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(pPlot->getOwner()).GetMinorCivAI()->HasPermanentAlly()
+			&& !GET_PLAYER(getOwner()).IsPermanentAlly(pPlot->getOwner()))
 			return false;
 
 		// No settlers
@@ -5368,7 +5369,8 @@ bool CvUnit::CanDistanceGift(PlayerTypes eToPlayer) const
 	if(GET_PLAYER(eToPlayer).isMinorCiv())
 	{
 		// Cannot gift to a city-state that already has a permanent ally
-		if (GET_PLAYER(eToPlayer).GetMinorCivAI()->HasPermanentAlly())
+		if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eToPlayer).GetMinorCivAI()->HasPermanentAlly()
+			&& !GET_PLAYER(getOwner()).IsPermanentAlly(eToPlayer))
 			return false;
 
 		// No settlers

@@ -987,7 +987,7 @@ int CvPlayerAI::GetNumUnitsNeededToBeBuilt()
 // city-state allies through the distance gift mechanic.
 void CvPlayerAI::ProcessGreatPersonGiftToMinors()
 {
-	if (!GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+	if (!MOD_GLOBAL_SUZERAIN || !GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
 		return;
 
 	int iGiftLimit = GC.getDefineINT("AI_GREAT_PERSON_PERMANENT_ALLY_GIFT_PER_TURN", false);
@@ -1016,6 +1016,8 @@ void CvPlayerAI::ProcessGreatPersonGiftToMinors()
 			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
 			CvPlayer& kMinor = GET_PLAYER(eMinor);
 			if (!kMinor.isAlive() || !kMinor.isMinorCiv())
+				continue;
+			if (IsPermanentAlly(eMinor))
 				continue;
 			if (!pUnit->CanDistanceGift(eMinor))
 				continue;
@@ -1049,7 +1051,7 @@ void CvPlayerAI::ProcessGreatPeople(void)
 	if(!isAlive())
 		return;
 
-	if (GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+	if (MOD_GLOBAL_SUZERAIN && GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
 		ProcessGreatPersonGiftToMinors();
 
 	int iLoop;

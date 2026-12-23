@@ -4388,7 +4388,7 @@ MinorCivApproachTypes CvDiplomacyAI::GetBestApproachTowardsMinorCiv(PlayerTypes 
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateFriendshipModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateBonusModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateCombatModifier() > 0) ? -100 : 0;
-	int iCityStateTraitApproachWeight = GC.getDefineINT("AI_CITY_STATE_TRAIT_APPROACH_WEIGHT", false);
+	int iCityStateTraitApproachWeight = MOD_GLOBAL_SUZERAIN ? GC.getDefineINT("AI_CITY_STATE_TRAIT_APPROACH_WEIGHT", false) : 0;
 	if (iCityStateTraitApproachWeight > 0)
 	{
 		int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);
@@ -13876,7 +13876,7 @@ void CvDiplomacyAI::DoContactMinorCivs()
 					{
 						iValue += /*100*/ GC.getMC_GIFT_WEIGHT_DIPLO_VICTORY();
 					}
-					int iCityStateTraitGiftWeight = GC.getDefineINT("AI_CITY_STATE_TRAIT_GIFT_WEIGHT", false);
+					int iCityStateTraitGiftWeight = MOD_GLOBAL_SUZERAIN ? GC.getDefineINT("AI_CITY_STATE_TRAIT_GIFT_WEIGHT", false) : 0;
 					if (iCityStateTraitGiftWeight > 0)
 					{
 						int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);

@@ -4854,6 +4854,14 @@ bool CvMinorCivAI::IsProxyWarActiveForMajor(PlayerTypes eMajor)
 /// Update turn for Quests
 void CvMinorCivAI::DoTurnQuests()
 {
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no quests for anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
 	// Permanent ally: quests stay enabled. Permanent allies have their influence
 	// locked, so quest rewards cannot inflate the relationship any further.
 
@@ -10760,9 +10768,6 @@ bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefType
 	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
 	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
 
-	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
-	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
-
 	// Notification (reformation-belief icon) so the ally knows the belief was added.
 	CvString szBeliefName = "";
 	CvBeliefEntry* pBelief = GC.GetGameBeliefs()->GetEntry(eBelief);
@@ -13832,11 +13837,14 @@ void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUni
 	CvAssertMsg(pGiftUnit != NULL, "pGiftUnit is NULL");
 	if (pGiftUnit == NULL) return;
 
-	// Permanent ally: no unit gifts are accepted, the ally's influence is fully locked and the gift would be wasted.
-	// The gift copy already exists on our side, so kill it to avoid leaving a free unit behind.
-	if (HasPermanentAlly())
+	// Permanent ally: only the permanent ally itself may gift units; other majors are refused.
+	// Influence is locked for a permanent ally, so the gift has no friendship effect but the unit transfers.
+	// The gift copy already exists on our side, so kill it when the giver is refused.
+	bool bGiverIsPermanentAlly = GET_PLAYER(eFromPlayer).IsPermanentAlly(GetPlayer()->GetID());
+	if (HasPermanentAlly() && !(MOD_GLOBAL_SUZERAIN && bGiverIsPermanentAlly))
 	{
-		pGiftUnit->kill(false);
+		if (MOD_GLOBAL_SUZERAIN)
+			pGiftUnit->kill(false);
 		return;
 	}
 
@@ -13852,14 +13860,17 @@ void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUni
 		// Only the first player to gift a Great Person becomes the permanent ally
 		if (!HasPermanentAlly())
 		{
-			// The gift above adds the gap against EFFECTIVE influence, but the
-			// change lands on BASE influence. When the two differ (temporary
-			// modifiers) the stored value can stop short of the target, so top
-			// up the base influence before locking the permanent ally.
-			int iBaseInf = GetBaseFriendshipWithMajorTimes100(eFromPlayer) / 100;
-			int iTargetInf = GetPermanentAllyTargetInfluence(eFromPlayer);
-			if (iBaseInf < iTargetInf)
-				ChangeFriendshipWithMajor(eFromPlayer, iTargetInf - iBaseInf);
+			if (MOD_GLOBAL_SUZERAIN)
+			{
+				// The gift above adds the gap against EFFECTIVE influence, but the
+				// change lands on BASE influence. When the two differ (temporary
+				// modifiers) the stored value can stop short of the target, so top
+				// up the base influence before locking the permanent ally.
+				int iBaseInf = GetBaseFriendshipWithMajorTimes100(eFromPlayer) / 100;
+				int iTargetInf = GetPermanentAllyTargetInfluence(eFromPlayer);
+				if (iBaseInf < iTargetInf)
+					ChangeFriendshipWithMajor(eFromPlayer, iTargetInf - iBaseInf);
+			}
 
 			GET_PLAYER(eFromPlayer).SetPermanentAlly(GetPlayer()->GetID(), true);
 
@@ -13991,6 +14002,14 @@ static CvCityStateUAEffectEntry* GetMinorUAGrantedEffect(CvMinorCivAI* pMinorAI,
 
 void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 {
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no gold gifts from anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
 	// Permanent ally: gold gifts stay enabled. Influence is locked by the
 	// permanent-ally floor, so the gift only spends gold.
 
@@ -14520,7 +14539,7 @@ void CvMinorCivAI::DoTeamDeclaredWarOnMe(TeamTypes eEnemyTeam)
 
 		//antonjs: consider: forcibly revoke PtP here instead, and have negative INF / broken PtP fallout
 		
-		if (GET_PLAYER(eEnemyMajorLoop).IsPermanentAlly(GetPlayer()->GetID()))
+		if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eEnemyMajorLoop).IsPermanentAlly(GetPlayer()->GetID()))
 			GET_PLAYER(eEnemyMajorLoop).SetPermanentAlly(GetPlayer()->GetID(), false);
 		SetFriendshipWithMajor(eEnemyMajorLoop, GC.getMINOR_FRIENDSHIP_AT_WAR());
 	}
