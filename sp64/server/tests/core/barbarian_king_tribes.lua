@@ -549,11 +549,11 @@ function test.careful()
     upkeep = function() healall(t); healall(guards); heal(king()); city:SetDamage(0) end
     equal(turn().Strategy, INVADE, "strategy")
     wait(20, function(k) return k.Phase == ATTACK end, "the attack")
-    local reach, fights = math.floor(guard:MaxMoves() / SET.MOVE_DENOMINATOR), 0
+    local fights = 0
     for _ = 1, 5 do
         equal(turn().Strategy, INVADE, "strategy")
         local away = far(king():GetPlot(), TARGET)
-        assert(away > reach, "the king stands " .. away .. " tiles from enemies who could kill him")
+        assert(away > 2, "the king stands " .. away .. " tiles from enemies who could kill him")
         assert(far(king():GetPlot(), HOME) > SET.BARBARIAN_KING_LEASH, "the king has gone home")
         fights = fights + #strikes
     end

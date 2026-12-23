@@ -305,13 +305,14 @@ static bool IsDeadly(const CvUnit& kUnit, const CvPlot& kPlot, int iHitPoints, c
 			if(pEnemy == NULL || pEnemy == pFalling || !pEnemy->IsCombatUnit() || pEnemy->isDelayedDeath() || pEnemy->isEmbarked() || pEnemy->getDomainType() == DOMAIN_AIR
 			    || pEnemy->isInvisible(BARBARIAN_TEAM, false) || !GET_TEAM(BARBARIAN_TEAM).isAtWar(pEnemy->getTeam()))
 				continue;
+			const int iMoves = (pEnemy->maxMoves() + GC.getMOVE_DENOMINATOR() - 1) / GC.getMOVE_DENOMINATOR();
 			if(pEnemy->IsCanAttackRanged())
 			{
-				const int iSteps = max(0, pEnemy->baseMoves() - (pEnemy->isMustSetUpToRangedAttack() ? 2 : 1));
+				const int iSteps = max(0, iMoves - (pEnemy->isMustSetUpToRangedAttack() ? 2 : 1));
 				if(iDistance <= pEnemy->GetRange() + iSteps)
 					iDamage += pEnemy->GetRangeCombatDamage(&kUnit, NULL, false);
 			}
-			else if(IsShip(*pEnemy) == kPlot.isWater() && iDistance <= pEnemy->baseMoves())
+			else if(IsShip(*pEnemy) == kPlot.isWater() && iDistance <= iMoves)
 			{
 				const bool bEmbarked = kPlot.isWater() && !IsShip(kUnit);
 				const int iAttack = max(1, pEnemy->GetMaxAttackStrength(NULL, &kPlot, &kUnit));
