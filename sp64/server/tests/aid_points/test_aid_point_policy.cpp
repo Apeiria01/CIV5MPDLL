@@ -70,19 +70,25 @@ static void TestSavings()
 	CheckPlan(akEmpty, 1, 60, ".", "no city-states");
 }
 
-// The complaint this fixes: a pool that pays 20 points for a reroll whenever it can never holds 40
+// The complaint this fixes: pools that pay 20 points whenever they can never hold 40. The plan is made
+// anew every turn, so one pool must keep the price even if the goal moves between pools.
 static void TestPriceBecomesReady()
 {
-	for (int iHeld = 0; iHeld <= 1; iHeld++)
+	for (int iCost = 0; iCost <= 40; iCost += 40)
 	{
-		int iPoints = 0;
+		AidPointPoolState akPools[2] = { Pool(0), Pool(3) };
 		for (int iTurn = 0; iTurn < 100; iTurn++)
 		{
-			iPoints++;
-			if (iPoints >= 20 + (iHeld ? 40 : 0))
-				iPoints -= 20;
-			if (iTurn >= 40)
-				Check(iPoints >= 40, iHeld, "the price stays ready exactly when it is reserved");
+			AidPointGoal aeGoals[2];
+			PlanAidPointSavings(akPools, 2, iCost, 0, aeGoals);
+			for (int i = 0; i < 2; i++)
+			{
+				if (akPools[i].iPoints >= 20 + (aeGoals[i] != AID_POINT_GOAL_NONE ? iCost : 0))
+					akPools[i].iPoints -= 20;
+				akPools[i].iPoints++;
+			}
+			if (iTurn >= 45)
+				Check(akPools[0].iPoints >= 40 || akPools[1].iPoints >= 40, iCost > 0, "the price stays ready exactly when it is reserved");
 		}
 	}
 }
