@@ -226,6 +226,7 @@ function test.arminius()
     enemy:Kill()
     rest(a)
     wait()
+    a:SetXY(forest:GetX(), forest:GetY())   -- he advances out of the woods if his attack clears the tile
     local other = put(BARB, "INFANTRY", q)
     equal(a:GetDamageFixValueToUnit(other, true), plain + 25, "ambush resets next turn")
     a:SetXY(c:GetX(), c:GetY())
