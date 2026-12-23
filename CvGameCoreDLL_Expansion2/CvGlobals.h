@@ -731,6 +731,7 @@ public:
 
 	// use very sparingly - this is costly
 	CvString getDefineSTRING(const char* szName, bool bReportErrors = true);
+	int getDefineINT(const char* szName, bool bReportErrors = true);
 
 	// Public wrapper for modules that need a numeric Defines value.
 	int getDefineINTValue(const char* szName, bool bReportErrors = true)
@@ -5734,6 +5735,13 @@ public:
 	{
 		return m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
 	}
+
+	// SP: the AI stops routine denouncements of a player whom this many city-states denounced within
+	// the cooldown (0 = 3, negative = no routine denouncements)
+	inline int getSP_AID_POINT_DENOUNCE_TARGET_LIMIT()
+	{
+		return m_iSP_AID_POINT_DENOUNCE_TARGET_LIMIT;
+	}
 	inline int getMIN_UNIT_GOLDEN_AGE_TURNS()
 	{
 		return m_iMIN_UNIT_GOLDEN_AGE_TURNS;
@@ -8216,7 +8224,6 @@ protected:
 	// Formerly Global Defines
 	//////////////////////////////////////////////////////////////////////////
 
-	int getDefineINT(const char* szName, bool bReportErrors = true);
 	float getDefineFLOAT(const char* szName, bool bReportErrors = true);
 
 	bool getDefineValue(const char* szName, int& iValue, bool bReportErrors = true);
@@ -9482,6 +9489,7 @@ protected:
 	int m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT;
 	int m_iSP_AID_POINT_DENOUNCE_COOLDOWN;
 	int m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN;
+	int m_iSP_AID_POINT_DENOUNCE_TARGET_LIMIT;
 #endif
 	int m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER;
 	int m_iMIN_UNIT_GOLDEN_AGE_TURNS;

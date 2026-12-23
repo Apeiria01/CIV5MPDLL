@@ -150,6 +150,13 @@ struct CvResolutionEffects
 #if defined(MOD_GLOBAL_SUZERAIN)
 	bool bSubmitSuzerain;
 	int iVassalTaxPercent;
+	int iVassalTechDiscount;
+	int iVassalDemandCityPopulationPercent;
+	int iVassalDemandGoldPercent;
+	int iVassalDemandGoldPerTurnPercent;
+	int iVassalDemandLuxuryResourcePercent;
+	int iVassalDemandStrategicResourcePercent;
+	int iVassalDemandCooldownTurns;
 	bool bVassalTaxScience;
 	bool bVassalTaxCulture;
 	bool bVassalTaxFaith;
@@ -378,8 +385,8 @@ public:
 	~CvActiveResolution(void);
 
 	void Init();
-	void DoEffects(PlayerTypes ePlayer);
-	void RemoveEffects(PlayerTypes ePlayer);
+	void DoEffects(PlayerTypes ePlayer, bool bEnacting = false);
+	void RemoveEffects(PlayerTypes ePlayer, bool bRepealing = false);
 	bool HasOngoingEffects();
 
 	int GetTurnEnacted() const;
@@ -543,6 +550,9 @@ public:
 	RepealProposalList GetRepealProposals() const;
 	RepealProposalList GetRepealProposalsOnHold() const;
 	CvActiveResolution* GetActiveResolution(int iResolutionID);
+#if defined(MOD_GLOBAL_SUZERAIN)
+	void EndVassalSubmission(PlayerTypes eOverlord, PlayerTypes eVassal);
+#endif
 	ActiveResolutionList GetActiveResolutions() const;
 	int GetNumResolutionsEverEnacted() const;
 	int GetNumProposersPerSession() const;
@@ -1357,6 +1367,13 @@ public:
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int GetVassalTaxPercent() const;
+	int GetVassalTechDiscount() const;
+	int GetVassalDemandCityPopulationPercent() const;
+	int GetVassalDemandGoldPercent() const;
+	int GetVassalDemandGoldPerTurnPercent() const;
+	int GetVassalDemandLuxuryResourcePercent() const;
+	int GetVassalDemandStrategicResourcePercent() const;
+	int GetVassalDemandCooldownTurns() const;
 	bool IsVassalTaxScience() const;
 	bool IsVassalTaxCulture() const;
 	bool IsVassalTaxFaith() const;
@@ -1430,6 +1447,13 @@ protected:
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	int m_iVassalTaxPercent;
+	int m_iVassalTechDiscount;
+	int m_iVassalDemandCityPopulationPercent;
+	int m_iVassalDemandGoldPercent;
+	int m_iVassalDemandGoldPerTurnPercent;
+	int m_iVassalDemandLuxuryResourcePercent;
+	int m_iVassalDemandStrategicResourcePercent;
+	int m_iVassalDemandCooldownTurns;
 	bool m_bVassalTaxScience;
 	bool m_bVassalTaxCulture;
 	bool m_bVassalTaxFaith;

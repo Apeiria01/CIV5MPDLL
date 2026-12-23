@@ -11,13 +11,15 @@ the real DLL side under test). Every program and source of the test is built int
      header (its static_asserts must hold). The EXE exports VP64RenderEvent, as server.exe does.
   2. Stand-in DLLs: standin_on.dll (the real header and .inl with /DSP64_RENDER_EVENTS: its static initialiser must find
      the EXE's export), standin_none.dll (the header without the define: the macros expand to nothing, no version
-     export), standin_v3.dll (a version export that says 3). The EXE loads all three (match, missing, mismatch).
-     Ticket 0656: the fork's header must be at version 2 with kind 1002 (SP64_RENDER_EVENT_PLOT_CHANGED).
+     export), standin_v4.dll (a version export that says 4). The EXE loads all three (match, missing, mismatch).
+     Ticket 0656: the fork's header must be at version 2 with kind 1002 (SP64_RENDER_EVENT_PLOT_CHANGED); ticket 0792:
+     version 3 adds kind 1003 (SP64_RENDER_EVENT_IMPROVEMENT_CHANGED).
   3. nohost.exe (no VP64RenderEvent export): loads standin_on.dll; its pointer must stay NULL and a send must do nothing.
-  4. Negative compiles of srv_render_events.cpp: against a header whose carrier kind is 1003, one whose version is 3
-     and one whose plot-changed kind is 1003: each must FAIL with its static_assert's text. Against a version-1 header
-     (no kind 1002, x64-render-events before ticket 0656): must compile. Against no header: must compile (a pin before
-     the branch); the unit built that way says "source has VP64RenderEvents.h: 0".
+  4. Negative compiles of srv_render_events.cpp: against a header whose carrier kind is 1003, one whose version is 4,
+     one whose plot-changed kind is 1003 and one whose improvement-changed kind is 1004: each must FAIL with its
+     static_assert's text. Against a version-1 header (no kind 1002 or 1003, x64-render-events before ticket 0656):
+     must compile. Against no header: must compile (a pin before the branch); the unit built that way says
+     "source has VP64RenderEvents.h: 0".
   5. The runner's own negative: the test built with -DRE_TEST_INJECT_FAIL must exit 1.
   --bench: the send cost (R5) through standin_on.dll, feed on and off (BENCH lines).
   --asan: MSVC cl /fsanitize=address build of test_render_events.exe with a canary that must be caught; the tests again
@@ -67,9 +69,9 @@ extern "C" __declspec(dllexport) void StandinSend(int k, int p, int a0, int a1, 
 extern "C" __declspec(dllexport) int StandinEvaluated() { return s_evaluated; }
 BOOL APIENTRY DllMain(HANDLE, DWORD, LPVOID) { return TRUE; }
 '''
-STANDIN_V3 = r'''// stand-in for a DLL whose render-message kinds are a version this server does not know (tickets 4932, 0656)
+STANDIN_V4 = r'''// stand-in for a DLL whose render-message kinds are a version this server does not know (tickets 4932, 0656, 0792)
 #include <windows.h>
-extern "C" __declspec(dllexport) unsigned int DllGetRenderEventsVersion() { return 3; }
+extern "C" __declspec(dllexport) unsigned int DllGetRenderEventsVersion() { return 4; }
 BOOL APIENTRY DllMain(HANDLE, DWORD, LPVOID) { return TRUE; }
 '''
 NOHOST = r'''// a host EXE without the VP64RenderEvent export (a headless test host, an older server): ticket 4932
@@ -223,7 +225,7 @@ def main():
         return 2
     # 2. the stand-ins
     sources = {'standin_on': (STANDIN_ON, ['/DSP64_RENDER_EVENTS']), 'standin_none': (STANDIN_NONE, []),
-               'standin_v3': (STANDIN_V3, [])}
+               'standin_v4': (STANDIN_V4, [])}
     for name, (text, defs) in sources.items():
         (out / f'{name}.cpp').write_text(text, encoding='ascii')
         rc, t = clang(x64build, env, out, ['/LD'] + defs + [f'/I{inc}', str(out / f'{name}.cpp'), f'/Fe{out / name}.dll',
@@ -231,11 +233,11 @@ def main():
         if rc:
             print(t[-3000:])
             return 2
-    dlls = [str(out / 'standin_on.dll'), str(out / 'standin_none.dll'), str(out / 'standin_v3.dll')]
+    dlls = [str(out / 'standin_on.dll'), str(out / 'standin_none.dll'), str(out / 'standin_v4.dll')]
     cp = run_tests(out / 'test_render_events.exe', dlls, a.bench)
     ok = cp.returncode == 0 and ' 0 failed' in cp.stdout and 'FAIL' not in cp.stdout and \
         'source has VP64RenderEvents.h: 1' in cp.stdout and 'stand-ins: not given' not in cp.stdout
-    fails += check('unit tests against the fork header, stand-ins on/none/v3', ok, f'exit {cp.returncode}')
+    fails += check('unit tests against the fork header, stand-ins on/none/v4', ok, f'exit {cp.returncode}')
     (out / 'unit-output.txt').write_text(cp.stdout, encoding='utf-8')
     # 3. a host without the export
     (out / 'nohost.cpp').write_text(NOHOST, encoding='ascii')
@@ -250,19 +252,24 @@ def main():
                    (cp.stdout + cp.stderr).strip())
     # 4. negative compiles
     real = header.read_text(encoding='utf-8')
-    if '#define SP64_RENDER_EVENTS_VERSION 2' not in real or '#define SP64_RENDER_EVENT_PLOT_CHANGED 1002' not in real:
-        print(f'run_render_events_test: {header} is not at version 2 with kind 1002 (x64-render-events before ticket '
-              '0656?)')
+    if '#define SP64_RENDER_EVENTS_VERSION 3' not in real or '#define SP64_RENDER_EVENT_PLOT_CHANGED 1002' not in real \
+            or '#define SP64_RENDER_EVENT_IMPROVEMENT_CHANGED 1003' not in real:
+        print(f'run_render_events_test: {header} is not at version 3 with kinds 1002 and 1003 (x64-render-events before '
+              'ticket 0792?)')
         return 2
     bad = {'bad_carrier': (real.replace('#define SP64_RENDER_EVENT_UNIT_CARRIER 1001',
                                         '#define SP64_RENDER_EVENT_UNIT_CARRIER 1003'),
                            'SP64_RENDER_EVENT_UNIT_CARRIER differs from srv_feed.h'),
            # ticket 0656: a version above what the server knows, and kind 1002 under another number
-           'bad_version': (real.replace('#define SP64_RENDER_EVENTS_VERSION 2', '#define SP64_RENDER_EVENTS_VERSION 3'),
+           'bad_version': (real.replace('#define SP64_RENDER_EVENTS_VERSION 3', '#define SP64_RENDER_EVENTS_VERSION 4'),
                            'raise kVersionExpected together with the header'),
            'bad_plot': (real.replace('#define SP64_RENDER_EVENT_PLOT_CHANGED 1002',
-                                     '#define SP64_RENDER_EVENT_PLOT_CHANGED 1003'),
-                        'SP64_RENDER_EVENT_PLOT_CHANGED differs from srv_feed.h')}
+                                     '#define SP64_RENDER_EVENT_PLOT_CHANGED 1004'),
+                        'SP64_RENDER_EVENT_PLOT_CHANGED differs from srv_feed.h'),
+           # ticket 0792: kind 1003 under another number
+           'bad_improvement': (real.replace('#define SP64_RENDER_EVENT_IMPROVEMENT_CHANGED 1003',
+                                            '#define SP64_RENDER_EVENT_IMPROVEMENT_CHANGED 1004'),
+                               'SP64_RENDER_EVENT_IMPROVEMENT_CHANGED differs from srv_feed.h')}
     for name, (text, want) in bad.items():
         if text == real:
             fails += check(f'negative compile {name}: the header was not changed (anchor missing)', False)
@@ -274,8 +281,9 @@ def main():
                                            f'/Fo{out / (name + ".obj")}'], f'{name} (must fail)')
         fails += check(f'negative compile {name}: fails on its static_assert', rc != 0 and want in t, t[-1500:])
     # ticket 0656: a source at version 1 (x64-render-events before kind 1002: no PLOT_CHANGED define) still compiles
-    v1 = '\n'.join(ln for ln in real.replace('#define SP64_RENDER_EVENTS_VERSION 2', '#define SP64_RENDER_EVENTS_VERSION 1')
-                   .split('\n') if 'SP64_RENDER_EVENT_PLOT_CHANGED' not in ln)
+    v1 = '\n'.join(ln for ln in real.replace('#define SP64_RENDER_EVENTS_VERSION 3', '#define SP64_RENDER_EVENTS_VERSION 1')
+                   .split('\n') if 'SP64_RENDER_EVENT_PLOT_CHANGED' not in ln
+                   and 'SP64_RENDER_EVENT_IMPROVEMENT_CHANGED' not in ln)
     if v1 == real or 'VERSION 1' not in v1:
         fails += check('compile against a version-1 header: the header was not changed (anchor missing)', False)
     else:

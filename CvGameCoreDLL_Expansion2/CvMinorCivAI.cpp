@@ -4854,10 +4854,16 @@ bool CvMinorCivAI::IsProxyWarActiveForMajor(PlayerTypes eMajor)
 /// Update turn for Quests
 void CvMinorCivAI::DoTurnQuests()
 {
-	// Permanent ally: no quests for anyone
-	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
-		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
-			return;
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no quests for anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
+	// Permanent ally: quests stay enabled. Permanent allies have their influence
+	// locked, so quest rewards cannot inflate the relationship any further.
 
 	// ********************
 	// Check Current Quests
@@ -10335,6 +10341,46 @@ void CvMinorCivAI::SetPendingGiftUnit(PlayerTypes eMajor, UnitTypes eUnit)
 	}
 }
 
+// Read-only precheck for the aid-point reroll: can this city-state hand this major at least one
+// valid personal quest type other than the ones it currently holds? The AI calls this before
+// offering a reroll so a city-state with no eligible replacement is left alone for the turn.
+bool CvMinorCivAI::CanRerollPersonalQuestsForPlayer(PlayerTypes eMajor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	if(!GetPlayer()->isAlive() || !IsHasMetPlayer(eMajor)) return false;
+
+	std::vector<QuestTypes> veExclude;
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[eMajor].size(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = m_QuestsGiven[eMajor][iQuestLoop].GetType();
+		if(IsPersonalQuest(eQuest))
+			veExclude.push_back(eQuest);
+	}
+
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = (QuestTypes)iQuestLoop;
+		if(!IsPersonalQuest(eQuest))
+			continue;
+		if(!IsValidQuestForPlayer(eMajor, eQuest))
+			continue;
+
+		bool bExcluded = false;
+		for(uint iExcludeLoop = 0; iExcludeLoop < veExclude.size(); iExcludeLoop++)
+		{
+			if(veExclude[iExcludeLoop] == eQuest)
+			{
+				bExcluded = true;
+				break;
+			}
+		}
+		if(!bExcluded && GetPersonalityQuestBias(eQuest) > 0)
+			return true;
+	}
+
+	return false;
+}
+
 // Economic Aid point spending (Super Power V11): reroll this major's personal quests.
 // Global quest copies are kept; only personal quests are replaced. Returns true if at least one
 // personal quest is active afterwards, so the caller can decide whether to charge the aid points.
@@ -12565,13 +12611,13 @@ void CvMinorCivAI::DoAcquire(PlayerTypes eMajor, int &iNumUnits, int& iCapitalX,
 #endif
 {
 	// Clean up permanent ally status when CS is acquired/conquered
+	// (SetPermanentAlly keeps the prestige-exempt count in sync on its own)
 	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
 	{
 		PlayerTypes e = (PlayerTypes)i;
 		if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).IsPermanentAlly(GetPlayer()->GetID()))
 		{
 			GET_PLAYER(e).SetPermanentAlly(GetPlayer()->GetID(), false);
-			GET_PLAYER(e).ChangePrestigeExemptAllyCount(-1);
 		}
 	}
 
@@ -13484,6 +13530,13 @@ void CvMinorCivAI::SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn)
 	m_aiTurnLastAidPointDenounce[eTarget] = iTurn;
 }
 
+int CvMinorCivAI::GetTurnLastAidPointDenounce(PlayerTypes eTarget) const
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+		return -1;
+	return m_aiTurnLastAidPointDenounce[eTarget];
+}
+
 /// Has this city-state been made to denounce eTarget too recently to do it again?
 bool CvMinorCivAI::IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const
 {
@@ -13767,6 +13820,14 @@ int CvMinorCivAI::GetPermanentAllyTargetInfluence(PlayerTypes ePlayer)
 	return iTarget;
 }
 
+bool CvMinorCivAI::HasPermanentAlly()
+{
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+			return true;
+	return false;
+}
+
 void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUnit, bool bDistanceGift)
 {
 	CvAssertMsg(eFromPlayer >= 0, "eFromPlayer is expected to be non-negative (invalid Index)");
@@ -13776,10 +13837,16 @@ void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUni
 	CvAssertMsg(pGiftUnit != NULL, "pGiftUnit is NULL");
 	if (pGiftUnit == NULL) return;
 
-	// Permanent ally: no unit gifts are accepted, the ally's influence is fully locked and the gift would be wasted
-	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
-		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
-			return;
+	// Permanent ally: only the permanent ally itself may gift units; other majors are refused.
+	// Influence is locked for a permanent ally, so the gift has no friendship effect but the unit transfers.
+	// The gift copy already exists on our side, so kill it when the giver is refused.
+	bool bGiverIsPermanentAlly = GET_PLAYER(eFromPlayer).IsPermanentAlly(GetPlayer()->GetID());
+	if (HasPermanentAlly() && !(MOD_GLOBAL_SUZERAIN && bGiverIsPermanentAlly))
+	{
+		if (MOD_GLOBAL_SUZERAIN)
+			pGiftUnit->kill(false);
+		return;
+	}
 
 	ChangeNumUnitsGifted(eFromPlayer, 1);
 
@@ -13791,19 +13858,21 @@ void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUni
 	if (pGiftUnit->IsGreatPerson() && GET_PLAYER(eFromPlayer).GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
 	{
 		// Only the first player to gift a Great Person becomes the permanent ally
-		bool bAlreadyPermanentAlly = false;
-		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		if (!HasPermanentAlly())
 		{
-			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+			if (MOD_GLOBAL_SUZERAIN)
 			{
-				bAlreadyPermanentAlly = true;
-				break;
+				// The gift above adds the gap against EFFECTIVE influence, but the
+				// change lands on BASE influence. When the two differ (temporary
+				// modifiers) the stored value can stop short of the target, so top
+				// up the base influence before locking the permanent ally.
+				int iBaseInf = GetBaseFriendshipWithMajorTimes100(eFromPlayer) / 100;
+				int iTargetInf = GetPermanentAllyTargetInfluence(eFromPlayer);
+				if (iBaseInf < iTargetInf)
+					ChangeFriendshipWithMajor(eFromPlayer, iTargetInf - iBaseInf);
 			}
-		}
-		if (!bAlreadyPermanentAlly)
-		{
+
 			GET_PLAYER(eFromPlayer).SetPermanentAlly(GetPlayer()->GetID(), true);
-			GET_PLAYER(eFromPlayer).ChangePrestigeExemptAllyCount(1);
 
 			// Clear all quests and notify players
 			ResetQuestList();
@@ -13933,10 +14002,16 @@ static CvCityStateUAEffectEntry* GetMinorUAGrantedEffect(CvMinorCivAI* pMinorAI,
 
 void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 {
-	// Permanent ally: no gold gifts from anyone
-	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
-		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
-			return;
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no gold gifts from anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
+	// Permanent ally: gold gifts stay enabled. Influence is locked by the
+	// permanent-ally floor, so the gift only spends gold.
 
 	if(GET_PLAYER(ePlayer).GetTreasury()->GetGold() >= iGold)
 	{
@@ -14033,9 +14108,8 @@ void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 void CvMinorCivAI::DoFaithGiftFromMajor(PlayerTypes eMajor, int iEquivalentGold)
 {
 	// Permanent ally: no faith gifts from anyone
-	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
-		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
-			return;
+	if (HasPermanentAlly())
+		return;
 
 	CvPlayer& kMajor = GET_PLAYER(eMajor);
 
@@ -14465,6 +14539,8 @@ void CvMinorCivAI::DoTeamDeclaredWarOnMe(TeamTypes eEnemyTeam)
 
 		//antonjs: consider: forcibly revoke PtP here instead, and have negative INF / broken PtP fallout
 		
+		if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eEnemyMajorLoop).IsPermanentAlly(GetPlayer()->GetID()))
+			GET_PLAYER(eEnemyMajorLoop).SetPermanentAlly(GetPlayer()->GetID(), false);
 		SetFriendshipWithMajor(eEnemyMajorLoop, GC.getMINOR_FRIENDSHIP_AT_WAR());
 	}
 

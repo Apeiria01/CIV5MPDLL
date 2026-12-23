@@ -13,6 +13,8 @@
 #include "CvDiplomacyAIEnums.h"
 #include "CvDealClasses.h"
 #include "CvMinorCivAI.h"
+#include "CvAidPointPolicy.h"
+#include <vector>
 
 #define BULLY_DEBUGGING false
 
@@ -46,6 +48,74 @@ FDataStream& operator>>(FDataStream&, DeclarationLogData&);
 
 #define MAX_DIPLO_LOG_STATEMENTS 60
 #define MAX_TURNS_SAFE_ESTIMATE 9999
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Fixed-cost actions mirror AidPointActionTypes; bully-gold is evaluated separately because its
+// price is derived from the influence loss the bully would otherwise suffer.
+enum AidPointSpendKind
+{
+	AID_POINT_SPEND_NONE = NO_AID_POINT_ACTION,
+	AID_POINT_SPEND_REROLL_QUESTS = AID_POINT_ACTION_REROLL_QUESTS,
+	AID_POINT_SPEND_NEXT_GREAT_PERSON = AID_POINT_ACTION_NEXT_GREAT_PERSON,
+	AID_POINT_SPEND_PENDING_GIFT_UNIT = AID_POINT_ACTION_PENDING_GIFT_UNIT,
+	AID_POINT_SPEND_HASTEN_CONGRESS = AID_POINT_ACTION_HASTEN_CONGRESS,
+	AID_POINT_SPEND_ANNEX_CITY_STATE = AID_POINT_ACTION_ANNEX_CITY_STATE,
+	AID_POINT_SPEND_DENOUNCE = AID_POINT_ACTION_DENOUNCE,
+	AID_POINT_SPEND_PEACE = AID_POINT_ACTION_PEACE,
+	AID_POINT_SPEND_PERMANENT_VOTE = AID_POINT_ACTION_PERMANENT_VOTE,
+	AID_POINT_SPEND_EMERGENCY_PROPOSAL = AID_POINT_ACTION_EMERGENCY_PROPOSAL,
+	AID_POINT_SPEND_BULLY_GOLD = NUM_AID_POINT_ACTION_TYPES,
+	NUM_AID_POINT_SPEND_KINDS = NUM_AID_POINT_ACTION_TYPES + 1
+};
+
+// Super Power V11: one evaluated aid-point action. The chooser only builds these records;
+// ExecuteAidPointSpend is the only code that changes the game state for a chosen plan.
+struct AidPointSpendPlan
+{
+	AidPointSpendKind eAction;
+	PlayerTypes ePayMinor;     // City-state pool charged by the action
+	PlayerTypes eTargetMajor;  // Denounce target, NO_PLAYER otherwise
+	PlayerTypes eQuestMinor;   // Bully quest publisher, NO_PLAYER otherwise
+	UnitTypes eUnit;           // Preselected Great Person or gifted unit, NO_UNIT otherwise
+	int iCost;                 // Cost after this player's policy modifiers
+	int iScore;                // Higher is better; <= 0 is not a candidate
+	bool bRoutine;             // Denounce that is not meant to stop a diplomatic victory
+};
+
+struct AidPointSpendBudget
+{
+	bool abPoolUsed[MAX_CIV_PLAYERS];
+	bool bEmergencyProposalUsed;
+	bool bPermanentVoteUsed;
+	bool bDenounceTargetFixed; // Once a denounce is bought, only that target may be pressed this turn
+	PlayerTypes eDenounceTarget;
+	int iDenouncePurchases;
+	bool bRoutineDenounceUsed; // One a turn; the three fields above are for the urgent ones
+};
+
+// Per-turn, read-only evaluation data. It is a local stack object created by
+// DoCityStateAidPointAI and never serialized. State that an action can change (pool balances,
+// used-pool budget, quests after a reroll, cooldowns, etc.) is deliberately not stored here.
+struct AidPointTurnCache
+{
+	int iFocusCount;
+	bool bHasAnyAlly;
+	int aiQuestRank[MAX_CIV_PLAYERS];
+	bool abPoolStaticOk[MAX_CIV_PLAYERS]; // alive + met + not at war + MinorCivAI exists
+	int aiAnnexReserve[MAX_CIV_PLAYERS];
+	AidPointSpendKind aeGoalAction[MAX_CIV_PLAYERS]; // World Congress purchase this pool saves for
+	int aiGoalHold[MAX_CIV_PLAYERS];                 // Its price, which other actions must leave
+	bool abRerollChecked[MAX_CIV_PLAYERS];
+	bool abRerollEligible[MAX_CIV_PLAYERS];
+	std::vector<int> viRerollRngDraws[MAX_CIV_PLAYERS];
+	bool bGreatPersonChoiceCached;
+	UnitTypes eGreatPersonChoice;
+	bool abGiftUnitChoiceCached[MAX_CIV_PLAYERS];
+	UnitTypes aeGiftUnitChoice[MAX_CIV_PLAYERS];
+	int aiActionCost[NUM_AID_POINT_ACTION_TYPES];
+	int iMinPositiveFixedCost;
+};
+#endif
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  CLASS:      CvDiplomacyAI
@@ -715,6 +785,7 @@ public:
 
 	// Human Demand
 	void DoDemandMade(PlayerTypes ePlayer);
+	void DoDemandMadeWithCooldown(PlayerTypes ePlayer, int iCooldownTurns);
 	bool IsDemandTooSoon(PlayerTypes ePlayer) const;
 	short GetDemandTooSoonNumTurns(PlayerTypes ePlayer) const;
 
@@ -1112,23 +1183,22 @@ public:
 	// Economic Aid point spending AI (see DoCityStateAidPointAI)
 	void DoCityStateAidPointAI();
 	bool IsCityStateQuestImpossible(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest);
-	bool WillCityStateQuestBeDoneByAI(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest);
-	bool HasRecentlyRerolledCityStateQuests(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, int iTurn);
-	PlayerTypes GetAidPointPaymentMinor(PlayerTypes eMajor, int iCost, const bool* pabPoolUsed, bool bHonorReservation = true);
 	int GetAidPointAnnexReserve(PlayerTypes eMinor);
-	int GetAidPointReservedForMinor(PlayerTypes eMinor);
 	UnitTypes GetAidPointGreatPersonChoice();
 	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTypes eMinor);
-	void DoAidPointGreatPersonSpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	void DoAidPointRerollSpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	void DoAidPointGiftUnitSpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	void DoAidPointBullySpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	void DoAidPointCongressSpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	//! Picks a hostile rival and a city-state pool, then buys a denouncement. Called from the
-	//! per-turn aid-point budget, not the moment this player denounces someone.
-	void DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUsed = NULL);
-	void DoAidPointPermanentVoteSpend(PlayerTypes eMajor, bool* pabPoolUsed);
-	void DoAidPointEmergencyProposalSpend(PlayerTypes eMajor, bool* pabPoolUsed);
+	// Unified evaluation layer: enumerate all legal plans, score them, then execute the best one.
+	void InitAidPointTurnCache(PlayerTypes eMajor, AidPointTurnCache& kCache);
+	bool IsAidPointPoolAvailable(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	bool IsAidPointPoolAffordableForFixedSpend(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	void PlanAidPointGoals(PlayerTypes eMajor, AidPointTurnCache& kCache);
+	bool CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache, bool bUseSavings = false);
+	int GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache);
+	int GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache);
+	AidPointDenounceImpact GetAidPointDenounceImpact(PlayerTypes eMajor, PlayerTypes eTarget);
+	void LogAidPointGoals(PlayerTypes eMajor, const AidPointTurnCache& kCache);
+	bool ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointTurnCache& kCache, AidPointSpendPlan& kBest);
+	bool ExecuteAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, AidPointSpendBudget& kBudget);
+	void LogAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, const char* szOutcome, int iPointsBefore, int iPointsAfter);
 #endif
 
 	bool IsPlayerValid(PlayerTypes eOtherPlayer, bool bMyTeamIsValid = false);
