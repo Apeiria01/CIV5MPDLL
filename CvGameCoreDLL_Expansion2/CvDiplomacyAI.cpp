@@ -4177,6 +4177,9 @@ MinorCivApproachTypes CvDiplomacyAI::GetBestApproachTowardsMinorCiv(PlayerTypes 
 	}
 
 	MinorCivApproachTypes eOldApproach = (MinorCivApproachTypes) m_paeApproachScratchPad[ePlayer];
+	// A city-state first met since the last update has no approach yet; treat it like the default (Ignore).
+	if(eOldApproach == NO_MINOR_CIV_APPROACH)
+		eOldApproach = MINOR_CIV_APPROACH_IGNORE;
 	viApproachWeights[eOldApproach] += /*2*/ GC.getMINOR_APPROACH_BIAS_FOR_CURRENT();
 
 	// If we're planning a war then give it a bias so that we don't get away from it too easily
