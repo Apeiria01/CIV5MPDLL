@@ -932,8 +932,8 @@ static int EstimateSiege(const Tribe& kTribe, const std::vector<int>& viUnits, C
 
 	const __int64 iDefenders = SumStrength(*kCity.plot(), 1, GC.getBARBARIAN_RAID_DEFENSE_RANGE(), true);
 	const int iFree = (int)(max((__int64)0, iStrength - iDefenders) * 100 / iStrength);
-	std::sort(avStormers[0].begin(), avStormers[0].end());
-	std::sort(avStormers[1].begin(), avStormers[1].end());
+	std::stable_sort(avStormers[0].begin(), avStormers[0].end());	// the order counts between those who strike alike
+	std::stable_sort(avStormers[1].begin(), avStormers[1].end());
 	int iLeft = GetHitPointsLeft(kCity);
 	for(int i = 0; i < iMarchTurns && iLeft < kCity.GetMaxHitPoints(); i++)
 		iLeft = min(kCity.GetMaxHitPoints(), iLeft + kCity.GetHealingPerTurn(i));
@@ -1727,7 +1727,7 @@ static bool Strike(CvUnit* pUnit, const Reach& kReach, const CvPlot& kPlace, int
 		}
 	}
 
-	std::sort(vChances.begin(), vChances.end());
+	std::stable_sort(vChances.begin(), vChances.end());				// a blow before a shot that is worth as much
 	for(size_t i = 0; i < vChances.size() && i < 3; i++)
 	{
 		const CvPlot& kPlot = *GC.getMap().plotByIndex(vChances[i].iPlot);
