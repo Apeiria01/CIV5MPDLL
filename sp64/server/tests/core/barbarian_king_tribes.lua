@@ -128,7 +128,7 @@ local function put(owner, kind, p, strength, hp)
     return {owner = owner, id = unit:GetID()}
 end
 local function remove(piece) mine[piece.owner .. ":" .. piece.id] = nil; if live(piece) then live(piece):Kill() end end
--- One of the king's tribe, and as many of them around his city as there are numbers, two to four tiles from it
+-- One of the king's tribe, and as many of them around his city as there are numbers, as close as there is room from two tiles on
 local function member(kind, p, strength, hp, home)
     local piece = put(BARB, kind or "BARBARIAN_WARRIOR", p, strength)
     live(piece):SetBarbarianTribe(tribe(home).Tribe)
@@ -137,7 +137,7 @@ local function member(kind, p, strength, hp, home)
 end
 local function troops(strengths, home, kind, water)
     local places, pieces = {}, {}
-    for distance = 2, 4 do for _, p in ipairs(ring(home or HOME, distance, water)) do if p:GetNumUnits() == 0 and not p:IsCity() then places[#places + 1] = p end end end
+    for distance = 2, 6 do for _, p in ipairs(ring(home or HOME, distance, water)) do if p:GetNumUnits() == 0 and not p:IsCity() then places[#places + 1] = p end end end
     for i, strength in ipairs(strengths) do pieces[i] = member(kind, assert(places[i], "no room"), strength, nil, home) end
     return pieces
 end
@@ -268,7 +268,9 @@ function test.birth()
     for _, a in ipairs(arrivals) do equal(a.tribe, tribe().Tribe, "tribe of a unit that the city trained") end
     equal(live(stranger):GetBarbarianTribe(), -1, "tribe of another barbarian")
     local trained = #arrivals
-    for i = 1, LIMIT do member(nil, ring(HOME, 5 + i % 2)[1 + math.floor(i / 2)], 1) end
+    local places = {}
+    for distance = 5, 7 do for _, p in ipairs(ring(HOME, distance)) do if p:GetNumUnits() == 0 and not p:IsCity() then places[#places + 1] = p end end end
+    for i = 1, LIMIT do member(nil, assert(places[i], "no room"), 1) end
     turn()   -- the one that the city has begun
     turn()
     arrivals = {}

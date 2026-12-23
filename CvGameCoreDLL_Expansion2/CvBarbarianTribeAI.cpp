@@ -2166,13 +2166,14 @@ template<class Rate> static bool GoOrChange(CvUnit* pUnit, const Reach& kReach, 
 
 //	--------------------------------------------------------------------------------
 /// The king follows a way, but only where his troops are, and the less he can take the further he keeps away from his enemies. He avoids
-/// places where they could kill him in their next turn, and rests where no city can hit him
-static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, const CvPlot& kGoal, const CvPlot& kCity, int iMinDistance, bool bResting)
+/// places where they could kill him in their next turn, and rests where no city can hit him. In a siege that is all he fears, because
+/// he can only storm the city with the others from close by
+static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, const CvPlot& kGoal, const CvPlot& kCity, int iMinDistance, bool bResting, bool bSiege = false)
 {
 	const Campaign& kCampaign = kTribe.kCampaign;
 	const std::vector<int>& viCosts = GetWay(*pKing, kGoal);
 	const CvUnit* pMiddle = FindMiddle(kCampaign.viUnits, IsShip(*pKing));
-	const int iRiskCost = COST_FLAT * (bResting ? 10 : 2);
+	const int iRiskCost = bSiege ? 0 : COST_FLAT * (bResting ? 10 : 2);
 	return GoOrChange(pKing, kReach, [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -2344,7 +2345,7 @@ static bool StepOn(const Tribe& kTribe, CvUnit* pUnit, const Reach& kReach, cons
 	{
 		if(pSiege != NULL)
 			iMinDistance = min(iMinDistance, max(2, pUnit->baseMoves()));
-		return StepKing(kTribe, pUnit, kReach, bAttack ? kCity : kMeeting, kCity, iMinDistance, false);
+		return StepKing(kTribe, pUnit, kReach, bAttack ? kCity : kMeeting, kCity, iMinDistance, false, pSiege != NULL);
 	}
 	// The siege comes before the loot: a blow is worth little without all the others
 	if(pSiege != NULL && pSiege->IsStormer(*pUnit))
