@@ -213,7 +213,14 @@ int CvBarbarianTribes::GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy
 /// In percent
 int CvBarbarianTribes::GetCityAttackModifier(const CvUnit& kUnit)
 {
-	return (FindTribe(kUnit) != NULL) ? GC.getBARBARIAN_TRIBE_CITY_ATTACK_MODIFIER() : 0;
+	return (FindTribe(kUnit) != NULL) ? GC.getBARBARIAN_TRIBE_CITY_ATTACK_MODIFIER() + GC.getGame().getHandicapInfo().GetBarbarianTribeCityAttackChange() : 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// The cities of a tribe train nobody while it has this many troops
+int CvBarbarianTribes::GetMaxUnits()
+{
+	return max(0, GC.getBARBARIAN_TRIBE_MAX_UNITS() + GC.getGame().getHandicapInfo().GetBarbarianTribeMaxUnitsChange());
 }
 
 //	--------------------------------------------------------------------------------
@@ -570,7 +577,7 @@ UnitTypes CvBarbarianTribes::ChooseUnit(const CvCity& kCity, const Tribe* pTribe
 		const int iShipPercent = bSeaTribe ? GC.getBARBARIAN_TRIBE_SHIP_PERCENT_SEA() : GC.getBARBARIAN_TRIBE_SHIP_PERCENT_LAND();
 		int iShips = 0;
 		const int iTroops = (pTribe != NULL) ? CountTroops(pTribe->iKing, &iShips) : 0;
-		const int iMaxUnits = GC.getBARBARIAN_TRIBE_MAX_UNITS();
+		const int iMaxUnits = GetMaxUnits();
 		if(bSeaTribe && (iTroops - iShips) * 100 >= iMaxUnits * (100 - iShipPercent))
 			iSea = 1;
 		else if(!bSeaTribe && iShips * 100 >= iMaxUnits * iShipPercent)
@@ -619,7 +626,7 @@ void CvBarbarianTribes::DoCityProduction(CvCity* pCity)
 {
 	const Tribe* pTribe = FindTribeOfCity(pCity->GetID());
 	const int iTroops = (pTribe != NULL) ? CountTroops(pTribe->iKing) : CountBarbarians(*pCity->plot(), 3);
-	if(iTroops >= ((pTribe != NULL) ? GC.getBARBARIAN_TRIBE_MAX_UNITS() : 2 * GC.getBARBARIAN_TRIBE_GUARDS()))
+	if(iTroops >= ((pTribe != NULL) ? GetMaxUnits() : 2 * GC.getBARBARIAN_TRIBE_GUARDS()))
 		return;
 
 	const UnitTypes eUnit = ChooseUnit(*pCity, pTribe);
@@ -765,7 +772,7 @@ void CvBarbarianTribes::DoPillaged(const CvUnit& kUnit)
 {
 	const int iTurn = GC.getGame().getGameTurn();
 	Tribe* pTribe = FindTribe(kUnit);
-	if(pTribe == NULL || pTribe->iPillageTurn == iTurn || CountTroops(pTribe->iKing) >= GC.getBARBARIAN_TRIBE_MAX_UNITS())
+	if(pTribe == NULL || pTribe->iPillageTurn == iTurn || CountTroops(pTribe->iKing) >= GetMaxUnits())
 		return;
 
 	pTribe->iPillageTurn = iTurn;

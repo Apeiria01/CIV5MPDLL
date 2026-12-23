@@ -103,6 +103,7 @@ public:
 	static int GetExtraHitPoints(const CvUnit& kUnit);
 	static int GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy);
 	static int GetCityAttackModifier(const CvUnit& kUnit);
+	static int GetMaxUnits();
 	static bool CanCapture(const CvUnit& kUnit);
 
 	// What a barbarian city can train next, each with its weight: land units [0] and ships [1] apart

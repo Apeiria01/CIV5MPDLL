@@ -147,7 +147,10 @@ CREATE TABLE IF NOT EXISTS BarbarianKing_UnitClassWeights (
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 10);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_CHANCE_PERCENT', 1);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_POPULATION', 3);
+-- Their cities train troops this much faster, in percent, on top of the discount that computer players have on the difficulty level
+-- (HandicapInfos.AITrainPercent and AIPerEraModifier), and so much more for each era that barbarians have reached.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER', 200);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER_PER_ERA', 0);
 -- A king attacks enemies this close to his city.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_LEASH', 3);
 -- HP that his troops regain each turn in or next to one of their cities, and next to him. They heal nowhere else.
@@ -167,6 +170,9 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_GUARDS', 2);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_GUARD_RANGE', 5);
 -- They can take cities, unlike other barbarians. Combat strength in percent when they attack one.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER', 200);
+-- What the difficulty level adds to BARBARIAN_TRIBE_MAX_UNITS and to BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER. Can be negative.
+ALTER TABLE HandicapInfos ADD BarbarianTribeMaxUnitsChange INTEGER DEFAULT 0;
+ALTER TABLE HandicapInfos ADD BarbarianTribeCityAttackChange INTEGER DEFAULT 0;
 -- They burn a city that they take. Each makes them stronger for good: combat strength in percent and HP. This works for so many cities.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_STRENGTH', 20);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_HIT_POINTS', 20);

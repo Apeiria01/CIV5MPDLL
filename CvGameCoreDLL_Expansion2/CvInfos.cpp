@@ -2896,6 +2896,8 @@ CvHandicapInfo::CvHandicapInfo() :
 	m_iAIUnitUpgradePercent(0),
 	m_iAIInflationPercent(0),
 	m_iAIPerEraModifier(0),
+	m_iBarbarianTribeMaxUnitsChange(0),
+	m_iBarbarianTribeCityAttackChange(0),
 	m_iAIAdvancedStartPercent(0),
 	m_iAIFreeXP(0),
 	m_iAIFreeXPPercent(0),
@@ -3201,6 +3203,16 @@ int CvHandicapInfo::getAIPerEraModifier() const
 	return m_iAIPerEraModifier;
 }
 //------------------------------------------------------------------------------
+int CvHandicapInfo::GetBarbarianTribeMaxUnitsChange() const
+{
+	return m_iBarbarianTribeMaxUnitsChange;
+}
+//------------------------------------------------------------------------------
+int CvHandicapInfo::GetBarbarianTribeCityAttackChange() const
+{
+	return m_iBarbarianTribeCityAttackChange;
+}
+//------------------------------------------------------------------------------
 int CvHandicapInfo::getAIAdvancedStartPercent() const
 {
 	return m_iAIAdvancedStartPercent;
@@ -3319,6 +3331,8 @@ bool CvHandicapInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 	m_iAIUnitUpgradePercent = kResults.GetInt("AIUnitUpgradePercent");
 	m_iAIInflationPercent = kResults.GetInt("AIInflationPercent");
 	m_iAIPerEraModifier = kResults.GetInt("AIPerEraModifier");
+	m_iBarbarianTribeMaxUnitsChange = kResults.GetInt("BarbarianTribeMaxUnitsChange");
+	m_iBarbarianTribeCityAttackChange = kResults.GetInt("BarbarianTribeCityAttackChange");
 	m_iAIAdvancedStartPercent = kResults.GetInt("AIAdvancedStartPercent");
 	m_iAIFreeXP = kResults.GetInt("AIFreeXP");
 	m_iAIFreeXPPercent = kResults.GetInt("AIFreeXPPercent");

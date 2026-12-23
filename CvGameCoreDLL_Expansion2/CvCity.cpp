@@ -6783,7 +6783,8 @@ int CvCity::getProductionModifier(UnitTypes eUnit, CvString* toolTipSink) const
 
 	if(isBarbarian() && CvBarbarianTribes::IsEnabled())
 	{
-		iMultiplier += GC.getBARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER();
+		// Unlike other cities, theirs never grow, so new eras have to make up for the higher costs of units
+		iMultiplier += GC.getBARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER() + GC.getBARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER_PER_ERA() * max(0, (int)thisPlayer.GetCurrentEra());
 	}
 
 	int iTempMod;

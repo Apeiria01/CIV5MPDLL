@@ -919,6 +919,8 @@ public:
 	int getAIUnitUpgradePercent() const;
 	int getAIInflationPercent() const;
 	int getAIPerEraModifier() const;
+	int GetBarbarianTribeMaxUnitsChange() const;
+	int GetBarbarianTribeCityAttackChange() const;
 	int getAIAdvancedStartPercent() const;
 	int getAIFreeXP() const;
 	int getAIFreeXPPercent() const;
@@ -993,6 +995,8 @@ protected:
 	int m_iAIUnitUpgradePercent;
 	int m_iAIInflationPercent;
 	int m_iAIPerEraModifier;
+	int m_iBarbarianTribeMaxUnitsChange;
+	int m_iBarbarianTribeCityAttackChange;
 	int m_iAIAdvancedStartPercent;
 	int m_iAIFreeXP;
 	int m_iAIFreeXPPercent;

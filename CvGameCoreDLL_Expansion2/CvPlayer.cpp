@@ -10079,7 +10079,9 @@ int CvPlayer::getProductionNeeded(UnitTypes eUnit) const
 	iProductionNeeded *= GC.getGame().getStartEraInfo().getTrainPercent();
 	iProductionNeeded /= 100;
 
-	if(!isHuman() && !IsAITeammateOfHuman() && !isBarbarian())
+	// The cities of barbarian kings train with the discount that computer players have on this level
+	const bool bAIDiscount = isBarbarian() ? CvBarbarianTribes::IsEnabled() : (!isHuman() && !IsAITeammateOfHuman());
+	if(bAIDiscount)
 	{
 		if(isWorldUnitClass(eUnitClass))
 		{
