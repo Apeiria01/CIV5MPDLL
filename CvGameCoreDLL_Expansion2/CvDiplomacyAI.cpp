@@ -4388,6 +4388,18 @@ MinorCivApproachTypes CvDiplomacyAI::GetBestApproachTowardsMinorCiv(PlayerTypes 
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateFriendshipModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateBonusModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateCombatModifier() > 0) ? -100 : 0;
+	int iCityStateTraitApproachWeight = GC.getDefineINT("AI_CITY_STATE_TRAIT_APPROACH_WEIGHT", false);
+	if (iCityStateTraitApproachWeight > 0)
+	{
+		int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);
+		if (iCityStateTraitBase <= 0)
+			iCityStateTraitBase = GC.getMC_GIFT_WEIGHT_THRESHOLD();
+		int iCityStateTraitEffect = m_pPlayer->GetPlayerTraits()->GetCityStateBaseEffectModifier();
+		if (iCityStateTraitEffect > 0)
+			iBonusTraitMod += (iCityStateTraitEffect * iCityStateTraitApproachWeight) / iCityStateTraitBase;
+		if (m_pPlayer->GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+			iBonusTraitMod += iCityStateTraitApproachWeight;
+	}
 	if (iBonusTraitMod)
 	{
 		viApproachWeights[MINOR_CIV_APPROACH_CONQUEST] -= iBonusTraitMod;
@@ -13863,6 +13875,18 @@ void CvDiplomacyAI::DoContactMinorCivs()
 					if(m_pPlayer->GetPlayerTraits()->GetCityStateFriendshipModifier() > 0 || m_pPlayer->GetPlayerTraits()->GetCityStateBonusModifier())
 					{
 						iValue += /*100*/ GC.getMC_GIFT_WEIGHT_DIPLO_VICTORY();
+					}
+					int iCityStateTraitGiftWeight = GC.getDefineINT("AI_CITY_STATE_TRAIT_GIFT_WEIGHT", false);
+					if (iCityStateTraitGiftWeight > 0)
+					{
+						int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);
+						if (iCityStateTraitBase <= 0)
+							iCityStateTraitBase = GC.getMC_GIFT_WEIGHT_THRESHOLD();
+						int iCityStateTraitEffect = m_pPlayer->GetPlayerTraits()->GetCityStateBaseEffectModifier();
+						if (iCityStateTraitEffect > 0)
+							iValue += (iCityStateTraitEffect * iCityStateTraitGiftWeight) / iCityStateTraitBase;
+						if (m_pPlayer->GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+							iValue += iCityStateTraitGiftWeight;
 					}
 
 					// Nearly everyone likes to grow

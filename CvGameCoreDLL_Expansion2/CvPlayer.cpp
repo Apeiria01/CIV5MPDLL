@@ -37496,7 +37496,7 @@ void CvPlayer::ClearOfficialExam()
 // Stride 13: name index, then three officials x (name, ability, character, lean).
 int CvPlayer::GetProvinceCount() const
 {
-	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
 	return (int)m_aiProvinces.size() / 13;
 }
 
@@ -37518,7 +37518,7 @@ void CvPlayer::SetProvinceField(int iProv, int iField, int iValue)
 
 bool CvPlayer::CreateProvince(int iNameIndex)
 {
-	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
 	if (iNameIndex <= 0) return false;
 	int iMax = SuzerainDefineInt("SUZERAIN_PROVINCE_MAX");
 	if (iMax > 0 && GetProvinceCount() >= iMax) return false;
@@ -37701,6 +37701,7 @@ CvProvinceChronicle* CvPlayer::GetProvinceChronicle() const
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetProvinceChronicleCount() const
 {
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
 	// Guard against a partially written or corrupted vector: only count
 	// complete entries. A save file that ends mid-entry should not report
 	// the incomplete one as a valid chronicle item.
@@ -37770,7 +37771,7 @@ void CvPlayer::SetNationalStrategy(int iStrategy)
 //	--------------------------------------------------------------------------------
 void CvPlayer::DoProvinceTurn()
 {
-	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
 
 	if (m_iProvinceUnhappinessMod != 0)
 	{
@@ -42063,7 +42064,7 @@ bool CvPlayer::DoVassalPunish(PlayerTypes eVassal)
 // value). Append-only and never trimmed: the whole game is the history.
 void CvPlayer::AddChronicle(int iType, int iSubject, int iObject, int iValue)
 {
-	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
 	if (iType <= CHRONICLE_NONE) return;
 
 	std::vector<int> v = m_aiChronicle;

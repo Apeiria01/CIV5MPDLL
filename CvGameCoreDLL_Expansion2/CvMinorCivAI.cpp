@@ -14520,6 +14520,8 @@ void CvMinorCivAI::DoTeamDeclaredWarOnMe(TeamTypes eEnemyTeam)
 
 		//antonjs: consider: forcibly revoke PtP here instead, and have negative INF / broken PtP fallout
 		
+		if (GET_PLAYER(eEnemyMajorLoop).IsPermanentAlly(GetPlayer()->GetID()))
+			GET_PLAYER(eEnemyMajorLoop).SetPermanentAlly(GetPlayer()->GetID(), false);
 		SetFriendshipWithMajor(eEnemyMajorLoop, GC.getMINOR_FRIENDSHIP_AT_WAR());
 	}
 

@@ -982,6 +982,64 @@ int CvPlayerAI::GetNumUnitsNeededToBeBuilt()
 	return iRtnValue;
 }
 
+//--------------------------------------------------------------------------------
+// Trait: GreatPersonGiftPermanentAlly - AI uses great people to secure permanent
+// city-state allies through the distance gift mechanic.
+void CvPlayerAI::ProcessGreatPersonGiftToMinors()
+{
+	if (!GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+		return;
+
+	int iGiftLimit = GC.getDefineINT("AI_GREAT_PERSON_PERMANENT_ALLY_GIFT_PER_TURN", false);
+	if (iGiftLimit <= 0)
+		iGiftLimit = 1;
+
+	std::vector<int> aGreatPeople;
+	int iLoop;
+	for (CvUnit* pLoopUnit = firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = nextUnit(&iLoop))
+	{
+		if (!pLoopUnit->IsDead() && pLoopUnit->IsGreatPerson())
+			aGreatPeople.push_back(pLoopUnit->GetID());
+	}
+
+	int iGifted = 0;
+	for (size_t i = 0; i < aGreatPeople.size() && iGifted < iGiftLimit; i++)
+	{
+		CvUnit* pUnit = getUnit(aGreatPeople[i]);
+		if (pUnit == NULL || pUnit->IsDead())
+			continue;
+
+		PlayerTypes eBestMinor = NO_PLAYER;
+		int iBestScore = INT_MIN;
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+			CvPlayer& kMinor = GET_PLAYER(eMinor);
+			if (!kMinor.isAlive() || !kMinor.isMinorCiv())
+				continue;
+			if (!pUnit->CanDistanceGift(eMinor))
+				continue;
+
+			int iScore = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			if (MOD_SP_UNIQUE_CITYSTATE)
+				iScore = GetDiplomacyAI()->GetCSUAAIDesirability(eMinor);
+#endif
+			if (eBestMinor == NO_PLAYER || iScore > iBestScore)
+			{
+				eBestMinor = eMinor;
+				iBestScore = iScore;
+			}
+		}
+
+		if (eBestMinor != NO_PLAYER)
+		{
+			GET_PLAYER(eBestMinor).DoDistanceGift(GetID(), pUnit);
+			iGifted++;
+		}
+	}
+}
+
 void CvPlayerAI::ProcessGreatPeople(void)
 {
 	SpecialUnitTypes eSpecialUnitGreatPerson = (SpecialUnitTypes) GC.getInfoTypeForString("SPECIALUNIT_PEOPLE");
@@ -990,6 +1048,9 @@ void CvPlayerAI::ProcessGreatPeople(void)
 
 	if(!isAlive())
 		return;
+
+	if (GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+		ProcessGreatPersonGiftToMinors();
 
 	int iLoop;
 	for(CvUnit* pLoopUnit = firstUnit(&iLoop); pLoopUnit; pLoopUnit = nextUnit(&iLoop))

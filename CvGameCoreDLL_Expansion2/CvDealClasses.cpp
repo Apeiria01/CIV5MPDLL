@@ -153,6 +153,13 @@ CvDeal::CvDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer)
 {
 	m_eFromPlayer = eFromPlayer;
 	m_eToPlayer = eToPlayer;
+	m_iStartTurn = 0;
+	m_iFinalTurn = 0;
+	m_iDuration = 0;
+	m_ePeaceTreatyType = NO_PEACE_TREATY_TYPE;
+	m_eSurrenderingPlayer = NO_PLAYER;
+	m_eDemandingPlayer = NO_PLAYER;
+	m_eRequestingPlayer = NO_PLAYER;
 	m_TradedItems.clear();
 	m_bConsideringForRenewal = false;
 	m_bCheckedForRenewal = false;
@@ -4547,7 +4554,7 @@ void CvGameDeals::LogDealComplete(CvDeal* pDeal)
 			}
 
 			// Is someone surrendering?
-			if(pDeal->GetSurrenderingPlayer() != NO_PLAYER)
+			if(pDeal->GetSurrenderingPlayer() >= 0 && pDeal->GetSurrenderingPlayer() < MAX_CIV_PLAYERS)
 			{
 				playerName = GET_PLAYER(pDeal->GetSurrenderingPlayer()).getCivilizationShortDescription();
 #if defined(MOD_AI_MP_DIPLOMACY)
@@ -4766,7 +4773,7 @@ void CvGameDeals::LogDealFailed(CvDeal* pDeal, bool bNoRenew, bool bNotAccepted,
 			}
 
 			// Is someone surrendering?
-			if(pDeal->GetSurrenderingPlayer() != NO_PLAYER)
+			if(pDeal->GetSurrenderingPlayer() >= 0 && pDeal->GetSurrenderingPlayer() < MAX_CIV_PLAYERS)
 			{
 				playerName = GET_PLAYER(pDeal->GetSurrenderingPlayer()).getCivilizationShortDescription();
 				int iWarScore = GET_PLAYER(eFromPlayer).GetDiplomacyAI()->GetWarScore(eToPlayer);
