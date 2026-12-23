@@ -26761,12 +26761,15 @@ AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMaj
 		const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
 		CvPlayer& kMinor = GET_PLAYER(eMinor);
 		CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
-		if (pMinorAI == NULL || !kMinor.isAlive())
+		if (pMinorAI == NULL || !kMinor.isEverAlive())
 			continue;
+		// What a city-state did before it was conquered still counts
 		if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
 			kImpact.iRecent++;
 		iLastTurn = max(iLastTurn, pMinorAI->GetTurnLastAidPointDenounce(eTarget));
 
+		if (!kMinor.isAlive())
+			continue;
 		if (!GET_TEAM(GetTeam()).isHasMet(kMinor.getTeam()) || !GET_TEAM(kMinor.getTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
 			continue;
 		// The influence of a permanent ally is locked
