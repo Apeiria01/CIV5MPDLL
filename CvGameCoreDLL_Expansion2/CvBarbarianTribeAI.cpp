@@ -63,6 +63,7 @@ static const int ASSAULT_SURPLUS = 110;
 static const int MARCH_AHEAD = 4;
 
 // Places where the king could die in the next turn are worse for him than any way, and than to be without his troops
+static const int COST_NOT_ASHORE = 500;				// a king who comes over the sea does not wait in the water
 static const int COST_DEADLY = 5000;
 
 // Enemies who are further away than this do not get to somebody in one turn
@@ -768,10 +769,17 @@ static const CvPlot* GetMeetingPlot(const Campaign& kCampaign, const CvUnit& kUn
 }
 
 //	--------------------------------------------------------------------------------
+/// Does nothing but land lie between two places? However close they are, those who come over the sea have not arrived before they are ashore
+static bool IsAshore(const CvUnit& kUnit, const CvPlot& kPlot, const CvPlot& kGoal)
+{
+	return IsShip(kUnit) || kGoal.isWater() || kPlot.getArea() == kGoal.getArea();
+}
+
+//	--------------------------------------------------------------------------------
 static bool IsAtMeeting(const Campaign& kCampaign, const CvUnit& kUnit)
 {
 	const CvPlot* pMeeting = GetMeetingPlot(kCampaign, kUnit);
-	if(pMeeting == NULL || kUnit.isEmbarked())
+	if(pMeeting == NULL || !IsAshore(kUnit, *kUnit.plot(), *pMeeting))
 		return false;
 	const CvCity* pCity = GET_PLAYER(kCampaign.eEnemy).getCity(kCampaign.iCityID);
 	return DistanceTo(kUnit, *pMeeting) <= 3 || (pCity != NULL && DistanceTo(kUnit, *pCity->plot()) <= GC.getBARBARIAN_TRIBE_MEETING_DISTANCE());
@@ -2066,7 +2074,7 @@ static Siege PlanSiege(const Tribe& kTribe, CvCity& kCity, bool bBegin)
 static const CvPlot* GetRestPlot(const Tribe& kTribe, const CvUnit& kUnit, const CvPlot& kCity)
 {
 	const CvUnit* pKing = FindUnit(kTribe.iUnitID);
-	if(pKing != NULL && IsShip(*pKing) == IsShip(kUnit) && DistanceTo(*pKing, kCity) >= GC.getBARBARIAN_TRIBE_MEETING_DISTANCE() - 1)
+	if(pKing != NULL && IsShip(*pKing) == IsShip(kUnit) && !pKing->isEmbarked() && DistanceTo(*pKing, kCity) >= GC.getBARBARIAN_TRIBE_MEETING_DISTANCE() - 1)
 		return pKing->plot();
 	return GetMeetingPlot(kTribe.kCampaign, kUnit);
 }
@@ -2108,7 +2116,7 @@ static bool WouldGo(const CvUnit& kUnit, const CvPlot& kPlot)
 	}
 	if(pGoal == NULL)
 		return false;
-	if(GetDistance(kPlot, *pGoal) <= iThere)
+	if(GetDistance(kPlot, *pGoal) <= iThere && IsAshore(kUnit, kPlot, *pGoal))
 		return true;
 	const std::vector<int>& viCosts = GetWay(kUnit, *pGoal);
 	const int iCost = viCosts[kPlot.GetPlotIndex()];
@@ -2172,6 +2180,8 @@ static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, co
 		int iRate = iCost + iRiskCost * GetRisk(*pKing, kPlot) + 100 * max(0, iMinDistance - GetDistance(kPlot, kCity)) + ((bResting && IsUnderFire(kPlot)) ? 500 : 0);
 		if(pMiddle != NULL && !HasCompany(kCampaign, kPlot))
 			iRate += 1000 + 100 * DistanceTo(*pMiddle, kPlot);
+		if(!IsAshore(*pKing, kPlot, kGoal))
+			iRate += COST_NOT_ASHORE;
 		if(IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()))
 			iRate += COST_DEADLY;
 		return iRate;
@@ -2213,7 +2223,7 @@ static bool StepBack(const Tribe& kTribe, CvUnit* pUnit, const CvPlot& kCity, co
 		if(iCost < 0)
 			return MAX_INT;
 		const int iTooClose = 100 * max(0, iMinDistance - GetDistance(kPlot, kCity)) + (IsUnderFire(kPlot) ? 500 : 0);
-		return iTooClose + ((GetDistance(kPlot, kGoal) <= 1) ? 0 : iCost);
+		return iTooClose + ((GetDistance(kPlot, kGoal) <= 1 && IsAshore(*pUnit, kPlot, kGoal)) ? 0 : iCost);
 	});
 }
 
@@ -2365,7 +2375,7 @@ static bool StepOn(const Tribe& kTribe, CvUnit* pUnit, const Reach& kReach, cons
 			return MAX_INT;
 		const int iTooClose = 100 * max(0, iMinDistance - GetDistance(kPlot, kCity));
 		const bool bByKing = bKing && GetDistance(kPlot, *pKing->plot()) <= 1;
-		if(pSiege != NULL || (GetDistance(kPlot, kGoal) > 2 && !bByKing))
+		if(pSiege != NULL || (GetDistance(kPlot, kGoal) > 2 && !bByKing) || !IsAshore(*pUnit, kPlot, kGoal))
 			return iTooClose + 2 + iCost;
 		return iTooClose + ((bKing && bByKing != bHurt) ? 1 : 0);
 	});
@@ -2426,7 +2436,7 @@ static bool StepGuard(const Tribe& kTribe, CvUnit* pUnit, const CvCity& kBase)
 		const int iDistance = GetDistance(kPlot, kHome);
 		if(iCost < 0 || (iDistance == 0 && !bHolds))
 			return MAX_INT;
-		if(bHolds || iDistance > 3)
+		if(bHolds || iDistance > 3 || !IsAshore(*pUnit, kPlot, kHome))
 			return iCost;
 		return (bHurt ? iDistance == 1 : iDistance > 1) ? 0 : 1;
 	});
