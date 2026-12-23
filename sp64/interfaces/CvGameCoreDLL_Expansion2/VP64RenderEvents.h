@@ -15,8 +15,8 @@
 //
 // Kinds: numbers 1000 to 1999. A new kind is added at the end with the meaning of each value; a number is never reused
 // and a kind's values never change meaning. The host checks these numbers against its own copy when it is built.
-// Version 1: kinds 1000 and 1001. Version 2: adds 1002.
-#define SP64_RENDER_EVENTS_VERSION 2
+// Version 1: kinds 1000 and 1001. Version 2: adds 1002. Version 3: adds 1003.
+#define SP64_RENDER_EVENTS_VERSION 3
 #define SP64_RENDER_EVENTS_FIRST 1000
 
 // A unit's activity (ActivityTypes) changed. plot = the unit's plot index (-1 without a plot), a0 = owner, a1 = unit
@@ -33,6 +33,10 @@
 // a3 = the old terrain. One change can send it twice for the same plot (setPlotType and setTerrainType call each other
 // when water turns to land or back).
 #define SP64_RENDER_EVENT_PLOT_CHANGED 1002
+// A plot's improvement changed (CvPlot::setImprovementType), a0 = the new improvement, a1 = the old one. Sent for
+// every improvement change; the model store uses a removal (a0 == -1) to evict that plot's instances at once,
+// instead of waiting for R3's exact-box evidence. Sent only once the graphics are initialised.
+#define SP64_RENDER_EVENT_IMPROVEMENT_CHANGED 1003
 
 #define SP64_RENDER_EVENTS_LAST 1999
 

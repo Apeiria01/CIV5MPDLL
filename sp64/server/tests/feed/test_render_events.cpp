@@ -26,10 +26,13 @@
 
 // Ticket 0656: the export hands a kind 1002 to SrvRemoteFeed::OnPlotChangedMessage (srv_remote_feed.cpp, tested by
 // test_remote_feed.cpp); here a stand-in records the plots it was given, so the hand-over itself is checked.
+// Ticket 0792: a kind 1003 with a[0] < 0 goes to SrvRemoteFeed::OnImprovementRemovedMessage in the same way.
 static std::vector<int> g_plotMessages;
+static std::vector<int> g_improvementRemoved;
 namespace SrvRemoteFeed
 {
 void OnPlotChangedMessage(int iPlot) { g_plotMessages.push_back(iPlot); }
+void OnImprovementRemovedMessage(int iPlot) { g_improvementRemoved.push_back(iPlot); }
 }  // namespace SrvRemoteFeed
 
 static int g_pass = 0, g_fail = 0;
@@ -54,6 +57,7 @@ static void Fresh(bool feedOn)
 	SrvRenderEvents::ResetCounters();
 	SrvRenderEvents::SetTurn(-1);
 	g_plotMessages.clear();
+	g_improvementRemoved.clear();
 }
 
 static std::vector<SrvFeed::Event> Drained()
@@ -73,8 +77,9 @@ static void TestKinds()
 	CHECK(SrvFeed::kExtrasFirst == 1000 && SrvFeed::kExtrasLast == 1999);
 	CHECK(SrvFeed::kUnitActivityChanged == 1000 && SrvFeed::kUnitCarrierChanged == 1001);
 	CHECK(SrvFeed::kPlotChanged == 1002);   // ticket 0656
+	CHECK(SrvFeed::kImprovementChanged == 1003);   // ticket 0792
 	CHECK(SrvFeed::kExtrasFirst > SrvFeed::kUiMirror);   // after every stock kind
-	CHECK(SrvRenderEvents::kVersionExpected == 2 && SrvRenderEvents::kVersionOldest == 1);
+	CHECK(SrvRenderEvents::kVersionExpected == 3 && SrvRenderEvents::kVersionOldest == 1);
 	printf("source has VP64RenderEvents.h: %d\n", SrvRenderEvents::SourceHasHeader() ? 1 : 0);
 }
 
@@ -83,13 +88,17 @@ static void TestDecide()
 	g_test = "decide";
 	SrvRenderEvents::Decision d = SrvRenderEvents::Decide(false, 0);
 	CHECK(!d.sends && Has(d.line, "has no DllGetRenderEventsVersion export") && Has(d.line, "SP64_RENDER_EVENTS"));
-	// ticket 0656: version 2 (with kind 1002) and the older version 1 (a DLL of x64-render-events before 1002) both send
+	// ticket 0656: version 2 (with kind 1002) and the older version 1 (a DLL of x64-render-events before 1002) both send;
+	// ticket 0792: version 3 adds kind 1003 and is this server's version
+	d = SrvRenderEvents::Decide(true, 3);
+	CHECK(d.sends && Has(d.line, "sends render messages, version 3 (with plot changes and improvement changes, kinds 1002 and 1003") &&
+	      !Has(d.line, "LOUD"));
 	d = SrvRenderEvents::Decide(true, 2);
 	CHECK(d.sends && Has(d.line, "sends render messages, version 2 (with plot changes, kind 1002") && !Has(d.line, "LOUD"));
 	d = SrvRenderEvents::Decide(true, 1);
 	CHECK(d.sends && Has(d.line, "sends render messages, version 1 (without kind 1002") && !Has(d.line, "LOUD"));
-	d = SrvRenderEvents::Decide(true, 3);
-	CHECK(!d.sends && Has(d.line, "LOUD") && Has(d.line, "version 3, this server knows versions 1 to 2"));
+	d = SrvRenderEvents::Decide(true, 4);
+	CHECK(!d.sends && Has(d.line, "LOUD") && Has(d.line, "version 4, this server knows versions 1 to 3"));
 	d = SrvRenderEvents::Decide(true, 0);
 	CHECK(!d.sends && Has(d.line, "LOUD") && Has(d.line, "version 0"));
 	// Apply on no module: as a DLL without the export
@@ -148,7 +157,8 @@ static void TestFeedOn()
 	}
 	const std::string s = SrvRenderEvents::Summary();
 	CHECK(Has(s, "LOUD") && Has(s, "12 calls") && Has(s, "activity 2 (at setup 1)") && Has(s, "carrier 1") &&
-	      Has(s, "plot changed 2") && Has(s, "unknown kinds 1") && Has(s, "outside 1000-1999 6"));
+	      Has(s, "plot changed 2") && Has(s, "improvement changed 0") && Has(s, "unknown kinds 1") &&
+	      Has(s, "outside 1000-1999 6"));
 	// a refused kind is never handed on as a plot message (1002 + 65536 is 1002 as a uint16_t)
 	VP64RenderEvent(65536 + 1002, 3, 0, 0, 0, 0);
 	CHECK(g_plotMessages.size() == 2 && SrvRenderEvents::GetCounters().plotChanged == 2);
@@ -162,6 +172,22 @@ static void TestFeedOn()
 	SrvFeed::Drain(b);
 	CHECK(b.events.size() == 2 && b.events[0].kind == SrvFeed::kFeatureChanged && b.events[1].kind == 1001 &&
 	      b.events[0].seq < b.events[1].seq && b.events[1].a[2] == -1 && b.events[1].a[3] == -1);
+}
+
+static void TestImprovement()
+{
+	g_test = "improvement";
+	Fresh(true);
+	VP64RenderEvent(1003, 12, 5, 2, 0, 0);    // improved: counted and pushed, no removal message
+	VP64RenderEvent(1003, 13, -1, 7, 0, 0);   // removed: also handed to the remote feed
+	const SrvRenderEvents::Counters c = SrvRenderEvents::GetCounters();
+	CHECK(c.received == 2 && c.improvementChanged == 2 && c.unknownKind == 0 && c.badKind == 0);
+	CHECK(g_improvementRemoved.size() == 1 && g_improvementRemoved[0] == 13);
+	const std::vector<SrvFeed::Event> v = Drained();
+	CHECK(v.size() == 2 && v[0].kind == 1003 && v[0].plot == 12 && v[0].a[0] == 5 && v[0].a[1] == 2 &&
+	      v[1].kind == 1003 && v[1].plot == 13 && v[1].a[0] == -1);
+	const std::string s = SrvRenderEvents::Summary();
+	CHECK(!Has(s, "LOUD") && Has(s, "2 calls") && Has(s, "improvement changed 2"));
 }
 
 static void TestSummaryQuiet()
@@ -236,7 +262,7 @@ typedef int (*ActiveFn)();
 typedef void (*SendFn)(int, int, int, int, int, int);
 typedef unsigned (*VersionFn)();
 
-static void TestStandins(const char* on, const char* none, const char* v3, bool bench)
+static void TestStandins(const char* on, const char* none, const char* v4, bool bench)
 {
 	g_test = "standin on";
 	Fresh(true);
@@ -251,18 +277,21 @@ static void TestStandins(const char* on, const char* none, const char* v3, bool 
 	if (!active || !send || !ver)
 		return;
 	CHECK(active() == 1);   // the real .inl found this EXE's export at the DLL's load
-	CHECK(ver() == 2);   // ticket 0656: the fork's header at version 2
+	CHECK(ver() == 3);   // ticket 0792: the fork's header at version 3
 	const std::string line = SrvRenderEvents::Apply(h);
-	CHECK(SrvRenderEvents::DllSends() && Has(line, "sends render messages, version 2"));
+	CHECK(SrvRenderEvents::DllSends() && Has(line, "sends render messages, version 3"));
 	send(1001, 321, 2, 55, 17, 2);
 	send(1000, 321, 2, 55, 5, 0);
 	send(1002, 654, 2, 1, 1, 3);   // ticket 0656: SP64_RENDER_EVENT_PLOT_CHANGED through the real macro
+	send(1003, 654, -1, 2, 0, 0);  // ticket 0792: SP64_RENDER_EVENT_IMPROVEMENT_CHANGED through the real macro
 	const std::vector<SrvFeed::Event> v = Drained();
-	CHECK(v.size() == 3 && v[0].kind == 1001 && v[0].plot == 321 && v[0].a[1] == 55 && v[0].a[2] == 17 && v[1].kind == 1000 &&
-	      v[1].a[2] == 5 && v[2].kind == 1002 && v[2].plot == 654 && v[2].a[0] == 2 && v[2].a[3] == 3);
+	CHECK(v.size() == 4 && v[0].kind == 1001 && v[0].plot == 321 && v[0].a[1] == 55 && v[0].a[2] == 17 && v[1].kind == 1000 &&
+	      v[1].a[2] == 5 && v[2].kind == 1002 && v[2].plot == 654 && v[2].a[0] == 2 && v[2].a[3] == 3 &&
+	      v[3].kind == 1003 && v[3].plot == 654 && v[3].a[0] == -1 && v[3].a[1] == 2);
 	const SrvRenderEvents::Counters c = SrvRenderEvents::GetCounters();
-	CHECK(c.received == 3 && c.carrier == 1 && c.activity == 1 && c.plotChanged == 1);
+	CHECK(c.received == 4 && c.carrier == 1 && c.activity == 1 && c.plotChanged == 1 && c.improvementChanged == 1);
 	CHECK(g_plotMessages.size() == 1 && g_plotMessages[0] == 654);
+	CHECK(g_improvementRemoved.size() == 1 && g_improvementRemoved[0] == 654);
 
 	if (bench)
 	{
@@ -311,13 +340,13 @@ static void TestStandins(const char* on, const char* none, const char* v3, bool 
 		const std::string ln = SrvRenderEvents::Apply(hn);
 		CHECK(!SrvRenderEvents::DllSends() && Has(ln, "has no DllGetRenderEventsVersion export"));
 	}
-	g_test = "standin v3";   // ticket 0656: a version this server does not know (was v2 before version 2 existed)
-	HMODULE h2 = LoadLibraryA(v3);
+	g_test = "standin v4";   // ticket 0792: a version this server does not know (was v3 before version 3 existed)
+	HMODULE h2 = LoadLibraryA(v4);
 	CHECK(h2 != NULL);
 	if (h2)
 	{
 		const std::string l2 = SrvRenderEvents::Apply(h2);
-		CHECK(!SrvRenderEvents::DllSends() && Has(l2, "LOUD") && Has(l2, "version 3"));
+		CHECK(!SrvRenderEvents::DllSends() && Has(l2, "LOUD") && Has(l2, "version 4"));
 	}
 }
 
@@ -328,6 +357,7 @@ int main(int argc, char** argv)
 	TestDecide();
 	TestFeedOff();
 	TestFeedOn();
+	TestImprovement();
 	TestSummaryQuiet();
 	TestThreads();
 	bool bench = false;

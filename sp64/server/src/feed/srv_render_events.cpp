@@ -16,12 +16,16 @@
 #include "VP64RenderEvents.h"
 #define SRV_RENDER_EVENTS_SOURCE 1
 // A source at version 1 (x64-render-events before ticket 0656) still builds: its kinds are a subset of version 2's.
-static_assert(SP64_RENDER_EVENTS_VERSION >= 1 && SP64_RENDER_EVENTS_VERSION <= 2,
-              "VP64RenderEvents.h: SP64_RENDER_EVENTS_VERSION is not 1 or 2 (SrvRenderEvents::kVersionOldest.."
+static_assert(SP64_RENDER_EVENTS_VERSION >= 1 && SP64_RENDER_EVENTS_VERSION <= 3,
+              "VP64RenderEvents.h: SP64_RENDER_EVENTS_VERSION is not 1, 2 or 3 (SrvRenderEvents::kVersionOldest.."
               "kVersionExpected): raise kVersionExpected together with the header");
 #if SP64_RENDER_EVENTS_VERSION >= 2
 static_assert(SP64_RENDER_EVENT_PLOT_CHANGED == SrvFeed::kPlotChanged,
               "VP64RenderEvents.h: SP64_RENDER_EVENT_PLOT_CHANGED differs from srv_feed.h kPlotChanged");
+#endif
+#if SP64_RENDER_EVENTS_VERSION >= 3
+static_assert(SP64_RENDER_EVENT_IMPROVEMENT_CHANGED == SrvFeed::kImprovementChanged,
+              "VP64RenderEvents.h: SP64_RENDER_EVENT_IMPROVEMENT_CHANGED differs from srv_feed.h kImprovementChanged");
 #endif
 static_assert(SP64_RENDER_EVENTS_FIRST == SrvFeed::kExtrasFirst && SP64_RENDER_EVENTS_LAST == SrvFeed::kExtrasLast,
               "VP64RenderEvents.h: the kinds' range differs from srv_feed.h (kExtrasFirst, kExtrasLast)");
@@ -34,7 +38,7 @@ static_assert(SP64_RENDER_EVENT_UNIT_CARRIER == SrvFeed::kUnitCarrierChanged,
 #if !defined(SRV_RENDER_EVENTS_SOURCE)
 #define SRV_RENDER_EVENTS_SOURCE 0
 #endif
-static_assert(SrvRenderEvents::kVersionExpected == 2 && SrvRenderEvents::kVersionOldest == 1,
+static_assert(SrvRenderEvents::kVersionExpected == 3 && SrvRenderEvents::kVersionOldest == 1,
               "kVersionExpected, kVersionOldest and the static_assert above go together");
 
 namespace
@@ -147,8 +151,9 @@ Decision Decide(bool hasExport, unsigned dllVersion)
 		d.sends = true;
 		_snprintf_s(buf, sizeof(buf), _TRUNCATE,
 		            "render-events: the DLL sends render messages, version %u (%s; the server was built %s the DLL "
-		            "source's VP64RenderEvents.h) (tickets 4932, 0656)", dllVersion,
-		            dllVersion >= 2 ? "with plot changes, kind 1002"
+		            "source's VP64RenderEvents.h) (tickets 4932, 0656, 0792)", dllVersion,
+		            dllVersion >= 3 ? "with plot changes and improvement changes, kinds 1002 and 1003"
+		            : dllVersion >= 2 ? "with plot changes, kind 1002"
 		                            : "without kind 1002: plot changes reach the feed by the plot-state path and the "
 		                              "rolling refresh only",
 		            SRV_RENDER_EVENTS_SOURCE ? "against" : "WITHOUT");
@@ -175,10 +180,12 @@ std::string Summary()
 		return std::string();
 	char buf[400];
 	_snprintf_s(buf, sizeof(buf), _TRUNCATE,
-	            "render-events: %s%llu calls: activity %llu (at setup %llu), carrier %llu, plot changed %llu, unknown kinds "
-	            "%llu, outside 1000-1999 %llu (tickets 4932, 0656)", c.badKind ? "LOUD: " : "",
+	            "render-events: %s%llu calls: activity %llu (at setup %llu), carrier %llu, plot changed %llu, improvement "
+	            "changed %llu, unknown kinds %llu, outside 1000-1999 %llu (tickets 4932, 0656, 0792)",
+	            c.badKind ? "LOUD: " : "",
 	            (unsigned long long)c.received, (unsigned long long)c.activity, (unsigned long long)c.setup,
-	            (unsigned long long)c.carrier, (unsigned long long)c.plotChanged, (unsigned long long)c.unknownKind,
+	            (unsigned long long)c.carrier, (unsigned long long)c.plotChanged,
+	            (unsigned long long)c.improvementChanged, (unsigned long long)c.unknownKind,
 	            (unsigned long long)c.badKind);
 	return buf;
 }

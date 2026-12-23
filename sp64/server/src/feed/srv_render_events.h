@@ -19,10 +19,11 @@ extern "C" __declspec(dllexport) void __cdecl VP64RenderEvent(int iKind, int iPl
 namespace SrvRenderEvents
 {
 // The version of the kinds this server knows (SP64_RENDER_EVENTS_VERSION of the fork header it was built against), and
-// the oldest it still takes: version 1 has kinds 1000-1001, version 2 (ticket 0656) adds 1002. A kind's values never
-// change meaning, so a version-1 DLL is served as before (plot changes then reach the server by the plot-state path and
-// the rolling refresh only).
-const unsigned kVersionExpected = 2;
+// the oldest it still takes: version 1 has kinds 1000-1001, version 2 (ticket 0656) adds 1002, version 3 (ticket 0792)
+// adds 1003. A kind's values never change meaning, so a version-1 or version-2 DLL is served as before (plot changes
+// then reach the server by the plot-state path and the rolling refresh only, and an improvement change is seen when the
+// plot's state is re-read).
+const unsigned kVersionExpected = 3;
 const unsigned kVersionOldest = 1;
 // 1 when the server was compiled against a DLL source with VP64RenderEvents.h (its numbers checked then), 0 otherwise.
 bool SourceHasHeader();
