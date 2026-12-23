@@ -61,6 +61,12 @@ static const int ASSAULT_SURPLUS = 110;
 // by two, and then a quarter of their number is added
 static const int MARCH_AHEAD = 4;
 
+// Places where the king could die in the next turn are worse for him than any way, and than to be without his troops
+static const int COST_DEADLY = 5000;
+
+// Enemies who are further away than this do not get to somebody in one turn
+static const int MAX_DANGER_RANGE = 6;
+
 // Those who are in front of a city go no longer way than this to a place beside it or to loot around it, in half moves
 static const int MAX_COST_AROUND = 60;
 
@@ -268,6 +274,56 @@ static bool HasPrey(const CvPlot& kPlot)
 static int GetRisk(const CvUnit& kUnit, const CvPlot& kPlot)
 {
 	return GET_PLAYER(BARBARIAN_PLAYER).GetPlotDanger(*GC.getMap().plotByIndex(kPlot.GetPlotIndex())) / max(1, StrengthOf(kUnit));
+}
+
+//	--------------------------------------------------------------------------------
+/// Could all enemies who are in sight and close enough take these hit points from a unit in their next turn if it stood here? Only so many
+/// of them find a place to strike a blow from. Nobody can attack those in a city. Optionally somebody who is about to fall does not count
+static bool IsDeadly(const CvUnit& kUnit, const CvPlot& kPlot, int iHitPoints, const CvUnit* pFalling = NULL)
+{
+	if(kPlot.isCity())
+		return false;
+	int iDamage = 0;
+	int iPlaces = 0;
+	std::vector<int> viBlows;
+	std::vector<CvPlot*> vpPlots;
+	AddRing(kPlot, 1, MAX_DANGER_RANGE, vpPlots);
+	for(size_t i = 0; i < vpPlots.size(); i++)
+	{
+		const CvPlot& kFrom = *vpPlots[i];
+		const int iDistance = GetDistance(kPlot, kFrom);
+		const CvCity* pCity = kFrom.getPlotCity();
+		if(pCity != NULL && GET_TEAM(BARBARIAN_TEAM).isAtWar(pCity->getTeam()) && iDistance <= pCity->getBombardRange())
+			iDamage += pCity->rangeCombatDamage(&kUnit, NULL, false);
+		if(iDistance == 1 && kFrom.isWater() == kPlot.isWater() && !kFrom.isImpassable() && !kFrom.isMountain() && kFrom.getNumDefenders(BARBARIAN_PLAYER) == 0)
+			iPlaces += kFrom.getUnitLimit();
+		for(int iUnit = 0; kFrom.isVisible(BARBARIAN_TEAM) && iUnit < kFrom.getNumUnits(); iUnit++)
+		{
+			const CvUnit* pEnemy = kFrom.getUnitByIndex(iUnit);
+			if(pEnemy == NULL || pEnemy == pFalling || !pEnemy->IsCombatUnit() || pEnemy->isDelayedDeath() || pEnemy->isEmbarked() || pEnemy->getDomainType() == DOMAIN_AIR
+			    || pEnemy->isInvisible(BARBARIAN_TEAM, false) || !GET_TEAM(BARBARIAN_TEAM).isAtWar(pEnemy->getTeam()))
+				continue;
+			if(pEnemy->IsCanAttackRanged())
+			{
+				const int iSteps = max(0, pEnemy->baseMoves() - (pEnemy->isMustSetUpToRangedAttack() ? 2 : 1));
+				if(iDistance <= pEnemy->GetRange() + iSteps)
+					iDamage += pEnemy->GetRangeCombatDamage(&kUnit, NULL, false);
+			}
+			else if(IsShip(*pEnemy) == IsShip(kUnit) && iDistance <= pEnemy->baseMoves())
+			{
+				const int iAttack = max(1, pEnemy->GetMaxAttackStrength(NULL, &kPlot, &kUnit));
+				const int iDefense = max(1, kUnit.GetMaxDefenseStrength(&kPlot, pEnemy));
+				viBlows.push_back(pEnemy->getCombatDamage(iAttack, iDefense, pEnemy->getDamage(), false, false, false));
+			}
+		}
+	}
+	std::sort(viBlows.begin(), viBlows.end());
+	for(; !viBlows.empty() && iPlaces > 0; iPlaces--)
+	{
+		iDamage += viBlows.back();
+		viBlows.pop_back();
+	}
+	return iDamage >= iHitPoints;
 }
 
 //	--------------------------------------------------------------------------------
@@ -1494,6 +1550,13 @@ static bool Strike(CvUnit* pUnit, const Reach& kReach, const CvPlot& kPlace, int
 			const bool bKills = iDealt >= pDefender->GetCurrHitPoints();
 			if((bKill && !bKills) || (iTaken > 0 && (pUnit->GetCurrHitPoints() - iTaken < iMinHitPoints || (!bKills && iDealt < iTaken && !IsSuperior(*pPlot, bBesieger ? 1 : 2)))))
 				continue;
+			// The king does not strike a blow if the others could kill him then. Whoever kills somebody takes his place
+			if(bKing && iShot == 0)
+			{
+				const CvPlot& kThere = (!bKills && DistanceTo(*pUnit, *pPlot) == 1) ? *pUnit->plot() : *pPlot;
+				if(IsDeadly(*pUnit, kThere, pUnit->GetCurrHitPoints() - iTaken, bKills ? pDefender : NULL))
+					continue;
+			}
 			const Chance kChance = {200 + 2 * iDealt - iTaken + (bKills ? 200 : 0), pPlot->GetPlotIndex(), iShot == 1};
 			vChances.push_back(kChance);
 		}
@@ -1790,6 +1853,18 @@ static Siege PlanSiege(const Tribe& kTribe, CvCity& kCity, bool bBegin)
 			kBesieger.iNow = (iHere != 0) ? iHere : (kReach.GetPlacesBeside(kPlace) & aiPlaces[iSea]);
 			kBesieger.iNowIfRoom = (iHere != 0) ? iHere : (kReach.GetPlacesBeside(kPlace, true) & aiPlaces[iSea]);
 		}
+		// The king only goes where the others could not kill him after his blow
+		for(int iDirection = 0; kBesieger.bKing && iDirection < NUM_DIRECTION_TYPES; iDirection++)
+		{
+			const int iPlace = 1 << iDirection;
+			if(((kBesieger.iNow | kBesieger.iNowIfRoom | kBesieger.iLater) & iPlace) == 0)
+				continue;
+			if(!IsDeadly(*pUnit, *plotDirection(kPlace.getX(), kPlace.getY(), (DirectionTypes)iDirection), pUnit->GetCurrHitPoints() - iTaken))
+				continue;
+			kBesieger.iNow &= ~iPlace;
+			kBesieger.iNowIfRoom &= ~iPlace;
+			kBesieger.iLater &= ~iPlace;
+		}
 		kBesieger.iRate = kBesieger.iCan = 0;
 		kBesieger.iGoal = -1;
 		aiCount[iSea]++;
@@ -1971,8 +2046,8 @@ template<class Rate> static bool GoOrChange(CvUnit* pUnit, const Reach& kReach, 
 }
 
 //	--------------------------------------------------------------------------------
-/// The king follows a way, but only where his troops are, and the less he can take the further he keeps away from his enemies. He rests
-/// where no city can hit him
+/// The king follows a way, but only where his troops are, and the less he can take the further he keeps away from his enemies. He avoids
+/// places where they could kill him in their next turn, and rests where no city can hit him
 static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, const CvPlot& kGoal, const CvPlot& kCity, int iMinDistance, bool bResting)
 {
 	const Campaign& kCampaign = kTribe.kCampaign;
@@ -1987,6 +2062,8 @@ static bool StepKing(const Tribe& kTribe, CvUnit* pKing, const Reach& kReach, co
 		int iRate = iCost + iRiskCost * GetRisk(*pKing, kPlot) + 100 * max(0, iMinDistance - GetDistance(kPlot, kCity)) + ((bResting && IsUnderFire(kPlot)) ? 500 : 0);
 		if(pMiddle != NULL && !HasCompany(kCampaign, kPlot))
 			iRate += 1000 + 100 * DistanceTo(*pMiddle, kPlot);
+		if(IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()))
+			iRate += COST_DEADLY;
 		return iRate;
 	});
 }
@@ -2103,6 +2180,8 @@ static bool StepStorm(const Tribe& kTribe, CvUnit* pUnit, const CvCity& kCity, c
 		return false;
 	// He strikes from his own place, so that the others find theirs free
 	const CvPlot* pPlace = kSiege.GetPlace(*pUnit);
+	if(bKing && !bTakes && (pPlace == NULL || IsDeadly(*pUnit, *pPlace, pUnit->GetCurrHitPoints() - iTaken)))
+		return false;
 	if(pPlace != NULL && DistanceTo(*pUnit, *kCity.plot()) > 1 && Reach(*pUnit).HasMovesLeft(*pPlace) && GoTo(pUnit, *pPlace))
 		return true;
 	return StormCity(pUnit, kCity);
@@ -2278,7 +2357,9 @@ static bool StepKingHome(CvUnit* pKing, const CvCity& kBase)
 	return GoOrChange(pKing, Reach(*pKing), [&](const CvPlot& kPlot) -> int
 	{
 		const int iCost = viCosts[kPlot.GetPlotIndex()];
-		return (iCost >= 0) ? iCost : MAX_INT;
+		if(iCost < 0)
+			return MAX_INT;
+		return iCost + (IsDeadly(*pKing, kPlot, pKing->GetCurrHitPoints()) ? COST_DEADLY : 0);
 	});
 }
 
