@@ -57,6 +57,7 @@ std::string S(long long v) { return std::to_string(v); }
 const uint32_t kW = 160, kH = 120;     // camera and target size
 const float kWrap = 255.0f;            // 64 W - 1 for the 4-plot field below
 const uint32_t kPlots = 4;             // the field is 4 x 4 plots
+bool g_fieldNoWrap = false;            // ticket 5093: the rig's field is a 4 x 4 table on an 8 x 8 grid, wrap 0
 
 ID3D11ShaderResourceView* Texture(uint32_t rgba)
 {
@@ -223,16 +224,16 @@ int g_serial = 0;
 c5h::HeightGrid Field()
 {
 	c5h::HeightGrid g;
-	g.mapW = kPlots;
+	g.mapW = g_fieldNoWrap ? kPlots + 4 : kPlots;
 	g.mapH = kPlots + 4;   // the grid: the DLL's height + 4 margin rows (heightfield.h)
-	g.samplesX = 256;
-	g.samplesY = 512;
-	g.wrapX = true;
+	g.samplesX = g.mapW * 64;
+	g.samplesY = g.mapH * 64;
+	g.wrapX = !g_fieldNoWrap;
 	g.sx = 1.0f;
 	g.sy = 0.866f;
 	g.sz = 0.2f;
-	g.ox = 128.0f;
-	g.oy = 256.0f * 0.866f;
+	g.ox = (float)g.mapW * 32.0f;
+	g.oy = (float)g.mapH * 32.0f * 0.866f;
 	g.waterZ = 10.0f;
 	g.h.assign((size_t)g.samplesX * g.samplesY, (uint16_t)(20 << 8));
 	return g;
@@ -262,16 +263,16 @@ void WriteCamera(Main& m, float cx, int64_t frame, uint32_t gridSeq = 1)
 	c->bbH = kH;
 	c->gridSeq = gridSeq;   // ticket 0691 (cand4): another load's grid with gridSeq > 1
 	c->gridValid = 1;
-	c->wrapX = 1;
-	c->wrapPeriod = kWrap;
+	c->wrapX = g_fieldNoWrap ? 0 : 1;
+	c->wrapPeriod = g_fieldNoWrap ? 0.0f : kWrap;
 	c->aabbMin[0] = 0.0f;
 	c->aabbMax[0] = 3583.0f;
 	c->sx = 1.0f;
 	c->sy = 0.866f;
 	c->heightScale = 0.2f;
-	c->ox = 128.0f;
+	c->ox = g_fieldNoWrap ? (float)(kPlots + 4) * 32.0f : 128.0f;
 	c->oy = 256.0f * 0.866f;
-	c->samplesX = 256;
+	c->samplesX = g_fieldNoWrap ? (kPlots + 4) * 64 : 256;
 	c->samplesY = 512;
 	MemoryBarrier();
 	c->seq = (s | 1) + 1;
@@ -312,11 +313,11 @@ bool MakeMain(Main& m, std::string& why)
 	t->seq = 1;
 	t->state = VPTAP_READY;
 	t->loadSeq = 1;
-	t->mapW = kPlots;
+	t->mapW = g_fieldNoWrap ? kPlots + 4 : kPlots;
 	t->mapH = kPlots + 4;
-	t->samplesX = 256;
-	t->samplesY = 512;
-	t->flags = 1;
+	t->samplesX = t->mapW * 64;
+	t->samplesY = t->mapH * 64;
+	t->flags = g_fieldNoWrap ? 0 : 1;
 	t->payloadBytes = img.size();
 	t->copySeq = 1;
 	wcscpy_s(t->sectionName, tn);
@@ -346,6 +347,7 @@ struct RigOpt
 	int tiles = SceneOptions::kTilesNone;
 	FeedSource* feed = nullptr;
 	bool followArt = false;
+	bool noWrap = false;     // ticket 5093: the 4 x 4 table on the 8 x 8 grid, wrap 0
 };
 
 // A scene on the WARP device with the field applied, its overlay source and fog seams replaced by fakes.
@@ -377,6 +379,7 @@ struct Rig
 	}
 	bool start(const RigOpt& ro, std::string& why)
 	{
+		g_fieldNoWrap = ro.noWrap;
 		if(!MakeMain(m, why))
 			return false;
 		if(!scene.attach(m.name))
@@ -719,6 +722,41 @@ bool CaseOnePlotPerClass(std::string& why)
 	return CountLog("LOUD") == 0 ? true : (why = "a LOUD line", false);
 }
 
+// Ticket 5093: a map that does not wrap. The EXE's grid is then the map + 4 margin columns as well as + 4 margin rows
+// (Europe.lua on Huge: the DLL's 85 x 68, the field 89 x 72); here the 4 x 4 table on an 8 x 8 grid, wrap 0 in the tap
+// and the camera block. The fog installs at once and draws (before 5093 it compared the grid's width with the table's,
+// held every frame and ended the game after the install's wait). A table of the grid's own width on that field is the
+// wrong size and is held (never fatal in play), with both sizes named.
+bool CaseFogNoWrap5093(std::string& why)
+{
+	Rig r;
+	RigOpt ro;
+	ro.noWrap = true;
+	if(!r.start(ro, why))
+		return false;
+	CHECK(r.drawn(), "no first frame on a map that does not wrap (the fog held it)");
+	CHECK(r.scene.fow().state() == FowScene::kActive, "the fog did not install on a map that does not wrap");
+	CHECK(r.scene.fow().framesHeld == 0 && CountLog("fog: frames held") == 0, "frames held on a map that does not wrap");
+	std::string t;
+	CHECK(!r.scene.fow().failed(t), "the fog failed: " + t);
+	// in play: a table as wide as the grid (the margin columns taken for map) is not this map's: held, never fatal
+	r.table->snapshot({3}, kPlots + 4, kPlots);
+	r.batch({Ev(SrvFeed::kSnapshot, -1, kPlots + 4, kPlots, (int32_t)r.table->gen)});
+	bool done = false;
+	g_fatalCalls = 0;
+	for(int i = 0; i < 3; ++i)
+	{
+		CHECK(!r.drawn(), "a frame drawn with a table as wide as the grid");
+		FowFatalStep(r.scene, &FatalHook, done);
+	}
+	CHECK(!done && g_fatalCalls == 0, "a size change in play was fatal");
+	CHECK(CountLog("the plot table is 8x4, the field's map 4x4 (grid 8x8, not wrapping)") == 1, "the hold not noted once");
+	r.table->snapshot({3});
+	r.batch({Ev(SrvFeed::kSnapshot, -1, kPlots, kPlots, (int32_t)r.table->gen)});
+	CHECK(r.drawn(), "not drawing again after the table matched");
+	return CountLog("LOUD") == 0 ? true : (why = "a LOUD line", false);
+}
+
 // A snapshot replaces the table (a fog change asks for a redraw with a still camera and rebuilds the mask); changed plots
 // re-read it; an unchanged fog neither redraws nor rebuilds; a new table of another size holds frames until the field
 // matches (a load), never fatal.
@@ -759,7 +797,7 @@ bool CaseSnapshot(std::string& why)
 		FowFatalStep(r.scene, &FatalHook, done);
 	}
 	CHECK(!done && g_fatalCalls == 0 && r.scene.fow().framesHeld >= 3, "a size change in play was fatal or not held");
-	CHECK(CountLog("the plot table is 8x8, the field's map 4x4 (grid 4x8)") == 1, "the hold not noted once");
+	CHECK(CountLog("the plot table is 8x8, the field's map 4x4 (grid 4x8, wrapping)") == 1, "the hold not noted once");
 	r.table->snapshot({3});
 	r.batch({Ev(SrvFeed::kSnapshot, -1, kPlots, kPlots, (int32_t)r.table->gen)});
 	CHECK(r.drawn() && CountLog("fog: drawing again after 3 held frames") == 1, "not drawing again after the table matched");
@@ -2111,6 +2149,77 @@ bool CaseTileStylesLateTable(std::string& why)
 	return true;
 }
 
+// Ticket 5093: a map that does not wrap. The 4 x 4 table's art types live in the 8 x 4 grid frame at columns 2..5
+// (marginLeft); columns 0, 1, 6 and 7 stay Generic. The tile styles use that grid frame, and a changed plot in play is
+// indexed by its DLL plot index and lands at the grid column x + 2.
+bool CaseTileStylesNoWrap5093(std::string& why)
+{
+	FakeFeed feed;
+	std::vector<uint8_t> art((size_t)kPlots * kPlots, 3);   // every plot Africa
+	feed.table(art);
+	Rig r;
+	RigOpt ro;
+	ro.tiles = SceneOptions::kTilesBake;
+	ro.feed = &feed;
+	ro.followArt = true;
+	ro.noWrap = true;
+	if(!r.start(ro, why))
+		return false;
+	ResidencySource* res = dynamic_cast<ResidencySource*>(r.scene.source());
+	CHECK(res && res->ok() && res->fieldReady(), "no residency with a field");
+	const uint8_t* a = nullptr;
+	uint32_t ax = 0, ay = 0;
+	bool wrap = true;
+	CHECK(res->artTypes(a, ax, ay, wrap), "no art types after the field");
+	CHECK(ax == kPlots + 4 && ay == kPlots && !wrap, "art types " + S(ax) + "x" + S(ay) + " wrap " + S(wrap) + " (want 8x4, not wrapping)");
+	std::vector<uint8_t> grid((size_t)ax * ay, 0);
+	for(uint32_t y = 0; y < kPlots; ++y)
+		for(uint32_t x = 0; x < kPlots; ++x)
+			grid[y * ax + x + 2] = art[y * kPlots + x];
+	CHECK(std::vector<uint8_t>(a, a + ax * ay) == grid, "the art types are not in the grid's columns (marginLeft 2)");
+	const auto stylesMatch = [&]() -> bool {
+		for(uint32_t y = 0; y < ay + 4; ++y)
+			for(uint32_t x = 0; x < ax; ++x)
+			{
+				c5r::bake::TileId t;
+				t.x = x; t.y = y;
+				const uint32_t want = c5r::bake::tileStyle(grid.data(), ax, ay, false, t);
+				if(res->tileStyleAt(x, y) != want)
+				{
+					why = "tile (" + S(x) + ", " + S(y) + "): style " + S(res->tileStyleAt(x, y)) + ", the rule " + S(want);
+					return false;
+				}
+			}
+		return true;
+	};
+	if(!stylesMatch())
+		return false;
+	// in play: plot (1, 0) turns Europe; its DLL index 1 goes to grid column 1 + 2 = 3, not m_art[1]
+	feed.rec[1].artType = 4;
+	grid[0 * ax + 1 + 2] = 4;
+	const uint32_t idx = 1;
+	r.scene.plotsChanged(&idx, 1);
+	CHECK(res->artPlotChanges == 1 && a[1] == 0 && a[3] == 4, "the changed plot's art type is not at grid column 3");
+	if(!stylesMatch())
+		return false;
+	// every plot turns Asia: tiles whose list had only Africa/Europe plots get a new style and are re-baked
+	for(auto& r : feed.rec)
+		r.artType = 2;
+	std::vector<uint32_t> all;
+	for(uint32_t i = 0; i < kPlots * kPlots; ++i)
+		all.push_back(i);
+	grid.assign((size_t)ax * ay, 0);
+	for(uint32_t y = 0; y < kPlots; ++y)
+		for(uint32_t x = 0; x < kPlots; ++x)
+			grid[y * ax + x + 2] = 2;
+	r.scene.plotsChanged(all.data(), all.size());
+	CHECK(res->artPlotChanges == 1 + (int64_t)all.size() && a[0] == 0 && a[2] == 2, "the all-Asia table is not in the grid's columns");
+	if(!stylesMatch())
+		return false;
+	CHECK(res->styleRaises > 0, "no tile re-baked for its changed style");
+	return true;
+}
+
 // ---- ticket 0424 (R1): the visible set of a frame the fog holds ---------------------------------------------------------
 // The fog holds every frame until its plot table arrives (no table here at the start); meanwhile Scene::idle has the
 // residency bake the held camera's visible set (ResidencySource::prepareHeld), so the first frame drawn after the install
@@ -2733,7 +2842,7 @@ bool FowAlone(bool camera, const float vp[16], const float pairProj[16], AloneOu
 	pair.slot = 0;
 	memcpy(pair.overlayProj[0], pairProj, 64);
 	const OverlayTapReader::State st = OverlayTapReader::State::Active;
-	if(!fs.admit(cam, 56, 40, &st, &pair, 1000.0))
+	if(!fs.admit(cam, 56, 40, true, &st, &pair, 1000.0))
 	{
 		why = "admit refused the frame (state " + std::string(FowScene::StateName(fs.state())) + ")";
 		return false;
@@ -3579,6 +3688,7 @@ const Case kCases[] = {
 	{"all_visible_todays_picture", CaseAllVisible},
 	{"one_plot_per_class", CaseOnePlotPerClass},
 	{"snapshot_replaces_table", CaseSnapshot},
+	{"field_not_wrapping_5093", CaseFogNoWrap5093},   // ticket 5093
 	{"overflow_rereads", CaseOverflow},
 	{"no_overlay_pair", CaseNoOverlayPair},
 	{"hold_report", CaseHoldReport},                  // ticket 0691
@@ -3596,6 +3706,7 @@ const Case kCases[] = {
 	{"tile_styles", CaseTileStyles},                  // issue 4305
 	{"tile_styles_follow", CaseTileStylesFollow},
 	{"tile_styles_late_table", CaseTileStylesLateTable},
+	{"tile_styles_not_wrapping_5093", CaseTileStylesNoWrap5093},   // ticket 5093
 	{"held_frame_prepares", CaseHeldFramePrepares},   // ticket 0424
 	{"held_frame_off", CaseHeldFrameOff},
 	{"held_frame_waits_for_styles", CaseHeldFrameWaitsForStyles},

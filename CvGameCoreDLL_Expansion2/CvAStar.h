@@ -82,14 +82,18 @@ public:
 
 	void DeInit();		// free memory
 
-	// Generates a path
-	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT);
+	// Generates a path. With iMaxCost the search gives up once no path can be that cheap. A heuristic that can exceed
+	// the real cost has to say by how many times at most, or cheaper paths would be missed.
+	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT, int iMaxCost = MAX_INT, int iHeuristicExcess = 1);
 
 	// Gets the last node in the path (from the origin) - Traverse the parents to get full path (linked list starts at destination)
 	inline CvAStarNode* GetLastNode()
 	{
 		return m_pBest;
 	}
+
+	// The same, but finishes a search that gave up at iMaxCost first
+	CvAStarNode* GetLastNodeAnyCost();
 
 	inline bool IsPathStart(int iX, int iY)
 	{
@@ -281,11 +285,22 @@ public:
 	void  SetScratchPointer2(void* pPtr) { m_pScratchPtr1 = pPtr; }
 
 	void* GetScratchBuffer() { return &m_ScratchBuffer[0]; }
+
+	// What the validity function has worked out about the node being expanded. It holds for each of its neighbours:
+	// every step costs something, so linking them only changes nodes that cost more, never the path behind this one.
+	struct ExpansionCache
+	{
+		bool bPassageKnown;		// bCanPass is set
+		bool bCanPass;			// the unit may move on from this node's plot
+		bool bPathValid;		// the path behind this node has been checked back to the origin
+	};
+	ExpansionCache& GetExpansionCache() { return m_kExpansion; }
 	//--------------------------------------- PROTECTED FUNCTIONS -------------------------------------------
 protected:
 
 	int     Step();
 	bool    HasOpenUnitMove(int iTurnLimit) const;
+	const CvAStarNode* FindOpenNodeWithin(int iMaxCost, int iHeuristicExcess) const;
 	void    Reset()
 	{
 		m_pBest = NULL;
@@ -302,7 +317,6 @@ protected:
 	void UpdateParents(CvAStarNode* node);
 
 	// Open-heap helpers
-	bool OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const;
 	void OpenHeapSiftUp(int iIndex);
 	void OpenHeapSiftDown(int iIndex);
 
@@ -351,6 +365,7 @@ protected:
 	bool m_bWrapX;
 	bool m_bWrapY;
 	bool m_bForceReset;
+	bool m_bGaveUpAtMaxCost;		// The last search can be continued by GetLastNodeAnyCost
 	bool m_bIsMPCacheSafe;
 	bool m_bDataChangeInvalidatesCache;
 
@@ -358,13 +373,25 @@ protected:
 	CvAStarNode* m_pBest;            // The best node
 	CvAStarNode* m_pStackHead;		// The Push/Pop stack head
 
-	// Open list: an indexed binary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
+	// Open list: an indexed 4-ary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
 	// Replaces the old sorted doubly-linked list; insert/pop/update are O(log n) instead of O(n).
 	// Ties on total cost pop in insertion order (FIFO), so results are MP-deterministic across machines.
-	std::vector<CvAStarNode*> m_vOpenHeap;
+	// No two nodes compare equal, so the next node does not depend on the shape of the heap. The order is kept as
+	// one number beside the pointer, which saves loading the nodes to compare them.
+	struct OpenEntry
+	{
+		explicit OpenEntry(CvAStarNode* pEntryNode) : pNode(pEntryNode) { UpdateKey(); }
+		inline void UpdateKey() { uiKey = ((unsigned long long)((unsigned int)pNode->m_iTotalCost ^ 0x80000000u) << 32) | pNode->m_uiOpenSerial; }
+
+		unsigned long long uiKey;
+		CvAStarNode* pNode;
+	};
+	std::vector<OpenEntry> m_vOpenHeap;
 	unsigned int m_uiOpenSerialGenerator;
 
 	CvAStarNode** m_ppaaNodes;
+
+	ExpansionCache m_kExpansion;	// Cleared by CreateChildren
 
 	// Per-node 6-neighbour table, indexed by (x * m_iRows + y) * 6. Entries point into m_ppaaNodes,
 	// or are NULL when the neighbour coordinate is off-map. Rebuilt by Initialize()/PrecalcNeighbors().

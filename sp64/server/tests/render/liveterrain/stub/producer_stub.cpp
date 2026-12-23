@@ -47,15 +47,19 @@ Status MapFrame::fromConstantsBlock(const uint8_t* bytes, size_t n, MapFrame& ou
 	if(!bytes || n < 880)
 		return Status::fail(Err::Truncated, "constants block of " + std::to_string(n) + " bytes (880 wanted)");
 	out = MapFrame();
-	int32_t wrap = 0, gw = 0, gh = 0;
+	int32_t wrap = 0, pw = 0, ph = 0, gw = 0, gh = 0;
 	memcpy(&wrap, bytes, 4);
+	memcpy(&pw, bytes + (0xD911C4 - 0xD90FBC), 4);
+	memcpy(&ph, bytes + (0xD911C8 - 0xD90FBC), 4);
 	memcpy(&gw, bytes + (0xD91264 - 0xD90FBC), 4);
 	memcpy(&gh, bytes + (0xD91268 - 0xD90FBC), 4);
 	if(gw <= 0 || gh <= 4)
 		return Status::fail(Err::BadLayout, "grid size in the block " + std::to_string(gw) + " x " + std::to_string(gh));
 	out.wrapX = wrap != 0;
-	out.plotsW = gw;
-	out.plotsH = gh - 4;
+	out.plotsW = pw > 0 ? pw : gw;
+	out.plotsH = ph > 0 ? ph : gh - 4;
+	out.gridColumns = gw;
+	out.gridRows = gh;
 	return Status::Ok();
 }
 
@@ -209,10 +213,11 @@ Status Producer::change(const PlotTable& after, ChangeResult& out)
 			}
 	// w over the whole field (the stub is small-map only), then the window as one rectangle per seam side
 	const int SX = m_sx, SY = m_sy;
+	const int marginX = m_frame.gridW() > W ? (m_frame.gridW() - W) / 2 : 0;   // ticket 5093: 2 left margin columns
 	std::vector<float> w((size_t)SX * SY, 0.0f);
 	for(int i : changed)
 	{
-		const int bx = (i % W) * 64, by = (i / W + 2) * 64;
+		const int bx = (i % W + marginX) * 64, by = (i / W + 2) * 64;
 		const int R = kRingSamples;
 		for(int y = by - R; y < by + 64 + R; ++y)
 		{
@@ -261,10 +266,10 @@ Status Producer::change(const PlotTable& after, ChangeResult& out)
 			const size_t gi = (size_t)(r.y0 + y) * SX + r.x0 + x, ri = (size_t)y * r.w + x;
 			const float wv = w[gi];
 			// the own value of the plot the sample lies in (the stub's box rule)
-			const int px = (int)(r.x0 + x) / 64, py = (int)(r.y0 + y) / 64 - 2;
+			const int px = (int)(r.x0 + x) / 64 - marginX, py = (int)(r.y0 + y) / 64 - 2;
 			uint16_t own = m_h[gi];
 			uint8_t ownM = m_m[gi];
-			if(py >= 0 && py < H)
+			if(px >= 0 && px < W && py >= 0 && py < H)
 			{
 				const PlotInfo& p = after.plots[(size_t)py * W + px];
 				own = OwnHeight(p, neutral);

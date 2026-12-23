@@ -9,6 +9,7 @@
 #include "srv_remote.h"
 #include "srv_savecheck.h"   // vp64 patch (2026-12-17): the post-save check and its 1 MB retry
 #include "srv_remote_feed.h"   // issue 3303: the renderer's event feed
+#include "srv_remote_sync.h"      // ticket 5438: the sync check sends
 #include "feed/srv_feed.h"
 #include "vp_ids.gen.h"
 #include "server_hooks.gen.h"
@@ -178,85 +179,34 @@ namespace
 				SrvRt::DecodeCheck(kM_ICvEngineUtility4_GameplayUnitMoved, r);
 		}
 
-		// ICvEngineUtility1 send*SyncCheck: the DLL builds a sync-check payload and the engine sends it on its own
-		// channel. The memory stream crosses as bytes and the pairs as (str, str); the proxy rebuilds both and calls
-		// the EXE's own engine utility (EngHook_ICvEngineUtility1_send*SyncCheck, proxy_hooks_human.cpp).
-		void sendCitySyncCheck(PlayerTypes ePlayer, int iCityId, FMemoryStream& kStream,
-		                       const std::vector<std::pair<std::string, std::string> >& kPairs) const override
+		// Ticket 5438 (epic 5393 T7a): the DLL's four sync check sends (srv_remote_sync.h). With server.cfg mp_sync_send=1
+		// they cross to the EXE's own send; off (the default) the generated loud default, as before.
+		void sendUnitSyncCheck(PlayerTypes p, int id, FMemoryStream& s, const SrvRemoteSync::CallStacks& cs) const override
 		{
-			const uint32_t nBytes = (uint32_t)kStream.GetEOF();
-			std::vector<char> body(nBytes ? nBytes : 0);
-			if(nBytes)
-			{
-				kStream.Rewind();
-				kStream.ReadIt(nBytes, &body[0]);
-			}
-			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendCitySyncCheck);
-			w.i32((int32_t)ePlayer);
-			w.i32((int32_t)iCityId);
-			w.u32(nBytes);
-			if(nBytes) w.bytes(&body[0], nBytes);
-			w.u32((uint32_t)kPairs.size());
-			for(size_t i = 0; i < kPairs.size(); ++i)
-			{
-				w.str(kPairs[i].first.c_str(), (uint32_t)kPairs[i].first.size());
-				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
-			}
-			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendCitySyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendCitySyncCheck, r);
+			if(!SrvRemoteSync::Send(SrvRemoteSync::kUnit, m_h, p, id, 0, s, cs))
+				RemoteGen_ICvEngineUtility4::sendUnitSyncCheck(p, id, s, cs);
 		}
-		void sendPlayerSyncCheck(PlayerTypes ePlayer, FMemoryStream& kStream,
-		                         const std::vector<std::pair<std::string, std::string> >& kPairs) const override
+		void sendPlotSyncCheck(PlayerTypes p, short x, short y, FMemoryStream& s, const SrvRemoteSync::CallStacks& cs) const override
 		{
-			const uint32_t nBytes = (uint32_t)kStream.GetEOF();
-			std::vector<char> body(nBytes ? nBytes : 0);
-			if(nBytes)
-			{
-				kStream.Rewind();
-				kStream.ReadIt(nBytes, &body[0]);
-			}
-			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendPlayerSyncCheck);
-			w.i32((int32_t)ePlayer);
-			w.u32(nBytes);
-			if(nBytes) w.bytes(&body[0], nBytes);
-			w.u32((uint32_t)kPairs.size());
-			for(size_t i = 0; i < kPairs.size(); ++i)
-			{
-				w.str(kPairs[i].first.c_str(), (uint32_t)kPairs[i].first.size());
-				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
-			}
-			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendPlayerSyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendPlayerSyncCheck, r);
+			if(!SrvRemoteSync::Send(SrvRemoteSync::kPlot, m_h, p, x, y, s, cs))
+				RemoteGen_ICvEngineUtility4::sendPlotSyncCheck(p, x, y, s, cs);
 		}
-		void sendUnitSyncCheck(PlayerTypes ePlayer, int iUnitId, FMemoryStream& kStream,
-		                       const std::vector<std::pair<std::string, std::string> >& kPairs) const override
+		void sendCitySyncCheck(PlayerTypes p, int id, FMemoryStream& s, const SrvRemoteSync::CallStacks& cs) const override
 		{
-			const uint32_t nBytes = (uint32_t)kStream.GetEOF();
-			std::vector<char> body(nBytes ? nBytes : 0);
-			if(nBytes)
-			{
-				kStream.Rewind();
-				kStream.ReadIt(nBytes, &body[0]);
-			}
-			vpipc::Channel& ch = SrvRt::Chan();
-			vpipc::Writer& w = SrvRt::Begin(ch, kM_ICvEngineUtility1_sendUnitSyncCheck);
-			w.i32((int32_t)ePlayer);
-			w.i32((int32_t)iUnitId);
-			w.u32(nBytes);
-			if(nBytes) w.bytes(&body[0], nBytes);
-			w.u32((uint32_t)kPairs.size());
-			for(size_t i = 0; i < kPairs.size(); ++i)
-			{
-				w.str(kPairs[i].first.c_str(), (uint32_t)kPairs[i].first.size());
-				w.str(kPairs[i].second.c_str(), (uint32_t)kPairs[i].second.size());
-			}
-			vpipc::Reader r;
-			if(SrvRt::End(ch, kM_ICvEngineUtility1_sendUnitSyncCheck, r))
-				SrvRt::DecodeCheck(kM_ICvEngineUtility1_sendUnitSyncCheck, r);
+			if(!SrvRemoteSync::Send(SrvRemoteSync::kCity, m_h, p, id, 0, s, cs))
+				RemoteGen_ICvEngineUtility4::sendCitySyncCheck(p, id, s, cs);
+		}
+		void sendPlayerSyncCheck(PlayerTypes p, FMemoryStream& s, const SrvRemoteSync::CallStacks& cs) const override
+		{
+			if(!SrvRemoteSync::Send(SrvRemoteSync::kPlayer, m_h, p, 0, 0, s, cs))
+				RemoteGen_ICvEngineUtility4::sendPlayerSyncCheck(p, s, cs);
+		}
+		// Ticket 5438, test only: VP_SERVER_TEST_SYNC_SEND's sends, in the DLL's Destroy of the old engine utility
+		// (SetDLLIFace(NULL)); nothing without the variable (srv_remote_sync.h MaybeTest).
+		void DLLCALL Destroy() override
+		{
+			SrvRemoteSync::MaybeTest(this, m_h);
+			RemoteGen_ICvEngineUtility4::Destroy();
 		}
 
 		// Issue 3303 (epic 3300): the renderer's event feed. Each override hands the notification to the feed

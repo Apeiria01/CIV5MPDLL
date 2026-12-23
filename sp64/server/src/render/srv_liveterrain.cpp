@@ -1135,6 +1135,17 @@ bool DecodeSpanText(const std::string& text, Journal& j, std::vector<FrameGen>& 
 		}
 		j.jobs.push_back(std::move(job));
 	}
+	// ticket 5093: on a map that does not wrap in x, the EXE's grid has 4 margin columns (heightfield.h marginCols).
+	// The wrap flag lives at offset 0 of the EXE's grid constants block (0xD90FBC == 1).
+	bool wrapX = true;
+	if(j.constants.size() >= 4)
+	{
+		int32_t wv = 0;
+		memcpy(&wv, j.constants.data(), 4);
+		wrapX = wv == 1;
+	}
+	const uint32_t fieldW = j.W + c5r::heightfield::marginCols(wrapX);
+	const uint32_t fieldH = j.H + c5r::heightfield::kMarginRows;
 	const uint32_t ng = r.u32();
 	for(uint32_t k = 0; r.ok && k < ng; ++k)
 	{
@@ -1148,7 +1159,7 @@ bool DecodeSpanText(const std::string& text, Journal& j, std::vector<FrameGen>& 
 		uint8_t d[32];
 		r.get(d, 32);
 		g.sha = ToHex(d, 32);
-		if(g.gen != k + 1 || g.x0 >= g.x1 || g.y0 >= g.y1 || g.x1 > j.W * 64 || g.y1 > (j.H + 4) * 64)
+		if(g.gen != k + 1 || g.x0 >= g.x1 || g.y0 >= g.y1 || g.x1 > fieldW * 64 || g.y1 > fieldH * 64)
 		{
 			why = "journal generation " + std::to_string(k) + ": not the next generation or its box outside the field";
 			return false;
@@ -1315,10 +1326,16 @@ c5r::Status Replay::init(const ProducerFactory& factory, const Journal& j, const
 	m_tab = j.baseline;
 	m_nextJob = m_nextGen = 0;
 	m_gen = 0;
-	if(loadField.mapW != j.W || loadField.mapH != j.H + 4 || loadField.h.size() != (size_t)loadField.samplesX * loadField.samplesY)
-		return c5r::Status::fail(c5r::Err::BadLayout, "live terrain replay: the load's field is " + std::to_string(loadField.mapW) + " x " +
-		                                                  std::to_string(loadField.mapH) + " plots, the journal's map " +
-		                                                  std::to_string(j.W) + " x " + std::to_string(j.H) + " (+4)");
+	// ticket 5093: the EXE's real non-wrapping grid has 4 margin columns (gridFitsMap); synthetic offline test fixtures
+	// may still omit them (mapW == j.W, mapH == j.H + 4 when !wrapX), matching MapFrame::fromConstantsBlock.
+	const bool gridMatches = c5r::heightfield::gridFitsMap(loadField, j.W, j.H) ||
+	                         (!loadField.wrapX && j.W != 0 && j.H != 0 && loadField.mapW == j.W &&
+	                          loadField.mapH == j.H + c5r::heightfield::kMarginRows);
+	if(!gridMatches || loadField.h.size() != (size_t)loadField.samplesX * loadField.samplesY)
+		return c5r::Status::fail(c5r::Err::BadLayout, "live terrain replay: the load's field grid is " + std::to_string(loadField.mapW) + " x " +
+		                                                  std::to_string(loadField.mapH) + (loadField.wrapX ? " (wrapping)" : " (not wrapping)") +
+		                                                  ", the journal's map " + std::to_string(j.W) + " x " + std::to_string(j.H) +
+		                                                  " (expected grid +" + std::to_string(c5r::heightfield::marginCols(loadField.wrapX)) + "/+4)");
 	LoadIn in;
 	in.loadSeq = j.loadSeq;
 	in.constants = j.constants;

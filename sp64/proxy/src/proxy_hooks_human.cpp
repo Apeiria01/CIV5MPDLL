@@ -10,7 +10,6 @@
 #include "proxy_ifaces.gen.h"
 #include <FireWorks/FIGameIniParser.h>
 #include <FireWorks/FIFile.h>   // ticket 0864: FIFileSystem (kRtH_FileExist)
-#include <FireWorks/FMemoryStream.h>   // send*SyncCheck: the payload memory stream
 #include <new>
 #include <string.h>
 #include <vector>
@@ -508,85 +507,6 @@ bool EngHook_ICvEngineUtility4_GameplayUnitMoved(ICvEngineUtility4* self, vpipc:
 	view.m_uiCurrSize = n;
 	view.m_uiCurrMaxSize = n;
 	static_cast<ICvEngineUtility1*>(self)->GameplayUnitMoved(unit, *reinterpret_cast<const CvPlotIndexVector*>(&view));
-	return true;
-}
-
-// ICvEngineUtility1 send*SyncCheck: the server (the DLL) sends the sync-check payload; the proxy rebuilds the memory
-// stream and the pairs and calls the EXE's own engine utility. CALL: i32 player, i32 id (city/unit only), u32 bytes,
-// bytes, u32 n, n x (str, str). RETURN: nothing. Server halves: srv_remote_objects.cpp (RemoteEngineUtility).
-static bool SyncPairCheck(vpipc::Reader& args)
-{
-	const uint32_t n = args.u32();
-	if(!args.ok() || n > 4096u)
-		return false;
-	for(uint32_t i = 0; i < n; ++i)
-	{
-		uint32_t n1 = 0, n2 = 0;
-		args.cstr(&n1);
-		args.cstr(&n2);
-		if(!args.ok())
-			return false;
-	}
-	return true;
-}
-
-static void SyncPairs(vpipc::Reader& args, std::vector<std::pair<std::string, std::string> >& out)
-{
-	const uint32_t n = args.u32();
-	out.reserve(n);
-	for(uint32_t i = 0; i < n; ++i)
-	{
-		uint32_t n1 = 0, n2 = 0;
-		const char* a = args.cstr(&n1);
-		const char* b = args.cstr(&n2);
-		out.push_back(std::make_pair(std::string(a ? a : "", n1), std::string(b ? b : "", n2)));
-	}
-}
-
-bool EngHook_ICvEngineUtility4_sendCitySyncCheck(ICvEngineUtility4* self, vpipc::Reader& args, vpipc::Writer& ret,
-                                                 vpipc::Channel& ch)
-{
-	const int32_t ePlayer = args.i32();
-	const int32_t iCityId = args.i32();
-	uint32_t nBytes = 0;
-	const uint8_t* pBytes = args.bytes(&nBytes);
-	if(!args.ok() || !SyncPairCheck(args))
-		return ProxyRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "ICvEngineUtility1::sendCitySyncCheck: bad arguments");
-	std::vector<std::pair<std::string, std::string> > pairs;
-	SyncPairs(args, pairs);
-	FMemoryStream ms; ms.Init((int)nBytes, nBytes ? pBytes : NULL, false);
-	static_cast<ICvEngineUtility1*>(self)->sendCitySyncCheck((PlayerTypes)ePlayer, iCityId, ms, pairs);
-	return true;
-}
-
-bool EngHook_ICvEngineUtility4_sendPlayerSyncCheck(ICvEngineUtility4* self, vpipc::Reader& args, vpipc::Writer& ret,
-                                                   vpipc::Channel& ch)
-{
-	const int32_t ePlayer = args.i32();
-	uint32_t nBytes = 0;
-	const uint8_t* pBytes = args.bytes(&nBytes);
-	if(!args.ok() || !SyncPairCheck(args))
-		return ProxyRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "ICvEngineUtility1::sendPlayerSyncCheck: bad arguments");
-	std::vector<std::pair<std::string, std::string> > pairs;
-	SyncPairs(args, pairs);
-	FMemoryStream ms; ms.Init((int)nBytes, nBytes ? pBytes : NULL, false);
-	static_cast<ICvEngineUtility1*>(self)->sendPlayerSyncCheck((PlayerTypes)ePlayer, ms, pairs);
-	return true;
-}
-
-bool EngHook_ICvEngineUtility4_sendUnitSyncCheck(ICvEngineUtility4* self, vpipc::Reader& args, vpipc::Writer& ret,
-                                                 vpipc::Channel& ch)
-{
-	const int32_t ePlayer = args.i32();
-	const int32_t iUnitId = args.i32();
-	uint32_t nBytes = 0;
-	const uint8_t* pBytes = args.bytes(&nBytes);
-	if(!args.ok() || !SyncPairCheck(args))
-		return ProxyRt::DispatchFail(ch, ret, vpw::kStatusBadArguments, "ICvEngineUtility1::sendUnitSyncCheck: bad arguments");
-	std::vector<std::pair<std::string, std::string> > pairs;
-	SyncPairs(args, pairs);
-	FMemoryStream ms; ms.Init((int)nBytes, nBytes ? pBytes : NULL, false);
-	static_cast<ICvEngineUtility1*>(self)->sendUnitSyncCheck((PlayerTypes)ePlayer, iUnitId, ms, pairs);
 	return true;
 }
 

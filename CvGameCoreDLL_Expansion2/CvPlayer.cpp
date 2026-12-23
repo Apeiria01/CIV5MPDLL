@@ -9,6 +9,14 @@
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
 #include "CvBarbarianTribes.h"
+#include "CvPromotionRank.h"
+#include "CvPolicySlots.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
+#include "CvPlayerFief.h"
+#include "CvPlayerRelic.h"
+#include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -78,7 +86,7 @@
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 16;
+const int g_CurrentCvPlayerVersion = 22;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -612,6 +620,12 @@ CvPlayer::CvPlayer() :
 	, m_iFaithPurchaseIndex(0)
 	, m_bProcessedAutoMoves(false)
 	, m_kPlayerAchievements(*this)
+	, m_strPromotionRankState("CvPlayer::m_strPromotionRankState", m_syncArchive)
+	, m_strPlayerChronicleState("CvPlayer::m_strPlayerChronicleState", m_syncArchive)
+	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
+	, m_strPlayerFiefState("CvPlayer::m_strPlayerFiefState", m_syncArchive)
+	, m_strPlayerRelicState("CvPlayer::m_strPlayerRelicState", m_syncArchive)
+	, m_strPlayerEventState("CvPlayer::m_strPlayerEventState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -1634,6 +1648,12 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 
 	m_strReligionKey = "";
 	m_strScriptData = "";
+	m_strPromotionRankState = "";
+	m_strPlayerChronicleState = "";
+	m_strPolicySlotState = "";
+	m_strPlayerFiefState = "";
+	m_strPlayerRelicState = "";
+	m_strPlayerEventState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
@@ -3514,9 +3534,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 								{
 									if (paGreatWorkData[jJ].m_eBuildingType == iI)
 									{
-										pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork);
-										paGreatWorkData[jJ].m_bTransferred = true;
-										iCaptureGreatWorks++;
+										if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork))
+										{
+											paGreatWorkData[jJ].m_bTransferred = true;
+											iCaptureGreatWorks++;
+										}
 									}
 								}
 							}
@@ -3543,9 +3565,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 			GreatWorkSlotType eGreatWorkSlot = CultureHelpers::GetGreatWorkSlot(eType);
 			if (pNewCity->GetCityBuildings()->GetNextAvailableGreatWorkSlot(eGreatWorkSlot, &eBuildingClass, &iSlot))
 			{
-				pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork);
-				paGreatWorkData[jJ].m_bTransferred = true;
-				iCaptureGreatWorks++;
+				if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork))
+				{
+					paGreatWorkData[jJ].m_bTransferred = true;
+					iCaptureGreatWorks++;
+				}
 			}
 			else
 			{
@@ -3554,9 +3578,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				CvCity *pGWCity = GetCulture()->GetClosestAvailableGreatWorkSlot(pCityPlot->getX(), pCityPlot->getY(), eGreatWorkSlot, &eGWBuildingClass, &iGWSlot);
 				if (pGWCity)
 				{
-					pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork);
-					paGreatWorkData[jJ].m_bTransferred = true;
-					iCaptureGreatWorks++;
+					if (pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork))
+					{
+						paGreatWorkData[jJ].m_bTransferred = true;
+						iCaptureGreatWorks++;
+					}
 				}
 			}
 		}
@@ -3882,6 +3908,12 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		CvBarbarianTribes::SetSparedPlayer((isBarbarian() || eOldOwner == BARBARIAN_PLAYER) ? eOldOwner : NO_PLAYER);
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
 		CvBarbarianTribes::SetSparedPlayer(NO_PLAYER);
+	}
+	if (pNewCity != NULL)
+	{
+		BuildingCityAura::OnCityAcquired(*pNewCity, eOldOwner);
+		PlayerChronicle::OnCityCaptured(*this, *pNewCity, bConquest, eOldOwner);
+		ModEvents::OnCityCaptured(*this, *pNewCity, eOldOwner);
 	}
 
 	// End of the suppression window: single unified publish after all buildings
@@ -5600,6 +5632,14 @@ void CvPlayer::doTurn()
 
 	doUpdateCacheOnTurn();
 
+	PlayerFief::ValidateAll(*this);
+	PlayerFief::AI_DoTurn(*this);
+	PlayerRelic::OnPlayerTurn(*this);
+	ModEvents::OnPlayerTurn(*this);
+	UnitActions::OnPlayerTurn(*this);
+	PlayerChronicle::RunAutoSync(*this);
+	BuildingCityAura::OnPlayerTurn(*this);
+
 	// Class-divide unrest depends on specialist counts, which change without publishing a
 	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
 	if (isHuman() && GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA) > 0)
@@ -5988,6 +6028,8 @@ void CvPlayer::doTurnPostDiplomacy()
 	// Faith
 	CvGameReligions* pGameReligions = kGame.GetGameReligions();
 	pGameReligions->DoPlayerTurn(*this);
+	PolicySlots::ReconcileAll(*this);
+	PolicySlots::ApplyTurnEffects(*this);
 
 	// Leagues
 	CvGameLeagues* pGameLeagues = kGame.GetGameLeagues();
@@ -8329,7 +8371,9 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 			}
 #endif
 
+				PromotionRank::OnUnitUpgraded(*pUnit, *pNewUnit);
 				pNewUnit->convert(pUnit, true);
+				PromotionRank::RefreshRankPromotions(*pNewUnit);
 				pNewUnit->setupGraphical();
 			}
 			else
@@ -8987,6 +9031,8 @@ void CvPlayer::found(int iX, int iY)
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "PlayerCityFounded", args.get(), bResult);
 	}
+	PlayerChronicle::OnCityFounded(*this, *pCity);
+	ModEvents::OnCityFounded(*this, *pCity);
 }
 
 //	--------------------------------------------------------------------------------
@@ -13573,6 +13619,9 @@ void CvPlayer::DoUpdateTotalHappiness()
 	// Increase from Faith
 	m_iHappiness += GetHappinessFromFaith();
 
+	// Relic collection effects
+	m_iHappiness += PlayerRelic::GetHappiness(*this);
+
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 }
 //	--------------------------------------------------------------------------------
@@ -15627,12 +15676,18 @@ int CvPlayer::GetHappinessFromMinorCivs() const
 	{
 		iHappiness += (m_pCityStateUA->GetCachedWorkedHolySites() * m_pCityStateUA->GetHolySiteHappiness()) / 100;
 	}
-	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder).
-	// Counted here so it shows up under "from City-States". Shares the per-turn cached world-wonder
-	// count with Bucharest's yield effect.
+	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder), capped
+	// at WorldWonderHappinessCap plain happiness points (0 = uncapped). Counted here so it shows up
+	// under "from City-States". Shares the per-turn cached world-wonder count with Bucharest's yield effect.
 	if (m_pCityStateUA && m_pCityStateUA->GetWorldWonderHappiness() > 0)
 	{
-		iHappiness += (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+		int iWonderHappiness = (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+		const int iWonderHappinessCap = m_pCityStateUA->GetWorldWonderHappinessCap();
+		if (iWonderHappinessCap > 0 && iWonderHappiness > iWonderHappinessCap)
+		{
+			iWonderHappiness = iWonderHappinessCap;
+		}
+		iHappiness += iWonderHappiness;
 	}
 #endif
 	return iHappiness;
@@ -15956,7 +16011,8 @@ int CvPlayer::GetAidPointCost(AidPointActionTypes eAction) const
 	return (iCost < 1) ? 1 : iCost;
 }
 
-/// City-state denounce cost with this player's policy discount applied
+/// City-state denounce baseline with this player's policy discount applied (no target influence ratio).
+/// The price actually charged is CvGame::GetMinorCivDenounceAidPointCost.
 int CvPlayer::GetAidPointCostDenounce() const
 {
 	return GetAidPointCost(AID_POINT_ACTION_DENOUNCE);
@@ -16196,6 +16252,7 @@ void CvPlayer::setHasPolicy(PolicyTypes eIndex, bool bNewValue)
 		m_pPlayerPolicies->SetPolicy(eIndex, bNewValue);
 #endif
 		processPolicies(eIndex, bNewValue ? 1 : -1);
+		BuildingCityAura::RefreshAllDefense(*this);
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 		// Diplomatic prestige must be applied through this unified setHasPolicy entry
@@ -17440,6 +17497,7 @@ void CvPlayer::DoUnitKilledCombat(CvUnit* pKillingUnit, PlayerTypes eKilledPlaye
 	}
 
 	CvPlayerAI &pKilledPlayer = GET_PLAYER(eKilledPlayer);
+	ModEvents::OnUnitKilled((PlayerTypes)GetID(), eKilledPlayer);
 #ifdef MOD_GLOBAL_WAR_CASUALTIES
 	if (MOD_GLOBAL_WAR_CASUALTIES)
 	{
@@ -17756,6 +17814,9 @@ void CvPlayer::recomputeGreatPeopleModifiers()
 		m_iGreatEngineerRateModifier += iScienceyMod;
 		m_iGreatMerchantRateModifier += iScienceyMod;
 	}
+
+	// Relic collection effects
+	m_iGreatPeopleRateModifier += PlayerRelic::GetGreatPeopleRateModifier(*this);
 
 	// Finally boost domestic general from combat experience
 	m_iDomesticGreatGeneralRateModifier += GC.getCOMBAT_EXPERIENCE_IN_BORDERS_PERCENT();
@@ -19254,18 +19315,24 @@ int CvPlayer::GetCSUATradeRouteGoldModifier(const TradeConnection& kTradeConnect
 		}
 	}
 
-	// Hormuz UA: trade route gold percentage per surplus strategic resource
-	// (surplus = getNumResourceAvailable, clamped to >= 0; a deficit must never reduce route gold)
-	int iNumResources = GC.getNumResourceInfos();
-	for (int iRes = 0; iRes < iNumResources; iRes++)
+	// Hormuz UA: every N units of surplus strategic resource grants trade-route gold %.
+	// Surplus excludes resources purchased from other players (getResourceImport); city-state
+	// ally resource sharing is not a trade import and still counts. A deficit never reduces gold.
+	// Each active effect row keeps its own step so multiple divisors still add up.
+	if (m_pCityStateUA->HasTradeRouteGoldPerSurplusResource())
 	{
-		int iSurplusModifier = m_pCityStateUA->GetTradeRouteGoldPerSurplusResource((ResourceTypes)iRes);
-		if (iSurplusModifier != 0)
+		const std::vector<TradeRouteGoldPerSurplusResourceEntry>& vSurplus =
+			m_pCityStateUA->GetTradeRouteGoldPerSurplusResources();
+		for (size_t iEntry = 0; iEntry < vSurplus.size(); iEntry++)
 		{
-			int iSurplus = getNumResourceAvailable((ResourceTypes)iRes);
-			if (iSurplus > 0)
+			const TradeRouteGoldPerSurplusResourceEntry& kEntry = vSurplus[iEntry];
+			if (kEntry.m_iResourceType < 0 || kEntry.m_iResourceType >= GC.getNumResourceInfos()) continue;
+			const ResourceTypes eResource = (ResourceTypes)kEntry.m_iResourceType;
+			int iSurplus = getNumResourceAvailable(eResource) - getResourceImport(eResource);
+			if (iSurplus > 0 && kEntry.m_iModifier != 0)
 			{
-				iModifier += iSurplus * iSurplusModifier / 100;
+				const int iUnitsPerStep = (kEntry.m_iUnitsPerStep > 0) ? kEntry.m_iUnitsPerStep : 1;
+				iModifier += (iSurplus / iUnitsPerStep) * kEntry.m_iModifier / 100;
 			}
 		}
 	}
@@ -21307,6 +21374,11 @@ int CvPlayer::GetMinorFriendshipDecayMod() const
 	{
 		iDecay += GetDiplomaticOverextensionDecayPenalty();
 	}
+#endif
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	// Non-Aligned Movement: global city-state influence decay modifier
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+		iDecay += GC.getGame().GetGameLeagues()->GetNonAlignedMovementInfluenceDecayModifier();
 #endif
 	return iDecay;
 }
@@ -28483,6 +28555,78 @@ void CvPlayer::setScriptData(std::string strNewValue)
 }
 
 //	--------------------------------------------------------------------------------
+std::string CvPlayer::getPromotionRankState() const
+{
+	return m_strPromotionRankState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPromotionRankState(const std::string& szNewValue)
+{
+	m_strPromotionRankState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerChronicleState() const
+{
+	return m_strPlayerChronicleState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerChronicleState(const std::string& szNewValue)
+{
+	m_strPlayerChronicleState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPolicySlotState() const
+{
+	return m_strPolicySlotState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPolicySlotState(const std::string& szNewValue)
+{
+	m_strPolicySlotState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerFiefState() const
+{
+	return m_strPlayerFiefState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerFiefState(const std::string& szNewValue)
+{
+	m_strPlayerFiefState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerRelicState() const
+{
+	return m_strPlayerRelicState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerRelicState(const std::string& szNewValue)
+{
+	m_strPlayerRelicState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerEventState() const
+{
+	return m_strPlayerEventState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerEventState(const std::string& szNewValue)
+{
+	m_strPlayerEventState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
 const CvString& CvPlayer::getPbemEmailAddress() const
 {
 	return CvPreGame::emailAddress(GetID());
@@ -32269,6 +32413,30 @@ void CvPlayer::Read(FDataStream& kStream)
 	if(m_bTurnActive)
 		GC.getGame().changeNumGameTurnActive(1, std::string("setTurnActive() [loading save game] for player ") + getName());
 
+	if (uiVersion >= 17)
+	{
+		kStream >> m_strPromotionRankState;
+	}
+	if (uiVersion >= 18)
+	{
+		kStream >> m_strPlayerChronicleState;
+	}
+	if (uiVersion >= 19)
+	{
+		kStream >> m_strPolicySlotState;
+	}
+	if (uiVersion >= 20)
+	{
+		kStream >> m_strPlayerFiefState;
+	}
+	if (uiVersion >= 21)
+	{
+		kStream >> m_strPlayerRelicState;
+	}
+	if (uiVersion >= 22)
+	{
+		kStream >> m_strPlayerEventState;
+	}
 }
 
 //	--------------------------------------------------------------------------------
@@ -33037,6 +33205,12 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
 #endif
 	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
+	kStream << m_strPromotionRankState;
+	kStream << m_strPlayerChronicleState;
+	kStream << m_strPolicySlotState;
+	kStream << m_strPlayerFiefState;
+	kStream << m_strPlayerRelicState;
+	kStream << m_strPlayerEventState;
 }
 
 //	--------------------------------------------------------------------------------
@@ -33849,6 +34023,14 @@ void CvPlayer::ChangeNumCityStateAllies(int iChange)
 		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
 		if (pUA)
 			iMod += pUA->GetAllyInfluenceModFromBornGreatPerson();
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+		// Non-Aligned Movement: global ally threshold percentage modifier
+		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+			iMod += GC.getGame().GetGameLeagues()->GetNonAlignedMovementAlliesThresholdModifier();
+		// Diplomatic Isolation: the targeted civilization's ally threshold is raised while active
+		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+			iMod += GC.getGame().GetGameLeagues()->GetDiplomaticIsolationAlliesThresholdModifier(GetID());
+#endif
 		// Cap reduction at 50% so the allies threshold never falls below the friends threshold (FRIENDSHIP_THRESHOLD_FRIENDS)
 		return max(iMod, -50);
 	}
@@ -33869,9 +34051,7 @@ void CvPlayer::ChangeNumCityStateAllies(int iChange)
 	int CvPlayer::GetMinorCivAlliesThreshold() const
 	{
 		int iBase = GC.getFRIENDSHIP_THRESHOLD_ALLIES();
-		EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
-		CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
-		int iExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
+		int iExtra = GC.getGame().GetMinorCivAlliesThresholdExtra();
 		int iMod = GetMinorCivAlliesThresholdModifier();
 		int iRaw = iBase + iExtra;
 		return (iRaw * (100 + iMod)) / 100;
@@ -38201,8 +38381,8 @@ int CvPlayer::CalculateGoldHurryModFromResource(CvResourceInfo* pInfo, int num) 
 
 int CvPlayer::GetGlobalYieldModifierFromResource(YieldTypes eYield) const
 {
-	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
 	int ret = 0;
 	for (auto* info : GC.getResourceInfo())
 	{
@@ -38553,14 +38733,14 @@ void CvPlayer::changeYieldModifierPerArtifacts(YieldTypes eIndex, int iChange)
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetGreatPersonOutputModifierPerGWs(GreatPersonTypes eGreatPerson)	const
 {
-	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
-	CvAssertMsg(eIndex < GC.getNumGreatPersonInfos(), "eIndex expected to be < GC.getNumGreatPersonInfos()");
+	CvAssertMsg(eGreatPerson >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(), "eIndex expected to be < GC.getNumGreatPersonInfos()");
 	return m_aiGreatPersonOutputModifierPerGWs[eGreatPerson];
 }
 void CvPlayer::ChangeGreatPersonOutputModifierPerGWs(GreatPersonTypes eGreatPerson, int iChange)
 {
-	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eIndex < GC.getNumGreatPersonInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eGreatPerson >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
 
 	if (iChange != 0)
 	{

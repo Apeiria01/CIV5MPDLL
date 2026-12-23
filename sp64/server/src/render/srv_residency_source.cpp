@@ -929,19 +929,37 @@ void ResidencySource::takeBaseline()
 }
 
 // ---- issue 4305: the tile styles ------------------------------------------------------------------------------------
+// Ticket 5093: on a map that does not wrap the EXE's grid is the DLL's map plus 4 margin columns (2 left, 2 right:
+// heightfield.h marginCols/marginLeft). m_art is in the grid's frame, so the table's plot (x, y) goes to grid column
+// x + marginLeft(wrapX); the margin columns stay 0 (Generic). On a wrapping map the offset and columns are 0.
+bool ResidencySource::artTableFits() const
+{
+	return !m_art.empty() && m_recW != 0 && m_recH != 0 && m_artX == m_recW + c5r::heightfield::marginCols(m_artWrap) &&
+	       m_artY == m_recH && m_rec.size() == (size_t)m_recW * m_recH;
+}
+
+uint32_t ResidencySource::artIndex(size_t plot) const
+{
+	return (uint32_t)(plot / m_recW) * m_artX + (uint32_t)(plot % m_recW) + c5r::heightfield::marginLeft(m_artWrap);
+}
+
 bool ResidencySource::artFromTable()
 {
-	if(m_art.empty() || m_recW != m_artX || m_recH != m_artY || m_rec.size() != m_art.size())
+	if(!artTableFits())
 		return false;
 	if(m_artFromTable && m_artGen == m_recGen)
 		return false;   // this table's art types are in already (in play: followArtChanges decides per plot)
+	const uint32_t ml = c5r::heightfield::marginLeft(m_artWrap);
 	bool changed = false;
-	for(size_t i = 0; i < m_art.size(); ++i)
-	{
-		const uint8_t a = m_rec[i].artType <= 4 ? m_rec[i].artType : 0;
-		changed = changed || m_art[i] != a;
-		m_art[i] = a;
-	}
+	for(uint32_t y = 0; y < m_artY; ++y)
+		for(uint32_t x = 0; x < m_artX; ++x)
+		{
+			const bool inside = x >= ml && x < ml + m_recW;
+			const uint8_t a = inside ? (m_rec[(size_t)y * m_recW + (x - ml)].artType <= 4 ? m_rec[(size_t)y * m_recW + (x - ml)].artType : 0) : 0;
+			uint8_t& d = m_art[(size_t)y * m_artX + x];
+			changed = changed || d != a;
+			d = a;
+		}
 	m_artFromTable = true;
 	m_artGen = m_recGen;
 	artFills++;
@@ -1064,7 +1082,7 @@ void ResidencySource::onPlotsChanged(const uint32_t* plotIndices, size_t count)
 			}
 			m_artStale = false;
 		}
-		else if(m_recW == m_artX && m_recH == m_artY && m_recGen != m_artGen)
+		else if(artTableFits() && m_recGen != m_artGen)
 			artIgnored++;   // counted once per table (the plots' own changes count in the per-plot branch)
 		return;
 	}
@@ -1081,14 +1099,15 @@ void ResidencySource::onPlotsChanged(const uint32_t* plotIndices, size_t count)
 		if(BakeRelevantChange(m_rec[i], cur[i]))
 			m_pass.push_back(i);
 		// issue 4305: an art type changed in play (VP's farm): taken only with followArtChanges (the EXE keeps the load's)
-		if(m_rec[i].artType != cur[i].artType && i < m_art.size() && (m_rec[i].known & 1))
+		if(m_rec[i].artType != cur[i].artType && artTableFits() && (m_rec[i].known & 1))
 		{
 			const uint8_t a = cur[i].artType <= 4 ? cur[i].artType : 0;
 			if(m_cfg.followArtChanges)
 			{
+				const uint32_t ai = artIndex(i);
 				artPlotChanges++;
-				artChanged = artChanged || m_art[i] != a;
-				m_art[i] = a;
+				artChanged = artChanged || m_art[ai] != a;
+				m_art[ai] = a;
 			}
 			else
 				artIgnored++;

@@ -234,6 +234,8 @@ CREATE TABLE CityStateUAEffects (
     -- Ur: global happiness per world wonder owned by the ally/friend, accumulated in GetHappinessFromMinorCivs
     -- (basis points, 100 = +1 global happiness per world wonder). Ally = 200, friend = 100.
     WorldWonderHappiness integer DEFAULT 0,
+    -- Ur: cap on the nation-wide happiness above (plain happiness points, 50 = at most +50; 0 = uncapped).
+    WorldWonderHappinessCap integer DEFAULT 0,
     -- Quebec: when another civilization computes its culture-victory progress against the ally/friend, the
     -- target's lifetime culture is inflated by this percent (50 = +50%), lowering the computed influence
     -- percentage and thus making culture domination of the target harder. Plain percent; read by
@@ -417,6 +419,8 @@ create table CityStateUAEffect_InternalTRToUCSPerEraYield (
 
 -- City State UA (Colombo): for cities running a trade route to this city-state (UCS), a percentage of
 -- the input yield (InYieldType) is granted as extra output yield (OutYieldType); the original input yield is unchanged.
+-- The input is the city's base yield * percentage modifiers other than city-state UA. Conversion outputs
+-- from buildings or any other channel (including city-state UA conversions) are excluded.
 -- RequireRouteToThisCS: 1 = the route must go TO this city-state (Colombo/Cape Town); 0 = any international
 -- trade route originating from the city counts, city-state destinations included (Mogadishu).
 create table CityStateUAEffect_YieldToYieldViaTRToUCS (
@@ -427,10 +431,12 @@ create table CityStateUAEffect_YieldToYieldViaTRToUCS (
     RequireRouteToThisCS integer default 1
 );
 
--- City State UA (Monaco): a percentage (Mod, plain percent) of the city's output in InYieldType is granted
+-- City State UA (Monaco): a percentage (Mod, plain percent) of the city's base output in InYieldType is granted
 -- as extra OutYieldType output for every ally/friend city. Unlike _YieldToYieldViaTRToUCS this conversion
--- requires no trade route. For InYieldType = YIELD_TOURISM the source is the city's total tourism
--- (CvCity::GetBaseTourism, incl. great works); other inputs use the standard base yield rate.
+-- requires no trade route. The input is the city's base yield * percentage modifiers other than city-state UA.
+-- For InYieldType = YIELD_TOURISM the base is the city's base tourism (including great works); other inputs
+-- use the base yield rate. Conversion outputs from buildings or any other channel (including city-state UA
+-- conversions) are excluded for every input yield.
 create table CityStateUAEffect_YieldToYield (
     EffectType text references CityStateUAEffects(Type),
     InYieldType text references Yields(Type),
@@ -716,13 +722,15 @@ create table CityStateUAEffect_ImmigrantCashReward (
     CashCapBase integer default 0
 );
 
--- CityState UA (Hormuz): each unit of surplus strategic resource grants trade-route gold %
--- (per ResourceType; Modifier in basis points (percent x 100), e.g. Modifier 400 = +4% gold per surplus oil;
---  surplus = max(0, getNumResourceAvailable), never negative)
+-- CityState UA (Hormuz): every ResourceUnitsPerStep units of surplus strategic resource grants
+-- trade-route gold % (per ResourceType; Modifier in basis points (percent x 100) per step, e.g.
+-- Modifier 100 with ResourceUnitsPerStep 2 = +1% gold per 2 non-traded surplus oil; surplus =
+-- max(0, getNumResourceAvailable - getResourceImport), excluding oil bought from other players)
 create table CityStateUAEffect_TradeRouteGoldPerSurplusResource (
     EffectType text references CityStateUAEffects(Type),
     ResourceType text references Resources(Type),
-    Modifier integer default 0
+    Modifier integer default 0,
+    ResourceUnitsPerStep integer default 1
 );
 
 -- CityState UA (Vancouver): each point of the player's net happiness grants a yield percentage

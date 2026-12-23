@@ -62,11 +62,12 @@ Status BuildOutline(const HeightGrid& g, const PlotState* states, uint32_t w, ui
 		return Status::fail(Err::BadLayout, "the plot table is empty");
 	if(!states)
 		return Status::fail(Err::BadLayout, "no plot states");
-	if(g.mapW != w || g.mapH != h + 4)
+	if(!c5r::heightfield::gridFitsMap(g, w, h))
 	{
 		char b[160];
-		snprintf(b, sizeof(b), "the plot table is %ux%u, the height field's grid %ux%u (expected %ux%u)", w, h, g.mapW, g.mapH, w,
-		         h + 4);
+		snprintf(b, sizeof(b), "the plot table is %ux%u, the height field's grid %ux%u (expected %ux%u for a %s map)", w, h, g.mapW,
+		         g.mapH, w + c5r::heightfield::marginCols(g.wrapX), h + c5r::heightfield::kMarginRows,
+		         g.wrapX ? "wrapping" : "not wrapping");
 		return Status::fail(Err::BadLayout, b);
 	}
 	if(g.samplesX == 0 || g.samplesY == 0 || g.h.size() != (size_t)g.samplesX * g.samplesY)
@@ -545,7 +546,7 @@ void VisibleOutline::frame(ID3D11DeviceContext* ctx, const OutlineFrame& f)
 		wait = kWaitFog;
 	else if(!f.grid)
 		wait = kWaitGrid;
-	else if(f.grid->mapW != f.w || f.grid->mapH != f.h + 4 || f.w == 0 || f.h == 0)
+	else if(!c5r::heightfield::gridFitsMap(*f.grid, f.w, f.h))   // ticket 5093: margin rows and columns
 		wait = kWaitTable;
 	if(wait != m_wait)
 	{

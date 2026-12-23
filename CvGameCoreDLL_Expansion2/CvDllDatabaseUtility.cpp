@@ -18,6 +18,15 @@
 #include <algorithm>
 #include "CvDLLDatabaseUtility.h"
 #include "CvDllContext.h"
+#include "CvPromotionRank.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
+#include "CvPolicySlots.h"
+#include "CvPlayerFief.h"
+#include "CvUnitPromotionEffects.h"
+#include "CvPlayerRelic.h"
+#include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
@@ -207,6 +216,15 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	//Updates performed here are done AFTER the database has been built or read
 	//from cache.
 	Database::Connection* db = GC.GetGameDatabase();
+	PromotionRank::ResetCache();
+	BuildingCityAura::ResetCache();
+	PlayerChronicle::ResetCache();
+	PolicySlots::ResetCache();
+	PlayerFief::ResetCache();
+	UnitPromotionEffects::ResetCache();
+	PlayerRelic::ResetCache();
+	ModEvents::ResetCache();
+	UnitActions::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();
@@ -1155,4 +1173,3 @@ void CvDllDatabaseUtility::LogMsg(const char* format, ...) const
 
 	LOGFILEMGR.GetLog("xml.log", uiFlags)->Msg(buf);
 }
-

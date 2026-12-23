@@ -1017,7 +1017,8 @@ struct Fill {
 
 Status regionBlocks(const MapFrame& fr, const PlotTable& plots, const CoastCurves& cv, int bx0, int by0, int bx1,
                     int by1, std::vector<uint8_t>& out) {
-    const int nbx = fr.plotsW, nby = fr.plotsH + 4, sx = fr.samplesX(), sy = fr.samplesY();
+    // ticket 5093: the field's grid has marginCols(wrapX) more columns than the DLL's map on a map that does not wrap
+    const int nbx = fr.gridW(), nby = fr.gridH(), sx = fr.samplesX(), sy = fr.samplesY();
     if (nbx <= 0 || nby <= 0 || bx0 < 0 || by0 < 0 || bx1 > nbx || by1 > nby || bx0 >= bx1 || by0 >= by1)
         return Status::fail(Err::BadLayout, "region: block rectangle outside the map");
     if (plots.w != fr.plotsW || plots.h != fr.plotsH || plots.plots.size() != size_t(plots.w) * plots.h)
@@ -1106,7 +1107,7 @@ Status regionBlocks(const MapFrame& fr, const PlotTable& plots, const CoastCurve
 }
 
 Status regionField(const MapFrame& fr, const PlotTable& plots, const CoastCurves& cv, std::vector<uint8_t>& out) {
-    return regionBlocks(fr, plots, cv, 0, 0, fr.plotsW, fr.plotsH + 4, out);
+    return regionBlocks(fr, plots, cv, 0, 0, fr.gridW(), fr.gridH(), out);
 }
 
 }} // namespace c5r::liveterrain

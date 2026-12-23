@@ -28,6 +28,8 @@
 #include "CvEnumSerialization.h"
 #include "CvNotifications.h"
 #include "CvInfosSerializationHelper.h"
+#include "CvModEvents.h"
+#include "CvBuildingCityAura.h"
 #include "CvPlayerManager.h"
 
 #include "CvDllUnit.h"
@@ -38,6 +40,8 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaTeam.h"
+#include "CvUnitPromotionEffects.h"
+#include "CvTraitEffects.h"
 
 // statics
 CvTeam* CvTeam::m_aTeams = NULL;
@@ -1977,6 +1981,16 @@ void CvTeam::meet(TeamTypes eTeam, bool bSuppressMessages)
 	{
 		makeHasMet(eTeam, bSuppressMessages);
 		GET_TEAM(eTeam).makeHasMet(GetID(), bSuppressMessages);
+		UnitPromotionEffects::OnTeamMeet(eTeam, GetID());
+		TraitEffects::OnTeamMeet(eTeam, GetID());
+		for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
+		{
+			CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+			if (kPlayer.isAlive() && (kPlayer.getTeam() == GetID() || kPlayer.getTeam() == eTeam))
+			{
+				BuildingCityAura::RefreshAllDefense(kPlayer);
+			}
+		}
 
 		ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 		if(pkScriptSystem)
@@ -4162,6 +4176,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 #endif
 
 	gDLL->GameplayWarStateChanged(GetID(), eIndex, bNewValue);
+	ModEvents::OnWarStateChanged(GetID(), eIndex, bNewValue);
 
 #ifndef FINAL_RELEASE
 	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
@@ -7888,6 +7903,13 @@ void CvTeam::SetCurrentEra(EraTypes eNewValue)
 		}
 
 		m_eCurrentEra = eNewValue;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		if (GC.getGame().isFinalInitialized())
+		{
+			GC.getGame().UpdateMinorCivAlliesThresholdRamp();
+		}
+#endif
 
 		if(GC.getGame().getActiveTeam() != NO_TEAM)
 		{

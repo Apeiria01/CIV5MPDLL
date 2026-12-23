@@ -164,6 +164,8 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(GetTradeAgreementRouteGoldPercent);
 	Method(GetBullyGoldAidPointCost);
 	Method(GetMinorGiftUnitChoices);
+	Method(GetMinorCivDenounceInfluenceLossPercent);
+	Method(GetMinorCivDenounceAidPointCost);
 
 	Method(CanHandleAction);
 	Method(CanHandleActions);
@@ -522,6 +524,8 @@ void CvLuaGame::RegisterMembers(lua_State* L)
 	Method(GetLeagueWHOSanitationFoodKeptPercent);
 	Method(GetLeagueIMOOceanRouteGoldModifier);
 	Method(IsLeagueIMOForbidWeakPlunder);
+	Method(GetLeagueNonAlignedMovementAlliesThresholdModifier);
+	Method(GetLeagueNonAlignedMovementInfluenceDecayModifier);
 
 #if defined(MOD_API_LUA_EXTENSIONS)
 	Method(IsAchievementUnlocked);
@@ -2444,6 +2448,23 @@ int CvLuaGame::lGetAidPointCostDenounce(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//int GetMinorCivDenounceInfluenceLossPercent();
+int CvLuaGame::lGetMinorCivDenounceInfluenceLossPercent(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetMinorCivDenounceInfluenceLossPercent());
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetMinorCivDenounceAidPointCost(int iMajorCivID, int iMinorCivID, int iTargetCivID);
+int CvLuaGame::lGetMinorCivDenounceAidPointCost(lua_State* L)
+{
+	const int iMajor = lua_tointeger(L, 1);
+	const int iMinor = lua_tointeger(L, 2);
+	const int iTarget = lua_tointeger(L, 3);
+	lua_pushinteger(L, GC.getGame().GetMinorCivDenounceAidPointCost((PlayerTypes)iMajor, (PlayerTypes)iMinor, (PlayerTypes)iTarget));
+	return 1;
+}
+//------------------------------------------------------------------------------
 //int GetAidPointCostPeace();
 int CvLuaGame::lGetAidPointCostPeace(lua_State* L)
 {
@@ -3644,6 +3665,18 @@ int CvLuaGame::lGetLeagueIMOOceanRouteGoldModifier(lua_State* L)
 int CvLuaGame::lIsLeagueIMOForbidWeakPlunder(lua_State* L)
 {
 	lua_pushboolean(L, GC.getGame().GetGameLeagues()->IsIMOForbidWeakPlunder());
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaGame::lGetLeagueNonAlignedMovementAlliesThresholdModifier(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetGameLeagues()->GetNonAlignedMovementAlliesThresholdModifier());
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaGame::lGetLeagueNonAlignedMovementInfluenceDecayModifier(lua_State* L)
+{
+	lua_pushinteger(L, GC.getGame().GetGameLeagues()->GetNonAlignedMovementInfluenceDecayModifier());
 	return 1;
 }
 //------------------------------------------------------------------------------

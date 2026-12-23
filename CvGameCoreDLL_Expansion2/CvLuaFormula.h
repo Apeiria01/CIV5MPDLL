@@ -24,6 +24,8 @@ private:
 class CvGlobals;
 
 namespace lua {
+    void PopulateEvaluatorGlobals(lua_State* l);
+
     template <typename T>
     struct Result {
         bool ok = true;
@@ -276,6 +278,7 @@ namespace lua {
             outEvaluator->m_pLuaFormula = pFormula;
             outEvaluator->m_pL = l;
             lua_setglobal(l, outEvaluator->m_strGlobalName.c_str());
+            PopulateEvaluatorGlobals(l);
             outEvaluator->LogMsg("%s: init successfully. formula=%s", pFormula->GetType(), pFormula->GetFormula().c_str());
             return true;
         }

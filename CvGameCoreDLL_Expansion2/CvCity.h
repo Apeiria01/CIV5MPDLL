@@ -864,18 +864,23 @@ public:
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// City-State UA: extra yield granted from a percentage of input base yield for cities with a trade route to an allied/friendly city-state
 	int GetYieldRateFromUCSConversion(YieldTypes eYield) const;
+	// City-State UA conversion input: city base yield * non-CSUA percentage modifiers, without conversion outputs
+	int GetCSUAConversionInputYield(YieldTypes eYield) const;
 #endif
 
-	int getBaseYieldRateModifier(YieldTypes eIndex, int iExtra = 0, CvString* toolTipSink = NULL) const;
+	int getBaseYieldRateModifier(YieldTypes eIndex, int iExtra = 0, CvString* toolTipSink = NULL, bool bIgnoreCityStateUA = false) const;
 	int getYieldRate(YieldTypes eIndex, bool bIgnoreTrade, bool bStatic = true) const;
 	int getYieldRateTimes100(YieldTypes eIndex, bool bIgnoreTrade, bool bStatic = true) const;
 	CvString getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade = true) const;
 #if defined(MOD_PROCESS_STOCKPILE)
-	int getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield) const;
+	int getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield, const bool bIgnoreCityStateUA = false, const bool bIgnoreConversionOutputs = false) const;
 #endif
 
+	// Base yield sources before percentage modifiers and trade yield
+	int getBasicYieldRateBaseTimes100(const YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs = false) const;
+
 	// Base Yield
-	int getBaseYieldRate(const YieldTypes eIndex, const bool bIgnoreFromOtherYield) const;
+	int getBaseYieldRate(const YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs = false) const;
 	void UpdateCityYieldFromYield(YieldTypes eIndex1, YieldTypes eIndex2, int iModifiedYield);
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	int getNumForeignSpy() const;
@@ -899,6 +904,7 @@ public:
 	void ChangeBaseYieldRateFromTerrain(YieldTypes eIndex, int iChange);
 
 	int GetBaseYieldRateFromBuildings(YieldTypes eIndex) const;
+	int GetBaseYieldRateFromRelic(YieldTypes eIndex) const;
 	void ChangeBaseYieldRateFromBuildings(YieldTypes eIndex, int iChange);
 
 	int GetBaseYieldRateFromBuildingsPolicies(YieldTypes eIndex) const;
@@ -1995,4 +2001,3 @@ void ClearCityDeltas();
 
 FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo);
 FDataStream& operator<<(FDataStream& saveTo, const SCityExtraYields& readFrom);
-

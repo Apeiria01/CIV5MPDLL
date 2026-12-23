@@ -6978,8 +6978,8 @@ void CvDiplomacyAI::DoUpdateWarGoals()
 /// How many turns have we been at war with this Team?
 int CvDiplomacyAI::GetTeamNumTurnsAtWar(TeamTypes eTeam) const
 {
-	CvAssertMsg(ePlayer >= 0, "DIPLOMACY_AI: Invalid Team Index.");
-	CvAssertMsg(ePlayer < MAX_CIV_TEAMS, "DIPLOMACY_AI: Invalid Team Index.");
+	CvAssertMsg(eTeam >= 0, "DIPLOMACY_AI: Invalid Team Index.");
+	CvAssertMsg(eTeam < MAX_CIV_TEAMS, "DIPLOMACY_AI: Invalid Team Index.");
 	int iMaxTurns = 0;
 	
 	for (int i = 0; i < MAX_CIV_PLAYERS; ++i) {
@@ -11955,7 +11955,7 @@ void CvDiplomacyAI::DoSendStatementToPlayer(PlayerTypes ePlayer, DiploStatementT
 #if defined(MOD_DIPLOMACY_STFU)
 			SendAIDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, LEADERHEAD_ANIM_REQUEST);
 #else
-			szText = GetDiploStringForMessage(DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER);
+			szText = GetDiploStringForMessage(DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, ePlayer);
 #if defined(MOD_API_PLAYER_LOGS)
 			CvDiplomacyRequests::SendDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER, szText, LEADERHEAD_ANIM_REQUEST);
 #else
@@ -11990,7 +11990,7 @@ void CvDiplomacyAI::DoSendStatementToPlayer(PlayerTypes ePlayer, DiploStatementT
 #if defined(MOD_DIPLOMACY_STFU)
 			SendAIDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, LEADERHEAD_ANIM_REQUEST);
 #else
-			szText = GetDiploStringForMessage(DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER);
+			szText = GetDiploStringForMessage(DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, ePlayer);
 #if defined(MOD_API_PLAYER_LOGS)
 			CvDiplomacyRequests::SendDealRequest(GetPlayer()->GetID(), ePlayer, pDeal, DIPLO_UI_STATE_TRADE_AI_MAKES_OFFER, DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER, szText, LEADERHEAD_ANIM_REQUEST);
 #else
@@ -17046,6 +17046,31 @@ const char* CvDiplomacyAI::GetDiploStringForMessage(DiploMessageTypes eDiploMess
 	return GetDiploStringForMessage(eDiploMessage, eForPlayer, strOptionalKey1, Localization::String::Empty);
 }
 
+//	--------------------------------------------------------------------------------
+// Super Power V11: choose the response key for an AI-initiated Trade Agreement or
+// Non-Aggression Pact offer from its public approach toward the other civ.
+// GetMajorCivApproach(..., true) presents DECEPTIVE as FRIENDLY and WAR as its war
+// face; GUARDED has no dedicated lines and uses NEUTRAL.
+const char* CvDiplomacyAI::GetAgreementOfferResponseKey(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer) const
+{
+	const bool bTradeAgreement = (eDiploMessage == DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER);
+	MajorCivApproachTypes eApproach = NO_MAJOR_CIV_APPROACH;
+	if(eForPlayer >= 0 && eForPlayer < MAX_MAJOR_CIVS)
+		eApproach = GetMajorCivApproach(eForPlayer, /*bHideTrueFeelings*/ true);
+
+	switch(eApproach)
+	{
+	case MAJOR_CIV_APPROACH_AFRAID:
+		return bTradeAgreement ? "RESPONSE_TRADE_AGREEMENT_OFFER_AFRAID" : "RESPONSE_NON_AGGRESSION_PACT_OFFER_AFRAID";
+	case MAJOR_CIV_APPROACH_FRIENDLY:
+		return bTradeAgreement ? "RESPONSE_TRADE_AGREEMENT_OFFER_FRIENDLY" : "RESPONSE_NON_AGGRESSION_PACT_OFFER_FRIENDLY";
+	case MAJOR_CIV_APPROACH_HOSTILE:
+		return bTradeAgreement ? "RESPONSE_TRADE_AGREEMENT_OFFER_HOSTILE" : "RESPONSE_NON_AGGRESSION_PACT_OFFER_HOSTILE";
+	default:
+		return bTradeAgreement ? "RESPONSE_TRADE_AGREEMENT_OFFER_NEUTRAL" : "RESPONSE_NON_AGGRESSION_PACT_OFFER_NEUTRAL";
+	}
+}
+
 #if defined(MOD_DIPLOMACY_STFU)
 const char* GetResponseKeyForMessage(DiploMessageTypes eDiploMessage)
 {
@@ -17615,6 +17640,9 @@ const char* CvDiplomacyAI::GetDiploStringForMessage(DiploMessageTypes eDiploMess
 		return GetDiploTextFromTag("RESPONSE_DECLARATION_PROTECT_CITY_STATE", strOptionalKey1, GetPlayer()->getCivilizationShortDescriptionKey());
 	case DIPLO_MESSAGE_DECLARATION_ABANDON_CITY_STATE:
 		return GetDiploTextFromTag("RESPONSE_DECLARATION_ABANDON_CITY_STATE", strOptionalKey1, GetPlayer()->getCivilizationShortDescriptionKey());
+	case DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER:
+	case DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER:
+		return GetDiploTextFromTag(GetAgreementOfferResponseKey(eDiploMessage, eForPlayer));
 	}
 
 	const char* szResponseKey = GetResponseKeyForMessage(eDiploMessage);
@@ -17852,12 +17880,9 @@ const char* CvDiplomacyAI::GetDiploStringForMessage(DiploMessageTypes eDiploMess
 
 		// AI wants a Trade Agreement with player
 	case DIPLO_MESSAGE_TRADE_AGREEMENT_OFFER:
-		strText = GetDiploTextFromTag("RESPONSE_TRADE_AGREEMENT_OFFER");
-		break;
-
 		// AI wants a Non-Aggression Pact with player
 	case DIPLO_MESSAGE_NON_AGGRESSION_PACT_OFFER:
-		strText = GetDiploTextFromTag("RESPONSE_NON_AGGRESSION_PACT_OFFER");
+		strText = GetDiploTextFromTag(GetAgreementOfferResponseKey(eDiploMessage, eForPlayer));
 		break;
 
 	case DIPLO_MESSAGE_RENEW_DEAL:
@@ -26945,10 +26970,6 @@ static bool IsPlayerNearDiploVictory(PlayerTypes ePlayer)
 ///     otherwise 5% (hostile) / 0%; at most one purchase per target every 5 turns.
 void CvDiplomacyAI::DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUsed)
 {
-	const int iCost = m_pPlayer->GetAidPointCostDenounce();
-	if (iCost <= 0)
-		return;
-
 	const int iTurn = GC.getGame().getGameTurn();
 
 	// A rival this AI has not denounced may be pressed through city-states at most once per
@@ -27019,6 +27040,12 @@ void CvDiplomacyAI::DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUse
 
 			// Same cooldown the purchase itself enforces, checked first to save the call
 			if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
+				continue;
+
+			// The price depends on the target's influence with this city-state relative to the
+			// payer's, so it has to be looked up for every (target, city-state) pair.
+			const int iCost = GC.getGame().GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
+			if (iCost <= 0)
 				continue;
 
 			// Annexation outranks every other purchase, so its reserve stays untouched
@@ -31611,9 +31638,9 @@ void CvDiplomacyAI::SendAIDealRequest(PlayerTypes eFromPlayer, PlayerTypes eToPl
 {
 	if (!MOD_DIPLOMACY_STFU || WantAILeaderMessage(eDiploMessage, eFromPlayer, eDiploUIState, eAction, -1)) {
 #if defined(MOD_API_PLAYER_LOGS)
-		CvDiplomacyRequests::SendDealRequest(eFromPlayer, eToPlayer, pDeal, eDiploUIState, eDiploMessage, GetDiploStringForMessage(eDiploMessage), eAction);
+		CvDiplomacyRequests::SendDealRequest(eFromPlayer, eToPlayer, pDeal, eDiploUIState, eDiploMessage, GetDiploStringForMessage(eDiploMessage, eToPlayer), eAction);
 #else
-		CvDiplomacyRequests::SendDealRequest(eFromPlayer, eToPlayer, pDeal, eDiploUIState, szText, eAction);
+		CvDiplomacyRequests::SendDealRequest(eFromPlayer, eToPlayer, pDeal, eDiploUIState, GetDiploStringForMessage(eDiploMessage, eToPlayer), eAction);
 #endif
 	}
 }

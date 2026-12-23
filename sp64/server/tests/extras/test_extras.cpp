@@ -72,11 +72,12 @@ struct Log
 };
 
 // A w x h map's grid with the textbook placement (c5r::fow::nominalPlacement's values: M_h2w rows (64, 0), (32, 64), 0,
-// (32, 128); sx 1, sy 0.866; ox 32 w, oy 32 (h + 4) 0.866), every height `height`.
+// (32, 128); sx 1, sy 0.866; ox 32 w, oy 32 (h + 4) 0.866), every height `height`. Ticket 5093: a map that does not
+// wrap has the EXE's 4 margin columns (mapW = w + 4); the map sits 2 columns in (M_h2w x + 128, ox 32 (w + 4)).
 static HeightGrid Grid(uint32_t w, uint32_t h, bool wrap, uint16_t height = 255)
 {
 	HeightGrid g;
-	g.mapW = w;
+	g.mapW = w + (wrap ? 0u : c5r::heightfield::marginCols(false));
 	g.mapH = h + 4;
 	g.samplesX = g.mapW * 64;
 	g.samplesY = g.mapH * 64;
@@ -84,14 +85,14 @@ static HeightGrid Grid(uint32_t w, uint32_t h, bool wrap, uint16_t height = 255)
 	g.sx = 1.0f;
 	g.sy = 0.866f;
 	g.sz = 0.2f;
-	g.ox = 32.0f * (float)w;
+	g.ox = 32.0f * (float)g.mapW;
 	g.oy = 32.0f * (float)(h + 4) * 0.866f;
 	memset(g.hexToWorld, 0, sizeof(g.hexToWorld));
 	g.hexToWorld[0] = 64;
 	g.hexToWorld[4] = 32;
 	g.hexToWorld[5] = 64;
 	g.hexToWorld[10] = 1;
-	g.hexToWorld[12] = 32;
+	g.hexToWorld[12] = 32 + (wrap ? 0 : 128);
 	g.hexToWorld[13] = 128;
 	g.hexToWorld[15] = 1;
 	g.h.assign((size_t)g.samplesX * g.samplesY, height);
@@ -242,7 +243,7 @@ static void TestBuild()
 	{
 		HeightGrid g = Grid(6, 4, false, 0);
 		for(uint32_t y = 0; y < g.samplesY; ++y)
-			for(uint32_t x = 0; x < 200; ++x)   // the plot (3, 2) reaches x 192 (its west corners): 200 covers them
+			for(uint32_t x = 0; x < 352; ++x)   // ticket 5093: plot (3, 2) reaches x 320 (its west corners) with the margin columns
 				g.h[g.index(x, y)] = 1000;
 		std::vector<PlotState> s = States(6, 4, PlotState::Seen);
 		s[2 * 6 + 3] = PlotState::Visible;

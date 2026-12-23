@@ -117,6 +117,11 @@ CvGame::CvGame() :
 	, m_iEconomicAidWorldEra(1)
 	, m_bEconomicAidActive(false)
 	, m_bMasterSpyQuestAwarded(false)
+	, m_iMinorCivAlliesThresholdEra(NO_ERA)
+	, m_iMinorCivAlliesThresholdRampStartTurn(-1)
+	, m_iMinorCivAlliesThresholdRampFromExtra(0)
+	, m_iMinorCivAlliesThresholdRampToExtra(0)
+	, m_iMinorCivAlliesThresholdNotifyTurn(-1)
 #endif
 	, m_eCurrentEraCache(NO_ERA)
 	, m_iCurrentEraCacheTurn(-1)
@@ -4765,6 +4770,129 @@ int CvGame::GetEconomicAidRoundTurnsLeft() const
 	int iTurnsLeft = iRoundLength - iElapsed;
 	return iTurnsLeft > 0 ? iTurnsLeft : 0;
 }
+
+//	--------------------------------------------------------------------------------
+// City-state alliance threshold ramp (Super Power V11).
+// The era-dependent part of the threshold is interpolated over ten turns after the
+// world era advances, so allies are not all lost on the first turn of a new era.
+int CvGame::GetMinorCivAlliesThresholdExtra() const
+{
+	EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	CvEraInfo* pkWorldEra = (eWorldEra != NO_ERA) ? GC.getEraInfo(eWorldEra) : NULL;
+	const int iCurrentExtra = (pkWorldEra != NULL) ? pkWorldEra->getMinorCivAlliesThresholdExtra() : 0;
+
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return iCurrentExtra;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+		return iCurrentExtra;
+
+	int iElapsed = getGameTurn() - m_iMinorCivAlliesThresholdRampStartTurn + 1;
+	if (iElapsed < 1)
+		iElapsed = 1;
+	if (iElapsed >= 10)
+		return m_iMinorCivAlliesThresholdRampToExtra;
+
+	return m_iMinorCivAlliesThresholdRampFromExtra +
+		((m_iMinorCivAlliesThresholdRampToExtra - m_iMinorCivAlliesThresholdRampFromExtra) * iElapsed) / 10;
+}
+
+//	--------------------------------------------------------------------------------
+// Detect a world-era change and start (or restart) the ten-turn threshold ramp.
+// Called from deterministic game-logic paths only, never from UI.
+void CvGame::UpdateMinorCivAlliesThresholdRamp()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	if (eWorldEra == NO_ERA)
+		return;
+
+	CvEraInfo* pkEra = GC.getEraInfo(eWorldEra);
+	const int iTargetExtra = (pkEra != NULL) ? pkEra->getMinorCivAlliesThresholdExtra() : 0;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+	{
+		// First observation (new game or old save): settle on the current era without a ramp.
+		m_iMinorCivAlliesThresholdEra = (int)eWorldEra;
+		m_iMinorCivAlliesThresholdRampStartTurn = getGameTurn();
+		m_iMinorCivAlliesThresholdRampFromExtra = iTargetExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+		return;
+	}
+
+	if (m_iMinorCivAlliesThresholdEra == (int)eWorldEra)
+		return;
+
+	// Start a fresh ten-turn ramp from the threshold currently in effect.
+	const int iFromExtra = GetMinorCivAlliesThresholdExtra();
+	m_iMinorCivAlliesThresholdEra = (int)eWorldEra;
+	m_iMinorCivAlliesThresholdRampStartTurn = getGameTurn();
+	if (iTargetExtra > iFromExtra)
+	{
+		m_iMinorCivAlliesThresholdRampFromExtra = iFromExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+	}
+	else
+	{
+		// The world era can regress (e.g. the most advanced civilization is eliminated);
+		// follow it immediately rather than ramping downwards.
+		m_iMinorCivAlliesThresholdRampFromExtra = iTargetExtra;
+		m_iMinorCivAlliesThresholdRampToExtra = iTargetExtra;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+// True on the ten turns of an active upward ramp (including the turn that reaches
+// the new era threshold).
+bool CvGame::IsMinorCivAlliesThresholdRamping() const
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return false;
+
+	if (m_iMinorCivAlliesThresholdEra == (int)NO_ERA)
+		return false;
+
+	if (m_iMinorCivAlliesThresholdRampToExtra <= m_iMinorCivAlliesThresholdRampFromExtra)
+		return false;
+
+	const int iElapsed = getGameTurn() - m_iMinorCivAlliesThresholdRampStartTurn;
+	return iElapsed >= 0 && iElapsed < 10;
+}
+
+//	--------------------------------------------------------------------------------
+// Once per game turn: refresh the ramp state and send one shared notification to
+// every human player while the ramp is active.
+void CvGame::DoMinorCivAlliesThresholdRampTurn()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	UpdateMinorCivAlliesThresholdRamp();
+	if (!IsMinorCivAlliesThresholdRamping())
+		return;
+
+	if (m_iMinorCivAlliesThresholdNotifyTurn == getGameTurn())
+		return;
+	m_iMinorCivAlliesThresholdNotifyTurn = getGameTurn();
+
+	Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE");
+	Localization::String strSummary = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY");
+
+	for (int iPlayer = 0; iPlayer < MAX_MAJOR_CIVS; iPlayer++)
+	{
+		CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iPlayer);
+		if (!kPlayer.isAlive() || !kPlayer.isHuman() || kPlayer.isObserver())
+			continue;
+
+		CvNotifications* pNotifications = kPlayer.GetNotifications();
+		if (pNotifications == NULL)
+			continue;
+
+		pNotifications->Add(NOTIFICATION_SP_INDEPENDENCE_WAVE, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+}
 #endif
 
 
@@ -8341,6 +8469,8 @@ void CvGame::doTurn()
 		}
 	}
 
+	DoMinorCivAlliesThresholdRampTurn();
+
 	incrementGameTurn();
 	incrementElapsedGameTurns();
 
@@ -10580,6 +10710,12 @@ void CvGame::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(164, kStream, m_iEconomicAidWorldEra, 1);
 	MOD_SERIALIZE_READ(164, kStream, m_bEconomicAidActive, false);
 	MOD_SERIALIZE_READ(164, kStream, m_bMasterSpyQuestAwarded, false);
+	// City-state alliance threshold ramp (Super Power V11) - version 171 gated
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdEra, (int)NO_ERA);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampStartTurn, -1);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampFromExtra, 0);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdRampToExtra, 0);
+	MOD_SERIALIZE_READ(171, kStream, m_iMinorCivAlliesThresholdNotifyTurn, -1);
 #endif
 	kStream >> m_iWinningTurn;
 	kStream >> m_iStartYear;
@@ -10848,6 +10984,11 @@ void CvGame::Write(FDataStream& kStream) const
 	kStream << m_iEconomicAidWorldEra;
 	kStream << m_bEconomicAidActive;
 	kStream << m_bMasterSpyQuestAwarded;
+	kStream << m_iMinorCivAlliesThresholdEra;
+	kStream << m_iMinorCivAlliesThresholdRampStartTurn;
+	kStream << m_iMinorCivAlliesThresholdRampFromExtra;
+	kStream << m_iMinorCivAlliesThresholdRampToExtra;
+	kStream << m_iMinorCivAlliesThresholdNotifyTurn;
 #endif
 	kStream << m_iWinningTurn;
 	kStream << m_iStartYear;
@@ -12014,20 +12155,106 @@ bool CvGame::CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eM
 	return true;
 }
 
+//	--------------------------------------------------------------------------------
+// Super Power V11: share of current influence removed from the target by a bought
+// city-state denouncement. Uses the same world-era definition as the World Congress
+// trigger: 3% through the Medieval era, 5% from the Renaissance through the Electric
+// era (ERA_MODERN), 7% after the Electric era (World War and later).
+int CvGame::GetMinorCivDenounceInfluenceLossPercent(PlayerTypes eTarget) const
+{
+	const EraTypes eWorldEra = LeagueHelpers::GetGameEraForTrigger();
+	const EraTypes eModern = (EraTypes) GC.getInfoTypeForString("ERA_MODERN", true);
+	const EraTypes eRenaissance = (EraTypes) GC.getInfoTypeForString("ERA_RENAISSANCE", true);
+
+	int iLossPercent = 3;
+	if(eModern != NO_ERA && eWorldEra > eModern)
+		iLossPercent = 7;
+	else if(eRenaissance != NO_ERA && eWorldEra >= eRenaissance)
+		iLossPercent = 5;
+
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP && eTarget != NO_PLAYER)
+	{
+		CvGameLeagues* pGameLeagues = GC.getGame().GetGameLeagues();
+		if (pGameLeagues != NULL)
+			iLossPercent += pGameLeagues->GetDiplomaticIsolationDenounceInfluenceLossBonus(eTarget);
+	}
+#endif
+
+	return iLossPercent;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: actual aid-point cost of having city-state eMinor denounce eTarget for eMajor.
+// The payer's policy modifier and the influence-ratio modifier (target influence / payer
+// influence - 1, in percent) are added and the sum clamped to [-50%, +100%] before it is
+// applied to the base cost, with the same rounding and 1-point floor as CvPlayer::GetAidPointCost.
+// Both influence values are the effective integer values shown in the city-state UI, so every
+// client derives the same price from synced state. A non-positive payer influence has no ratio
+// to take, so it pays the maximum surcharge.
+int CvGame::GetMinorCivDenounceAidPointCost(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget)
+{
+	const int iBaseCost = GetAidPointBaseCost(AID_POINT_ACTION_DENOUNCE);
+	if(iBaseCost <= 0)
+		return 0;
+
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS)
+		return 0;
+	if(eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return 0;
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == eMajor)
+		return 0;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if(pMinorAI == NULL)
+		return 0;
+
+	const int iPayerInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eMajor);
+	int iRatioPercent = 100;
+	if(iPayerInfluence > 0)
+	{
+		const int iTargetInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eTarget);
+		iRatioPercent = (iTargetInfluence - iPayerInfluence) * 100 / iPayerInfluence;
+	}
+
+	int iModifier = GET_PLAYER(eMajor).GetAidPointCostModifier(AID_POINT_ACTION_DENOUNCE) + iRatioPercent;
+	if(iModifier < -50)
+		iModifier = -50;
+	else if(iModifier > 100)
+		iModifier = 100;
+
+	const int iCost = iBaseCost * (100 + iModifier) / 100;
+	return (iCost < 1) ? 1 : iCost;
+}
+
+//	--------------------------------------------------------------------------------
+// Super Power V11: notification artwork class for a city-state denouncement. The
+// denounced target sees the "self" artwork; the payer and third parties see the
+// "others" artwork. Both are split into three era tiers to match the icon atlas.
+static NotificationTypes GetCityStateDenounceNotificationType(int iLossPercent, bool bSelf)
+{
+	if(iLossPercent >= 7)
+		return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_OTHERS;
+	if(iLossPercent >= 5)
+		return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_OTHERS;
+	return bSelf ? NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_SELF : NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_OTHERS;
+}
+
 bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce)
 {
 	if(!CanMinorCivDenounceWithAidPoints(eMajor, eMinor, eTarget, bRequirePayerDenounce))
 		return false;
 
 	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-	const int iCost = GET_PLAYER(eMajor).GetAidPointCostDenounce();
+	const int iCost = GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
 	if(iCost <= 0 || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
 		return false;
 
 	pMinorAI->ChangeEconomicAidPoints(eMajor, -iCost);
 	pMinorAI->SetTurnLastAidPointDenounce(eTarget, GC.getGame().getGameTurn());
 
-	// Lose 5% of the target's current influence with every city-state it has met.
+	// Lose the era-dependent share of the target's current influence with every city-state it has met.
+	const int iLossPercent = GetMinorCivDenounceInfluenceLossPercent(eTarget);
 	for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
 		PlayerTypes eLoopMinor = (PlayerTypes)iMinorLoop;
@@ -12043,7 +12270,7 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 		const int iInfluence = pLoopAI->GetEffectiveFriendshipWithMajor(eTarget);
 		if(iInfluence > 0)
 		{
-			int iLoss = iInfluence * 5 / 100;
+			int iLoss = iInfluence * iLossPercent / 100;
 			if(iLoss < 1)
 				iLoss = 1;
 			pLoopAI->ChangeFriendshipWithMajor(eTarget, -iLoss);
@@ -12054,6 +12281,13 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 	// every major that has met either the city-state or the target are informed.
 	const TeamTypes eMinorTeam = GET_PLAYER(eMinor).getTeam();
 	const TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+
+	// Clicking a denouncement notification focuses the camera on the denouncing
+	// city-state's capital. City-states have a single city, so fall back to it if the
+	// capital lookup ever comes back empty.
+	CvCity* pMinorCapital = GET_PLAYER(eMinor).getCapitalCity();
+	if(pMinorCapital == NULL)
+		pMinorCapital = GET_PLAYER(eMinor).getCity(0);
 
 	for(int iCurPlayer = 0; iCurPlayer < MAX_MAJOR_CIVS; iCurPlayer++)
 	{
@@ -12067,37 +12301,40 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 
 		const bool bFromMe = (eCurPlayer == eMajor);
 		const bool bAtMe = (eCurPlayer == eTarget);
+		const bool bKnowsMinor = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam);
+		const bool bKnowsTarget = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam);
 
 		if(!bFromMe && !bAtMe)
 		{
-			const bool bKnowsMinor = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam);
-			const bool bKnowsTarget = GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam);
-
 			if(!bKnowsMinor && !bKnowsTarget)
 				continue;
 		}
 
 		Localization::String strText;
 		Localization::String strSummary;
+		Localization::String strSpy;
+		bool bHasSpy = false;
 
 		if(bFromMe)
 		{
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR");
 			strText << GET_PLAYER(eMinor).getName();
 			strText << GET_PLAYER(eTarget).getName();
+			strText << iLossPercent;
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR");
 		}
 		else if(bAtMe)
 		{
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED");
 			strText << GET_PLAYER(eMinor).getName();
+			strText << iLossPercent;
 
 			CvCity* pMinorCity = GET_PLAYER(eMinor).getCity(0);
 			if(pMinorCity != NULL && GET_PLAYER(eTarget).GetEspionage()->GetSpyIndexInCity(pMinorCity) != -1)
 			{
-				Localization::String strSpy = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY");
+				strSpy = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY");
 				strSpy << GET_PLAYER(eMajor).getName();
-				strText << strSpy;
+				bHasSpy = true;
 			}
 
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED");
@@ -12107,20 +12344,40 @@ bool CvGame::DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMi
 			strText = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD");
 
 			// Do not name a city-state or a civilization this player has not met yet
-			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eMinorTeam))
+			if(bKnowsMinor)
 				strText << GET_PLAYER(eMinor).getName();
 			else
 				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
 
-			if(GET_TEAM(GET_PLAYER(eCurPlayer).getTeam()).isHasMet(eTargetTeam))
+			if(bKnowsTarget)
 				strText << GET_PLAYER(eTarget).getName();
 			else
 				strText << Localization::Lookup("TXT_KEY_UNMET_PLAYER").toUTF8();
 
+			strText << iLossPercent;
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD");
 		}
 
-		pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+		// The espionage addendum is not referenced by the base text; append it after composition
+		// instead of pushing it as an extra argument (which would be dropped).
+		std::string strMessage = strText.toUTF8();
+		if(bHasSpy)
+			strMessage += strSpy.toUTF8();
+
+		// The denounced target gets the self artwork; the payer and third parties get the other artwork.
+		const NotificationTypes eNotificationType = GetCityStateDenounceNotificationType(iLossPercent, bAtMe);
+
+		// The coordinate makes the notification clickable (CvNotifications::Activate's default
+		// branch looks the camera at iX/iY). Hide it from third parties that have not met the
+		// city-state, matching the masked name in their text.
+		int iNotifyX = -1;
+		int iNotifyY = -1;
+		if(pMinorCapital != NULL && (bFromMe || bAtMe || bKnowsMinor))
+		{
+			iNotifyX = pMinorCapital->getX();
+			iNotifyY = pMinorCapital->getY();
+		}
+		pNotifications->Add(eNotificationType, strMessage.c_str(), strSummary.toUTF8(), iNotifyX, iNotifyY, -1);
 	}
 
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);

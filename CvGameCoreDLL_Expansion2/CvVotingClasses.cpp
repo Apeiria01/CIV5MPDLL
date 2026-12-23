@@ -223,6 +223,10 @@ CvResolutionEffects::CvResolutionEffects(void)
 	iWHOFoodConsumptionModifier = 0;
 	iWHOSanitationFoodKeptPercent = 0;
 	iIMOOceanRouteGoldModifier = 0;
+	iNonAlignedMovementAlliesThresholdModifier = 0;
+	iNonAlignedMovementInfluenceDecayModifier = 0;
+	iDiplomaticIsolationDenounceInfluenceLossBonus = 0;
+	iDiplomaticIsolationAlliesThresholdModifier = 0;
 	bIMOForbidWeakPlunder = false;
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
@@ -283,6 +287,10 @@ CvResolutionEffects::CvResolutionEffects(ResolutionTypes eType)
 		iWHOFoodConsumptionModifier			= pInfo->GetWHOFoodConsumptionModifier();
 		iWHOSanitationFoodKeptPercent		= pInfo->GetWHOSanitationFoodKeptPercent();
 		iIMOOceanRouteGoldModifier			= pInfo->GetIMOOceanRouteGoldModifier();
+		iNonAlignedMovementAlliesThresholdModifier = pInfo->GetNonAlignedMovementAlliesThresholdModifier();
+		iNonAlignedMovementInfluenceDecayModifier = pInfo->GetNonAlignedMovementInfluenceDecayModifier();
+		iDiplomaticIsolationDenounceInfluenceLossBonus = pInfo->GetDiplomaticIsolationDenounceInfluenceLossBonus();
+		iDiplomaticIsolationAlliesThresholdModifier = pInfo->GetDiplomaticIsolationAlliesThresholdModifier();
 		bIMOForbidWeakPlunder				= pInfo->IsIMOForbidWeakPlunder();
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
@@ -391,6 +399,14 @@ bool CvResolutionEffects::HasOngoingEffects() const
 		return true;
 	if (bIMOForbidWeakPlunder)
 		return true;
+	if (iNonAlignedMovementAlliesThresholdModifier != 0)
+		return true;
+	if (iNonAlignedMovementInfluenceDecayModifier != 0)
+		return true;
+	if (iDiplomaticIsolationDenounceInfluenceLossBonus != 0)
+		return true;
+	if (iDiplomaticIsolationAlliesThresholdModifier != 0)
+		return true;
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (bPermanentAlly)
@@ -444,6 +460,10 @@ void CvResolutionEffects::AddOngoingEffects(const CvResolutionEffects* pOtherEff
 	iWHOSanitationFoodKeptPercent			+= pOtherEffects->iWHOSanitationFoodKeptPercent;
 	iIMOOceanRouteGoldModifier				+= pOtherEffects->iIMOOceanRouteGoldModifier;
 	bIMOForbidWeakPlunder					|= pOtherEffects->bIMOForbidWeakPlunder;
+	iNonAlignedMovementAlliesThresholdModifier	+= pOtherEffects->iNonAlignedMovementAlliesThresholdModifier;
+	iNonAlignedMovementInfluenceDecayModifier	+= pOtherEffects->iNonAlignedMovementInfluenceDecayModifier;
+	iDiplomaticIsolationDenounceInfluenceLossBonus	+= pOtherEffects->iDiplomaticIsolationDenounceInfluenceLossBonus;
+	iDiplomaticIsolationAlliesThresholdModifier	+= pOtherEffects->iDiplomaticIsolationAlliesThresholdModifier;
 #if defined(MOD_GLOBAL_SUZERAIN)
 	bSubmitSuzerain						|= pOtherEffects->bSubmitSuzerain;
 	iVassalTaxPercent						+= pOtherEffects->iVassalTaxPercent;
@@ -575,6 +595,10 @@ FDataStream& operator>>(FDataStream& loadFrom, CvResolutionEffects& writeTo)
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iWHOSanitationFoodKeptPercent, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.iIMOOceanRouteGoldModifier, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.bIMOForbidWeakPlunder, false);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iNonAlignedMovementAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iNonAlignedMovementInfluenceDecayModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iDiplomaticIsolationDenounceInfluenceLossBonus, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.iDiplomaticIsolationAlliesThresholdModifier, 0);
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (uiVersion >= 10)
@@ -643,6 +667,10 @@ FDataStream& operator<<(FDataStream& saveTo, const CvResolutionEffects& readFrom
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.iWHOSanitationFoodKeptPercent);
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.iIMOOceanRouteGoldModifier);
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.bIMOForbidWeakPlunder);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iNonAlignedMovementAlliesThresholdModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iNonAlignedMovementInfluenceDecayModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iDiplomaticIsolationDenounceInfluenceLossBonus);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.iDiplomaticIsolationAlliesThresholdModifier);
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	saveTo << readFrom.bPermanentAlly;
@@ -3243,6 +3271,16 @@ bool CvLeague::IsResolutionEffectsValid(ResolutionTypes eResolution, int iPropos
 			}
 		}
 	}
+	if (pInfo->IsDiplomaticIsolation())
+	{
+		PlayerTypes eTargetPlayer = (PlayerTypes) iProposerChoice;
+		CvAssert(eTargetPlayer >= 0 && eTargetPlayer < MAX_MAJOR_CIVS);
+		if (eTargetPlayer >= 0 && eTargetPlayer < MAX_MAJOR_CIVS)
+		{
+			if (!GET_PLAYER(eTargetPlayer).isAlive() || GET_PLAYER(eTargetPlayer).getNumCities() <= 0)
+				return false;
+		}
+	}
 	if (pInfo->IsNoResourceHappiness())
 	{
 		if (GC.getGame().isOption(GAMEOPTION_NO_HAPPINESS))
@@ -4669,6 +4707,42 @@ bool CvLeague::IsPlayerEmbargoed(PlayerTypes ePlayer)
 }
 #endif
 
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+int CvLeague::GetDiplomaticIsolationDenounceInfluenceLossBonus(PlayerTypes ePlayer)
+{
+	int iBonus = 0;
+	if (ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return 0;
+
+	for (ActiveResolutionList::iterator it = m_vActiveResolutions.begin(); it != m_vActiveResolutions.end(); ++it)
+	{
+		if (it->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus == 0
+			&& it->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier == 0)
+			continue;
+		if ((PlayerTypes) it->GetProposerDecision()->GetDecision() != ePlayer)
+			continue;
+		iBonus += it->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus;
+	}
+	return iBonus;
+}
+int CvLeague::GetDiplomaticIsolationAlliesThresholdModifier(PlayerTypes ePlayer)
+{
+	int iMod = 0;
+	if (ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return 0;
+
+	for (ActiveResolutionList::iterator it = m_vActiveResolutions.begin(); it != m_vActiveResolutions.end(); ++it)
+	{
+		if (it->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus == 0
+			&& it->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier == 0)
+			continue;
+		if ((PlayerTypes) it->GetProposerDecision()->GetDecision() != ePlayer)
+			continue;
+		iMod += it->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier;
+	}
+	return iMod;
+}
+#endif
 bool CvLeague::IsCityStateUnderInternationalProtection(PlayerTypes eMinor)
 {
 	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS) return false;
@@ -5693,6 +5767,19 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 			PlayerTypes eProtected = (PlayerTypes) it->GetProposerDecision()->GetDecision();
 			veProtectedCityStates.push_back(eProtected);
 		}
+		if (it->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus != 0 ||
+			it->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier != 0)
+		{
+			PlayerTypes eIsolatedPlayer = (PlayerTypes) it->GetProposerDecision()->GetDecision();
+			if (eIsolatedPlayer != NO_PLAYER)
+			{
+				Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_DIPLOMATIC_ISOLATION");
+				sTemp << GET_PLAYER(eIsolatedPlayer).getCivilizationShortDescriptionKey()
+					<< it->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus
+					<< it->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier;
+				vsEffects.push_back(sTemp.toUTF8());
+			}
+		}
 #endif
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 		if (it->GetEffects()->bPermanentAlly)
@@ -5961,6 +6048,12 @@ std::vector<CvString> CvLeague::GetCurrentEffectsSummary(PlayerTypes /*eObserver
 	if (effects.bIMOForbidWeakPlunder)
 	{
 		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER");
+		vsEffects.push_back(sTemp.toUTF8());
+	}
+	if (effects.iNonAlignedMovementAlliesThresholdModifier != 0 || effects.iNonAlignedMovementInfluenceDecayModifier != 0)
+	{
+		Localization::String sTemp = Localization::Lookup("TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT");
+		sTemp << effects.iNonAlignedMovementAlliesThresholdModifier << effects.iNonAlignedMovementInfluenceDecayModifier;
 		vsEffects.push_back(sTemp.toUTF8());
 	}
 #endif
@@ -6679,6 +6772,8 @@ void CvLeague::DoEnactResolution(CvEnactProposal* pProposal)
 	{
 		GC.getGame().GetGameLeagues()->SetIMOForbidWeakPlunder(true);
 	}
+	GC.getGame().GetGameLeagues()->ChangeNonAlignedMovementAlliesThresholdModifier(resolution.GetEffects()->iNonAlignedMovementAlliesThresholdModifier);
+	GC.getGame().GetGameLeagues()->ChangeNonAlignedMovementInfluenceDecayModifier(resolution.GetEffects()->iNonAlignedMovementInfluenceDecayModifier);
 
 	// Active Resolutions with only one-time effects immediately expire
 	if (resolution.HasOngoingEffects())
@@ -6742,6 +6837,8 @@ void CvLeague::DoRepealResolution(CvRepealProposal* pProposal)
 			{
 				GC.getGame().GetGameLeagues()->SetIMOForbidWeakPlunder(false);
 			}
+			GC.getGame().GetGameLeagues()->ChangeNonAlignedMovementAlliesThresholdModifier(-it->GetEffects()->iNonAlignedMovementAlliesThresholdModifier);
+			GC.getGame().GetGameLeagues()->ChangeNonAlignedMovementInfluenceDecayModifier(-it->GetEffects()->iNonAlignedMovementInfluenceDecayModifier);
 #endif
 			m_vActiveResolutions.erase(it);
 			//antonjs: todo: relocate these league-level effects:
@@ -7745,6 +7842,8 @@ CvGameLeagues::CvGameLeagues(void)
 	m_iWHOSanitationFoodKeptPercent = 0;
 	m_iIMOOceanRouteGoldModifier = 0;
 	m_bIMOForbidWeakPlunder = false;
+	m_iNonAlignedMovementAlliesThresholdModifier = 0;
+	m_iNonAlignedMovementInfluenceDecayModifier = 0;
 }
 
 CvGameLeagues::~CvGameLeagues(void)
@@ -8181,6 +8280,22 @@ void CvGameLeagues::SetDiplomaticVictor(PlayerTypes ePlayer)
 	}
 }
 
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+int CvGameLeagues::GetDiplomaticIsolationDenounceInfluenceLossBonus(PlayerTypes ePlayer)
+{
+	int iBonus = 0;
+	for (LeagueList::iterator it = m_vActiveLeagues.begin(); it != m_vActiveLeagues.end(); it++)
+		iBonus += it->GetDiplomaticIsolationDenounceInfluenceLossBonus(ePlayer);
+	return iBonus;
+}
+int CvGameLeagues::GetDiplomaticIsolationAlliesThresholdModifier(PlayerTypes ePlayer)
+{
+	int iMod = 0;
+	for (LeagueList::iterator it = m_vActiveLeagues.begin(); it != m_vActiveLeagues.end(); it++)
+		iMod += it->GetDiplomaticIsolationAlliesThresholdModifier(ePlayer);
+	return iMod;
+}
+#endif
 bool CvGameLeagues::IsTradeEmbargoed(PlayerTypes eTrader, PlayerTypes eRecipient)
 {
 	for (LeagueList::iterator it = m_vActiveLeagues.begin(); it != m_vActiveLeagues.end(); it++)
@@ -8435,6 +8550,22 @@ void CvGameLeagues::SetIMOForbidWeakPlunder(bool bValue)
 {
 	m_bIMOForbidWeakPlunder = bValue;
 }
+int CvGameLeagues::GetNonAlignedMovementAlliesThresholdModifier() const
+{
+	return m_iNonAlignedMovementAlliesThresholdModifier;
+}
+void CvGameLeagues::ChangeNonAlignedMovementAlliesThresholdModifier(int iChange)
+{
+	m_iNonAlignedMovementAlliesThresholdModifier += iChange;
+}
+int CvGameLeagues::GetNonAlignedMovementInfluenceDecayModifier() const
+{
+	return m_iNonAlignedMovementInfluenceDecayModifier;
+}
+void CvGameLeagues::ChangeNonAlignedMovementInfluenceDecayModifier(int iChange)
+{
+	m_iNonAlignedMovementInfluenceDecayModifier += iChange;
+}
 bool CvGameLeagues::IsIdeologyEmbargoed(PlayerTypes eTrader, PlayerTypes eRecipient)
 {
 	if(!m_bEmbargoIdeology) return false;
@@ -8605,6 +8736,8 @@ FDataStream& operator>>(FDataStream& loadFrom, CvGameLeagues& writeTo)
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iWHOSanitationFoodKeptPercent, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_iIMOOceanRouteGoldModifier, 0);
 	MOD_SERIALIZE_READ(164, loadFrom, writeTo.m_bIMOForbidWeakPlunder, false);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.m_iNonAlignedMovementAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(171, loadFrom, writeTo.m_iNonAlignedMovementInfluenceDecayModifier, 0);
 #endif
 
 	return loadFrom;
@@ -8638,6 +8771,8 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameLeagues& readFrom)
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iWHOSanitationFoodKeptPercent);
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iIMOOceanRouteGoldModifier);
 	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_bIMOForbidWeakPlunder);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iNonAlignedMovementAlliesThresholdModifier);
+	MOD_SERIALIZE_WRITE(saveTo, readFrom.m_iNonAlignedMovementInfluenceDecayModifier);
 #endif
 	
 	return saveTo;
@@ -10324,6 +10459,59 @@ int CvLeagueAI::ScoreVoteChoiceYesNo(CvProposal* pProposal, int iChoice, bool bE
 			}
 		}
 	}
+	// Diplomatic Isolation
+	if (pProposal->GetEffects()->iDiplomaticIsolationDenounceInfluenceLossBonus != 0 ||
+		pProposal->GetEffects()->iDiplomaticIsolationAlliesThresholdModifier != 0)
+	{
+		CvAssertMsg(eTargetPlayer != NO_PLAYER, "Evaluating diplomatic isolation on NO_PLAYER. Please send Anton your save file and version.");
+		if (eTargetPlayer == GetPlayer()->GetID())
+		{
+			iScore += -100;
+		}
+		else if (GET_PLAYER(eTargetPlayer).getTeam() == GetPlayer()->getTeam())
+		{
+			iScore += -70;
+		}
+		else if (!GET_PLAYER(eTargetPlayer).isMinorCiv())
+		{
+			ThreatTypes eWarmongerThreat = GetPlayer()->GetDiplomacyAI()->GetWarmongerThreat(eTargetPlayer);
+			MajorCivOpinionTypes eOpinion = GetPlayer()->GetDiplomacyAI()->GetMajorCivOpinion(eTargetPlayer);
+			MajorCivApproachTypes eApproach = GetPlayer()->GetDiplomacyAI()->GetMajorCivApproach(eTargetPlayer, /*bHideTrueFeelings*/ true);
+			if (GET_TEAM(GetPlayer()->getTeam()).isAtWar(GET_PLAYER(eTargetPlayer).getTeam()))
+			{
+				iScore += 70;
+			}
+			else if (eWarmongerThreat >= THREAT_SEVERE)
+			{
+				iScore += 40;
+			}
+			else if (eOpinion < MAJOR_CIV_OPINION_NEUTRAL || eApproach < MAJOR_CIV_APPROACH_GUARDED)
+			{
+				iScore += 20;
+			}
+			else
+			{
+				iScore += -30;
+			}
+
+			// Prefer isolating a civilization whose city-state allies are above the living-major average.
+			int iTotalAllies = 0;
+			int iNumMajors = 0;
+			for (int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+			{
+				PlayerTypes eLoopPlayer = (PlayerTypes)iPlayerLoop;
+				if (GET_PLAYER(eLoopPlayer).isAlive() && GET_PLAYER(eLoopPlayer).isMajorCiv())
+				{
+					iTotalAllies += GET_PLAYER(eLoopPlayer).GetNumCSAllies();
+					iNumMajors++;
+				}
+			}
+			if (iNumMajors > 0 && GET_PLAYER(eTargetPlayer).GetNumCSAllies() * iNumMajors > iTotalAllies)
+			{
+				iScore += 30;
+			}
+		}
+	}
 	// Ban Luxury
 	if (pProposal->GetEffects()->bNoResourceHappiness)
 	{
@@ -10805,6 +10993,56 @@ int CvLeagueAI::ScoreVoteChoiceYesNo(CvProposal* pProposal, int iChoice, bool bE
 		}
 
 		iScore += iExtra;
+	}
+	// Non-Aligned Movement: support when the rival with the most city-state allies is hurt,
+	// and oppose in proportion to our own city-state allies.
+	if (pProposal->GetEffects()->iNonAlignedMovementAlliesThresholdModifier != 0 ||
+		pProposal->GetEffects()->iNonAlignedMovementInfluenceDecayModifier != 0)
+	{
+		int iMostAllies = 0;
+		int iTopAllyLeaderSupport = 0;
+		for (int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+		{
+			PlayerTypes eLoopPlayer = (PlayerTypes)iPlayerLoop;
+			CvPlayer& kLoopPlayer = GET_PLAYER(eLoopPlayer);
+			if (!kLoopPlayer.isAlive() || !kLoopPlayer.isMajorCiv())
+				continue;
+
+			const int iLoopAllies = kLoopPlayer.GetNumCSAllies();
+			int iLeaderSupport = 0;
+			if (eLoopPlayer != GetPlayer()->GetID()
+				&& GET_TEAM(GetPlayer()->getTeam()).isHasMet(kLoopPlayer.getTeam()))
+			{
+				if (GetPlayer()->IsAtWarWith(eLoopPlayer))
+					iLeaderSupport = 100;
+				else
+				{
+					MajorCivOpinionTypes eOpinion = GetPlayer()->GetDiplomacyAI()->GetMajorCivOpinion(eLoopPlayer);
+					if (eOpinion <= MAJOR_CIV_OPINION_ENEMY)
+						iLeaderSupport = 60;
+					else if (eOpinion <= MAJOR_CIV_OPINION_COMPETITOR)
+						iLeaderSupport = 30;
+				}
+			}
+
+			if (iLoopAllies > iMostAllies)
+			{
+				iMostAllies = iLoopAllies;
+				iTopAllyLeaderSupport = iLeaderSupport;
+			}
+			else if (iLoopAllies == iMostAllies && iLeaderSupport > iTopAllyLeaderSupport)
+			{
+				iTopAllyLeaderSupport = iLeaderSupport;
+			}
+		}
+
+		if (iMostAllies > 0)
+		{
+			// War +100, enemy +60, competitor +30 against the player(s) with the most city-state allies.
+			iScore += iTopAllyLeaderSupport;
+		}
+		// Each of our own city-state allies adds 10 points of opposition.
+		iScore -= 10 * GetPlayer()->GetNumCSAllies();
 	}
 #endif
 
@@ -11966,6 +12204,10 @@ CvResolutionEntry::CvResolutionEntry(void)
 	m_iWHOSanitationFoodKeptPercent		= 0;
 	m_iIMOOceanRouteGoldModifier		= 0;
 	m_bIMOForbidWeakPlunder				= false;
+	m_iNonAlignedMovementAlliesThresholdModifier = 0;
+	m_iNonAlignedMovementInfluenceDecayModifier = 0;
+	m_iDiplomaticIsolationDenounceInfluenceLossBonus = 0;
+	m_iDiplomaticIsolationAlliesThresholdModifier = 0;
 	m_bInternationalLawProtection		= false;
 #endif
 	m_eCivilizationType = NO_CIVILIZATION;
@@ -12049,6 +12291,10 @@ bool CvResolutionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtil
 	m_iWHOSanitationFoodKeptPercent		= kResults.GetInt("WHOSanitationFoodKeptPercent");
 	m_iIMOOceanRouteGoldModifier		= kResults.GetInt("IMOOceanRouteGoldModifier");
 	m_bIMOForbidWeakPlunder				= kResults.GetBool("IMOForbidWeakPlunder");
+	m_iNonAlignedMovementAlliesThresholdModifier = kResults.GetInt("NonAlignedMovementAlliesThresholdModifier");
+	m_iNonAlignedMovementInfluenceDecayModifier = kResults.GetInt("NonAlignedMovementInfluenceDecayModifier");
+	m_iDiplomaticIsolationDenounceInfluenceLossBonus = kResults.GetInt("DiplomaticIsolationDenounceInfluenceLossBonus");
+	m_iDiplomaticIsolationAlliesThresholdModifier = kResults.GetInt("DiplomaticIsolationAlliesThresholdModifier");
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)
 	m_iVassalTaxPercent = kResults.GetInt("VassalTaxPercent");
@@ -12286,6 +12532,27 @@ int CvResolutionEntry::GetIMOOceanRouteGoldModifier() const
 bool CvResolutionEntry::IsIMOForbidWeakPlunder() const
 {
 	return m_bIMOForbidWeakPlunder;
+}
+int CvResolutionEntry::GetNonAlignedMovementAlliesThresholdModifier() const
+{
+	return m_iNonAlignedMovementAlliesThresholdModifier;
+}
+int CvResolutionEntry::GetNonAlignedMovementInfluenceDecayModifier() const
+{
+	return m_iNonAlignedMovementInfluenceDecayModifier;
+}
+int CvResolutionEntry::GetDiplomaticIsolationDenounceInfluenceLossBonus() const
+{
+	return m_iDiplomaticIsolationDenounceInfluenceLossBonus;
+}
+int CvResolutionEntry::GetDiplomaticIsolationAlliesThresholdModifier() const
+{
+	return m_iDiplomaticIsolationAlliesThresholdModifier;
+}
+bool CvResolutionEntry::IsDiplomaticIsolation() const
+{
+	return m_iDiplomaticIsolationDenounceInfluenceLossBonus != 0
+		|| m_iDiplomaticIsolationAlliesThresholdModifier != 0;
 }
 #endif
 #if defined(MOD_GLOBAL_SUZERAIN)

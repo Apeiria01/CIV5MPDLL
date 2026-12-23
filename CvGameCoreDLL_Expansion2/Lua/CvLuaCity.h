@@ -443,6 +443,12 @@ protected:
 	static int lChangeBaseYieldRateFromTerrain(lua_State* L);
 
 	static int lGetBaseYieldRateFromBuildings(lua_State* L);
+	static int lGetBaseYieldRateFromRelic(lua_State* L);
+	static int lGetModCityEventQueue(lua_State* L);
+	static int lIsModCityEventChoiceValid(lua_State* L);
+	static int lChooseModCityEventChoice(lua_State* L);
+	static int lPreviewModCityEventChoice(lua_State* L);
+	static int lCheckModCityEvents(lua_State* L);
 	static int lChangeBaseYieldRateFromBuildings(lua_State* L);
 
 	static int lGetBaseYieldRateFromSpecialists(lua_State* L);

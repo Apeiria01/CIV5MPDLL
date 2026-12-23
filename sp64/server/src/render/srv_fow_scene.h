@@ -206,10 +206,11 @@ public:
 	// The host's drained feed batch: true when a plot's fog state changed (the scene redraws).
 	bool onBatch(const SrvFeed::Batch& b);
 	// decide(): true = the frame may be drawn now. `cam` the frame's camera, mapW x mapH the field's grid plots
-	// (HeightGrid::mapW / mapH: mapH = the DLL's height + 4 margin rows; the table must be mapW x (mapH - 4)), ovl the
-	// overlay source's state (nullptr: no source, render_overlay=0), pair the overlay pair of this frame (nullptr: none).
-	bool admit(const VPShellCamera& cam, uint32_t mapW, uint32_t mapH, const OverlayTapReader::State* ovl, const OverlayFrame* pair,
-	           double nowMs);
+	// (HeightGrid::mapW / mapH: the DLL's map + 4 margin rows and, on a map that does not wrap, + 4 margin columns:
+	// c5r::heightfield::gridFitsMap; ticket 5093), mapWrapX the field's wrap (HeightGrid::wrapX), ovl the overlay
+	// source's state (nullptr: no source, render_overlay=0), pair the overlay pair of this frame (nullptr: none).
+	bool admit(const VPShellCamera& cam, uint32_t mapW, uint32_t mapH, bool mapWrapX, const OverlayTapReader::State* ovl,
+	           const OverlayFrame* pair, double nowMs);
 	// ticket 0691 (MC #11169): the hold of the newest admit(): the frame id admit() held while it waits for inputs that later
 	// EXE frames bring (the table, a revealed plot, the pair) and why (kHold* bits, equal to vp_frame.h's VPHOLD_*: the host
 	// reports them to the composite, which then does not wait for that frame); 0 / 0 after an admitted frame, off, without,

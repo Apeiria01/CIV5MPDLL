@@ -33,7 +33,7 @@
  ****************************************************************************/
 #define MOD_DLL_GUID {0xcf7d28a8, 0x1684, 0x4420, { 0xaf, 0x45, 0x11, 0x7, 0xc, 0xb, 0x8c, 0x4a }} // {CF7D28A8-1684-4420-AF45-11070C0B8C4A}
 #define MOD_DLL_NAME "CIV5 MPDLL"
-#define MOD_DLL_VERSION_NUMBER ((uint) 170)
+#define MOD_DLL_VERSION_NUMBER ((uint) 172)
 #define MOD_DLL_VERSION_STATUS ""			// a (alpha), b (beta) or blank (released)
 #define MOD_DLL_CUSTOM_BUILD_NAME ""
 
@@ -930,6 +930,7 @@
 // SOME BASE FOUNCTION
 #define MOD_TRAIN_ALL_CORE                             gCustomMods.isTRAIN_ALL_CORE()
 #define MOD_ROG_CORE                                   gCustomMods.isROG_CORE()
+#define MOD_HAN_MOD_OPTIONS                            gCustomMods.isHAN_MOD_OPTIONS()
 #define MOD_DISEASE_BREAK                                   gCustomMods.isDISEASE_BREAK()
 #define MOD_IMPROVEMENT_FUNCTION                       gCustomMods.isIMPROVEMENT_FUNCTION()
 #define MOD_BUILDING_IMPROVEMENT_RESOURCES              gCustomMods.isBUILDING_IMPROVEMENT_RESOURCES()
@@ -1344,6 +1345,27 @@ enum BattleTypeTypes
 #define GAMEEVENT_UnitPromoted					"UnitPromoted",					"iii"
 #define GAMEEVENT_UnitRangeAttackAt				"UnitRangeAttackAt",			"iiii"
 #define GAMEEVENT_UnitUpgraded					"UnitUpgraded",					"iiib"
+#define GAMEEVENT_PromotionRankChanged			"PromotionRankChanged",			"iiiiiii"
+#define GAMEEVENT_UnitPromotionTurnYield		"UnitPromotionTurnYield",		"iiiiii"
+#define GAMEEVENT_UnitPromotionBattleEffect		"UnitPromotionBattleEffect",	"iiiiii"
+#define GAMEEVENT_UnitPromotionRangeAttackEffect	"UnitPromotionRangeAttackEffect",	"iiiiii"
+#define GAMEEVENT_BuildingCityAuraYieldsGranted	"BuildingCityAuraYieldsGranted",	"iiiiiiiii"
+#define GAMEEVENT_TraitMinorFirstMeet			"TraitMinorFirstMeet",			"ii"
+#define GAMEEVENT_PlayerChronicleChanged		"PlayerChronicleChanged",		"is"
+#define GAMEEVENT_PlayerRelicChanged			"PlayerRelicChanged",			"is"
+#define GAMEEVENT_PlayerFiefChanged			"PlayerFiefChanged",			"is"
+#define GAMEEVENT_PlayerModEventQueued		"PlayerModEventQueued",		"is"
+#define GAMEEVENT_PlayerModEventChanged		"PlayerModEventChanged",		"is"
+#define GAMEEVENT_PlayerModEventChoiceActivated	"PlayerModEventChoiceActivated",	"isi"
+#define GAMEEVENT_CityModEventQueued		"CityModEventQueued",		"is"
+#define GAMEEVENT_CityModEventChanged		"CityModEventChanged",		"is"
+#define GAMEEVENT_CityModEventChoiceActivated	"CityModEventChoiceActivated",	"isi"
+#define GAMEEVENT_PlayerModEventCanTake		"PlayerModEventCanTake",		"is"
+#define GAMEEVENT_PlayerModEventCanActivate	"PlayerModEventCanActivate",	"is"
+#define GAMEEVENT_PlayerModEventActivated	"PlayerModEventActivated",	"is"
+#define GAMEEVENT_CityModEventActivated		"CityModEventActivated",	"is"
+#define GAMEEVENT_PlayerModEventOverrideAIChoice	"PlayerModEventOverrideAIChoice",	"is"
+#define GAMEEVENT_CityModEventOverrideAIChoice	"CityModEventOverrideAIChoice",	"is"
 #define GAMEEVENT_TradeRouteMove                "TradeRouteMove",               "iiiiiiii"
 
 
@@ -1781,6 +1803,7 @@ public:
 	MOD_OPT_DECL(ERA_EFFECTS_EXTENSIONS);
 	MOD_OPT_DECL(TRAIN_ALL_CORE);
 	MOD_OPT_DECL(ROG_CORE);
+	MOD_OPT_DECL(HAN_MOD_OPTIONS);
 	MOD_OPT_DECL(DISEASE_BREAK);
 	MOD_OPT_DECL(IMPROVEMENT_FUNCTION);
 	MOD_OPT_DECL(BUILDING_IMPROVEMENT_RESOURCES);

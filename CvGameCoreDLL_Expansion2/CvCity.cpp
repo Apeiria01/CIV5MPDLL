@@ -12,6 +12,10 @@
 #include "CvBarbarianTribes.h"
 #include "CvGlobals.h"
 #include "CvCity.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
+#include "CvPlayerRelic.h"
+#include "CvModEvents.h"
 #include "CvCityStateUAClasses.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -2161,6 +2165,7 @@ void CvCity::kill()
 	CvPlot* pPlot = plot();
 	PlayerTypes eOwner = getOwner();
 	bool bCapital = isCapital();
+	const int iCityID = m_iID;
 
 	IDInfo* pUnitNode;
 	CvUnit* pLoopUnit;
@@ -2232,11 +2237,11 @@ void CvCity::kill()
 #endif
 	}
 	const int iWorkPlotDistance = getWorkPlotDistance();
-	const int iCityID = GetID();
 	GET_PLAYER(eOwner).deleteCity(iCityID);
 	// Direct destruction has no conqueror. Transfers go through CvPlayer::acquireCity instead.
 	if(eOwner == BARBARIAN_PLAYER)
 		CvBarbarianTribes::DoCityLost(iCityID, NO_PLAYER);
+	ModEvents::OnCityDestroyed(GET_PLAYER(eOwner), iCityID);
 	GET_PLAYER(eOwner).GetCityConnections()->Update();
 	kDeferHooks.Flush();
 
@@ -2558,6 +2563,7 @@ void CvCity::doTurn()
 		// Keep the last turn of siege active through healing, growth and production.
 		DoSiegeTurn();
 	}
+	ModEvents::OnCityTurn(*this);
 }
 
 
@@ -3511,6 +3517,11 @@ bool CvCity::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestVis
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 	if(!kPlayer.canConstruct(eBuilding, bContinue, bTestVisible, bIgnoreCost, toolTipSink))
+	{
+		return false;
+	}
+
+	if(!BuildingCityAura::CanConstruct(*this, eBuilding))
 	{
 		return false;
 	}
@@ -8010,9 +8021,12 @@ void CvCity::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst, 
 			GreatWorkType eGWType = pBuildingInfo->GetFreeGreatWork();
 			if (eGWType != NO_GREAT_WORK)
 			{
-				GreatWorkClass eClass = CultureHelpers::GetGreatWorkClass(eGWType);
-				int iGWindex = 	GC.getGame().GetGameCulture()->CreateGreatWork(eGWType, eClass, m_eOwner, owningPlayer.GetCurrentEra(), pBuildingInfo->GetDescription());
-				m_pCityBuildings->SetBuildingGreatWork(eBuildingClass, 0, iGWindex);
+				if (PlayerRelic::CanStoreType(*this, eBuildingClass, eGWType))
+				{
+					GreatWorkClass eClass = CultureHelpers::GetGreatWorkClass(eGWType);
+					int iGWindex = 	GC.getGame().GetGameCulture()->CreateGreatWork(eGWType, eClass, m_eOwner, owningPlayer.GetCurrentEra(), pBuildingInfo->GetDescription());
+					m_pCityBuildings->SetBuildingGreatWork(eBuildingClass, 0, iGWindex);
+				}
 			}
 
 			// Tech boost for science buildings in capital
@@ -10783,6 +10797,7 @@ void CvCity::DoJONSCultureLevelIncrease()
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+			BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 #if defined(MOD_UI_CITY_EXPANSION)
 		}
 #endif
@@ -10945,6 +10960,7 @@ int CvCity::GetBaseJONSCulturePerTurn() const
 
 	int iCulturePerTurn = 0;
 	iCulturePerTurn += GetJONSCulturePerTurnFromBuildings();
+	iCulturePerTurn += GetBaseYieldRateFromRelic(YIELD_CULTURE);
 	iCulturePerTurn += GetJONSCulturePerTurnFromPolicies();
 	iCulturePerTurn += GetJONSCulturePerTurnFromSpecialists();
 
@@ -11139,6 +11155,7 @@ int CvCity::GetFaithPerTurn(bool bStatic) const
 	}
 
 	int iFaith = GetFaithPerTurnFromBuildings();
+	iFaith += GetBaseYieldRateFromRelic(YIELD_FAITH);
 	iFaith += GetBaseYieldRateFromProjects(YIELD_FAITH);
 #if defined(MOD_API_UNIFIED_YIELDS)
 	iFaith += GetBaseYieldRateFromSpecialists(YIELD_FAITH);
@@ -12898,6 +12915,10 @@ void CvCity::SetPuppet(bool bValue)
 		}
 #endif
 		m_bPuppet = bValue;
+		if (bValue)
+		{
+			BuildingCityAura::OnCityPuppetChanged(*this);
+		}
 	}
 
 #ifdef MOD_GLOBAL_CORRUPTION
@@ -14378,7 +14399,7 @@ int CvCity::GetYieldPerTurnFromReligion(ReligionTypes eReligion, YieldTypes eYie
 #endif
 
 //	--------------------------------------------------------------------------------
-int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* toolTipSink) const
+int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* toolTipSink, const bool bIgnoreCityStateUA) const
 {
 	VALIDATE_OBJECT
 	// CSUA perf profiling: per-city per-yield aggregate entry point (wraps the CSUA blocks below).
@@ -14471,7 +14492,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	// CityState UA: building-class yield modifiers (Prague, Yerevan)
-	CvPlayerCityStateUA* pCityStateUA = owner.GetPlayerCityStateUA();
+	CvPlayerCityStateUA* pCityStateUA = bIgnoreCityStateUA ? NULL : owner.GetPlayerCityStateUA();
 	if (pCityStateUA && pCityStateUA->HasBuildingClassYieldModifiers())
 	{
 		iTempMod = 0;
@@ -14598,7 +14619,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 	//CityState UA (Genoa/Vilnius): global friend/ally/policy yield % modifier, applied per city so it shows in the city yield tooltip
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-	iTempMod = owner.GetCSUAYieldPercentModifier(eIndex);
+	iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAYieldPercentModifier(eIndex);
 	if (iTempMod != 0)
 	{
 		iModifier += iTempMod;
@@ -14609,7 +14630,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 
 	//CityState UA (Sydney): per immigrant received, a yield % modifier (per YieldType, applied per city for the tooltip)
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
-	iTempMod = owner.GetCSUAImmigrantYieldModifierFromImmigrants(eIndex);
+	iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAImmigrantYieldModifierFromImmigrants(eIndex);
 	if (iTempMod != 0)
 	{
 		iModifier += iTempMod;
@@ -14622,7 +14643,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
 	if (isCapital())
 	{
-		iTempMod = owner.GetCSUACapitalYieldModifierPerFollowingCity(eIndex);
+		iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUACapitalYieldModifierPerFollowingCity(eIndex);
 		if (iTempMod != 0)
 		{
 			iModifier += iTempMod;
@@ -14638,7 +14659,7 @@ int CvCity::getBaseYieldRateModifier(YieldTypes eIndex, int iExtra, CvString* to
 	ReligionTypes eFounded = owner.GetReligions()->GetReligionCreatedByPlayer();
 	if (eFounded != NO_RELIGION && GetCityReligions()->IsHolyCityForReligion(eFounded))
 	{
-		iTempMod = owner.GetCSUAHolyCityYieldModifierPerFollowingCity(eIndex);
+		iTempMod = bIgnoreCityStateUA ? 0 : owner.GetCSUAHolyCityYieldModifierPerFollowingCity(eIndex);
 		if (iTempMod != 0)
 		{
 			iModifier += iTempMod;
@@ -15144,32 +15165,21 @@ int CvCity::getYieldRateTimes100(YieldTypes eIndex, bool bIgnoreTrade, bool bSta
 	return iYield;
 }
 
-int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield) const
+int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnoreTrade, const bool bIgnoreFromOtherYield, const bool bIgnoreCityStateUA, const bool bIgnoreConversionOutputs) const
 {
 #endif
 	// Sum up yield rate
-	int iBaseYield = getBaseYieldRate(eIndex, bIgnoreFromOtherYield) * 100;
-	iBaseYield += (GetYieldPerPopTimes100(eIndex) * getPopulation());
-	iBaseYield += (GET_PLAYER(getOwner()).GetYieldPerPopChange(eIndex) * getPopulation());
-	iBaseYield += (GetYieldPerPopInEmpireTimes100(eIndex) * GET_PLAYER(m_eOwner).getTotalPopulation());
-	iBaseYield += (GetYieldPerReligionTimes100(eIndex) * GetCityReligions()->GetNumReligionsWithFollowers());
-
-	int iNonSpecialist = GET_PLAYER(getOwner()).getYieldFromNonSpecialistCitizens(eIndex);
-	if (iNonSpecialist != 0)
-	{
-		int iBonusTimes100 = (iNonSpecialist * (getPopulation() - GetCityCitizens()->GetTotalSpecialistCount()));
-		iBaseYield += iBonusTimes100;
-	}
+	int iBaseYield = getBasicYieldRateBaseTimes100(eIndex, bIgnoreFromOtherYield, bIgnoreConversionOutputs);
 
 #ifdef MOD_BUGFIX_CITY_NEGATIVE_YIELD_MODIFIED
 	int iModifiedYield = iBaseYield;
 	if (!MOD_BUGFIX_CITY_NEGATIVE_YIELD_MODIFIED || iBaseYield > 0)
 	{
-		iModifiedYield *= getBaseYieldRateModifier(eIndex);
+		iModifiedYield *= getBaseYieldRateModifier(eIndex, 0, NULL, bIgnoreCityStateUA);
 		iModifiedYield /= 100;
 	}
 #else
-	int iModifiedYield = iBaseYield * getBaseYieldRateModifier(eIndex);
+	int iModifiedYield = iBaseYield * getBaseYieldRateModifier(eIndex, 0, NULL, bIgnoreCityStateUA);
 	iModifiedYield /= 100;
 #endif
 
@@ -15187,7 +15197,7 @@ int CvCity::getBasicYieldRateTimes100(const YieldTypes eIndex, const bool bIgnor
 	//CityState UA: a yield converted from other yields is a final value. It must not be scaled by
 	//this yield's percentage modifiers, so it is added only after getBaseYieldRateModifier has been
 	//applied. bIgnoreFromOtherYield stays guarded to keep the conversion source free of recursion.
-	if (MOD_SP_UNIQUE_CITYSTATE && !bIgnoreFromOtherYield)
+	if (MOD_SP_UNIQUE_CITYSTATE && !bIgnoreFromOtherYield && !bIgnoreConversionOutputs)
 	{
 		iModifiedYield += GetYieldRateFromUCSConversion(eIndex) * 100;
 	}
@@ -15246,7 +15256,7 @@ void CvCity::UpdateCityYieldFromYield(YieldTypes eIndex1, YieldTypes eIndex2, in
 
 
 //	--------------------------------------------------------------------------------
-int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield) const
+int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs) const
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
@@ -15268,6 +15278,7 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 	iValue += GetBaseYieldRateFromEspionageSpy(eIndex);
 #endif
 	iValue += GetBaseYieldRateFromBuildings(eIndex);
+	iValue += GetBaseYieldRateFromRelic(eIndex);
 	iValue += GetBaseYieldRateFromBuildingsPolicies(eIndex);
 	iValue += GetBaseYieldRateFromSpecialists(eIndex);
 	iValue += GetBaseYieldRateFromMisc(eIndex);
@@ -15276,25 +15287,28 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 	iValue += (GetYieldPerEra(eIndex) * (GET_PLAYER(getOwner()).GetCurrentEra() + 1));
 
 #ifdef MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD
-	if (MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD && !bIgnoreFromOtherYield)
+	if (MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD && !bIgnoreFromOtherYield && !bIgnoreConversionOutputs)
 	{
 		iValue += GetBaseYieldRateFromOtherYield(eIndex);
 	}
 #endif
 
-	CvCity* pThisCity = const_cast<CvCity*>(this);
-	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
+	if (!bIgnoreConversionOutputs)
 	{
-		YieldTypes eIndex2 = (YieldTypes)iI;
-		if (eIndex2 == NO_YIELD)
-			continue;
-		if (eIndex == eIndex2)
-			continue;
+		CvCity* pThisCity = const_cast<CvCity*>(this);
+		for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
+		{
+			YieldTypes eIndex2 = (YieldTypes)iI;
+			if (eIndex2 == NO_YIELD)
+				continue;
+			if (eIndex == eIndex2)
+				continue;
 
-		pThisCity->UpdateCityYieldFromYield(eIndex, eIndex2, iValue);
+			pThisCity->UpdateCityYieldFromYield(eIndex, eIndex2, iValue);
 
-		//NOTE! We flip it here, because we want the OUT yield
-		iValue += GetRealYieldFromYield(eIndex2, eIndex);
+			//NOTE! We flip it here, because we want the OUT yield
+			iValue += GetRealYieldFromYield(eIndex2, eIndex);
+		}
 	}
 
 #if defined(MOD_API_UNIFIED_YIELDS)
@@ -15372,6 +15386,29 @@ int CvCity::getBaseYieldRate(YieldTypes eIndex, const bool bIgnoreFromOtherYield
 #endif
 
 	return iValue;
+}
+
+int CvCity::getBasicYieldRateBaseTimes100(const YieldTypes eIndex, const bool bIgnoreFromOtherYield, const bool bIgnoreConversionOutputs) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+
+	// Base yield sources only; percentage modifiers and trade yield are applied by the caller.
+	int iBaseYield = getBaseYieldRate(eIndex, bIgnoreFromOtherYield, bIgnoreConversionOutputs) * 100;
+	iBaseYield += (GetYieldPerPopTimes100(eIndex) * getPopulation());
+	iBaseYield += (GET_PLAYER(getOwner()).GetYieldPerPopChange(eIndex) * getPopulation());
+	iBaseYield += (GetYieldPerPopInEmpireTimes100(eIndex) * GET_PLAYER(m_eOwner).getTotalPopulation());
+	iBaseYield += (GetYieldPerReligionTimes100(eIndex) * GetCityReligions()->GetNumReligionsWithFollowers());
+
+	int iNonSpecialist = GET_PLAYER(getOwner()).getYieldFromNonSpecialistCitizens(eIndex);
+	if (iNonSpecialist != 0)
+	{
+		int iBonusTimes100 = (iNonSpecialist * (getPopulation() - GetCityCitizens()->GetTotalSpecialistCount()));
+		iBaseYield += iBonusTimes100;
+	}
+
+	return iBaseYield;
 }
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
@@ -15563,7 +15600,19 @@ CvString CvCity::getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade) cons
 	}
 
 	//Special case: Yield from trait
-	iBaseValue = GetBaseYieldRateFromTrait(eIndex);
+	int iTraitBuildingClass = 0;
+	{
+		CvPlayerTraits* pTraits = GET_PLAYER(getOwner()).GetPlayerTraits();
+		for (int iBuildingClass = 0; iBuildingClass < GC.getNumBuildingClassInfos(); ++iBuildingClass)
+		{
+			const int iBonus = pTraits->GetBuildingClassYieldChange((BuildingClassTypes)iBuildingClass, eIndex);
+			if (iBonus > 0)
+			{
+				iTraitBuildingClass += iBonus * GetNumBuildingClassActive((BuildingClassTypes)iBuildingClass);
+			}
+		}
+	}
+	iBaseValue = GetBaseYieldRateFromTrait(eIndex) + iTraitBuildingClass;
 	if(iBaseValue != 0)
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_TRAITS", iBaseValue, YieldIcon);
@@ -15574,10 +15623,15 @@ CvString CvCity::getYieldRateInfoTool(YieldTypes eIndex, bool bIgnoreTrade) cons
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_LEAGUES", iBaseValue, YieldIcon);
 	}
-	iBaseValue = GetBaseYieldRateFromBuildings(eIndex);
+	iBaseValue = GetBaseYieldRateFromBuildings(eIndex) - iTraitBuildingClass;
 	if(iBaseValue != 0)
 	{
 		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS", iBaseValue, YieldIcon);
+	}
+	iBaseValue = GetBaseYieldRateFromRelic(eIndex);
+	if(iBaseValue != 0)
+	{
+		szRtnValue += GetLocalizedText("TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC", iBaseValue, YieldIcon);
 	}
 	iBaseValue = GetBaseYieldRateFromSpecialists(eIndex);
 	if(iBaseValue != 0)
@@ -15956,6 +16010,17 @@ int CvCity::GetBaseYieldRateFromBuildings(YieldTypes eIndex) const
 }
 
 //	--------------------------------------------------------------------------------
+/// Base yield rate from Relic collection effects
+int CvCity::GetBaseYieldRateFromRelic(YieldTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+
+	return PlayerRelic::GetCityBuildingYield(*this, eIndex);
+}
+
+//	--------------------------------------------------------------------------------
 /// Base yield rate from Buildings
 void CvCity::ChangeBaseYieldRateFromBuildings(YieldTypes eIndex, int iChange)
 {
@@ -16170,8 +16235,8 @@ int CvCity::GetBaseYieldRateFromReligion(YieldTypes eIndex) const
 int CvCity::GetBaseYieldRateFromOtherYield(YieldTypes eYield) const
 {
 	VALIDATE_OBJECT
-	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
-	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+	CvAssertMsg(eYield >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
 	int iResult = 0;
 
 	if (!m_bHasYieldFromOtherYield)
@@ -16212,6 +16277,20 @@ int CvCity::GetBaseYieldRateFromOtherYield(YieldTypes eYield) const
 #endif
 
 #if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvCity::GetCSUAConversionInputYield(YieldTypes eYield) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eYield >= 0, "eYield expected to be >= 0");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eYield expected to be < NUM_YIELD_TYPES");
+
+	if (eYield == YIELD_TOURISM)
+		return GetCityCulture()->GetCSUAConversionTourismInput();
+
+	// City base yield * percentage modifiers other than city-state UA. Building conversions,
+	// process yields and the city-state UA conversions themselves are excluded from the input.
+	return getBasicYieldRateTimes100(eYield, false, true, true, true) / 100;
+}
+
 int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 {
 	VALIDATE_OBJECT
@@ -16269,8 +16348,8 @@ int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 		int iHasRouteToThisCS = -1;
 		int iHasAnyIntlRoute = -1;
 
-		// iterate all input yields that convert into the requested OUT yield; the source
-		// base yield is computed without other-yield conversions to avoid recursion
+		// iterate all input yields that convert into the requested OUT yield; the input is the
+		// city's base yield * non-CSUA modifiers, with all conversion outputs excluded
 		for (int iIn = 0; iIn < NUM_YIELD_TYPES; iIn++)
 		{
 			int iPercent = pEffectEntry->GetYieldToYieldViaTRToUCS((YieldTypes)iIn, eYield);
@@ -16292,21 +16371,19 @@ int CvCity::GetYieldRateFromUCSConversion(YieldTypes eYield) const
 					continue;
 			}
 
-			int iInBase = getBasicYieldRateTimes100((YieldTypes)iIn, false, true) / 100;
+			int iInBase = GetCSUAConversionInputYield((YieldTypes)iIn);
 			iResult += (iInBase * iPercent) / 100;
 		}
 
-		// Monaco: unconditional yield-to-yield conversion (no trade route required). For YIELD_TOURISM the
-		// source is the city's total tourism (incl. great works); other inputs use the standard base rate.
+		// Monaco: unconditional yield-to-yield conversion (no trade route required). The input is the
+		// city's base yield (for tourism: base tourism, including great works) with non-CSUA modifiers only.
 		for (int iIn = 0; iIn < NUM_YIELD_TYPES; iIn++)
 		{
 			int iMod = pEffectEntry->GetYieldToYield((YieldTypes)iIn, eYield);
 			if (iMod <= 0)
 				continue;
 
-			int iInBase = ((YieldTypes)iIn == YIELD_TOURISM)
-				? GetBaseTourism()
-				: getBasicYieldRateTimes100((YieldTypes)iIn, false, true) / 100;
+			int iInBase = GetCSUAConversionInputYield((YieldTypes)iIn);
 			iResult += (iInBase * iMod) / 100;
 		}
 	}
@@ -18951,6 +19028,7 @@ void CvCity::BuyPlot(int iPlotX, int iPlotY)
 #if defined(MOD_EVENTS_CITY)
 	}
 #endif
+		BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 #if !defined(NO_ACHIEVEMENTS)
 	//Achievement test for purchasing 1000 tiles
@@ -19521,6 +19599,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 				}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 				iProductionNeeded = getProductionNeeded(eTrainUnit) * 100;
 
@@ -19596,6 +19675,8 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 				}
 #endif
+					PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eConstructBuilding);
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 				if (kOwner.CanTechBoostFromCityWonderBuildings())
 				{
 					const BuildingClassTypes eBuildingClass = (BuildingClassTypes)pkBuildingInfo->GetBuildingClassType();
@@ -19743,6 +19824,7 @@ void CvCity::popOrder(int iNum, bool bFinish, bool bChoose)
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnProjectCompleted(GET_PLAYER(getOwner()), *this, eCreateProject);
 
 			iProductionNeeded = getProductionNeeded(eCreateProject) * 100;
 			// max overflow is the value of the item produced (to eliminate prebuild exploits)
@@ -21171,6 +21253,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 			}
 		}
 		else if(eBuildingType >= 0)
@@ -21205,6 +21288,8 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eBuildingType);
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			CleanUpQueue(); // cleans out items from the queue that may be invalidated by the recent construction
 			CvAssertMsg(bResult, "Unable to create building");
@@ -21235,6 +21320,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnProjectCompleted(GET_PLAYER(getOwner()), *this, eProjectType);
 		}
 	}
 	break;
@@ -21291,6 +21377,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			// Prophets are always of the religion the player founded
 			ReligionTypes eReligion;
@@ -21403,6 +21490,8 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+				PlayerChronicle::OnBuildingConstructed(GET_PLAYER(getOwner()), *this, eBuildingType);
+				BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			kPlayer.ChangeFaith(-iFaithCost);
 
@@ -21491,6 +21580,7 @@ void CvCity::Purchase(UnitTypes eUnitType, BuildingTypes eBuildingType, ProjectT
 #if defined(MOD_EVENTS_CITY)
 			}
 #endif
+					BuildingCityAura::OnCityCompletion(GET_PLAYER(getOwner()), GetID());
 
 			kPlayer.changeJONSCulture(-iCultureCost);
 		}
@@ -27561,8 +27651,4 @@ FDataStream& operator>>(FDataStream& loadFrom, SCityExtraYields& writeTo)
 	loadFrom >> writeTo.forReligionBuilding;
 	return loadFrom;
 }
-
-
-
-
 

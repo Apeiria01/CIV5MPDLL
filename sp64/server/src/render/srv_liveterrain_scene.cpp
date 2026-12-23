@@ -423,7 +423,10 @@ void Scene::liveTerrainStep()
 		return;
 	uint32_t gen = 0, w = 0, h = 0;
 	const std::vector<SrvFeed::PlotRecord>& recs = m_res->plotRecords(gen, w, h);
-	const bool tableFits = m_grid.mapH > 4 && w == m_grid.mapW && h == m_grid.mapH - 4 && recs.size() == (size_t)w * h;
+	// ticket 5093: on a map that does not wrap the field's grid is wider than the DLL's map by the margin columns; the
+	// feed's table is the DLL's w x h (heightfield.h gridFitsMap). The map frame parsed from the constants block has
+	// the same grid size, so the producer builds its pattern grid in that frame (G carries the column shift).
+	const bool tableFits = c5r::heightfield::gridFitsMap(m_grid, w, h) && recs.size() == (size_t)w * h;
 	// 2. a new load
 	if(m_liveLoad != m_fieldLoadSeq || !m_liveHaveLoad)
 	{
@@ -433,7 +436,8 @@ void Scene::liveTerrainStep()
 			{
 				m_liveTableWaitNoted = true;
 				RNote("live terrain: load seq %u: waiting for the bake's plot table of the field's size (%ux%u plots; table %ux%u)",
-				      m_fieldLoadSeq, m_grid.mapW, m_grid.mapH > 4 ? m_grid.mapH - 4 : 0, w, h);
+				      m_fieldLoadSeq, m_grid.mapW >= c5r::heightfield::marginCols(m_grid.wrapX) ? m_grid.mapW - c5r::heightfield::marginCols(m_grid.wrapX) : 0,
+				      m_grid.mapH > c5r::heightfield::kMarginRows ? m_grid.mapH - c5r::heightfield::kMarginRows : 0, w, h);
 			}
 			return;
 		}

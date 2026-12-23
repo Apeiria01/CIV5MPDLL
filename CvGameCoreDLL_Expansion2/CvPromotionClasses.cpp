@@ -944,6 +944,35 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iHeavyChargeCollateralPercent = kResults.GetInt("HeavyChargeCollateralPercent");
 
 	m_iOutsideFriendlyLandsInflictDamageChange = kResults.GetInt("OutsideFriendlyLandsInflictDamageChange");
+	const char* szOutsideFriendlyLandsInflictDamageBonusFromPromotion = kResults.GetText("OutsideFriendlyLandsInflictDamageBonusFromPromotion");
+	m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szOutsideFriendlyLandsInflictDamageBonusFromPromotion, true);
+	m_iOutsideFriendlyLandsInflictDamageBonusPercent = kResults.GetInt("OutsideFriendlyLandsInflictDamageBonusPercent");
+	m_iFortifyTurnsInflictDamageChange = kResults.GetInt("FortifyTurnsInflictDamageChange");
+	m_iFortifyTurnsInflictDamageChangeMax = kResults.GetInt("FortifyTurnsInflictDamageChangeMax");
+
+	//UnitPromotions_BuildingInflictDamage
+	{
+		m_vBuildingInflictDamage.clear();
+		std::string sqlKey = "UnitPromotions_BuildingInflictDamage";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL)
+		{
+			const char* szSQL = "select Buildings.ID as BuildingID, UnitPromotions_BuildingInflictDamage.DamagePerBuilding, UnitPromotions_BuildingInflictDamage.MaxDamage from UnitPromotions_BuildingInflictDamage inner join Buildings on Buildings.Type = BuildingType where PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+		pResults->Bind(1, GetType());
+		while (pResults->Step())
+		{
+			CvPromotionBuildingInflictDamage entry;
+			entry.eBuilding = (BuildingTypes)pResults->GetInt("BuildingID");
+			entry.iDamagePerBuilding = pResults->GetInt("DamagePerBuilding");
+			entry.iMaxDamage = pResults->GetInt("MaxDamage");
+			m_vBuildingInflictDamage.push_back(entry);
+		}
+		pResults->Reset();
+	}
 
 	m_iNearbyEnemyStrengthPercent = kResults.GetInt("NearbyEnemyStrengthPercent");
 	m_iNearbyEnemyStrengthRange = kResults.GetInt("NearbyEnemyStrengthRange");
@@ -4281,6 +4310,31 @@ int CvPromotionEntry::GetHeavyChargeCollateralPercent() const
 int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageChange() const
 {
 	return m_iOutsideFriendlyLandsInflictDamageChange;
+}
+
+PromotionTypes CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusFromPromotion() const
+{
+	return m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion;
+}
+
+int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusPercent() const
+{
+	return m_iOutsideFriendlyLandsInflictDamageBonusPercent;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChange() const
+{
+	return m_iFortifyTurnsInflictDamageChange;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChangeMax() const
+{
+	return m_iFortifyTurnsInflictDamageChangeMax;
+}
+
+const std::vector<CvPromotionBuildingInflictDamage>& CvPromotionEntry::GetBuildingInflictDamage() const
+{
+	return m_vBuildingInflictDamage;
 }
 
 int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const

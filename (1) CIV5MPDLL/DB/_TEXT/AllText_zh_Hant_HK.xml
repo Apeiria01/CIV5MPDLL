@@ -508,6 +508,12 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER">
 			<Text>國際海事組織：城邦、蠻族和實力低於平均的文明無法劫掠海洋國際商路。</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT">
+			<Text>不結盟運動：所有城邦的盟友影響力門檻+{1_Threshold}%；所有玩家對城邦的影響力衰減速度+{2_Decay}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_DIPLOMATIC_ISOLATION">
+			<Text>外交孤立：{1_Civ}被城邦譴責時[ICON_INFLUENCE]影響力損失比例額外+{2_Loss}個百分點；其成為城邦盟友所需的[ICON_INFLUENCE]影響力門檻+{3_Threshold}%。</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>戰爭公約</Text>
 		</Row>
@@ -653,6 +659,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 來自建築</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 來自遺物</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_SPECIALISTS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} 來自專家</Text>
@@ -1061,6 +1070,33 @@
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
 			<Text>鐵路技術</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE">
+			<Text>新時代思想的傳入激發了城邦國民的獨立意識，維持盟友關係的代價上升了。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
+			<Text>獨立意識浪潮</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED">
+			<Text>{1}對你進行了譴責，你的國際影響力下降了{2_Num}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED">
+			<Text>被城邦譴責</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>你讓{1}譴責了{2}，{2}對所有城邦的影響力下降了{3_Num}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>城邦譴責</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD">
+			<Text>{1}譴責了{2}，{2}對所有城邦的影響力下降了{3_Num}%。</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD">
+			<Text>城邦譴責</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY">
+			<Text>[NEWLINE]根據情報分析，此次譴責是受了{1}的脅迫。</Text>
 		</Row>
 </Language_zh_Hant_HK>
 </GameData>

@@ -66,8 +66,10 @@ Status flattenTiles(const uint8_t* dir, size_t dirSize, const uint8_t* pool, siz
 // The dense height field as the server uses it: the EXE's samples in the EXE's row-major order (the order of the
 // EXE's own dense export 0x493DD0: rows y = 0..samplesY-1, x fastest).
 struct HeightGrid {
-    uint32_t mapW = 0, mapH = 0;          // grid plots: mapW = map width, mapH = map height + 4 (4 margin rows;
-                                          // live 2026-11-11: huge 128x80 -> 84, Tiny 56x36 -> 40)
+    uint32_t mapW = 0, mapH = 0;          // grid plots: mapW = map width (+ 4 margin columns on a map that does not
+                                          // wrap: marginCols below, ticket 5093), mapH = map height + 4 (4 margin rows;
+                                          // live 2026-11-11: huge 128x80 -> 84, Tiny 56x36 -> 40; 2026-12-01: Europe.lua
+                                          // Huge 85x68 not wrapping -> 89x72)
     uint32_t samplesX = 0, samplesY = 0;  // mapW*64, mapH*64
     bool wrapX = false;                   // 0xD90FBC == 1 (the map wraps in x)
     float sx = 1.0f, sy = 0.866f, sz = 0.2f, ox = 0, oy = 0;
@@ -78,6 +80,19 @@ struct HeightGrid {
     std::vector<uint8_t> mat;             // samplesX*samplesY byte layer, empty if not tapped
     size_t index(uint32_t x, uint32_t y) const { return static_cast<size_t>(y) * samplesX + x; }
 };
+
+// Ticket 5093: the grid is the DLL's map plus a margin [C, the terrain grid's size rule in the EXE, research
+// fog-of-war.md 15; L 2026-12-01]: 4 rows (2 above the map, 2 below) always, and on a map that does not wrap in x also
+// 4 columns (2 left, 2 right). The DLL's plot (x, y) is grid plot (x + marginLeft(wrapX), y + 2). The EXE's only
+// caller passes the map's wrap as 0 or 1, so wrapX alone decides.
+const uint32_t kMarginRows = 4;
+inline uint32_t marginCols(bool wrapX) { return wrapX ? 0u : 4u; }
+inline uint32_t marginLeft(bool wrapX) { return wrapX ? 0u : 2u; }
+// The grid of a w x h map (the DLL's plot table) with this wrap: w + marginCols(wrapX) x h + 4.
+inline bool gridFitsMap(uint32_t gridW, uint32_t gridH, bool wrapX, uint32_t w, uint32_t h) {
+    return w != 0 && h != 0 && gridW == w + marginCols(wrapX) && gridH == h + kMarginRows;
+}
+inline bool gridFitsMap(const HeightGrid& g, uint32_t w, uint32_t h) { return gridFitsMap(g.mapW, g.mapH, g.wrapX, w, h); }
 
 // Builds a HeightGrid from raw copies of the object and its layers (what a memory dump or the DLL-side tap copies).
 // dir8/pool8 may be null (then mat stays empty). Checks: those of parseGridObject and flattenTiles; the flattened

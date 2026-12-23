@@ -23,6 +23,13 @@
 //!  - Used to be called CvPromotionInfo
 //!  - Populated from XML\Units\CIV5UnitPromotions.xml
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+struct CvPromotionBuildingInflictDamage
+{
+	BuildingTypes eBuilding;
+	int iDamagePerBuilding;
+	int iMaxDamage;
+};
+
 class CvPromotionEntry: public CvHotKeyInfo
 {
 public:
@@ -545,6 +552,11 @@ public:
 	int GetHeavyChargeCollateralPercent() const;
 
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
+	PromotionTypes GetOutsideFriendlyLandsInflictDamageBonusFromPromotion() const;
+	int GetOutsideFriendlyLandsInflictDamageBonusPercent() const;
+	int GetFortifyTurnsInflictDamageChange() const;
+	int GetFortifyTurnsInflictDamageChangeMax() const;
+	const std::vector<CvPromotionBuildingInflictDamage>& GetBuildingInflictDamage() const;
 
 	bool IsUnitEffects() const;
 	int GetNearbyEnemyStrengthPercent() const;
@@ -1048,6 +1060,11 @@ protected:
 	int m_iHeavyChargeCollateralPercent = 0;
 
 	int m_iOutsideFriendlyLandsInflictDamageChange = 0;
+	PromotionTypes m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = NO_PROMOTION;
+	int m_iOutsideFriendlyLandsInflictDamageBonusPercent = 0;
+	int m_iFortifyTurnsInflictDamageChange = 0;
+	int m_iFortifyTurnsInflictDamageChangeMax = 0;
+	std::vector<CvPromotionBuildingInflictDamage> m_vBuildingInflictDamage;
 
 	bool m_bUnitEffects = false;
 	int m_iNearbyEnemyStrengthPercent = 0;

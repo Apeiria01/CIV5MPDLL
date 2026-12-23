@@ -185,6 +185,13 @@ public:
 	int GetEconomicAidWorldEra() const;
 	int GetEconomicAidRoundTurnsLeft() const;
 
+	// City-state alliance threshold ramp (Super Power V11): the world-era threshold is
+	// approached over ten turns instead of jumping when the world era advances.
+	int GetMinorCivAlliesThresholdExtra() const;
+	void UpdateMinorCivAlliesThresholdRamp();
+	void DoMinorCivAlliesThresholdRampTurn();
+	bool IsMinorCivAlliesThresholdRamping() const;
+
 	// SP extended quests: the master spy reward for the capture-original-capital quest
 	// is unique for the whole game, so the first player to finish it claims it
 	bool IsMasterSpyQuestAwarded() const;
@@ -655,6 +662,16 @@ public:
 	bool DoMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
 	//! Rules-only check for the purchase above (ignores the aid-point balance and the price).
 	bool CanMinorCivDenounceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget, bool bRequirePayerDenounce = true);
+	//! Share of current influence removed from the target by a city-state denouncement,
+	//! by world era: 3% (Ancient/Classical/Medieval), 5% (Renaissance/Industrial/Electric),
+	//! 7% after the Electric era. An active Diplomatic Isolation resolution adds its
+	//! target-specific penalty in percentage points.
+	int GetMinorCivDenounceInfluenceLossPercent(PlayerTypes eTarget = NO_PLAYER) const;
+	//! Actual aid-point cost of having eMinor denounce eTarget for eMajor. The payer's existing
+	//! action cost modifier is added to the influence-ratio modifier (target influence / payer
+	//! influence - 1) and the sum is clamped to [-50%, +100%] before it is applied to the base
+	//! cost. Exposed to Lua as Game.GetMinorCivDenounceAidPointCost so the UI shows what is charged.
+	int GetMinorCivDenounceAidPointCost(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);
 	//! Rules-only check for DoBuyPermanentVoteWithAidPoints (ignores the aid-point balance).
 	bool CanBuyPermanentVoteWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor);
 	bool DoMinorCivPeaceWithAidPoints(PlayerTypes eMajor, PlayerTypes eMinor, PlayerTypes eTarget);
@@ -826,6 +843,11 @@ protected:
 	int m_iEconomicAidWorldEra;
 	bool m_bEconomicAidActive;
 	bool m_bMasterSpyQuestAwarded;
+	int m_iMinorCivAlliesThresholdEra;
+	int m_iMinorCivAlliesThresholdRampStartTurn;
+	int m_iMinorCivAlliesThresholdRampFromExtra;
+	int m_iMinorCivAlliesThresholdRampToExtra;
+	int m_iMinorCivAlliesThresholdNotifyTurn;
 #endif
 	mutable EraTypes m_eCurrentEraCache;
 	mutable int m_iCurrentEraCacheTurn;

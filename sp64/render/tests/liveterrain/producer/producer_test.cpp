@@ -59,18 +59,22 @@ std::vector<uint8_t> goodLibrary() {
     return synLibrary({{0x1, 1, 15300, 11, 0}, {0x4, 1, 16000, 13, 0}, {0x2000, 1, 9766, 37, 1}, {0x4000, 1, 9766, 37, 2}});
 }
 
-std::vector<uint8_t> frameBlock(int W, int H, bool wrap) {
+std::vector<uint8_t> frameBlock(int W, int H, bool wrap, bool margins = false) {
     const uint32_t base = 0xD90FBC;
     std::vector<uint8_t> b(880, 0);
     put32(b, 0xD90FBC - base, wrap ? 1 : 0);
     put32(b, 0xD911C4 - base, uint32_t(W)); put32(b, 0xD911C8 - base, uint32_t(H));
-    put32(b, 0xD91264 - base, uint32_t(W)); put32(b, 0xD91268 - base, uint32_t(H + 4));
-    const float h2w[16] = {64, 0, 0, 0, 32, 64, 0, 0, 0, 0, 0, 0, 32, 128, 0, 1};
+    // ticket 5093: a map that does not wrap has a (W + 4) x (H + 4) grid, with the map moved 2 columns in (h2w's
+    // translation x + 128 samples; G's cell x + 2, Gi's inverse - 2).
+    const bool mg = margins && !wrap;
+    const int mc = mg ? 4 : 0, ml = mg ? 2 : 0;
+    put32(b, 0xD91264 - base, uint32_t(W + mc)); put32(b, 0xD91268 - base, uint32_t(H + 4));
+    const float h2w[16] = {64, 0, 0, 0, 32, 64, 0, 0, 0, 0, 0, 0, float(32 + ml * 64), 128, 0, 1};
     for (int i = 0; i < 16; ++i) putf(b, 0xD91030 - base + 4 * i, h2w[i]);
     const float cor[4][4] = {{0.5f, 0, -0.5f, 1}, {1.5f, 2, -3.5f, 1}, {0.5f, 0, -0.5f, 1}, {4.5f, 8, -12.5f, 1}};
     for (int c = 0; c < 4; ++c) for (int i = 0; i < 4; ++i) putf(b, 0xD910F0 - base + 16 * c + 4 * i, cor[c][i]);
-    const int32_t G[16] = {0, -1, -1, 0, -1, 0, -1, 0, -1, -1, 0, 0, -1, 2, -1, 1};
-    const int32_t Gi[16] = {0, -1, -1, 0, -1, 0, -1, 0, -1, -1, 0, 0, 1, -2, 1, 1};
+    const int32_t G[16] = {0, -1, -1, 0, -1, 0, -1, 0, -1, -1, 0, 0, -1 + ml, 2, -1, 1};
+    const int32_t Gi[16] = {0, -1, -1, 0, -1, 0, -1, 0, -1, -1, 0, 0, 1 - ml, -2, 1, 1};
     for (int i = 0; i < 16; ++i) { put32(b, 0xD911D0 - base + 4 * i, uint32_t(G[i])); put32(b, 0xD91210 - base + 4 * i, uint32_t(Gi[i])); }
     return b;
 }
@@ -87,9 +91,9 @@ struct Fixture {
     PlotTable plots;
     std::vector<uint16_t> h; std::vector<uint8_t> m;
     TapView tap;
-    Fixture(int W = 20, int H = 16) {
+    Fixture(int W = 20, int H = 16, bool wrap = false, bool margins = false) {
         CHECK_OK(PieceLibrary::fromBytes(goodLibrary(), lib));
-        auto blk = frameBlock(W, H, false);
+        auto blk = frameBlock(W, H, wrap, margins);
         CHECK_OK(MapFrame::fromConstantsBlock(blk.data(), blk.size(), fr));
         plots = grassMap(W, H);
         h.assign(size_t(fr.samplesX()) * fr.samplesY(), 15300);
@@ -168,6 +172,29 @@ C5R_TEST(frame_grid_mismatch) {
     CHECK_EQ(MapFrame::fromConstantsBlock(b.data(), b.size(), f).code, Err::BadLayout);
     CHECK_EQ(f.plotsW, 0);
 }
+C5R_TEST(frame_not_wrapping_5093) {
+    auto b = frameBlock(85, 68, false, true);
+    MapFrame f;
+    CHECK_OK(MapFrame::fromConstantsBlock(b.data(), b.size(), f));
+    CHECK_EQ(f.gridW(), 89); CHECK_EQ(f.gridH(), 72);
+    CHECK_EQ(f.samplesX(), 89 * 64); CHECK_EQ(f.samplesY(), 72 * 64);
+    auto bad = frameBlock(85, 68, false, true);
+    put32(bad, 0xD91264 - 0xD90FBC, 86);     // neither the DLL's width nor the DLL's width + 4 margin columns
+    MapFrame g;
+    CHECK_EQ(MapFrame::fromConstantsBlock(bad.data(), bad.size(), g).code, Err::BadLayout);
+    CHECK_EQ(g.plotsW, 0);
+    auto badH = frameBlock(85, 68, false, true);
+    put32(badH, 0xD91268 - 0xD90FBC, 73);   // neither the DLL's height + 4 margin rows
+    MapFrame h;
+    CHECK_EQ(MapFrame::fromConstantsBlock(badH.data(), badH.size(), h).code, Err::BadLayout);
+    CHECK_EQ(h.plotsW, 0);
+    // a map narrower than the 4 margin columns: the grid is W + 4 columns wide regardless
+    auto tiny = frameBlock(2, 2, false, true);
+    MapFrame t;
+    CHECK_OK(MapFrame::fromConstantsBlock(tiny.data(), tiny.size(), t));
+    CHECK_EQ(t.gridW(), 6); CHECK_EQ(t.gridH(), 6);
+    CHECK_EQ(t.samplesX(), 6 * 64); CHECK_EQ(t.samplesY(), 6 * 64);
+}
 C5R_TEST(frame_too_big) {
     auto b = frameBlock(300, 36, true);
     MapFrame f;
@@ -197,6 +224,17 @@ C5R_TEST(create_bad_plots) {
     Producer p;
     CHECK_EQ(Producer::create(x.lib, x.fr, x.plots, x.tap, 1, p).code, Err::BadLayout);
     CHECK(p.placements().empty());
+}
+C5R_TEST(create_not_wrapping_5093) {
+    // ticket 5093: a non-wrapping map's grid has 4 margin columns; the pattern matrix G moves the map's cells 2 in.
+    Fixture x(20, 16, false, true);
+    CHECK_EQ(x.fr.gridW(), 24); CHECK_EQ(x.fr.gridH(), 20);
+    Producer p;
+    CHECK_OK(Producer::create(x.lib, x.fr, x.plots, x.tap, 7, p));
+    CHECK(!p.placements().empty());
+    std::vector<uint16_t> h; std::vector<uint8_t> m;
+    CHECK_OK(p.ownField(h, m));
+    CHECK_EQ(h.size(), x.h.size());
 }
 C5R_TEST(create_bad_tap) {
     Fixture x; x.tap.samplesY -= 64;
@@ -785,9 +823,7 @@ C5R_TEST(lw_across_the_seam_splits) {
 // past the table (an ASan heap-buffer-overflow here; the server's access violation of 2026-11-21 19:18 on huge h18).
 namespace {
 void edgeRowCase(bool wrap, int px, int py, bool protectRivers) {
-    Fixture x;
-    auto blk = frameBlock(20, 16, wrap);
-    CHECK_OK(MapFrame::fromConstantsBlock(blk.data(), blk.size(), x.fr));
+    Fixture x(20, 16, wrap);
     Producer p;
     CHECK_OK(Producer::create(x.lib, x.fr, x.plots, x.tap, 3, p));
     CHECK_OK(p.enableLandWater(lwStyles(), lwMaterials(), 0x067F5502u));
@@ -841,6 +877,56 @@ C5R_TEST(lw_edge_row_no_false_river_wait) {
     CHECK(r.live);
     CHECK(r.landWater);
     CHECK_EQ(r.samplesOutside, uint64_t(0));
+}
+// Ticket 5093: a map that does not wrap, with the EXE's 4 margin columns: the coast curves, the region blocks and
+// the strips all run in the (W + 4) x (H + 4) grid frame (G/Gi and M_h2w carry the 2-column shift); a land-to-water
+// change goes live and writes only inside the field.
+C5R_TEST(lw_not_wrapping_5093) {
+    Fixture x(20, 16, false, true);
+    CHECK_EQ(x.fr.gridW(), 24); CHECK_EQ(x.fr.gridH(), 20);
+    Producer p;
+    CHECK_OK(Producer::create(x.lib, x.fr, x.plots, x.tap, 3, p));
+    CHECK_OK(p.enableLandWater(lwStyles(), lwMaterials(), 0x067F5502u));
+    const std::vector<uint16_t> h0 = p.currentHeights(); const std::vector<uint8_t> m0 = p.currentMaterials();
+    PlotTable after = x.plots;
+    after.plots[size_t(8) * 20 + 10].base.terrain = 5;
+    ChangeResult r;
+    CHECK_OK(p.change(after, r, noProtect()));
+    CHECK(r.live);
+    CHECK(r.landWater);
+    CHECK_EQ(r.reason, WaitReason::None);
+    CHECK_EQ(r.samplesOutside, uint64_t(0));
+    CHECK_EQ(changedOutside(p, h0, m0, r, x.fr.samplesX()), uint64_t(0));
+    for (const WindowRect& w : r.window)
+        CHECK(w.x0 >= 0 && w.x0 + w.w <= x.fr.samplesX() && w.y0 >= 0 && w.y0 + w.h <= x.fr.samplesY());
+}
+// Ticket 5093: a land-to-water change on the leftmost (0, 8) or rightmost (19, 8) column of a non-wrapping map has
+// its window reach into the margin columns beside the map's own grid columns (grid x 2 .. W + 2); the window stays
+// inside the (W + 4) x (H + 4) field and every changed sample lies in it.
+C5R_TEST(lw_not_wrapping_edge_columns_5093) {
+    for (int px : {0, 19}) {
+        Fixture x(20, 16, false, true);
+        CHECK_EQ(x.fr.gridW(), 24); CHECK_EQ(x.fr.gridH(), 20);
+        Producer p;
+        CHECK_OK(Producer::create(x.lib, x.fr, x.plots, x.tap, 3, p));
+        CHECK_OK(p.enableLandWater(lwStyles(), lwMaterials(), 0x067F5502u));
+        const std::vector<uint16_t> h0 = p.currentHeights(); const std::vector<uint8_t> m0 = p.currentMaterials();
+        PlotTable after = x.plots;
+        after.plots[size_t(8) * 20 + px].base.terrain = 5;
+        ChangeResult r;
+        CHECK_OK(p.change(after, r, noProtect()));
+        CHECK(r.live);
+        CHECK(r.landWater);
+        CHECK_EQ(r.reason, WaitReason::None);
+        CHECK_EQ(r.samplesOutside, uint64_t(0));
+        CHECK_EQ(changedOutside(p, h0, m0, r, x.fr.samplesX()), uint64_t(0));
+        for (const WindowRect& w : r.window)
+            CHECK(w.x0 >= 0 && w.x0 + w.w <= x.fr.samplesX() && w.y0 >= 0 && w.y0 + w.h <= x.fr.samplesY());
+        bool reaches = false;
+        for (const WindowRect& w : r.window)
+            reaches = reaches || w.x0 < 2 * 64 || w.x0 + w.w > 22 * 64;
+        CHECK(reaches);
+    }
 }
 C5R_TEST(lw_too_large_waits_untouched) {
     // the whole map to water: the changed coast spans more than kMaxWindowPlots; it waits, nothing changes

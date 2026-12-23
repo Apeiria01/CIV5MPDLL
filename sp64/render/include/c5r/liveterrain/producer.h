@@ -5,8 +5,10 @@
 // matcher, the piece library TerrainPiecesLibrary.fxsb and the block blend, described in words; D83). The piece
 // library is read at run time from the player's install. Interface: live-terrain.md 8.1; design as built: 8.2-8.7.
 //
-// Coordinates: plot (x, y) as the DLL numbers them; sample (c, r) of the dense field of 64 W x 64 (H + 4) samples
-// (asset-pipeline.md 4.2 point 5); the pattern grid is W x (H + 4) cells, cell (x, y + 2) for plot (x, y) (7.5).
+// Coordinates: plot (x, y) as the DLL numbers them; the pattern grid and the dense field are the EXE's grid
+// (MapFrame::gridW() x gridH(): the DLL's map + 4 margin rows, and on a map that does not wrap also + 4 margin columns,
+// ticket 5093: heightfield.h marginCols/marginLeft). The pattern grid matrix G already carries the margin: on a map
+// that does not wrap cell (x + 2, y + 2) belongs to plot (x, y); on a wrapping map cell (x, y + 2) (7.5).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -80,16 +82,19 @@ private:
 // ---------------------------------------------------------------- map frame (the EXE's grid constants, 7.5)
 struct MapFrame {
     int plotsW = 0, plotsH = 0;    // the DLL's map size
+    int gridColumns = 0, gridRows = 0;   // ticket 5093: the EXE's pattern-grid size from the constants block (0: the
+                                         // synthetic frame's plotsW x (plotsH + 4); fromConstantsBlock always sets them)
     bool wrapX = false;
     float h2w[16] = {};            // hex (q, r, s, 1) -> sample position, row vectors (0xD91030)
     float corner[4][4] = {};       // the corner hexes of the 128 and 512 rectangles (0xD910F0..0xD91120)
     int32_t G[16] = {}, Ginv[16] = {};   // cube -> pattern-grid frame and back (0xD911D0, 0xD91210)
-    int gridW() const { return plotsW; }
-    int gridH() const { return plotsH + 4; }
-    int samplesX() const { return plotsW * 64; }
-    int samplesY() const { return (plotsH + 4) * 64; }
+    int gridW() const { return gridColumns > 0 ? gridColumns : plotsW; }
+    int gridH() const { return gridRows > 0 ? gridRows : plotsH + 4; }
+    int samplesX() const { return gridW() * 64; }
+    int samplesY() const { return gridH() * 64; }
     // Parses the EXE's grid constants block 0xD90FBC..0xD9132C (880 bytes) and the map size in it.
-    // Errors: Truncated (n < 880), BadLayout (sizes 0 or the grid size not W x (H + 4)), Unsupported (> 256 plots).
+    // Errors: Truncated (n < 880), BadLayout (sizes 0 or the grid size not W x (H + 4) when wrapping, (W + 4) x (H + 4)
+    // when not; a synthetic frame of the tests may omit the 4 margin columns), Unsupported (> 256 plots).
     static Status fromConstantsBlock(const uint8_t* p, size_t n, MapFrame& out);
 };
 

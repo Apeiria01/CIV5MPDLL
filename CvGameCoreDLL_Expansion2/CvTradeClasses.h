@@ -69,8 +69,8 @@ public:
 	bool CanCreateTradeRoute(PlayerTypes eOriginPlayer, PlayerTypes eDestPlayer, DomainTypes eDomainRestriction);
 	bool CreateTradeRoute (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, TradeConnectionType eConnectionType, int& iRouteID);
 
-	bool IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain);
-	bool ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain);
+	bool IsValidTradeRoutePath (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, bool bInLoop = false);	// see TradePathLoop for bInLoop
+	bool ComputeTradePathValid (CvCity* pOriginCity, CvCity* pDestCity, DomainTypes eDomain, bool bStopOutOfRange = false);
 	void InvalidateTradePathCache (void);
 	CvPlot* GetPlotAdjacentToWater (CvPlot* pTarget, CvPlot* pOrigin);
 

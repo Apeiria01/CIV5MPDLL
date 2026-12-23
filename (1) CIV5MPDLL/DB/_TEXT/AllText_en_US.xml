@@ -507,6 +507,12 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER">
 			<Text>International Maritime Organization: City-States, Barbarians and below-average civilizations cannot plunder ocean international trade routes.</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT">
+			<Text>Non-Aligned Movement: ally influence threshold for all city-states +{1_Threshold}%; influence decay rate with all city-states +{2_Decay}% for all players.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_DIPLOMATIC_ISOLATION">
+			<Text>Diplomatic Isolation: {1_Civ}'s [ICON_INFLUENCE]Influence loss when denounced by a city-state is increased by an additional {2_Loss} percentage points; its [ICON_INFLUENCE]Influence threshold to become allied with a city-state is increased by {3_Threshold}%.</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>War Convention</Text>
 		</Row>
@@ -652,6 +658,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Buildings</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Relics</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_SPECIALISTS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Specilists</Text>
@@ -1061,6 +1070,33 @@
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
 			<Text>Railroads acquired</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE">
+			<Text>The arrival of new-era ideas has awakened a spirit of independence among the people of city-states. The cost of maintaining alliances has risen.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
+			<Text>Wave of Independence</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED">
+			<Text>{1} has denounced you. Your international influence has fallen by {2_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED">
+			<Text>Denounced by a City-State</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>You had {1} denounce {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD">
+			<Text>{1} has denounced {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY">
+			<Text>[NEWLINE]Intelligence analysis indicates that {1} forced this denouncement.</Text>
 		</Row>
 </Language_en_US>
 

@@ -2027,6 +2027,10 @@ bool CvNotifications::IsNotificationTypeEndOfTurnExpired(NotificationTypes eNoti
 		return false;
 		break;
 
+	// Super Power V11: the Independence Wave and city-state denouncement notices
+	// intentionally use the default expiry: EndOfTurnCleanup removes them when the
+	// turn they were shown on ends, instead of keeping them until clicked.
+
 	// These multiplayer notifications expire at the end of the next turn.
 	case NOTIFICATION_PLAYER_RECONNECTED:
 	case NOTIFICATION_PLAYER_DISCONNECTED:

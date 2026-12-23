@@ -137,6 +137,15 @@ CvTraitEntry::CvTraitEntry() :
 	m_iLandTradeRouteRangeBonus(0),
 #endif
 	m_iGoldenAgeMinorPerTurnInfluence(0),
+	m_iGoldenAgeMinorPerTurnInfluencePerEra(0),
+	m_iMinorFirstMeetInfluence(0),
+	m_iMinorFirstMeetInfluencePerEra(0),
+	m_bMinorFirstMeetRequireUnmetMajor(true),
+	m_eMinorQuestRewardUnit(NO_UNIT),
+	m_iMinorQuestRewardUnitCount(0),
+	m_eMinorQuestRewardUnitAI(NO_UNITAI),
+	m_bMinorQuestRewardCapitalExperience(false),
+	m_bMinorQuestRewardJumpToNearest(false),
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	m_iSeaTradeRouteRangeBonus(0),
 #endif
@@ -832,6 +841,51 @@ int CvTraitEntry::GetLandTradeRouteRangeBonus() const
 int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluence() const
 {
 	return m_iGoldenAgeMinorPerTurnInfluence;
+}
+
+int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluencePerEra() const
+{
+	return m_iGoldenAgeMinorPerTurnInfluencePerEra;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluence() const
+{
+	return m_iMinorFirstMeetInfluence;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluencePerEra() const
+{
+	return m_iMinorFirstMeetInfluencePerEra;
+}
+
+bool CvTraitEntry::IsMinorFirstMeetRequireUnmetMajor() const
+{
+	return m_bMinorFirstMeetRequireUnmetMajor;
+}
+
+UnitTypes CvTraitEntry::GetMinorQuestRewardUnit() const
+{
+	return m_eMinorQuestRewardUnit;
+}
+
+int CvTraitEntry::GetMinorQuestRewardUnitCount() const
+{
+	return m_iMinorQuestRewardUnitCount;
+}
+
+UnitAITypes CvTraitEntry::GetMinorQuestRewardUnitAI() const
+{
+	return m_eMinorQuestRewardUnitAI;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardCapitalExperience() const
+{
+	return m_bMinorQuestRewardCapitalExperience;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardJumpToNearest() const
+{
+	return m_bMinorQuestRewardJumpToNearest;
 }
 
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
@@ -1900,6 +1954,13 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iAfraidMinorPerTurnInfluence			= kResults.GetInt("AfraidMinorPerTurnInfluence");
 	m_iLandTradeRouteRangeBonus				= kResults.GetInt("LandTradeRouteRangeBonus");
 	m_iGoldenAgeMinorPerTurnInfluence		= kResults.GetInt("GoldenAgeMinorPerTurnInfluence");
+	m_iGoldenAgeMinorPerTurnInfluencePerEra = kResults.GetInt("GoldenAgeMinorPerTurnInfluencePerEra");
+	m_iMinorFirstMeetInfluence = kResults.GetInt("MinorFirstMeetInfluence");
+	m_iMinorFirstMeetInfluencePerEra = kResults.GetInt("MinorFirstMeetInfluencePerEra");
+	m_bMinorFirstMeetRequireUnmetMajor = kResults.GetBool("MinorFirstMeetRequireUnmetMajor");
+	m_iMinorQuestRewardUnitCount = kResults.GetInt("MinorQuestRewardUnitCount");
+	m_bMinorQuestRewardCapitalExperience = kResults.GetBool("MinorQuestRewardCapitalExperience");
+	m_bMinorQuestRewardJumpToNearest = kResults.GetBool("MinorQuestRewardJumpToNearest");
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	if (MOD_TRAITS_TRADE_ROUTE_BONUSES) {
 		m_iSeaTradeRouteRangeBonus			= kResults.GetInt("SeaTradeRouteRangeBonus");
@@ -1909,6 +1970,24 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iTradeBuildingModifier				= kResults.GetInt("TradeBuildingModifier");
 
 	const char* szTextVal = NULL;
+	szTextVal = kResults.GetText("MinorQuestRewardUnit");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnit = (UnitTypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnit = NO_UNIT;
+	}
+	szTextVal = kResults.GetText("MinorQuestRewardUnitAI");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnitAI = (UnitAITypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnitAI = NO_UNITAI;
+	}
 	szTextVal = kResults.GetText("FreeUnit");
 	if(szTextVal)
 	{
@@ -4140,7 +4219,7 @@ int CvPlayerTraits::GetSpecialistYieldChange(SpecialistTypes eSpecialist, YieldT
 #if defined(MOD_API_UNIFIED_YIELDS)
 int CvPlayerTraits::GetGreatPersonExpendedYield(GreatPersonTypes eGreatPerson, YieldTypes eYield) const
 {
-	CvAssertMsg(eSpecialist < GC.getNumGreatPersonInfos(),  "Invalid eGreatPerson parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(),  "Invalid eGreatPerson parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
 	CvAssertMsg(eYield < NUM_YIELD_TYPES,  "Invalid eYield parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
 
 	if(eGreatPerson == NO_GREATPERSON)
@@ -4153,7 +4232,7 @@ int CvPlayerTraits::GetGreatPersonExpendedYield(GreatPersonTypes eGreatPerson, Y
 
 int CvPlayerTraits::GetGoldenAgeGreatPersonRateModifier(GreatPersonTypes eGreatPerson) const
 {
-	CvAssertMsg((int)eGreatPerson < GC.getNumGreatPersonTInfos(), "Yield type out of bounds");
+	CvAssertMsg((int)eGreatPerson < GC.getNumGreatPersonInfos(), "Yield type out of bounds");
 	CvAssertMsg((int)eGreatPerson > -1, "Index out of bounds");
 	return m_piGoldenAgeGreatPersonRateModifier[(int)eGreatPerson];
 }
@@ -5530,6 +5609,30 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_bCanDiplomaticMarriage;
 	kStream >> m_bWLKDCityNoResearchCost;
 	kStream >> m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Trait-derived CSUA flags (Rome GainConqueredCityStateUA / Austria GainAnnexedCityStateUA).
+	// Serialized from DLL version 171 on so they survive save/load.
+	MOD_SERIALIZE_READ(171, kStream, m_bGainConqueredCityStateUA, false);
+	MOD_SERIALIZE_READ(171, kStream, m_bGainAnnexedCityStateUA, false);
+
+	// Saves written before 171 predate these fields: rebuild them from the leader traits.
+	if (uiDllSaveVersion < 171)
+	{
+		for (int iI = 0; iI < GC.getNumTraitInfos(); iI++)
+		{
+			if (!HasTrait((TraitTypes)iI))
+				continue;
+			CvTraitEntry* pTrait = GC.getTraitInfo((TraitTypes)iI);
+			if (!pTrait)
+				continue;
+			if (pTrait->IsGainConqueredCityStateUA())
+				m_bGainConqueredCityStateUA = true;
+			if (pTrait->IsGainAnnexedCityStateUA())
+				m_bGainAnnexedCityStateUA = true;
+		}
+	}
+#endif
 }
 
 /// Serialization write
@@ -5850,6 +5953,12 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_bCanDiplomaticMarriage;
 	kStream << m_bWLKDCityNoResearchCost;
 	kStream << m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Must stay positionally paired with the version-gated reads at the end of Read().
+	MOD_SERIALIZE_WRITE(kStream, m_bGainConqueredCityStateUA);
+	MOD_SERIALIZE_WRITE(kStream, m_bGainAnnexedCityStateUA);
+#endif
 }
 
 // PRIVATE METHODS

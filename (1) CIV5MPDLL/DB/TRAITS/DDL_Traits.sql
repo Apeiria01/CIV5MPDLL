@@ -145,3 +145,14 @@ alter table Resolutions add CivilizationType text default null references Civili
 alter table Traits add ResearchAgreementCountVassalScience boolean default 0;
 alter table Traits add NoSpecialistFood boolean default 0;
 alter table Traits add NoSpecialistUnhappiness boolean default 0;
+
+-- Minor civilization first-meet and quest reward effects.
+alter table Traits add MinorFirstMeetInfluence integer not null default 0;
+alter table Traits add MinorFirstMeetInfluencePerEra integer not null default 0;
+alter table Traits add MinorFirstMeetRequireUnmetMajor boolean not null default 1;
+alter table Traits add MinorQuestRewardUnit text default null references Units(Type);
+alter table Traits add MinorQuestRewardUnitCount integer not null default 0;
+alter table Traits add MinorQuestRewardUnitAI text default null references UnitAIInfos(Type);
+alter table Traits add MinorQuestRewardCapitalExperience boolean not null default 0;
+alter table Traits add MinorQuestRewardJumpToNearest boolean not null default 0;
+alter table Traits add GoldenAgeMinorPerTurnInfluencePerEra integer not null default 0;

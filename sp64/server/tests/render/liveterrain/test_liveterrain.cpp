@@ -780,6 +780,53 @@ static void TestBundleText()
 	rc["render_live_terrain"] = "0";
 	rc["render_live_terrain_journal"] = text;
 	CHECK(!CheckLiveTerrainConfig(rc, notes, why, missing) && why.find("while render_live_terrain is not 1") != std::string::npos);
+
+	// ticket 5093: a non-wrapping map whose field carries the 4 margin columns (grid W+4 x H+4), with a change on the
+	// rightmost plot column so the generation box extends past W * 64 into the right margin columns.
+	{
+		c5r::heightfield::HeightGrid ng;
+		ng.mapW = W + c5r::heightfield::marginCols(false);
+		ng.mapH = H + c5r::heightfield::kMarginRows;
+		ng.samplesX = ng.mapW * 64;
+		ng.samplesY = ng.mapH * 64;
+		ng.wrapX = false;
+		ng.h.assign((size_t)ng.samplesX * ng.samplesY, 15330);
+		ng.mat.assign(ng.h.size(), 3);
+		const c5r::heightfield::HeightGrid nload = ng;
+		std::vector<uint8_t> nk = Constants(ng.mapW, ng.mapH, 0);
+		const uint32_t pw = W, ph = H;
+		memcpy(&nk[0xD911C4 - 0xD90FBC], &pw, 4);
+		memcpy(&nk[0xD911C8 - 0xD90FBC], &ph, 4);
+		LiveTerrain nlt(Cfg(false, g_lib20));
+		std::vector<SrvFeed::PlotRecord> nt = Table();
+		nlt.onField(Load(19, ng, nt, nk, nm), nt);
+		std::vector<SrvFeed::PlotRecord> na = nt;
+		na[(size_t)3 * W + (W - 1)].plotType = 1;   // rightmost plot: window crosses W * 64 into margin columns
+		nlt.onTable(na, W, H, nm);
+		Result nr;
+		CHECK(nlt.takeResult(nr) && nr.out.live);
+		ApplyStats nst;
+		std::string nwhy;
+		CHECK(ApplyWindow(ng, nr.out.window, nst, nwhy));
+		CHECK(nst.x1 > W * 64 && nst.x1 <= ng.samplesX);
+		nlt.noteApplied(nr, nst, 0.1, RegionSha256(ng, nst.x0, nst.y0, nst.x1, nst.y1));
+		const std::string ntext = EncodeSpanText(nlt.journal(), {{100, 0}, {104, 1}}, nm);
+		Journal nd;
+		std::vector<FrameGen> ndf;
+		CHECK(DecodeSpanText(ntext, nd, ndf, nwhy));
+		if(!nwhy.empty())
+			printf("  decode nowrap 5093: %s\n", nwhy.c_str());
+		Replay nrp;
+		c5r::heightfield::HeightGrid nrg = nload;
+		CHECK(nrp.init(f, nd, nrg).ok());
+		bool nchanged = false;
+		CHECK(nrp.advanceTo(1, nrg, nchanged).ok() && nchanged && nrg.h == ng.h && nrg.mat == ng.mat);
+		// wrapping field of W+4 columns must be rejected by Replay::init
+		c5r::heightfield::HeightGrid badWrap = nload;
+		badWrap.wrapX = true;
+		Replay nbad;
+		CHECK(!nbad.init(f, nd, badWrap).ok());
+	}
 }
 
 // ticket 4912: base64 both ways for the trailer's negative cases (the module's own coder is internal)

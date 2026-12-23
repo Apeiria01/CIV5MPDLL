@@ -117,6 +117,7 @@ CvAStar::CvAStar()
 
 	m_bIsMPCacheSafe = false;
 	m_bDataChangeInvalidatesCache = false;
+	m_bGaveUpAtMaxCost = false;
 }
 
 //	--------------------------------------------------------------------------------
@@ -222,7 +223,7 @@ void CvAStar::Initialize(int iColumns, int iRows, bool bWrapX, bool bWrapY, CvAP
 
 //	--------------------------------------------------------------------------------
 /// Generates a path from iXstart,iYstart to iXdest,iYdest
-bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo, bool bReuse, int iUnitTurnLimit)
+bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo, bool bReuse, int iUnitTurnLimit, int iMaxCost, int iHeuristicExcess)
 {
 	CvAStarNode* temp;
 	int retval;
@@ -239,6 +240,7 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 	m_iXstart = iXstart;
 	m_iYstart = iYstart;
 	m_iInfo = iInfo;
+	m_bGaveUpAtMaxCost = false;
 
 	// New search: invalidate the per-node cache data computed by previous searches
 	if(++m_iCurrentGenerationID == 0)
@@ -262,7 +264,7 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 		// so clear the nodes themselves, not just the container.
 		for(uint i = 0; i < m_vOpenHeap.size(); i++)
 		{
-			m_vOpenHeap[i]->clear();
+			m_vOpenHeap[i].pNode->clear();
 		}
 		m_vOpenHeap.clear();
 		m_childNodes.clear();
@@ -333,10 +335,25 @@ bool CvAStar::GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int
 	// The heap orders by cost, not arrival turn. Keep the original expansion and
 	// relaxation order until no open state can produce an in-budget arrival.
 	unsigned int iSteps = 0;
+	const CvAStarNode* pWithinCost = NULL;
 	retval = 0;
 
 	while(retval == 0)
 	{
+		// One open node that can arrive for iMaxCost is enough to go on. Look again after it has been expanded.
+		if(iMaxCost != MAX_INT && (pWithinCost == NULL || pWithinCost->m_iOpenIndex < 0))
+		{
+			pWithinCost = FindOpenNodeWithin(iMaxCost, iHeuristicExcess);
+			if(pWithinCost == NULL)
+			{
+				m_pBest = NULL;
+				ForceReset();
+				m_bGaveUpAtMaxCost = true;
+				retval = -1;
+				break;
+			}
+		}
+
 		retval = Step();
 		// Amortize the frontier check. Checking late only costs extra expansions.
 		if(iUnitTurnLimit != MAX_INT && retval == 0 && (++iSteps % 16) == 0 &&
@@ -370,7 +387,7 @@ bool CvAStar::HasOpenUnitMove(int iTurnLimit) const
 	const int iLastTurn = std::max(1, iTurnLimit);
 	for(uint i = 0; i < m_vOpenHeap.size(); ++i)
 	{
-		const CvAStarNode* pNode = m_vOpenHeap[i];
+		const CvAStarNode* pNode = m_vOpenHeap[i].pNode;
 		if(pNode->m_iData2 < iLastTurn)
 			return true;
 		if(pNode->m_iData2 == iLastTurn && (pNode->m_iData1 > 0 ||
@@ -378,6 +395,31 @@ bool CvAStar::HasOpenUnitMove(int iTurnLimit) const
 			return true;
 	}
 	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// The open node that will be expanded last of those that can still arrive for iMaxCost, or NULL
+const CvAStarNode* CvAStar::FindOpenNodeWithin(int iMaxCost, int iHeuristicExcess) const
+{
+	const OpenEntry* pLast = NULL;
+	for(uint i = 0; i < m_vOpenHeap.size(); ++i)
+	{
+		const OpenEntry& entry = m_vOpenHeap[i];
+		if((pLast == NULL || entry.uiKey > pLast->uiKey) && entry.pNode->m_iKnownCost + entry.pNode->m_iHeuristicCost / iHeuristicExcess <= iMaxCost)
+			pLast = &entry;
+	}
+	return pLast ? pLast->pNode : NULL;
+}
+
+//	--------------------------------------------------------------------------------
+CvAStarNode* CvAStar::GetLastNodeAnyCost()
+{
+	if(m_bGaveUpAtMaxCost)
+	{
+		m_bGaveUpAtMaxCost = false;
+		while(Step() == 0) {}
+	}
+	return m_pBest;
 }
 
 //	--------------------------------------------------------------------------------
@@ -414,9 +456,9 @@ CvAStarNode* CvAStar::GetBest()
 	}
 
 	// Pop the heap root: move the last element to the root and sift it down.
-	temp = m_vOpenHeap[0];
+	temp = m_vOpenHeap[0].pNode;
 
-	CvAStarNode* last = m_vOpenHeap.back();
+	const OpenEntry last = m_vOpenHeap.back();
 	m_vOpenHeap.pop_back();
 	if(!m_vOpenHeap.empty())
 	{
@@ -492,6 +534,8 @@ void CvAStar::CreateChildren(CvAStarNode* node)
 	int x, y;
 	int i;
 
+	m_kExpansion = ExpansionCache();
+
 	const int iNeighborBase = (node->m_iX * m_iRows + node->m_iY) * 6;
 	for(i = 0; i < range; i++)
 	{
@@ -533,6 +577,14 @@ void CvAStar::CreateChildren(CvAStarNode* node)
 void CvAStar::LinkChild(CvAStarNode* node, CvAStarNode* check)
 {
 	int iKnownCost;
+
+	// Every step costs something, so it cannot improve a node that is already as cheap as this one.
+	// Keep the link, because UpdateParents follows it if this node gets cheaper later.
+	if(check->m_eCvAStarListType != NO_CVASTARLIST && node->m_iKnownCost >= check->m_iKnownCost)
+	{
+		AddChild(node, check);
+		return;
+	}
 
 	iKnownCost = node->m_iKnownCost + udFunc(udCost, node, check, 0, m_pData);
 
@@ -613,41 +665,29 @@ void CvAStar::AddChild(CvAStarNode* node, CvAStarNode* check)
 }
 
 //	--------------------------------------------------------------------------------
-/// Open-heap ordering: by total cost, ties by insertion serial (FIFO, deterministic).
-//	--------------------------------------------------------------------------------
-bool CvAStar::OpenNodeLess(const CvAStarNode* a, const CvAStarNode* b) const
-{
-	if(a->m_iTotalCost != b->m_iTotalCost)
-	{
-		return a->m_iTotalCost < b->m_iTotalCost;
-	}
-	return a->m_uiOpenSerial < b->m_uiOpenSerial;
-}
-
-//	--------------------------------------------------------------------------------
 /// Sift the element at iIndex up towards the heap root.
 //	--------------------------------------------------------------------------------
 void CvAStar::OpenHeapSiftUp(int iIndex)
 {
-	CvAStarNode* node = m_vOpenHeap[iIndex];
+	OpenEntry* pHeap = &m_vOpenHeap[0];
+	const OpenEntry entry = pHeap[iIndex];
 
 	while(iIndex > 0)
 	{
-		const int iParent = (iIndex - 1) >> 1;
-		CvAStarNode* parent = m_vOpenHeap[iParent];
+		const int iParent = (iIndex - 1) >> 2;
 
-		if(!OpenNodeLess(node, parent))
+		if(entry.uiKey >= pHeap[iParent].uiKey)
 		{
 			break;
 		}
 
-		m_vOpenHeap[iIndex] = parent;
-		parent->m_iOpenIndex = iIndex;
+		pHeap[iIndex] = pHeap[iParent];
+		pHeap[iIndex].pNode->m_iOpenIndex = iIndex;
 		iIndex = iParent;
 	}
 
-	m_vOpenHeap[iIndex] = node;
-	node->m_iOpenIndex = iIndex;
+	pHeap[iIndex] = entry;
+	entry.pNode->m_iOpenIndex = iIndex;
 }
 
 //	--------------------------------------------------------------------------------
@@ -655,35 +695,39 @@ void CvAStar::OpenHeapSiftUp(int iIndex)
 //	--------------------------------------------------------------------------------
 void CvAStar::OpenHeapSiftDown(int iIndex)
 {
-	CvAStarNode* node = m_vOpenHeap[iIndex];
+	OpenEntry* pHeap = &m_vOpenHeap[0];
+	const OpenEntry entry = pHeap[iIndex];
 	const int iSize = (int)m_vOpenHeap.size();
 
 	for(;;)
 	{
-		int iChild = (iIndex << 1) + 1;
+		int iChild = (iIndex << 2) + 1;
 		if(iChild >= iSize)
 		{
 			break;
 		}
-		// pick the smaller of the two children
-		if(iChild + 1 < iSize && OpenNodeLess(m_vOpenHeap[iChild + 1], m_vOpenHeap[iChild]))
+		// pick the smallest of up to four children
+		const int iEnd = std::min(iChild + 4, iSize);
+		for(int iOther = iChild + 1; iOther < iEnd; iOther++)
 		{
-			iChild++;
+			if(pHeap[iOther].uiKey < pHeap[iChild].uiKey)
+			{
+				iChild = iOther;
+			}
 		}
 
-		CvAStarNode* child = m_vOpenHeap[iChild];
-		if(!OpenNodeLess(child, node))
+		if(pHeap[iChild].uiKey >= entry.uiKey)
 		{
 			break;
 		}
 
-		m_vOpenHeap[iIndex] = child;
-		child->m_iOpenIndex = iIndex;
+		pHeap[iIndex] = pHeap[iChild];
+		pHeap[iIndex].pNode->m_iOpenIndex = iIndex;
 		iIndex = iChild;
 	}
 
-	m_vOpenHeap[iIndex] = node;
-	node->m_iOpenIndex = iIndex;
+	pHeap[iIndex] = entry;
+	entry.pNode->m_iOpenIndex = iIndex;
 }
 
 //	--------------------------------------------------------------------------------
@@ -698,7 +742,7 @@ void CvAStar::AddToOpen(CvAStarNode* addnode)
 	const bool bWasEmpty = m_vOpenHeap.empty();
 	addnode->m_uiOpenSerial = m_uiOpenSerialGenerator++;
 	addnode->m_iOpenIndex = (int)m_vOpenHeap.size();
-	m_vOpenHeap.push_back(addnode);
+	m_vOpenHeap.push_back(OpenEntry(addnode));
 	OpenHeapSiftUp(addnode->m_iOpenIndex);
 
 	// Notify after the node is fully in the heap: the callback may reenter AddToOpen
@@ -725,6 +769,7 @@ void CvAStar::UpdateOpenNode(CvAStarNode* node)
 
 	if(node->m_iOpenIndex >= 0)
 	{
+		m_vOpenHeap[node->m_iOpenIndex].UpdateKey();
 		OpenHeapSiftUp(node->m_iOpenIndex);
 	}
 }
@@ -750,6 +795,10 @@ void CvAStar::UpdateParents(CvAStarNode* node)
 		for(i = 0; i < iNumChildren; i++)
 		{
 			kid = m_childNodes[parent->m_iFirstChild + i];
+			if(parent->m_iKnownCost >= kid->m_iKnownCost)
+			{
+				continue;	// See LinkChild
+			}
 
 			iKnownCost = (parent->m_iKnownCost + udFunc(udCost, parent, kid, 0, m_pData));
 
@@ -818,6 +867,18 @@ CvAStarNode* CvAStar::Pop()
 
 //C-STYLE NON-MEMBER FUNCTIONS
 
+// The movement cost of one step, which does not depend on how the unit got there
+struct UnitPathStep
+{
+	const CvPlot* m_pFromPlot;
+	const CvPlot* m_pToPlot;
+	bool m_bZOC;
+	bool m_bEndsTurn;	// Uses up whatever is left of the turn, m_iCost is not set
+	int m_iCost;
+
+	inline int cost(int iMaxMoves, int iMovesRemaining) const { return !m_bEndsTurn ? m_iCost : (iMovesRemaining > 0 ? iMovesRemaining : iMaxMoves); }
+};
+
 // A structure holding some unit values that are invariant during a path plan operation
 struct UnitPathCacheData
 {
@@ -834,6 +895,8 @@ struct UnitPathCacheData
 	bool m_bCanEverEmbark;
 	bool m_bIsEmbarked;
 	bool m_bCanAttack;
+
+	UnitPathStep m_kLastStep;
 
 	inline int baseMoves(DomainTypes eType) const { return m_aBaseMoves[eType]; }
 	inline int maxMoves() const { return m_iMaxMoves; }
@@ -873,6 +936,24 @@ void UnitPathInitialize(const void* pointer, CvAStar* finder)
 	pCacheData->m_bCanEverEmbark = pUnit->CanEverEmbark();
 	pCacheData->m_bIsEmbarked = pUnit->isEmbarked();
 	pCacheData->m_bCanAttack = pUnit->IsCanAttack();
+	pCacheData->m_kLastStep.m_pFromPlot = NULL;
+}
+
+//	--------------------------------------------------------------------------------
+/// Linking a node asks for the cost of the same step twice, first to price it and then for the moves left over
+static const UnitPathStep& GetUnitPathStep(const CvUnit* pUnit, const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bZOC, CvAStar* finder)
+{
+	UnitPathCacheData* pCacheData = reinterpret_cast<UnitPathCacheData*>(finder->GetScratchBuffer());
+	UnitPathStep& kStep = pCacheData->m_kLastStep;
+	if(kStep.m_pFromPlot != pFromPlot || kStep.m_pToPlot != pToPlot || kStep.m_bZOC != bZOC)
+	{
+		kStep.m_pFromPlot = pFromPlot;
+		kStep.m_pToPlot = pToPlot;
+		kStep.m_bZOC = bZOC;
+		const int iBaseMoves = pCacheData->baseMoves((pToPlot->isWater() || pCacheData->isEmbarked())?DOMAIN_SEA:pCacheData->getDomainType());
+		kStep.m_bEndsTurn = !CvUnitMovement::GetStepCost(pUnit, pFromPlot, pToPlot, iBaseMoves, bZOC, kStep.m_iCost);
+	}
+	return kStep;
 }
 
 //	--------------------------------------------------------------------------------
@@ -1045,6 +1126,7 @@ int PathCost(CvAStarNode* parent, CvAStarNode* node, int data, const void* point
 #if defined(MOD_PATHFINDER_TERRAFIRMA)
 	bToPlotIsWater = !pToPlot->isTerraFirma(pUnit) && !pToPlot->IsAllowsWalkWater();
 #endif
+	const UnitPathStep& kStep = GetUnitPathStep(pUnit, pFromPlot, pToPlot, true /*bZOC*/, finder);
 	int iMax;
 	if(parent->m_iData1 > 0)
 	{
@@ -1052,7 +1134,7 @@ int PathCost(CvAStarNode* parent, CvAStarNode* node, int data, const void* point
 	}
 	else
 	{
-		if (CvUnitMovement::ConsumesAllMoves(pUnit, pFromPlot, pToPlot) || CvUnitMovement::IsSlowedByZOC(pUnit, pFromPlot, pToPlot))
+		if (kStep.m_bEndsTurn)
 		{
 			// The movement would consume all moves, get the moves we will forfeit based on the source plot, rather than
 			// the destination plot.  This fixes issues where a land unit that has more movement points on water than on land
@@ -1067,7 +1149,7 @@ int PathCost(CvAStarNode* parent, CvAStarNode* node, int data, const void* point
 	// method wants to burn all our remaining moves.  This is needed because our remaining moves for this segment of the path
 	// may be larger or smaller than the baseMoves if some moves have already been used or if the starting domain (LAND/SEA)
 	// of the path segment is different from the destination plot.
-	int iCost = CvUnitMovement::MovementCost(pUnit, pFromPlot, pToPlot, pCacheData->baseMoves((pToPlot->isWater() || pCacheData->isEmbarked())?DOMAIN_SEA:pCacheData->getDomainType()), pCacheData->maxMoves(), iMax);
+	int iCost = kStep.cost(pCacheData->maxMoves(), iMax);
 
 	TeamTypes eUnitTeam = pCacheData->getTeam();
 	bool bMaximizeExplore = finder->GetInfo() & MOVE_MAXIMIZE_EXPLORE;
@@ -1295,8 +1377,12 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
 	// These values only depend on (plot, unit, team, owner), all of which are fixed for the duration of
 	// one GeneratePath call, so compute them at most once per search instead of on every visit.
+	CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 	if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
 	{
+		if(node->m_eCvAStarListType != NO_CVASTARLIST)
+			kExpansion.bPathValid = false;	// Kept from an earlier call, so it may be on the path to parent
+
 		kToNodeCacheData.bPlotVisibleToTeam = pToPlot->isVisible(eUnitTeam);
 		kToNodeCacheData.iNumFriendlyUnitsOfType = pToPlot->getNumFriendlyUnitsOfType(pUnit);
 #if defined(MOD_GLOBAL_STACKING_RULES)
@@ -1310,7 +1396,8 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 #if defined(MOD_PATHFINDER_TERRAFIRMA)
 		kToNodeCacheData.bIsTerraFirma = pToPlot->isTerraFirma(pUnit) && !pToPlot->IsAllowsWalkWater();
 #endif
-		kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+		// Only read for mountains
+		kToNodeCacheData.bCanEnterTerrain = !kToNodeCacheData.bIsMountain || pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
 		kToNodeCacheData.bIsRevealedToTeam = pToPlot->isRevealed(eUnitTeam);
 		kToNodeCacheData.bContainsOtherFriendlyTeamCity = false;
 		CvCity* pCity = pToPlot->getPlotCity();
@@ -1321,6 +1408,8 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 		}
 		kToNodeCacheData.bContainsEnemyCity = pToPlot->isEnemyCity(*pUnit);
 		kToNodeCacheData.bContainsVisibleEnemy = pToPlot->isVisibleEnemyUnit(pUnit);
+		// Only read for plots with an enemy, but ask for every plot. Comparing stacked defenders also refreshes the cached resource
+		// counts of their owner (CvPlayer::getNumResourceAvailable), and yields and happiness are read from that cache.
 		kToNodeCacheData.bContainsVisibleEnemyDefender = pToPlot->getBestDefender(NO_PLAYER, unit_owner, pUnit).pointer() != NULL;
 		kToNodeCacheData.iGenerationID = finder->GetCurrentGenerationID();
 	}
@@ -1390,6 +1479,8 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	// This validates the path with the inclusion of the new path node.  We must do this because of the rules of where a unit can finish a turn.
 	// Please note that this can be an expensive loop as the path gets longer and longer, do as little work as possible in validating each node.  
 	// If there is an invariant value that needs to be fetched from the plot or unit for the node, please do the calculation and put it in the node's data cache.
+	// The path behind parent is the same for all of its neighbours, so only the first one that gets that far has to walk it.
+	bool bSameForNeighbours = true;
 	while(pNode != NULL)
 	{
 		PREFETCH_FASTAR_NODE(pNode->m_pParent);
@@ -1417,9 +1508,13 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 						}
 
 #ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
-						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !(iFinderIgnoreStacking) && (!bIsHuman || bAIControl) && !pUnit->canFound(pToPlot))
+						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !(iFinderIgnoreStacking) && (!bIsHuman || bAIControl))
 						{
-							return FALSE;
+							if (!pUnit->canFound(pToPlot))
+							{
+								return FALSE;
+							}
+							bSameForNeighbours = false;	// canFound depends on pToPlot
 						}
 
 						if (kNodeCacheData.bIsMountain && !kNodeCacheData.bIsCity && !kNodeCacheData.bCanEnterTerrain)
@@ -1479,6 +1574,10 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 			pNode = parent;
 			bFirstRun = false;
 		}
+		else if(pNode == parent && kExpansion.bPathValid)
+		{
+			break;
+		}
 		else
 		{
 			pNode = pNode->m_pParent;
@@ -1491,6 +1590,11 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 			iOldNumTurns = iNumTurns;
 			iNumTurns = pNode->m_iData2;
 		}
+	}
+
+	if(bSameForNeighbours)
+	{
+		kExpansion.bPathValid = true;
 	}
 
 	// slewis - moved this up so units can't move directly into the water. Not 100% sure this is the right solution.
@@ -1553,7 +1657,7 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	// slewis - Added to catch when the unit is adjacent to an enemy unit while it is stacked with a friendly unit.
 	//          The logic above (with bPreviousNodeHostile) catches this problem with a path that's longer than one step
 	//          but does not catch when the path is only one step.
-	if(bUnitIsCombat && unit_domain_type != DOMAIN_AIR && pUnitPlot->isAdjacent(pToPlot) && kToNodeCacheData.bContainsVisibleEnemy && !(iFinderIgnoreStacking))
+	if(kToNodeCacheData.bContainsVisibleEnemy && bUnitIsCombat && unit_domain_type != DOMAIN_AIR && !(iFinderIgnoreStacking) && pUnitPlot->isAdjacent(pToPlot))
 	{
 		if(kToNodeCacheData.bContainsVisibleEnemyDefender)
 		{
@@ -1620,19 +1724,18 @@ int PathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* poin
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || kFromNodeCacheData.bIsRevealedToTeam || pCacheData->isEmbarked() || !bIsHuman)
 	{
-		if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
+		if(!kExpansion.bPassageKnown)
 		{
-			if(!(pUnit->canMoveOrAttackInto(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE)))
-			{
-				return FALSE;
-			}
+			if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
+				kExpansion.bCanPass = pUnit->canMoveOrAttackInto(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+			else
+				kExpansion.bCanPass = pUnit->canMoveThrough(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+			kExpansion.bPassageKnown = true;
 		}
-		else
+
+		if(!kExpansion.bCanPass)
 		{
-			if(!(pUnit->canMoveThrough(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE)))
-			{
-				return FALSE;
-			}
+			return FALSE;
 		}
 	}
 
@@ -1673,13 +1776,14 @@ int PathAdd(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointe
 
 		// We can't use maxMoves, because that checks where the unit is currently, and we're plotting a path so we have to see
 		// what the max moves would be like if the unit was already at the desired location.
-		if (CvUnitMovement::ConsumesAllMoves(pUnit, pFromPlot, pToPlot) || CvUnitMovement::IsSlowedByZOC(pUnit, pFromPlot, pToPlot))
+		const UnitPathStep& kStep = GetUnitPathStep(pUnit, pFromPlot, pToPlot, true /*bZOC*/, finder);
+		if (kStep.m_bEndsTurn)
 		{
 			iMoves = 0;
 		}
 		else
 		{
-			iMoves = std::min(iMoves, std::max(0, iStartMoves - CvUnitMovement::MovementCost(pUnit, pFromPlot, pToPlot, pCacheData->baseMoves((pToPlot->isWater() || pCacheData->isEmbarked())?DOMAIN_SEA:pCacheData->getDomainType()), pCacheData->maxMoves(), iStartMoves)));
+			iMoves = std::min(iMoves, std::max(0, iStartMoves - kStep.m_iCost));
 		}
 	}
 
@@ -1841,7 +1945,7 @@ int IgnoreUnitsCost(CvAStarNode* parent, CvAStarNode* node, int data, const void
 	// method wants to burn all our remaining moves.  This is needed because our remaining moves for this segment of the path
 	// may be larger or smaller than the baseMoves if some moves have already been used or if the starting domain (LAND/SEA)
 	// of the path segment is different from the destination plot.
-	iCost = CvUnitMovement::MovementCostNoZOC(pUnit, pFromPlot, pToPlot, pCacheData->baseMoves((pToPlot->isWater() || pCacheData->isEmbarked())?DOMAIN_SEA:pCacheData->getDomainType()), pCacheData->maxMoves(), iMax);
+	iCost = GetUnitPathStep(pUnit, pFromPlot, pToPlot, false /*bZOC*/, finder).cost(pCacheData->maxMoves(), iMax);
 
 	TeamTypes eUnitTeam = pUnit->getTeam();
 
@@ -2062,7 +2166,15 @@ int IgnoreUnitsValid(CvAStarNode* parent, CvAStarNode* node, int data, const voi
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || (pFromPlot->isRevealed(eUnitTeam) || pCacheData->isEmbarked()) || !pCacheData->isHuman())
 	{
-		if(!pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE) || !pUnit->canEnterTerritory(eUnitTeam))
+		// Each plot is asked about from up to six sides, but the answer is the same for the whole search
+		CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
+		if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
+		{
+			kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE) && pUnit->canEnterTerritory(eUnitTeam);
+			kToNodeCacheData.iGenerationID = finder->GetCurrentGenerationID();
+		}
+
+		if(!kToNodeCacheData.bCanEnterTerrain)
 		{
 			return FALSE;
 		}
@@ -2102,7 +2214,7 @@ int IgnoreUnitsPathAdd(CvAStarNode* parent, CvAStarNode* node, int data, const v
 
 		// We can't use maxMoves, because that checks where the unit is currently, and we're plotting a path so we have to see
 		// what the max moves would be like if the unit was already at the desired location.
-		iMoves = std::min(iMoves, std::max(0, iStartMoves - CvUnitMovement::MovementCostNoZOC(pUnit, pFromPlot, pToPlot, pCacheData->baseMoves((pToPlot->isWater() || pCacheData->isEmbarked())?DOMAIN_SEA:pCacheData->getDomainType()), pCacheData->maxMoves())));
+		iMoves = std::min(iMoves, std::max(0, iStartMoves - GetUnitPathStep(pUnit, pFromPlot, pToPlot, false /*bZOC*/, finder).cost(pCacheData->maxMoves(), 0)));
 	}
 
 	FAssertMsg(iMoves >= 0, "iMoves is expected to be non-negative (invalid Index)");
@@ -3520,8 +3632,12 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 
 	// Cache only the destination attributes that stay fixed during this GeneratePath call.
 	CvPathNodeCacheData& kToNodeCacheData = node->m_kCostCacheData;
+	CvAStar::ExpansionCache& kExpansion = finder->GetExpansionCache();
 	if(kToNodeCacheData.iGenerationID != finder->GetCurrentGenerationID())
 	{
+		if(node->m_eCvAStarListType != NO_CVASTARLIST)
+			kExpansion.bPathValid = false;	// Kept from an earlier call, so it may be on the path to parent
+
 		CvTeam& kUnitTeam = GET_TEAM(eUnitTeam);
 		CvTacticalAnalysisCell* pToPlotCell = pTAMap->GetCell(pToPlot->GetPlotIndex());
 		FAssert(pToPlotCell != NULL);
@@ -3539,7 +3655,8 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 #if defined(MOD_PATHFINDER_TERRAFIRMA)
 		kToNodeCacheData.bIsTerraFirma = pToPlotCell->IsTerraFirma();
 #endif
-		kToNodeCacheData.bCanEnterTerrain = pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+		// Only read for mountains
+		kToNodeCacheData.bCanEnterTerrain = !kToNodeCacheData.bIsMountain || pUnit->canEnterTerrain(*pToPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
 		kToNodeCacheData.bIsRevealedToTeam = pToPlotCell->IsRevealed();
 		kToNodeCacheData.bContainsOtherFriendlyTeamCity = false;
 		if(pToPlotCell->IsCity())
@@ -3553,6 +3670,8 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 		}
 		kToNodeCacheData.bContainsEnemyCity = pToPlotCell->IsEnemyCity();
 		kToNodeCacheData.bContainsVisibleEnemy = pToPlotCell->GetEnemyMilitaryUnit() != NULL;
+		// Only read for plots with an enemy, but ask for every plot. Comparing stacked defenders also refreshes the cached resource
+		// counts of their owner (CvPlayer::getNumResourceAvailable), and yields and happiness are read from that cache.
 		kToNodeCacheData.bContainsVisibleEnemyDefender = pToPlot->getBestDefender(NO_PLAYER, unit_owner, pUnit).pointer() != NULL;
 		kToNodeCacheData.iGenerationID = finder->GetCurrentGenerationID();
 	}
@@ -3620,6 +3739,7 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 	// This validates the path with the inclusion of the new path node.  We must do this because of the rules of where a unit can finish a turn.
 	// Please note that this can be an expensive loop as the path gets longer and longer, do as little work as possible in validating each node.  
 	// If there is an invariant value that needs to be fetched from the plot or unit for the node, please do the calculation and put it in the node's data cache.
+	// The path behind parent is the same for all of its neighbours, so only the first one that gets that far has to walk it.
 	while(pNode != NULL)
 	{
 		PREFETCH_FASTAR_NODE(pNode->m_pParent);
@@ -3710,6 +3830,10 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 			pNode = parent;
 			bFirstRun = false;
 		}
+		else if(pNode == parent && kExpansion.bPathValid)
+		{
+			break;
+		}
 		else
 		{
 			pNode = pNode->m_pParent;
@@ -3724,6 +3848,8 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 			iNumTurns = pNode->m_iData2;
 		}
 	}
+
+	kExpansion.bPathValid = true;
 
 	// slewis - moved this up so units can't move directly into the water. Not 100% sure this is the right solution.
 	if(unit_domain_type == DOMAIN_LAND)
@@ -3776,7 +3902,7 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 	// slewis - Added to catch when the unit is adjacent to an enemy unit while it is stacked with a friendly unit.
 	//          The logic above (with bPreviousNodeHostile) catches this problem with a path that's longer than one step
 	//          but does not catch when the path is only one step.
-	if(bUnitIsCombat && unit_domain_type != DOMAIN_AIR && pUnitPlot->isAdjacent(pToPlot) && kToNodeCacheData.bContainsVisibleEnemy && !(iFinderIgnoreStacking))
+	if(kToNodeCacheData.bContainsVisibleEnemy && bUnitIsCombat && unit_domain_type != DOMAIN_AIR && !(iFinderIgnoreStacking) && pUnitPlot->isAdjacent(pToPlot))
 	{
 		if(kToNodeCacheData.bContainsVisibleEnemyDefender)
 		{
@@ -3843,19 +3969,18 @@ int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int dat
 	// slewis - added AI check and embark check to prevent units from moving into unexplored areas
 	if(bAIControl || !bIsHuman || kFromNodeCacheData.bIsRevealedToTeam || pCacheData->isEmbarked())
 	{
-		if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
+		if(!kExpansion.bPassageKnown)
 		{
-			if(!(pUnit->canMoveOrAttackInto(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE)))
-			{
-				return FALSE;
-			}
+			if(iFinderInfo & MOVE_UNITS_THROUGH_ENEMY)
+				kExpansion.bCanPass = pUnit->canMoveOrAttackInto(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+			else
+				kExpansion.bCanPass = pUnit->canMoveThrough(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE);
+			kExpansion.bPassageKnown = true;
 		}
-		else
+
+		if(!kExpansion.bCanPass)
 		{
-			if(!(pUnit->canMoveThrough(*pFromPlot, CvUnit::MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE)))
-			{
-				return FALSE;
-			}
+			return FALSE;
 		}
 	}
 

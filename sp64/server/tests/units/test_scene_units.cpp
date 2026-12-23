@@ -2080,7 +2080,9 @@ int Oracle(int argc, char** argv)
 			port.players.push_back(Player(p.player, rev[1][p.colour], minor ? rev[5][p.art_style] : rev[2][p.art_style], rev[3][p.era],
 			                              minor ? rev[4][style] : -1, minor ? 1 : 0));
 		}
-		const uint32_t W = g.mapW, H = g.mapH - 4;
+		// ticket 5093: the height field is the grid: on a map that does not wrap in x its width has 4 margin columns
+		// and its height has 4 margin rows. The feed's plot table is the DLL's map (W x H).
+		const uint32_t W = g.mapW - c5r::heightfield::marginCols(g.wrapX), H = g.mapH - c5r::heightfield::kMarginRows;
 		uint32_t maxSeed = 0;
 		std::map<uint32_t, const cu::UnitInput*> bySeed;
 		for(const cu::UnitInput& u : ref.units)

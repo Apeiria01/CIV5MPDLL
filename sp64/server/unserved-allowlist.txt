@@ -87,6 +87,7 @@ ICvUserInterface1::AddUnitMessage          message log of the active player's sc
 ICvUserInterface1::AddPlotMessage          message log of the active player's screen
 ICvUserInterface1::AddCityMessage          message log of the active player's screen
 ICvUserInterface1::AddPopup                popup of the active player's screen (none headless)
+ICvUserInterface2::AddPopup                popup of the active player's screen (none headless)
 ICvUserInterface1::AddPopupText            popup text of the active player's screen
 ICvUserInterface1::AddNotification         notification panel of the active player
 ICvUserInterface1::RemoveNotification      notification panel of the active player

@@ -678,7 +678,10 @@ public:
 	int GetAidPointCostModifier(AidPointActionTypes eAction) const;
 	// Cost of one aid-point action with this player's policy discount applied
 	int GetAidPointCost(AidPointActionTypes eAction) const;
-	// Convenience wrappers used by the current call sites
+	// Convenience wrappers used by the current call sites. GetAidPointCostDenounce() is the
+	// target-independent baseline (policy modifier only); the price actually charged for a
+	// city-state denouncement also includes the target influence ratio, see
+	// CvGame::GetMinorCivDenounceAidPointCost.
 	int GetAidPointCostDenounce() const;
 	int GetAidPointCostPermanentVote() const;
 	// Aid points granted on quest completion / contest victory, summed over adopted policies
@@ -1849,6 +1852,18 @@ public:
 	// Arbitrary Script Data
 	std::string getScriptData() const;
 	void setScriptData(std::string szNewValue);
+	std::string getPromotionRankState() const;
+	void setPromotionRankState(const std::string& szNewValue);
+	std::string getPlayerChronicleState() const;
+	void setPlayerChronicleState(const std::string& szNewValue);
+	std::string getPolicySlotState() const;
+	void setPolicySlotState(const std::string& szNewValue);
+	std::string getPlayerFiefState() const;
+	void setPlayerFiefState(const std::string& szNewValue);
+	std::string getPlayerRelicState() const;
+	void setPlayerRelicState(const std::string& szNewValue);
+	std::string getPlayerEventState() const;
+	void setPlayerEventState(const std::string& szNewValue);
 
 	const CvString& getPbemEmailAddress() const;
 	void setPbemEmailAddress(const char* szAddress);
@@ -3541,6 +3556,18 @@ protected:
 	int m_iBossLevel = 0;
 	int m_iNumGreatPersonSincePolicy = 0;
 	int m_iNumSpaceshipPartPurchased = 0;
+	// Serialized promotion-rank counters (gate points, player stats); appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPromotionRankState;
+	// Serialized per-player chronicle state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerChronicleState;
+	// Serialized per-player policy-slot state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPolicySlotState;
+	// Serialized per-player fief/holding state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerFiefState;
+	// Serialized per-player relic/treasure state; appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerRelicState;
+	// Serialized per-player event state (including per-city event state); appended to the sync archive.
+	FAutoVariable<CvString, CvPlayer> m_strPlayerEventState;
 };
 
 extern bool CancelActivePlayerEndTurn();
@@ -3554,4 +3581,3 @@ void ClearPlayerDeltas();
 
 
 #endif
-

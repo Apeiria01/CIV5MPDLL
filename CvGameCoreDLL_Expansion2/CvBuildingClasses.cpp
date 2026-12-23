@@ -16,6 +16,9 @@
 #include "CvDllCity.h"
 #include "CvDllPlot.h"
 #include "CvInfosSerializationHelper.h"
+#include "CvCity.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerRelic.h"
 
 // include after all other headers
 #include "LintFree.h"
@@ -5785,8 +5788,12 @@ int CvCityBuildings::GetBuildingGreatWork(BuildingClassTypes eBuildingClass, int
 }
 
 /// Accessor: Set yield boost for a specific building by yield type
-void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
+bool CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
 {
+	if (m_pCity && !PlayerRelic::CanStore(*m_pCity, eBuildingClass, iGreatWorkIndex))
+	{
+		return false;
+	}
 	for(std::vector<BuildingGreatWork>::iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
 		if((*it).eBuildingClass == eBuildingClass && (*it).iSlot == iSlot)
@@ -5805,7 +5812,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 			}
 
 			GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
-			return;
+			return true;
 		}
 	}
 
@@ -5819,6 +5826,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 	}
 
 	GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
+	return true;
 }
 
 /// Accessor: Is there a Great Work inside this building?
@@ -5875,6 +5883,10 @@ int CvCityBuildings::GetNumAvailableGreatWorkSlots() const
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+		{
+			continue;
+		}
 		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
 		{
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
@@ -5909,6 +5921,10 @@ int CvCityBuildings::GetNumAvailableGreatWorkSlots(GreatWorkSlotType eSlotType) 
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+		{
+			continue;
+		}
 		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
 		{
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
@@ -5946,6 +5962,10 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(BuildingClassTypes *eBuildin
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
 			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
@@ -5979,6 +5999,10 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(GreatWorkSlotType eGreatWork
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
 			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
 			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
@@ -6271,7 +6295,7 @@ void CvCityBuildings::ChangeBuildingProductionModifier(int iChange)
 /// Accessor: Get current defense boost from buildings
 int CvCityBuildings::GetBuildingDefense() const
 {
-	return m_iBuildingDefense;
+	return m_iBuildingDefense + (m_pCity ? BuildingCityAura::GetDefenseForCity(*m_pCity) : 0);
 }
 
 /// Accessor: Change current defense boost from buildings
