@@ -41,6 +41,8 @@
    只改 32 位：`release.cmd -SkipX64 -PluginSource <kit>`
    （不自己编 64 位时，仍可用 Releases 里的 `MPDLL-vp64-plugin-*.zip` 当插件来源。）
 
+   **单指令打包** 运行pack.cmd，会自动将对应版本的MPDLL模组打包并复制到Mods目录下
+
 6. **产物位置**
    `%USERPROFILE%\Documents\My Games\Sid Meier's Civilization 5\MODS\(1) CIV5MPDLL (v 68)`
 

@@ -77,6 +77,12 @@
 //------------------------------------------------------------------------------
 const int g_CurrentCvGameVersion = 1;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Optional recorder for aid-point quest checks. Those checks call the normal synchronous RNG
+// through target-selection helpers, so a cached result must replay the same draws.
+std::vector<int>* g_pAidPointQuestRandRecord = NULL;
+#endif
+
 
 CvGameInitialItemsOverrides::CvGameInitialItemsOverrides()
 {
@@ -9325,6 +9331,12 @@ void CvGame::updateMoves()
 	// every source and add it back, which restores what was lost and leaves consistent plots unchanged.
 	if(m_firstActivationOfPlayersAfterLoad)
 	{
+#if defined(MOD_GLOBAL_SUZERAIN)
+		for (int i = 0; i < MAX_MAJOR_CIVS; ++i)
+			if (GET_PLAYER((PlayerTypes)i).isAlive()) GET_PLAYER((PlayerTypes)i).RefreshUCFromVassals();
+#endif
+		for(int iTeam = 0; iTeam < MAX_TEAMS; iTeam++)
+			GET_TEAM((TeamTypes)iTeam).UpdateVassalVisionSources();
 		GC.getMap().updateSight(false);
 		GC.getMap().updateSight(true);
 		GC.getMap().updateDeferredFog();
@@ -10301,6 +10313,10 @@ CvRandom& CvGame::getJonRand()
 /// Allows for logging.
 int CvGame::getJonRandNum(int iNum, const char* pszLog)
 {
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (g_pAidPointQuestRandRecord != NULL)
+		g_pAidPointQuestRandRecord->push_back(iNum);
+#endif
 #if defined(MOD_BUGFIX_RANDOM)
 	if (iNum > 0)
 		return m_jonRand.get(iNum, pszLog);

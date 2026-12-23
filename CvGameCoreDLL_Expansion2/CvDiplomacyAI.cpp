@@ -31,6 +31,10 @@
 #	pragma warning ( disable : 4351 ) // default initialization of arrays
 #endif
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+extern std::vector<int>* g_pAidPointQuestRandRecord;
+#endif
+
 CvDiplomacyAI::DiplomacyAIData::DiplomacyAIData() :
 	m_aDiploLogStatementTurnCountScratchPad()
 	, m_aiMajorCivOpinion()
@@ -4384,6 +4388,18 @@ MinorCivApproachTypes CvDiplomacyAI::GetBestApproachTowardsMinorCiv(PlayerTypes 
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateFriendshipModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateBonusModifier() > 0) ? 100 : 0;
 	iBonusTraitMod += (m_pPlayer->GetPlayerTraits()->GetCityStateCombatModifier() > 0) ? -100 : 0;
+	int iCityStateTraitApproachWeight = MOD_GLOBAL_SUZERAIN ? GC.getDefineINT("AI_CITY_STATE_TRAIT_APPROACH_WEIGHT", false) : 0;
+	if (iCityStateTraitApproachWeight > 0)
+	{
+		int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);
+		if (iCityStateTraitBase <= 0)
+			iCityStateTraitBase = GC.getMC_GIFT_WEIGHT_THRESHOLD();
+		int iCityStateTraitEffect = m_pPlayer->GetPlayerTraits()->GetCityStateBaseEffectModifier();
+		if (iCityStateTraitEffect > 0)
+			iBonusTraitMod += (iCityStateTraitEffect * iCityStateTraitApproachWeight) / iCityStateTraitBase;
+		if (m_pPlayer->GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+			iBonusTraitMod += iCityStateTraitApproachWeight;
+	}
 	if (iBonusTraitMod)
 	{
 		viApproachWeights[MINOR_CIV_APPROACH_CONQUEST] -= iBonusTraitMod;
@@ -10739,6 +10755,11 @@ void CvDiplomacyAI::ChangeOtherPlayerNumMajorsAttacked(PlayerTypes ePlayer, int 
 			if(GET_PLAYER(eAttackedPlayer).getTeam() != eAttackedTeam)
 				continue;
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+			// The exemption belongs to the attacked player, not an observer's wars.
+			if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(ePlayer).HasVassalPunishRight(eAttackedPlayer))
+				return;
+#endif
 			// Don't ACTUALLY count this if we're at war with the guy also
 			if(IsAtWar(eAttackedPlayer))
 				return;
@@ -10797,6 +10818,8 @@ int CvDiplomacyAI::GetOtherPlayerWarmongerAmount(PlayerTypes ePlayer)
 #if defined(MOD_API_EXTENSIONS)
 void CvDiplomacyAI::ChangeOtherPlayerWarmongerAmountTimes100(PlayerTypes ePlayer, int iChangeAmount)
 {
+
+
 	int iNewValue = m_paiOtherPlayerWarmongerAmountTimes100[ePlayer] + iChangeAmount;
 	iNewValue = max(0, iNewValue);
 	m_paiOtherPlayerWarmongerAmountTimes100[ePlayer] = iNewValue;
@@ -13852,6 +13875,18 @@ void CvDiplomacyAI::DoContactMinorCivs()
 					if(m_pPlayer->GetPlayerTraits()->GetCityStateFriendshipModifier() > 0 || m_pPlayer->GetPlayerTraits()->GetCityStateBonusModifier())
 					{
 						iValue += /*100*/ GC.getMC_GIFT_WEIGHT_DIPLO_VICTORY();
+					}
+					int iCityStateTraitGiftWeight = MOD_GLOBAL_SUZERAIN ? GC.getDefineINT("AI_CITY_STATE_TRAIT_GIFT_WEIGHT", false) : 0;
+					if (iCityStateTraitGiftWeight > 0)
+					{
+						int iCityStateTraitBase = GC.getDefineINT("AI_CITY_STATE_TRAIT_WEIGHT_BASE", false);
+						if (iCityStateTraitBase <= 0)
+							iCityStateTraitBase = GC.getMC_GIFT_WEIGHT_THRESHOLD();
+						int iCityStateTraitEffect = m_pPlayer->GetPlayerTraits()->GetCityStateBaseEffectModifier();
+						if (iCityStateTraitEffect > 0)
+							iValue += (iCityStateTraitEffect * iCityStateTraitGiftWeight) / iCityStateTraitBase;
+						if (m_pPlayer->GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+							iValue += iCityStateTraitGiftWeight;
 					}
 
 					// Nearly everyone likes to grow
@@ -20120,8 +20155,23 @@ void CvDiplomacyAI::DoFromUIDiploEvent(PlayerTypes eFromPlayer, FromUIDiploEvent
 		// **** NOTE **** - iArg1 is RESPONSE TYPE from CvDealAI::DoHumanDemand()
 		DemandResponseTypes eResponse = (DemandResponseTypes) iArg1;
 
-		// THIS is the important part of the message - it seeds the demand timer on all players' machines
-		DoDemandMade(eFromPlayer);
+		// THIS is the important part of the message - it seeds the demand timer on all players' machines.
+		// Vassal demands are an overlord privilege and do not create the normal demand penalty.
+		bool bVassalDemand = false;
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (MOD_GLOBAL_SUZERAIN && eFromPlayer >= 0 && eFromPlayer < MAX_MAJOR_CIVS)
+		{
+			bVassalDemand = GetPlayer()->GetOverlord() == eFromPlayer;
+		}
+#endif
+		if (!bVassalDemand)
+			DoDemandMade(eFromPlayer);
+		else if (eResponse == DEMAND_RESPONSE_ACCEPT)
+		{
+			const int iCooldownTurns = GET_PLAYER(eFromPlayer).GetVassalDemandCooldownTurnsFor(GetPlayer()->GetID());
+			if (iCooldownTurns > 0)
+				DoDemandMadeWithCooldown(eFromPlayer, iCooldownTurns);
+		}
 
 		if(bActivePlayer)
 		{
@@ -21532,6 +21582,13 @@ void CvDiplomacyAI::DoDemandMade(PlayerTypes ePlayer)
 	iNumTurns += iRand;
 
 	m_paiDemandTooSoonNumTurns[ePlayer] = iNumTurns;
+}
+
+void CvDiplomacyAI::DoDemandMadeWithCooldown(PlayerTypes ePlayer, int iCooldownTurns)
+{
+	CvAssertMsg(ePlayer >= 0 && ePlayer < MAX_MAJOR_CIVS, "DIPLOMACY_AI: Invalid demand player.");
+	SetDemandCounter(ePlayer, 0);
+	m_paiDemandTooSoonNumTurns[ePlayer] = static_cast<short>(std::max(0, iCooldownTurns));
 }
 
 bool CvDiplomacyAI::IsDemandTooSoon(PlayerTypes ePlayer) const
@@ -25198,14 +25255,37 @@ int CvDiplomacyAI::GetDiploModifiers(PlayerTypes eToPlayer, std::vector<Opinion>
 	iModifier = GetScenarioModifier3(eToPlayer);
 	if (iModifier != 0) {
 		iValue += iModifier;
-		
+
 		Opinion kOpinion;
 		kOpinion.m_iValue = iModifier;
 		Localization::String strOpinion = Localization::Lookup("TXT_KEY_SPECIFIC_DIPLO_STRING_3");
 		kOpinion.m_str = strOpinion.toUTF8();
 		aOpinions.push_back(kOpinion);
 	}
-	
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Mandate punishment: the punisher and its vassals dislike the punished civ.
+	if (GET_PLAYER(eToPlayer).IsUnderMandatePunishment())
+	{
+		PlayerTypes eBy = GET_PLAYER(eToPlayer).GetPunishBy();
+		if (eBy != NO_PLAYER
+			&& (m_pPlayer->GetID() == eBy || m_pPlayer->IsVassalOf(eBy)))
+		{
+			int iPenalty = GC.getDefineINT("TIANDAO_MANDATE_TIANFA_DIPLO_PENALTY", false);
+			if (iPenalty > 0)
+			{
+				iValue -= iPenalty;
+
+				Opinion kOpinion;
+				kOpinion.m_iValue = -iPenalty;
+				Localization::String strOpinion = Localization::Lookup("TXT_KEY_DIPLO_MODIFIER_TIANDAO_PUNISHED");
+				kOpinion.m_str = strOpinion.toUTF8();
+				aOpinions.push_back(kOpinion);
+			}
+		}
+	}
+#endif
+
 	if (MOD_EVENTS_DIPLO_MODIFIERS)
 	{
 		PlayerTypes eFromPlayer = m_pPlayer->GetID();
@@ -26215,174 +26295,6 @@ bool CvDiplomacyAI::IsCityStateQuestImpossible(CvMinorCivAI* pMinorAI, PlayerTyp
 	return false;
 }
 
-/// Will this AI actively work on the quest on its own, without spending aid points?
-bool CvDiplomacyAI::WillCityStateQuestBeDoneByAI(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest)
-{
-	if (pMinorAI == NULL)
-		return false;
-
-	const int iTurn = GC.getGame().getGameTurn();
-	const int iData1 = pMinorAI->GetQuestData1(ePlayer, eQuest);
-	const int iStart = pMinorAI->GetQuestStartTurn(ePlayer, eQuest);
-	const bool bMature = (iStart >= 0 && iTurn - iStart >= 5);
-
-	switch(GetQuestBehavior(eQuest))
-	{
-	case QB_DECLARE_WAR:
-	case QB_DENOUNCE_MAJOR:
-	{
-		PlayerTypes eTarget = (PlayerTypes)iData1;
-		if (eTarget < 0 || eTarget >= MAX_CIV_PLAYERS)
-			return false;
-
-		if (!GET_PLAYER(eTarget).isAlive())
-			return false;
-
-		if (IsCityStateQuestTargetExempt(eTarget))
-			return false;
-
-		// DoCityStateQuestAI declares war / denounces as soon as an operation is aimed at the target
-		return bMature && IsPreparingAttackOnPlayer(eTarget);
-	}
-
-	case QB_BULLY_CITY_STATE:
-	{
-		PlayerTypes eTarget = (PlayerTypes)iData1;
-		if (eTarget < MAX_MAJOR_CIVS || eTarget >= MAX_CIV_PLAYERS)
-			return false;
-
-		if (IsCityStateQuestTargetExempt(eTarget))
-			return false;
-
-		CvMinorCivAI* pTargetAI = GET_PLAYER(eTarget).GetMinorCivAI();
-		if (pTargetAI == NULL)
-			return false;
-
-		// The ordinary bully runs every turn when it can succeed, and DoCityStateAidPointAI can
-		// only buy a bully that is possible in the first place.
-		return pTargetAI->CanMajorBullyGold(ePlayer) || pTargetAI->CanMajorBullyUnit(ePlayer);
-	}
-
-	case QB_GIVE_GOLD:
-	case QB_DONATE_GOLD:
-	{
-		// Same reserve rule as DoCityStateQuestGoldDonation
-		int iGold = m_pPlayer->GetTreasury()->GetGold();
-		int iNetGold = m_pPlayer->GetTreasury()->CalculateBaseNetGold();
-		int iAvailable = iGold - max(100, iNetGold * 5);
-		if (iAvailable <= 0)
-			return false;
-
-		if (eQuest == g_QuestTypeIDs.GIVE_GOLD)
-			return (iAvailable / 2 >= GC.getMINOR_GOLD_GIFT_SMALL());
-
-		return true;
-	}
-
-	case QB_DISCONNECT_TRADE_ROUTE:
-		// DoCityStateQuestAI cuts the routes and keeps them cut every turn
-		return true;
-
-	default:
-		return false;
-	}
-}
-
-/// Did every currently active personal quest start too recently for a reroll? There is no save
-/// field for the last reroll turn, so the start turn of the surviving quests approximates it.
-bool CvDiplomacyAI::HasRecentlyRerolledCityStateQuests(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, int iTurn)
-{
-	if (pMinorAI == NULL)
-		return false;
-
-	bool bAnyQuest = false;
-
-	for (int iQuest = 0; iQuest < GC.getNumQuestInfos(); iQuest++)
-	{
-		QuestTypes eQuest = (QuestTypes)iQuest;
-
-		if (!pMinorAI->IsPersonalQuest(eQuest))
-			continue;
-
-		if (!IsCityStateQuestCurrent(pMinorAI, ePlayer, eQuest))
-			continue;
-
-		int iStart = pMinorAI->GetQuestStartTurn(ePlayer, eQuest);
-		if (iStart < 0 || iStart <= iTurn - 30)
-			return false;
-
-		bAnyQuest = true;
-	}
-
-	return bAnyQuest;
-}
-
-/// Pick the city-state pool that pays a bill whose cost can be charged to any pool. Requirement 3:
-/// pools outside the quest focus are spent first, then the richest focus pool. Ties go to the
-/// lowest player id so every client picks the same pool.
-PlayerTypes CvDiplomacyAI::GetAidPointPaymentMinor(PlayerTypes eMajor, int iCost, const bool* pabPoolUsed, bool bHonorReservation)
-{
-	if (iCost <= 0)
-		return NO_PLAYER;
-
-	const int iFocusCount = GetCityStateQuestFocusCount();
-	PlayerTypes eBest = NO_PLAYER;
-	int iBestPoints = -1;
-
-	// Pass 0: city-states outside the focus list. Pass 1: the focus list itself.
-	for (int iPass = 0; iPass < 2; iPass++)
-	{
-		for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-		{
-			PlayerTypes eMinor = (PlayerTypes)iLoop;
-
-			if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-				continue;
-
-			if (!GET_PLAYER(eMinor).isAlive())
-				continue;
-
-			if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-				continue;
-
-			const bool bInFocus = IsCityStateInQuestFocus(eMinor, iFocusCount);
-			if (iPass == 0 && bInFocus)
-				continue;
-			if (iPass == 1 && !bInFocus)
-				continue;
-
-			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-			if (pMinorAI == NULL)
-				continue;
-
-			int iPoints = pMinorAI->GetEconomicAidPoints(eMajor);
-			if (iPoints < iCost)
-				continue;
-
-			// Annexation outranks every other purchase and applies to any pool, focus or not.
-			// Requirement 3's focus reserve (reroll and unit gift) only matters for the focus list,
-			// and is dropped for purchases that run after those two have already settled.
-			int iReserved = GetAidPointAnnexReserve(eMinor);
-			if (iPass == 1 && bHonorReservation)
-				iReserved += GetAidPointReservedForMinor(eMinor);
-
-			if (iReserved > 0 && iPoints < iCost + iReserved)
-				continue;
-
-			if (iPoints > iBestPoints || (iPoints == iBestPoints && (eBest == NO_PLAYER || eMinor < eBest)))
-			{
-				iBestPoints = iPoints;
-				eBest = eMinor;
-			}
-		}
-
-		if (eBest != NO_PLAYER)
-			return eBest;
-	}
-
-	return NO_PLAYER;
-}
-
 /// Annexation (Austria-style city-state buyout) is the highest priority use of aid points, so the
 /// pool of every city-state this AI could buy out keeps the buyout surcharge untouched. Mirrors
 /// CanMajorBuyout minus the gold and aid point checks: the pool must be allowed to accumulate the
@@ -26416,60 +26328,6 @@ int CvDiplomacyAI::GetAidPointAnnexReserve(PlayerTypes eMinor)
 		return 0;
 
 	return iCost;
-}
-
-/// Aid points this city-state needs to keep for its own reroll / unit gift this turn (0 if none).
-/// Requirement 3: the focus list's pools belong to those two purchases before anything else.
-int CvDiplomacyAI::GetAidPointReservedForMinor(PlayerTypes eMinor)
-{
-	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-	if (pMinorAI == NULL)
-		return 0;
-
-	PlayerTypes eMe = m_pPlayer->GetID();
-	const int iTurn = GC.getGame().getGameTurn();
-	const int iFocusCount = GetCityStateQuestFocusCount();
-	int iReserved = 0;
-
-	// Reroll: same conditions as DoAidPointRerollSpend, which is limited to the top 3
-	if (IsCityStateInQuestFocus(eMinor, 3) && !HasRecentlyRerolledCityStateQuests(pMinorAI, eMe, iTurn))
-	{
-		bool bImpossible = false;
-		bool bWillDo = false;
-
-		for (int iQuest = 0; iQuest < GC.getNumQuestInfos(); iQuest++)
-		{
-			QuestTypes eQuest = (QuestTypes)iQuest;
-
-			if (!IsCityStateQuestCurrent(pMinorAI, eMe, eQuest))
-				continue;
-
-			if (pMinorAI->IsPersonalQuest(eQuest) && IsCityStateQuestImpossible(pMinorAI, eMe, eQuest))
-				bImpossible = true;
-
-			if (WillCityStateQuestBeDoneByAI(pMinorAI, eMe, eQuest))
-				bWillDo = true;
-		}
-
-		if (bImpossible && !bWillDo)
-			iReserved += m_pPlayer->GetAidPointCost(AID_POINT_ACTION_REROLL_QUESTS);
-	}
-
-	// Unit gift: same static conditions as DoAidPointGiftUnitSpend, which covers the whole focus
-	// list (the candidate list is too expensive to rebuild here, so the pool is reserved whenever
-	// the window is open)
-	if (IsCityStateInQuestFocus(eMinor, iFocusCount)
-		&& pMinorAI->GetTrait() == MINOR_CIV_TRAIT_MILITARISTIC
-		&& pMinorAI->IsFriends(eMe)
-		&& pMinorAI->GetPendingGiftUnit(eMe) == NO_UNIT
-		&& pMinorAI->IsUnitSpawningAllowed(eMe))
-	{
-		int iCounter = pMinorAI->GetUnitSpawnCounter(eMe);
-		if (iCounter >= 0 && iCounter <= 5)
-			iReserved += m_pPlayer->GetAidPointCost(AID_POINT_ACTION_PENDING_GIFT_UNIT);
-	}
-
-	return iReserved;
 }
 
 /// Great Person to preselect, following the grand-strategy logic of AI_chooseFreeGreatPerson.
@@ -26598,345 +26456,6 @@ UnitTypes CvDiplomacyAI::GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTyp
 	return eBest;
 }
 
-/// Requirement 2.1: preselect the Great Person the patronage finisher will hand out.
-void CvDiplomacyAI::DoAidPointGreatPersonSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	// A choice is already queued
-	if (m_pPlayer->GetNextGreatPersonChoice() != NO_UNIT)
-		return;
-
-	// GreatPeopleSpawnCounter is player-wide and only counts down while the finisher is active
-	const int iCounter = m_pPlayer->GetGreatPeopleSpawnCounter();
-	if (iCounter <= 0 || iCounter > 10)
-		return;
-
-	bool bHasAlly = false;
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iLoop);
-		if (!kMinor.isAlive())
-			continue;
-
-		CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
-		if (pMinorAI != NULL && pMinorAI->GetAlly() == eMajor)
-		{
-			bHasAlly = true;
-			break;
-		}
-	}
-
-	if (!bHasAlly)
-		return;
-
-	const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_NEXT_GREAT_PERSON);
-	const PlayerTypes ePay = GetAidPointPaymentMinor(eMajor, iCost, pabPoolUsed);
-	if (ePay == NO_PLAYER)
-		return;
-
-	const UnitTypes eGreatPerson = GetAidPointGreatPersonChoice();
-	if (eGreatPerson == NO_UNIT)
-		return;
-
-	// The pool is only charged when the slot was actually empty (checked both here and in CvGame)
-	if (GC.getGame().DoSetNextGreatPersonChoiceFromMajor(eMajor, eGreatPerson, ePay))
-		if (pabPoolUsed != NULL) pabPoolUsed[ePay] = true;
-}
-
-/// Requirement 2.2: reroll personal quests that this AI provably cannot finish.
-void CvDiplomacyAI::DoAidPointRerollSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_REROLL_QUESTS);
-	if (iCost <= 0)
-		return;
-
-	const int iTurn = GC.getGame().getGameTurn();
-
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		PlayerTypes eMinor = (PlayerTypes)iLoop;
-
-		if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-			continue;
-
-		if (!GET_PLAYER(eMinor).isAlive())
-			continue;
-
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-			continue;
-
-		// Only the top 3 city-states get rerolls
-		if (!IsCityStateInQuestFocus(eMinor, 3))
-			continue;
-
-		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-		if (pMinorAI == NULL)
-			continue;
-
-		// Annexation outranks rerolls: never dip into the buyout surcharge
-		if (pMinorAI->GetEconomicAidPoints(eMajor) < iCost + GetAidPointAnnexReserve(eMinor))
-			continue;
-
-		// At most one reroll per city-state per 30 turns
-		if (HasRecentlyRerolledCityStateQuests(pMinorAI, eMajor, iTurn))
-			continue;
-
-		// Needs at least one quest that is provably impossible
-		bool bImpossible = false;
-		for (int iQuest = 0; iQuest < GC.getNumQuestInfos() && !bImpossible; iQuest++)
-		{
-			QuestTypes eQuest = (QuestTypes)iQuest;
-
-			if (!pMinorAI->IsPersonalQuest(eQuest))
-				continue;
-
-			if (!IsCityStateQuestCurrent(pMinorAI, eMajor, eQuest))
-				continue;
-
-			if (IsCityStateQuestImpossible(pMinorAI, eMajor, eQuest))
-				bImpossible = true;
-		}
-
-		if (!bImpossible)
-			continue;
-
-		// ...and none that the AI would work on anyway
-		bool bWillDo = false;
-		for (int iQuest = 0; iQuest < GC.getNumQuestInfos() && !bWillDo; iQuest++)
-		{
-			QuestTypes eQuest = (QuestTypes)iQuest;
-
-			if (!IsCityStateQuestCurrent(pMinorAI, eMajor, eQuest))
-				continue;
-
-			if (WillCityStateQuestBeDoneByAI(pMinorAI, eMajor, eQuest))
-				bWillDo = true;
-		}
-
-		if (bWillDo)
-			continue;
-
-		if (GC.getGame().DoMinorRerollQuestsFromMajor(eMajor, eMinor))
-			if (pabPoolUsed != NULL) pabPoolUsed[eMinor] = true;
-	}
-}
-
-/// Requirement 2.3: preselect the next unit a militaristic friend or ally will gift us.
-void CvDiplomacyAI::DoAidPointGiftUnitSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_PENDING_GIFT_UNIT);
-	if (iCost <= 0)
-		return;
-
-	const int iFocusCount = GetCityStateQuestFocusCount();
-
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		PlayerTypes eMinor = (PlayerTypes)iLoop;
-
-		if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-			continue;
-
-		if (!GET_PLAYER(eMinor).isAlive())
-			continue;
-
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-			continue;
-
-		if (!IsCityStateInQuestFocus(eMinor, iFocusCount))
-			continue;
-
-		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-		if (pMinorAI == NULL)
-			continue;
-
-		if (pMinorAI->GetTrait() != MINOR_CIV_TRAIT_MILITARISTIC)
-			continue;
-
-		if (!pMinorAI->IsFriends(eMajor))
-			continue;
-
-		// Only one gift may be queued per spawn cycle
-		if (pMinorAI->GetPendingGiftUnit(eMajor) != NO_UNIT)
-			continue;
-
-		if (!pMinorAI->IsUnitSpawningAllowed(eMajor))
-			continue;
-
-		const int iCounter = pMinorAI->GetUnitSpawnCounter(eMajor);
-		if (iCounter < 0 || iCounter > 5)
-			continue;
-
-		// Annexation outranks unit gifts: never dip into the buyout surcharge
-		if (pMinorAI->GetEconomicAidPoints(eMajor) < iCost + GetAidPointAnnexReserve(eMinor))
-			continue;
-
-		const UnitTypes eUnit = GetAidPointGiftUnitChoice(eMajor, eMinor);
-		if (eUnit == NO_UNIT)
-			continue;
-
-		if (GC.getGame().DoSetPendingGiftUnitFromMajor(eMajor, eMinor, eUnit))
-			if (pabPoolUsed != NULL) pabPoolUsed[eMinor] = true;
-	}
-}
-
-/// Requirement 2.4: pay a bully quest with aid points instead of the usual influence loss. This is
-/// deliberately not limited to the focus list: the quest itself chooses the target city-state.
-void CvDiplomacyAI::DoAidPointBullySpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	const int iTurn = GC.getGame().getGameTurn();
-	const int iFocusCount = GetCityStateQuestFocusCount();
-
-	// Visit focus publishers first, so a city-state outside the focus list cannot spend a pool
-	// that a focus city-state needs for its own bully quest.
-	PlayerTypes aePublisherOrder[MAX_CIV_PLAYERS];
-	int iPublisherCount = 0;
-
-	for (int iFocusLoop = MAX_MAJOR_CIVS; iFocusLoop < MAX_CIV_PLAYERS; iFocusLoop++)
-	{
-		if (IsCityStateInQuestFocus((PlayerTypes)iFocusLoop, iFocusCount))
-			aePublisherOrder[iPublisherCount++] = (PlayerTypes)iFocusLoop;
-	}
-
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		if (!IsCityStateInQuestFocus((PlayerTypes)iLoop, iFocusCount))
-			aePublisherOrder[iPublisherCount++] = (PlayerTypes)iLoop;
-	}
-
-	for (int iOrder = 0; iOrder < iPublisherCount; iOrder++)
-	{
-		PlayerTypes ePublisher = aePublisherOrder[iOrder];
-
-		// Already paid this turn (or the ordinary bully has to be left alone)
-		if (m_aiAidPointBullyTurn[ePublisher] == iTurn)
-			continue;
-
-		if (!GET_PLAYER(ePublisher).isAlive())
-			continue;
-
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(ePublisher).getTeam()))
-			continue;
-
-		CvMinorCivAI* pPublisherAI = GET_PLAYER(ePublisher).GetMinorCivAI();
-		if (pPublisherAI == NULL)
-			continue;
-
-		if (!IsCityStateQuestCurrent(pPublisherAI, eMajor, g_QuestTypeIDs.BULLY_CITY_STATE))
-			continue;
-
-		// Same 5-turn maturity rule as the ordinary bully
-		const int iStart = pPublisherAI->GetQuestStartTurn(eMajor, g_QuestTypeIDs.BULLY_CITY_STATE);
-		if (iStart < 0 || iTurn - iStart < 5)
-			continue;
-
-		PlayerTypes eTarget = (PlayerTypes)pPublisherAI->GetQuestData1(eMajor, g_QuestTypeIDs.BULLY_CITY_STATE);
-		if (eTarget < MAX_MAJOR_CIVS || eTarget >= MAX_CIV_PLAYERS)
-			continue;
-
-		// Point-paid bullying leaves no trace, but withdrawing our own protection is a separate
-		// diplomatic cost the ordinary branch accepts only under special conditions - skip it here.
-		if (IsCityStateQuestTargetExempt(eTarget))
-			continue;
-
-		if (pabPoolUsed != NULL && pabPoolUsed[eTarget])
-			continue;
-
-		CvMinorCivAI* pTargetAI = GET_PLAYER(eTarget).GetMinorCivAI();
-		if (pTargetAI == NULL)
-			continue;
-
-		if (!pTargetAI->CanMajorBullyGold(eMajor))
-			continue;
-
-		// Annexation outranks bullying: never dip into the buyout surcharge
-		const int iCost = pTargetAI->GetBullyGoldAidPointCost(eMajor);
-		if (pTargetAI->GetEconomicAidPoints(eMajor) < iCost + GetAidPointAnnexReserve(eTarget))
-			continue;
-
-		const int iGold = pTargetAI->GetBullyGoldAmount(eMajor);
-		if (iGold <= 0)
-			continue;
-
-		// CvGame charges the pool only when the bully goes through, and it reports nothing back.
-		// Compare the pool before/after so a failed attempt does not block the ordinary bully.
-		const int iPointsBefore = pTargetAI->GetEconomicAidPoints(eMajor);
-		GC.getGame().DoMinorBullyGoldWithAidPointsFromMajor(eMajor, eTarget, iGold);
-		const int iPointsAfter = pTargetAI->GetEconomicAidPoints(eMajor);
-
-		if (iCost == 0 || iPointsAfter < iPointsBefore)
-		{
-			if (pabPoolUsed != NULL) pabPoolUsed[eTarget] = true;
-			m_aiAidPointBullyTurn[ePublisher] = iTurn;
-		}
-	}
-}
-
-/// Requirement 2.5: pull the next World Congress session forward when we dominate it anyway.
-void CvDiplomacyAI::DoAidPointCongressSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_HASTEN_CONGRESS);
-	const int iHastenTurns = GC.getGame().GetAidPointHastenCongressTurns();
-	if (iCost <= 0 || iHastenTurns <= 0)
-		return;
-
-	CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
-	if (pLeagues == NULL)
-		return;
-
-	CvLeague* pLeague = pLeagues->GetActiveLeague();
-	if (pLeague == NULL || pLeague->IsInSession())
-		return;
-
-	if (!pLeague->IsMember(eMajor) || !pLeague->CanEverVote(eMajor))
-		return;
-
-	// Sessions already close enough to start on their own are not worth the points
-	if (pLeague->GetTurnsUntilSession() <= iHastenTurns)
-		return;
-
-	// The proposals of the next session do not exist yet (they are drafted when the session
-	// starts), so the only way to know that a proposal we back will pass is to hold an outright
-	// majority: then any proposal we support is unstoppable.
-	int iMyVotes = 0;
-	int iOtherVotes = 0;
-	int iBestOtherVotes = 0;
-
-	for (int iMemberLoop = 0; iMemberLoop < MAX_CIV_PLAYERS; iMemberLoop++)
-	{
-		PlayerTypes eMember = (PlayerTypes)iMemberLoop;
-
-		if (!pLeague->IsMember(eMember))
-			continue;
-
-		if (!GET_PLAYER(eMember).isAlive())
-			continue;
-
-		int iVotes = pLeague->CalculateStartingVotesForMember(eMember);
-
-		if (eMember == eMajor)
-		{
-			iMyVotes = iVotes;
-		}
-		else
-		{
-			iOtherVotes += iVotes;
-			if (iVotes > iBestOtherVotes)
-				iBestOtherVotes = iVotes;
-		}
-	}
-
-	if (iMyVotes <= iBestOtherVotes || iMyVotes <= iOtherVotes)
-		return;
-
-	// Reroll and unit gift have already run (or given up) by now, so the reserves no longer apply
-	const PlayerTypes ePay = GetAidPointPaymentMinor(eMajor, iCost, pabPoolUsed, /*bHonorReservation*/ false);
-	if (ePay == NO_PLAYER)
-		return;
-
-	if (GC.getGame().DoHastenCongressWithAidPointsFromMajor(eMajor, ePay))
-		if (pabPoolUsed != NULL) pabPoolUsed[ePay] = true;
-}
-
 /// Is ePlayer within reach of a diplomatic victory? A denouncement bought at a city-state shrinks
 /// that player's influence with every city-state it has met, so it is worth the aid points then.
 static bool IsPlayerNearDiploVictory(PlayerTypes ePlayer)
@@ -26949,210 +26468,13 @@ static bool IsPlayerNearDiploVictory(PlayerTypes ePlayer)
 	if (pLeague == NULL || !pLeague->IsMember(ePlayer) || !pLeague->CanEverVote(ePlayer))
 		return false;
 
-	// Before the first special session there is no vote threshold worth comparing against
-	if (pLeague->GetCurrentSpecialSession() == NO_LEAGUE_SPECIAL_SESSION
-		&& pLeague->GetLastSpecialSession() == NO_LEAGUE_SPECIAL_SESSION)
+	// No world leader vote is coming: the victory is disabled or the United Nations do not exist yet
+	if (pLeague->GetTurnsUntilVictorySession() >= 999)
 		return false;
 
 	// Votes that player would get in the next session, from the league's own calculation
 	const int iVotes = pLeague->CalculateStartingVotesForMember(ePlayer);
 	return (iVotes * 100 >= iNeeded * 80);
-}
-
-/// Spend aid points to have a city-state denounce a rival. Called from the per-turn aid-point
-/// budget (DoCityStateAidPointAI), so the purchase competes with the other aid-point actions
-/// instead of firing the moment this AI denounces someone.
-///
-/// Chance table (per target):
-///   - AI already denounced the target: diplomatic-victory threat 100% (hostile) / 50%,
-///     otherwise 30% (hostile) / 10%; no per-target throttle.
-///   - AI has not denounced the target: diplomatic-victory threat 100% (hostile) / 30%,
-///     otherwise 5% (hostile) / 0%; at most one purchase per target every 5 turns.
-void CvDiplomacyAI::DoAidPointDenounceSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	const int iTurn = GC.getGame().getGameTurn();
-
-	// A rival this AI has not denounced may be pressed through city-states at most once per
-	// this many turns. Denouncing the rival ourselves removes the throttle.
-	const int iUndeclaredCooldownTurns = 5;
-
-	for (int iTargetLoop = 0; iTargetLoop < MAX_MAJOR_CIVS; iTargetLoop++)
-	{
-		const PlayerTypes eTarget = (PlayerTypes)iTargetLoop;
-		if (eTarget == eMajor || eTarget == m_pPlayer->GetID())
-			continue;
-		if (!GET_PLAYER(eTarget).isAlive())
-			continue;
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
-			continue;
-
-		const MajorCivApproachTypes eApproach = GetMajorCivApproach(eTarget, /*bHideTrueFeelings*/ false);
-		const bool bHostile = eApproach == MAJOR_CIV_APPROACH_WAR || eApproach == MAJOR_CIV_APPROACH_HOSTILE;
-		const bool bBlockVictory = IsPlayerNearDiploVictory(eTarget);
-		const bool bDenounced = IsDenouncedPlayer(eTarget);
-
-		int iChance = 0;
-		if (bDenounced)
-		{
-			if (bBlockVictory)
-				iChance = bHostile ? 100 : 50;
-			else
-				iChance = bHostile ? 30 : 10;
-		}
-		else
-		{
-			if (bBlockVictory)
-				iChance = bHostile ? 100 : 30;
-			else
-				iChance = bHostile ? 5 : 0;
-
-			if (iChance > 0)
-			{
-				const int iLastTurn = m_aiAidPointDenounceTurn[eTarget];
-				if (iLastTurn >= 0 && (iTurn - iLastTurn) < iUndeclaredCooldownTurns)
-					continue;
-			}
-		}
-
-		if (iChance <= 0)
-			continue;
-
-		// Buying at several city-states in the same turn is the point of this action: each purchase
-		// costs a full pool's worth of aid points and takes 5% of the target's influence there, so
-		// a burst is short-lived pressure at a high price. A Define can cap the number of pools.
-		const int iMaxPools = GC.getSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN();
-		int iPurchases = 0;
-
-		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
-		{
-			const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
-
-			if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-				continue;
-			if (!GET_PLAYER(eMinor).isAlive())
-				continue;
-			if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-				continue;
-
-			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-			if (pMinorAI == NULL)
-				continue;
-
-			// Same cooldown the purchase itself enforces, checked first to save the call
-			if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
-				continue;
-
-			// The price depends on the target's influence with this city-state relative to the
-			// payer's, so it has to be looked up for every (target, city-state) pair.
-			const int iCost = GC.getGame().GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
-			if (iCost <= 0)
-				continue;
-
-			// Annexation outranks every other purchase, so its reserve stays untouched
-			const int iReserved = GetAidPointAnnexReserve(eMinor);
-			if (pMinorAI->GetEconomicAidPoints(eMajor) < iCost + iReserved)
-				continue;
-
-			// 每一次购买（同一敌对玩家的剩余次数）都重新过判定，而不是第一次通过后整批直接购买
-			if (GC.getGame().getJonRandNum(100, "AI considering an aid-point city-state denounce") >= iChance)
-				continue;
-
-			if (GC.getGame().DoMinorCivDenounceWithAidPoints(eMajor, eMinor, eTarget, /*bRequirePayerDenounce*/ false))
-			{
-				if (pabPoolUsed != NULL) pabPoolUsed[eMinor] = true;
-				m_aiAidPointDenounceTurn[eTarget] = iTurn;
-
-				iPurchases++;
-				if (iMaxPools > 0 && iPurchases >= iMaxPools)
-					return;
-			}
-		}
-
-		// One target per turn: once this rival has been pressed, do not also press the next one
-		if (iPurchases > 0)
-			return;
-	}
-}
-
-/// Aid-point permanent vote: only pursued by AIs whose grand strategy is the United Nations.
-void CvDiplomacyAI::DoAidPointPermanentVoteSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
-	if (pLeague == NULL || !pLeague->IsMember(eMajor) || !pLeague->CanEverVote(eMajor))
-		return;
-
-	AIGrandStrategyTypes eStrategy = m_pPlayer->GetGrandStrategyAI()->GetActiveGrandStrategy();
-	if (eStrategy != (AIGrandStrategyTypes)GC.getInfoTypeForString("AIGRANDSTRATEGY_UNITED_NATIONS"))
-		return;
-
-	const int iCost = GET_PLAYER(eMajor).GetAidPointCostPermanentVote();
-	if (iCost <= 0)
-		return;
-
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		PlayerTypes eMinor = (PlayerTypes)iLoop;
-
-		if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-			continue;
-		if (!GET_PLAYER(eMinor).isAlive())
-			continue;
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-			continue;
-		if (GET_PLAYER(eMajor).HasAidPointPermanentVote(eMinor))
-			continue;
-
-		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-		if (pMinorAI == NULL || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
-			continue;
-
-		if (GC.getGame().DoBuyPermanentVoteWithAidPoints(eMajor, eMinor))
-		{
-			if (pabPoolUsed != NULL) pabPoolUsed[eMinor] = true;
-			return;
-		}
-	}
-}
-
-/// Aid-point emergency proposal: an AI with no proposal right always takes the single slot.
-void CvDiplomacyAI::DoAidPointEmergencyProposalSpend(PlayerTypes eMajor, bool* pabPoolUsed)
-{
-	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
-	if (pLeague == NULL || pLeague->IsInSession())
-		return;
-
-	const int iTurns = pLeague->GetTurnsUntilSession();
-	if (iTurns <= 0 || iTurns > 3)
-		return;
-
-	if (pLeague->CanPropose(eMajor) || !pLeague->CanClaimEmergencyProposal(eMajor))
-		return;
-
-	const int iCost = m_pPlayer->GetAidPointCost(AID_POINT_ACTION_EMERGENCY_PROPOSAL);
-	if (iCost <= 0)
-		return;
-
-	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
-	{
-		PlayerTypes eMinor = (PlayerTypes)iLoop;
-
-		if (pabPoolUsed != NULL && pabPoolUsed[eMinor])
-			continue;
-		if (!GET_PLAYER(eMinor).isAlive())
-			continue;
-		if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eMinor).getTeam()))
-			continue;
-
-		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
-		if (pMinorAI == NULL || pMinorAI->GetEconomicAidPoints(eMajor) < iCost)
-			continue;
-
-		if (GC.getGame().DoRequestEmergencyProposalWithAidPoints(eMajor, eMinor))
-		{
-			if (pabPoolUsed != NULL) pabPoolUsed[eMinor] = true;
-			return;
-		}
-	}
 }
 
 /// Every-turn pass: spend Economic Aid points, highest priority first. Runs before
@@ -27174,26 +26496,959 @@ void CvDiplomacyAI::DoCityStateAidPointAI()
 
 	PlayerTypes eMe = m_pPlayer->GetID();
 
-	// Requirement 2: a pool takes part in at most one purchase per turn
-	bool abPoolUsed[MAX_CIV_PLAYERS];
+	AidPointSpendBudget kBudget;
 	for (int iLoop = 0; iLoop < MAX_CIV_PLAYERS; iLoop++)
-		abPoolUsed[iLoop] = false;
+		kBudget.abPoolUsed[iLoop] = false;
+	kBudget.bEmergencyProposalUsed = false;
+	kBudget.bPermanentVoteUsed = false;
+	kBudget.bDenounceTargetFixed = false;
+	kBudget.eDenounceTarget = NO_PLAYER;
+	kBudget.iDenouncePurchases = 0;
+	kBudget.bRoutineDenounceUsed = false;
+	AidPointTurnCache kCache;
+	InitAidPointTurnCache(eMe, kCache);
+	LogAidPointGoals(eMe, kCache);
 
-	// These two are not tied to the quest focus list: the emergency slot is time-critical and
-	// the permanent vote is a diplomatic-victory purchase.
-	DoAidPointEmergencyProposalSpend(eMe, abPoolUsed);
-	DoAidPointPermanentVoteSpend(eMe, abPoolUsed);
-	DoAidPointDenounceSpend(eMe, abPoolUsed);
+	// Evaluate all legal plans and execute the best one. A successful purchase consumes its
+	// city-state pool for this turn, so this loop is bounded by the number of city-states.
+	for (int iLoop = 0; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		AidPointSpendPlan kPlan;
+		if (!ChooseAidPointSpend(eMe, kBudget, kCache, kPlan))
+			break;
 
-	// Requirement 0: with no diplomatic prestige there is no focus list and no further spending
-	if (GetCityStateQuestFocusCount() <= 0)
+		CvMinorCivAI* pPayMinorAI = GET_PLAYER(kPlan.ePayMinor).GetMinorCivAI();
+		const int iPointsBefore = (pPayMinorAI != NULL) ? pPayMinorAI->GetEconomicAidPoints(eMe) : 0;
+		const bool bSuccess = ExecuteAidPointSpend(eMe, kPlan, kBudget);
+		const int iPointsAfter = (pPayMinorAI != NULL) ? pPayMinorAI->GetEconomicAidPoints(eMe) : 0;
+		LogAidPointSpend(eMe, kPlan, bSuccess ? "OK" : "FAIL", iPointsBefore, iPointsAfter);
+
+		// A candidate should be legal when chosen. If a purchase still fails, retire its pool so
+		// the same rejected plan cannot be selected again this turn.
+		if (!bSuccess)
+			kBudget.abPoolUsed[kPlan.ePayMinor] = true;
+		else
+		{
+			// Invalidate only the cached data that this successful action can actually change.
+			switch (kPlan.eAction)
+			{
+			case AID_POINT_SPEND_REROLL_QUESTS:
+				kCache.abRerollChecked[kPlan.ePayMinor] = false;
+				kCache.viRerollRngDraws[kPlan.ePayMinor].clear();
+				break;
+			case AID_POINT_SPEND_EMERGENCY_PROPOSAL:
+			case AID_POINT_SPEND_PERMANENT_VOTE:
+				// The next pool starts saving in this very turn.
+			case AID_POINT_SPEND_BULLY_GOLD:
+			case AID_POINT_SPEND_DENOUNCE:
+				// Quest rewards and influence swings can change ally status, the annex reserve and
+				// other city-states' quest availability. Rebuild the immutable turn snapshot.
+				InitAidPointTurnCache(eMe, kCache);
+				break;
+			case AID_POINT_SPEND_PENDING_GIFT_UNIT:
+				for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+					kCache.abGiftUnitChoiceCached[iMinorLoop] = false;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+}
+
+namespace
+{
+	// Score = estimated benefit minus an explicit opportunity cost for the aid points spent.
+	// All benefits are on one integer scale so actions compete directly instead of using a fixed
+	// priority order. Keep the weights here so evaluation logs can be compared across tunings.
+	const int AID_POINT_SCORE_COST_WEIGHT = 3;
+	const int AID_POINT_SCORE_EMERGENCY = 780;
+	const int AID_POINT_SCORE_PERMANENT_VOTE = 470;
+	const int AID_POINT_SCORE_GREAT_PERSON = 470;
+	// Quest rerolls are rare but directly create new influence opportunities, so v4 puts them
+	// ahead of the ordinary purchases below the emergency / diplomatic-victory cases.
+	const int AID_POINT_SCORE_REROLL_QUESTS = 700;
+	const int AID_POINT_SCORE_GIFT_UNIT = 250;
+	const int AID_POINT_SCORE_BULLY_GOLD = 560;
+	const int AID_POINT_SCORE_HASTEN_CONGRESS = 560;
+	const int AID_POINT_SCORE_DENOUNCE_NEAR_VICTORY = 1200;
+	// A denouncement of any other rival is worth the damage it does (see CvAidPointPolicy.h). It must
+	// be worth at least this much more than its price, so that token ones are not bought.
+	const int AID_POINT_SCORE_DENOUNCE_MIN_NET = 50;
+	// Makes an urgent denouncement take the savings of a World Congress goal last
+	const int AID_POINT_SCORE_USE_SAVINGS = -150;
+
+	// Do quest rerolls use this pool? They need diplomatic prestige, which is what gives a focus list.
+	bool IsAidPointRerollPool(PlayerTypes eMinor, const AidPointTurnCache& kCache)
+	{
+		const int iRank = kCache.aiQuestRank[eMinor];
+		return kCache.iFocusCount > 0 && iRank > 0 && iRank <= AID_POINT_REROLL_RANKS;
+	}
+
+	AidPointSpendPlan MakeAidPointSpendPlan(AidPointSpendKind eAction, PlayerTypes ePayMinor, int iCost, int iScore)
+	{
+		AidPointSpendPlan kPlan;
+		kPlan.eAction = eAction;
+		kPlan.ePayMinor = ePayMinor;
+		kPlan.eTargetMajor = NO_PLAYER;
+		kPlan.eQuestMinor = NO_PLAYER;
+		kPlan.eUnit = NO_UNIT;
+		kPlan.iCost = iCost;
+		kPlan.iScore = iScore;
+		kPlan.bRoutine = false;
+		return kPlan;
+	}
+
+	void ConsiderAidPointSpendPlan(AidPointSpendPlan& kBest, const AidPointSpendPlan& kCandidate)
+	{
+		if (kCandidate.iScore <= 0)
+			return;
+
+		bool bBetter = false;
+		if (kBest.eAction == AID_POINT_SPEND_NONE)
+			bBetter = true;
+		else if (kCandidate.iScore != kBest.iScore)
+			bBetter = kCandidate.iScore > kBest.iScore;
+		else if (kCandidate.eAction != kBest.eAction)
+			bBetter = (int)kCandidate.eAction < (int)kBest.eAction;
+		else if (kCandidate.ePayMinor != kBest.ePayMinor)
+			bBetter = (int)kCandidate.ePayMinor < (int)kBest.ePayMinor;
+		else if (kCandidate.eTargetMajor != kBest.eTargetMajor)
+			bBetter = (int)kCandidate.eTargetMajor < (int)kBest.eTargetMajor;
+		else if (kCandidate.eQuestMinor != kBest.eQuestMinor)
+			bBetter = (int)kCandidate.eQuestMinor < (int)kBest.eQuestMinor;
+		else
+			bBetter = (int)kCandidate.eUnit < (int)kBest.eUnit;
+
+		if (bBetter)
+			kBest = kCandidate;
+	}
+}
+
+/// Build the immutable part of this AI's aid-point evaluation for one turn. Nothing here is
+/// serialized; DoCityStateAidPointAI owns the cache as a local object.
+void CvDiplomacyAI::InitAidPointTurnCache(PlayerTypes eMajor, AidPointTurnCache& kCache)
+{
+	kCache.iFocusCount = GetCityStateQuestFocusCount();
+	kCache.bHasAnyAlly = false;
+	kCache.bGreatPersonChoiceCached = false;
+	kCache.eGreatPersonChoice = NO_UNIT;
+	for (int iLoop = 0; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		kCache.aiQuestRank[iLoop] = 0;
+		kCache.abPoolStaticOk[iLoop] = false;
+		kCache.aiAnnexReserve[iLoop] = 0;
+		kCache.aeGoalAction[iLoop] = AID_POINT_SPEND_NONE;
+		kCache.aiGoalHold[iLoop] = 0;
+		kCache.abRerollChecked[iLoop] = false;
+		kCache.abRerollEligible[iLoop] = false;
+		kCache.viRerollRngDraws[iLoop].clear();
+		kCache.abGiftUnitChoiceCached[iLoop] = false;
+		kCache.aeGiftUnitChoice[iLoop] = NO_UNIT;
+	}
+
+	kCache.iMinPositiveFixedCost = 0;
+	for (int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+	{
+		const int iCost = m_pPlayer->GetAidPointCost((AidPointActionTypes)iAction);
+		kCache.aiActionCost[iAction] = iCost;
+		// Denounce has a target/influence dependent price and is therefore checked live below.
+		if (iAction != AID_POINT_ACTION_DENOUNCE && iCost > 0
+			&& (kCache.iMinPositiveFixedCost <= 0 || iCost < kCache.iMinPositiveFixedCost))
+		{
+			kCache.iMinPositiveFixedCost = iCost;
+		}
+	}
+
+	const bool bCanAnnex = m_pPlayer->IsAbleToAnnexCityStates();
+	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		const PlayerTypes eMinor = (PlayerTypes)iLoop;
+		CvPlayer& kMinor = GET_PLAYER(eMinor);
+		CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
+		if (pMinorAI != NULL && kMinor.isAlive() && pMinorAI->GetAlly() == eMajor)
+			kCache.bHasAnyAlly = true;
+
+		if (!kMinor.isAlive() || pMinorAI == NULL)
+			continue;
+		if (!GET_TEAM(GetTeam()).isHasMet(kMinor.getTeam()))
+			continue;
+
+		// Rank is also needed for the bully publisher's focus bonus, which is not necessarily a
+		// payer pool itself.
+		kCache.aiQuestRank[iLoop] = GetCityStateQuestRank(eMinor);
+
+		if (GET_TEAM(GetTeam()).isAtWar(kMinor.getTeam()))
+			continue;
+		kCache.abPoolStaticOk[iLoop] = true;
+		if (bCanAnnex)
+			kCache.aiAnnexReserve[iLoop] = GetAidPointAnnexReserve(eMinor);
+	}
+
+	PlanAidPointGoals(eMajor, kCache);
+}
+
+/// Reserve the price of an emergency proposal, and of permanent votes for the United Nations strategy,
+/// in some of the pools. Without this the cheaper actions empty them before they hold that many points.
+void CvDiplomacyAI::PlanAidPointGoals(PlayerTypes eMajor, AidPointTurnCache& kCache)
+{
+	CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+	CvLeague* pLeague = (pLeagues != NULL) ? pLeagues->GetActiveLeague() : NULL;
+	if (pLeague == NULL || !pLeague->IsMember(eMajor))
 		return;
 
-	DoAidPointGreatPersonSpend(eMe, abPoolUsed);
-	DoAidPointRerollSpend(eMe, abPoolUsed);
-	DoAidPointGiftUnitSpend(eMe, abPoolUsed);
-	DoAidPointBullySpend(eMe, abPoolUsed);
-	DoAidPointCongressSpend(eMe, abPoolUsed);
+	AidPointPoolState akPools[MAX_CIV_PLAYERS];
+	for (int iLoop = 0; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		const PlayerTypes eMinor = (PlayerTypes)iLoop;
+		AidPointPoolState& kPool = akPools[iLoop];
+		kPool.bAvailable = kCache.abPoolStaticOk[iLoop];
+		kPool.bAided = false;
+		kPool.bHasVote = false;
+		kPool.iRerollRank = 0;
+		kPool.iPoints = 0;
+		if (!kPool.bAvailable)
+			continue;
+
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+		kPool.bAided = GC.getGame().IsEconomicAidActive() && pMinorAI->IsEconomicAidFromMajor(eMajor);
+		kPool.bHasVote = m_pPlayer->HasAidPointPermanentVote(eMinor);
+		if (IsAidPointRerollPool(eMinor, kCache))
+			kPool.iRerollRank = kCache.aiQuestRank[iLoop];
+		kPool.iPoints = pMinorAI->GetEconomicAidPoints(eMajor) - kCache.aiAnnexReserve[iLoop];
+	}
+
+	const int iEmergencyCost = kCache.aiActionCost[AID_POINT_ACTION_EMERGENCY_PROPOSAL];
+	const int iVoteCost = (IsGoingForDiploVictory() && pLeague->CanEverVote(eMajor)) ? kCache.aiActionCost[AID_POINT_ACTION_PERMANENT_VOTE] : 0;
+	AidPointGoal aeGoals[MAX_CIV_PLAYERS];
+	PlanAidPointSavings(akPools, MAX_CIV_PLAYERS, iEmergencyCost, iVoteCost, aeGoals);
+
+	for (int iLoop = 0; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		if (aeGoals[iLoop] == AID_POINT_GOAL_NONE)
+			continue;
+		const bool bVote = aeGoals[iLoop] == AID_POINT_GOAL_PERMANENT_VOTE;
+		kCache.aeGoalAction[iLoop] = bVote ? AID_POINT_SPEND_PERMANENT_VOTE : AID_POINT_SPEND_EMERGENCY_PROPOSAL;
+		kCache.aiGoalHold[iLoop] = bVote ? iVoteCost : iEmergencyCost;
+	}
+}
+
+// A city-state pool can pay at most once per turn. Aid points are also suspended while the major
+// is at war with that city-state, so such a pool is not a candidate at all.
+bool CvDiplomacyAI::IsAidPointPoolAvailable(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache)
+{
+	if (eMajor != m_pPlayer->GetID())
+		return false;
+	if (eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+	if (kBudget.abPoolUsed[eMinor])
+		return false;
+	return kCache.abPoolStaticOk[eMinor];
+}
+
+// Cheap per-pool gate for fixed-price actions. If the pool cannot afford even the cheapest
+// positive fixed action price (after the annex reserve), none of those actions can be paid here.
+bool CvDiplomacyAI::IsAidPointPoolAffordableForFixedSpend(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache)
+{
+	if (!IsAidPointPoolAvailable(eMajor, eMinor, kBudget, kCache))
+		return false;
+	if (kCache.iMinPositiveFixedCost <= 0)
+		return true;
+
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if (pMinorAI == NULL)
+		return false;
+	const int iAvailable = pMinorAI->GetEconomicAidPoints(m_pPlayer->GetID()) - kCache.aiAnnexReserve[eMinor];
+	return iAvailable >= kCache.iMinPositiveFixedCost;
+}
+
+/// Can this pool pay for eAction without touching what it has to keep? bUseSavings gives up the goal
+/// it saves for, but never the annexation reserve.
+bool CvDiplomacyAI::CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache, bool bUseSavings)
+{
+	if (iCost < 0 || ePayMinor < MAX_MAJOR_CIVS || ePayMinor >= MAX_CIV_PLAYERS)
+		return false;
+	CvMinorCivAI* pMinorAI = GET_PLAYER(ePayMinor).GetMinorCivAI();
+	if (pMinorAI == NULL)
+		return false;
+
+	// Every action respects the annexation reserve. This also closes the old gap where the
+	// emergency-proposal and permanent-vote paths spent the pool below the buyout surcharge.
+	int iReserve = kCache.aiAnnexReserve[ePayMinor];
+	if (!bUseSavings && kCache.aeGoalAction[ePayMinor] != eAction)
+		iReserve += kCache.aiGoalHold[ePayMinor];
+
+	return pMinorAI->GetEconomicAidPoints(m_pPlayer->GetID()) >= iCost + iReserve;
+}
+
+// Flexible actions prefer pools outside the quest focus list, then pools with more leftover points.
+// The bonus is deliberately small: it only breaks scores that are otherwise close.
+int CvDiplomacyAI::GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache)
+{
+	CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+	if (pMinorAI == NULL)
+		return 0;
+
+	int iBonus = 0;
+	const int iFocusCount = kCache.iFocusCount;
+	const int iRank = kCache.aiQuestRank[eMinor];
+	if (iFocusCount > 0 && (iRank <= 0 || iRank > iFocusCount))
+		iBonus += 30;
+
+	const int iSurplus = pMinorAI->GetEconomicAidPoints(m_pPlayer->GetID()) - iCost - kCache.aiAnnexReserve[eMinor];
+	if (iSurplus > 0)
+		iBonus += min(20, iSurplus / 10);
+	if (kCache.aeGoalAction[eMinor] != eAction && iSurplus < kCache.aiGoalHold[eMinor])
+		iBonus += AID_POINT_SCORE_USE_SAVINGS;
+
+	return iBonus;
+}
+
+/// Points that a purchase with spare points (a routine denouncement, or a permanent vote without the
+/// United Nations strategy) leaves in the pool on top of the reserves: two quest rerolls where they are
+/// bought, and the annexation of a recent ally, which is not reserved yet.
+int CvDiplomacyAI::GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache)
+{
+	int iFloor = 0;
+	if (IsAidPointRerollPool(eMinor, kCache))
+		iFloor = 2 * kCache.aiActionCost[AID_POINT_ACTION_REROLL_QUESTS];
+
+	if (kCache.aiAnnexReserve[eMinor] <= 0 && m_pPlayer->IsAbleToAnnexCityStates() && GET_PLAYER(eMinor).GetMinorCivAI()->IsAllies(m_pPlayer->GetID()))
+		iFloor = max(iFloor, kCache.aiActionCost[AID_POINT_ACTION_ANNEX_CITY_STATE]);
+
+	return max(0, iFloor);
+}
+
+/// What a bought denouncement would cost eTarget at the city-states we know. Same loss as in
+/// CvGame::DoMinorCivDenounceWithAidPoints, without the part that grows back by itself.
+AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMajor, PlayerTypes eTarget)
+{
+	AidPointDenounceImpact kImpact;
+	kImpact.iInfluencePermille = 0;
+	kImpact.iBrokenAlliances = 0;
+	kImpact.iTakeovers = 0;
+	kImpact.iRecent = 0;
+	kImpact.iTurnsSinceLast = 0;
+
+	int iLastTurn = -1;
+	const int iLossPercent = GC.getGame().GetMinorCivDenounceInfluenceLossPercent(eTarget);
+	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+		CvPlayer& kMinor = GET_PLAYER(eMinor);
+		CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
+		if (pMinorAI == NULL || !kMinor.isEverAlive())
+			continue;
+		// What a city-state did before it was conquered still counts
+		if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
+			kImpact.iRecent++;
+		iLastTurn = max(iLastTurn, pMinorAI->GetTurnLastAidPointDenounce(eTarget));
+
+		if (!kMinor.isAlive())
+			continue;
+		if (!GET_TEAM(GetTeam()).isHasMet(kMinor.getTeam()) || !GET_TEAM(kMinor.getTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
+			continue;
+		// The influence of a permanent ally is locked
+		if (GET_PLAYER(eTarget).IsPermanentAlly(eMinor))
+			continue;
+
+		const int iInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eTarget);
+		if (iInfluence <= 0)
+			continue;
+
+		const int iLoss = max(1, iInfluence * iLossPercent / 100);
+		const int iThreshold = max(1, pMinorAI->GetAlliesThresholdForPlayer(eTarget));
+		// Influence below the resting point recovers every turn
+		const int iLastingLoss = max(0, min(iLoss, iInfluence - pMinorAI->GetFriendshipAnchorWithMajor(eTarget)));
+		kImpact.iInfluencePermille += iLastingLoss * 1000 / iThreshold;
+
+		if (pMinorAI->GetAlly() != eTarget)
+			continue;
+
+		// The alliance ends below the target's own threshold, or once another ally candidate has more
+		PlayerTypes eHeir = NO_PLAYER;
+		int iHeirInfluence = 0;
+		for (int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+		{
+			const PlayerTypes eLoop = (PlayerTypes)iMajorLoop;
+			if (eLoop == eTarget || !GET_PLAYER(eLoop).isAlive())
+				continue;
+			const int iLoopInfluence = pMinorAI->GetEffectiveFriendshipWithMajor(eLoop);
+			if (iLoopInfluence >= pMinorAI->GetAlliesThresholdForPlayer(eLoop) && iLoopInfluence > iHeirInfluence)
+			{
+				eHeir = eLoop;
+				iHeirInfluence = iLoopInfluence;
+			}
+		}
+
+		const int iInfluenceAfter = iInfluence - iLoss;
+		if (iInfluenceAfter < iThreshold || iHeirInfluence > iInfluenceAfter)
+		{
+			kImpact.iBrokenAlliances++;
+			if (eHeir == eMajor)
+				kImpact.iTakeovers++;
+		}
+	}
+	if (iLastTurn >= 0)
+		kImpact.iTurnsSinceLast = GC.getGame().getGameTurn() - iLastTurn;
+	return kImpact;
+}
+
+/// Build the next best legal aid-point purchase for this AI.
+/// This function is a query: it does not deduct points, write cooldowns or change the pool budget.
+bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointTurnCache& kCache, AidPointSpendPlan& kBest)
+{
+	kBest = MakeAidPointSpendPlan(AID_POINT_SPEND_NONE, NO_PLAYER, 0, 0);
+
+	const int iTurn = GC.getGame().getGameTurn();
+	const int iFocusCount = kCache.iFocusCount;
+	CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+	CvLeague* pLeague = (pLeagues != NULL) ? pLeagues->GetActiveLeague() : NULL;
+	const int iMaxDenouncePools = GC.getSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN();
+	const int iTargetLimitDefine = GC.getSP_AID_POINT_DENOUNCE_TARGET_LIMIT();
+	const int iDenounceTargetLimit = (iTargetLimitDefine != 0) ? iTargetLimitDefine : 3;
+	const int iDenounceCooldown = (GC.getSP_AID_POINT_DENOUNCE_COOLDOWN() > 0) ? GC.getSP_AID_POINT_DENOUNCE_COOLDOWN() : 20;
+	AidPointSpendPlan kCandidate;
+
+	// 1. Emergency proposal: only exists in the last three turns before a session, for an AI
+	// without a normal proposal right. This is time-critical and not tied to the quest focus list.
+	if (!kBudget.bEmergencyProposalUsed && pLeague != NULL && !pLeague->IsInSession()
+		&& !pLeague->CanPropose(eMajor) && pLeague->CanClaimEmergencyProposal(eMajor))
+	{
+		const int iTurns = pLeague->GetTurnsUntilSession();
+		const int iCost = kCache.aiActionCost[AID_POINT_ACTION_EMERGENCY_PROPOSAL];
+		if (iCost > 0 && IsAidPointEmergencyTurn(iTurns, eMajor, pLeague->GetNumResolutionsEverEnacted(), GC.getGame().countMajorCivsEverAlive()))
+		{
+			const int iUrgency = (4 - iTurns) * 40;
+			for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+			{
+				const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+				if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache)
+					|| !CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_EMERGENCY_PROPOSAL, kCache))
+					continue;
+
+				const int iScore = AID_POINT_SCORE_EMERGENCY + iUrgency
+					- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_EMERGENCY_PROPOSAL, kCache);
+				kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_EMERGENCY_PROPOSAL, eMinor, iCost, iScore);
+				ConsiderAidPointSpendPlan(kBest, kCandidate);
+			}
+		}
+	}
+
+	// 2. Permanent vote: a long-term diplomatic-victory purchase of the UN grand strategy, which saves
+	// for it. Other AIs buy a few with spare points that quest rerolls do not need, because votes also bring
+	// proposal rights: as many as the League gives every member at its current stage. One purchase per
+	// turn, matching the old pass.
+	if (!kBudget.bPermanentVoteUsed && pLeague != NULL && !pLeague->IsInSession()
+		&& pLeague->IsMember(eMajor) && pLeague->CanEverVote(eMajor))
+	{
+		const bool bDiploVictory = IsGoingForDiploVictory();
+		int iVotesBought = 0;
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			if (m_pPlayer->HasAidPointPermanentVote((PlayerTypes)iMinorLoop))
+				iVotesBought++;
+		}
+		if (bDiploVictory || iVotesBought < pLeague->GetCoreVotesForMember(eMajor))
+		{
+			const int iCost = kCache.aiActionCost[AID_POINT_ACTION_PERMANENT_VOTE];
+			if (iCost > 0)
+			{
+				for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+				{
+					const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+					if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache))
+						continue;
+					if (m_pPlayer->HasAidPointPermanentVote(eMinor))
+						continue;
+					if (!bDiploVictory && IsAidPointRerollPool(eMinor, kCache))
+						continue;
+					if (!GC.getGame().CanBuyPermanentVoteWithAidPoints(eMajor, eMinor))
+						continue;
+					const int iKeep = bDiploVictory ? 0 : GetAidPointSpareFloor(eMinor, kCache);
+					if (!CanAffordAidPointSpend(eMinor, iCost + iKeep, AID_POINT_SPEND_PERMANENT_VOTE, kCache))
+						continue;
+
+					const int iScore = AID_POINT_SCORE_PERMANENT_VOTE
+						- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_PERMANENT_VOTE, kCache);
+					kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_PERMANENT_VOTE, eMinor, iCost, iScore);
+					ConsiderAidPointSpendPlan(kBest, kCandidate);
+				}
+			}
+		}
+	}
+
+	// 3. City-state denounce. Urgent: a player close to a diplomatic victory. One such target per turn
+	// may be pressed; after the first successful purchase the target is locked and remaining pools for
+	// it may be used. Routine: any other open rival, scored by the damage and bought at most once per
+	// turn. A routine one is only considered when there is no urgent one, and does not delay it later.
+	AidPointSpendPlan kRoutine = MakeAidPointSpendPlan(AID_POINT_SPEND_NONE, NO_PLAYER, 0, 0);
+	bool bUrgentFound = false;
+	if (iMaxDenouncePools <= 0 || kBudget.iDenouncePurchases < iMaxDenouncePools)
+	{
+		for (int iTargetLoop = 0; iTargetLoop < MAX_MAJOR_CIVS; iTargetLoop++)
+		{
+			const PlayerTypes eTarget = (PlayerTypes)iTargetLoop;
+			if (eTarget == eMajor || eTarget == m_pPlayer->GetID())
+				continue;
+			if (!GET_PLAYER(eTarget).isAlive())
+				continue;
+			if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
+				continue;
+			if (GET_PLAYER(eTarget).getTeam() == GetTeam())
+				continue;
+#if defined(MOD_GLOBAL_SUZERAIN)
+			if (m_pPlayer->IsVassalOf(eTarget) || m_pPlayer->IsOverlordOf(eTarget))
+				continue;
+#endif
+			if (kBudget.bDenounceTargetFixed && eTarget != kBudget.eDenounceTarget)
+				continue;
+
+			const MajorCivApproachTypes eApproach = GetMajorCivApproach(eTarget, /*bHideTrueFeelings*/ false);
+			const bool bHostile = eApproach == MAJOR_CIV_APPROACH_WAR || eApproach == MAJOR_CIV_APPROACH_HOSTILE;
+			const bool bBlockVictory = IsPlayerNearDiploVictory(eTarget);
+			const bool bDenounced = IsDenouncedPlayer(eTarget);
+
+			int iBenefit = 0;
+			if (bBlockVictory)
+			{
+				if (!bDenounced)
+				{
+					const int iLastTurn = m_aiAidPointDenounceTurn[eTarget];
+					if (iLastTurn >= 0 && (iTurn - iLastTurn) < 5)
+						continue;
+				}
+				iBenefit = AID_POINT_SCORE_DENOUNCE_NEAR_VICTORY * (bHostile ? 100 : (bDenounced ? 50 : 30)) / 100;
+			}
+			else
+			{
+				if (kBudget.bRoutineDenounceUsed || IsDoFAccepted(eTarget))
+					continue;
+				if (!bHostile && !bDenounced && !IsAtWar(eTarget))
+					continue;
+				iBenefit = GetAidPointDenounceBenefit(GetAidPointDenounceImpact(eMajor, eTarget), iDenounceTargetLimit, iDenounceCooldown);
+			}
+			if (iBenefit <= 0)
+				continue;
+
+			for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+			{
+				const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+				if (!IsAidPointPoolAvailable(eMajor, eMinor, kBudget, kCache))
+					continue;
+				if (!GC.getGame().CanMinorCivDenounceWithAidPoints(eMajor, eMinor, eTarget, /*bRequirePayerDenounce*/ false))
+					continue;
+
+				const int iCost = GC.getGame().GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
+				if (iCost <= 0)
+					continue;
+				const int iKeep = bBlockVictory ? 0 : GetAidPointSpareFloor(eMinor, kCache);
+				if (!CanAffordAidPointSpend(eMinor, iCost + iKeep, AID_POINT_SPEND_DENOUNCE, kCache, /*bUseSavings*/ bBlockVictory))
+					continue;
+				const int iNet = iBenefit - iCost * AID_POINT_SCORE_COST_WEIGHT;
+				if (!bBlockVictory && iNet < AID_POINT_SCORE_DENOUNCE_MIN_NET)
+					continue;
+
+				kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_DENOUNCE, eMinor, iCost, iNet + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_DENOUNCE, kCache));
+				kCandidate.eTargetMajor = eTarget;
+				kCandidate.bRoutine = !bBlockVictory;
+				ConsiderAidPointSpendPlan(bBlockVictory ? kBest : kRoutine, kCandidate);
+				if (bBlockVictory)
+					bUrgentFound = true;
+			}
+		}
+	}
+	if (!bUrgentFound && kRoutine.eAction != AID_POINT_SPEND_NONE)
+		ConsiderAidPointSpendPlan(kBest, kRoutine);
+
+	// With no diplomatic prestige there is no focus list: the old free-standing early actions are
+	// still considered above, but the focus-dependent actions below are not available this turn.
+	if (iFocusCount > 0)
+	{
+		// 4. Next Great Person from the Patronage finisher. Picking the type is already strategic;
+		// the action competes with other aid-point uses by its own score.
+		if (m_pPlayer->GetNextGreatPersonChoice() == NO_UNIT)
+		{
+			const int iCounter = m_pPlayer->GetGreatPeopleSpawnCounter();
+			if (iCounter > 0 && iCounter <= 10)
+			{
+				if (!kCache.bGreatPersonChoiceCached)
+				{
+					kCache.eGreatPersonChoice = GetAidPointGreatPersonChoice();
+					kCache.bGreatPersonChoiceCached = true;
+				}
+
+				const int iCost = kCache.aiActionCost[AID_POINT_ACTION_NEXT_GREAT_PERSON];
+				const UnitTypes eGreatPerson = kCache.eGreatPersonChoice;
+				if (kCache.bHasAnyAlly && iCost > 0 && eGreatPerson != NO_UNIT)
+				{
+					for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+					{
+						const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+						if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache)
+							|| !CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_NEXT_GREAT_PERSON, kCache))
+							continue;
+
+						const int iScore = AID_POINT_SCORE_GREAT_PERSON + (11 - iCounter) * 6
+							- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_NEXT_GREAT_PERSON, kCache);
+						kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_NEXT_GREAT_PERSON, eMinor, iCost, iScore);
+						kCandidate.eUnit = eGreatPerson;
+						ConsiderAidPointSpendPlan(kBest, kCandidate);
+					}
+				}
+			}
+		}
+
+		// 5. Reroll personal quests on a top-3 met city-state when there is no personal quest
+		// to replace, or at least one current personal quest is provably impossible. There is no
+		// cooldown: every turn is re-evaluated and the cost plus the pool budget are the limits.
+		{
+			const int iCost = kCache.aiActionCost[AID_POINT_ACTION_REROLL_QUESTS];
+			if (iCost > 0)
+			{
+				for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+				{
+					const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+					if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache))
+						continue;
+					// The outer if already requires diplomatic prestige > 0. The rank is among
+					// met city-states and the top-3 allowance does not shrink with low prestige.
+					const int iRank = kCache.aiQuestRank[eMinor];
+					if (iRank < 1 || iRank > AID_POINT_REROLL_RANKS)
+						continue;
+					if (!CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_REROLL_QUESTS, kCache))
+						continue;
+
+					if (!kCache.abRerollChecked[eMinor])
+					{
+						bool bEligible = false;
+						std::vector<int> viDraws;
+						g_pAidPointQuestRandRecord = &viDraws;
+						CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+						// A city-state refuses personal quests to a major that recently bullied it.
+						// Do not spend a reroll attempt on that temporary lockout.
+						if (pMinorAI != NULL && !pMinorAI->IsRecentlyBulliedByMajor(eMajor))
+						{
+							bool bHasPersonalQuest = false;
+							bool bImpossible = false;
+							for (int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos() && !bImpossible; iQuestLoop++)
+							{
+								const QuestTypes eQuest = (QuestTypes)iQuestLoop;
+								if (!pMinorAI->IsPersonalQuest(eQuest))
+									continue;
+								if (!IsCityStateQuestCurrent(pMinorAI, eMajor, eQuest))
+									continue;
+								bHasPersonalQuest = true;
+								if (IsCityStateQuestImpossible(pMinorAI, eMajor, eQuest))
+									bImpossible = true;
+							}
+							if ((!bHasPersonalQuest || bImpossible)
+								&& pMinorAI->CanRerollPersonalQuestsForPlayer(eMajor))
+							{
+								bEligible = true;
+							}
+						}
+						g_pAidPointQuestRandRecord = NULL;
+						kCache.viRerollRngDraws[eMinor] = viDraws;
+						kCache.abRerollEligible[eMinor] = bEligible;
+						kCache.abRerollChecked[eMinor] = true;
+					}
+					else
+					{
+						// IsValidQuestForPlayer() picks helper targets with the normal RNG. The
+						// result only needs to know that a target exists, but the original flow
+						// consumed those draws, so replay them when reusing this cached answer.
+						const std::vector<int>& viDraws = kCache.viRerollRngDraws[eMinor];
+						for (size_t iDraw = 0; iDraw < viDraws.size(); iDraw++)
+							GC.getGame().getJonRandNum(viDraws[iDraw], "Replay aid-point reroll availability check");
+					}
+					if (!kCache.abRerollEligible[eMinor])
+						continue;
+
+					const int iRankBonus = (4 - iRank) * 30;
+					const int iScore = AID_POINT_SCORE_REROLL_QUESTS + iRankBonus
+						- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_REROLL_QUESTS, kCache);
+					kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_REROLL_QUESTS, eMinor, iCost, iScore);
+					ConsiderAidPointSpendPlan(kBest, kCandidate);
+				}
+			}
+		}
+
+		// 6. Preselect the next unit from a militaristic friend or ally. Prefer the class the AI
+		// already fields most at war, otherwise the strongest land unit.
+		{
+			const int iCost = kCache.aiActionCost[AID_POINT_ACTION_PENDING_GIFT_UNIT];
+			const bool bAtWar = m_pPlayer->IsAtWar();
+			if (iCost > 0)
+			{
+				for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+				{
+					const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+					if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache))
+						continue;
+					const int iRank = kCache.aiQuestRank[eMinor];
+					if (iRank <= 0 || iRank > iFocusCount)
+						continue;
+
+					CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+					if (pMinorAI == NULL)
+						continue;
+					if (pMinorAI->GetTrait() != MINOR_CIV_TRAIT_MILITARISTIC)
+						continue;
+					if (!pMinorAI->IsFriends(eMajor))
+						continue;
+					if (pMinorAI->GetPendingGiftUnit(eMajor) != NO_UNIT)
+						continue;
+					if (!pMinorAI->IsUnitSpawningAllowed(eMajor))
+						continue;
+					const int iCounter = pMinorAI->GetUnitSpawnCounter(eMajor);
+					if (iCounter < 0 || iCounter > 5)
+						continue;
+					if (!CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_PENDING_GIFT_UNIT, kCache))
+						continue;
+
+					if (!kCache.abGiftUnitChoiceCached[eMinor])
+					{
+						kCache.aeGiftUnitChoice[eMinor] = GetAidPointGiftUnitChoice(eMajor, eMinor);
+						kCache.abGiftUnitChoiceCached[eMinor] = true;
+					}
+					const UnitTypes eUnit = kCache.aeGiftUnitChoice[eMinor];
+					if (eUnit == NO_UNIT)
+						continue;
+
+					int iScore = AID_POINT_SCORE_GIFT_UNIT;
+					if (bAtWar)
+						iScore += 100;
+					if (iCounter <= 2)
+						iScore += 30;
+					iScore = iScore - iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_PENDING_GIFT_UNIT, kCache);
+					kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_PENDING_GIFT_UNIT, eMinor, iCost, iScore);
+					kCandidate.eUnit = eUnit;
+					ConsiderAidPointSpendPlan(kBest, kCandidate);
+				}
+			}
+		}
+
+		// 7. Pay for a "bully a city-state" quest with aid points instead of influence loss.
+		// The target city-state's pool pays; the publisher is the quest owner.
+		for (int iPublisherLoop = MAX_MAJOR_CIVS; iPublisherLoop < MAX_CIV_PLAYERS; iPublisherLoop++)
+		{
+			const PlayerTypes ePublisher = (PlayerTypes)iPublisherLoop;
+			if (m_aiAidPointBullyTurn[ePublisher] == iTurn)
+				continue;
+			if (!GET_PLAYER(ePublisher).isAlive())
+				continue;
+			if (!GET_TEAM(GetTeam()).isHasMet(GET_PLAYER(ePublisher).getTeam()))
+				continue;
+			CvMinorCivAI* pPublisherAI = GET_PLAYER(ePublisher).GetMinorCivAI();
+			if (pPublisherAI == NULL)
+				continue;
+			if (!IsCityStateQuestCurrent(pPublisherAI, eMajor, g_QuestTypeIDs.BULLY_CITY_STATE))
+				continue;
+			const int iStart = pPublisherAI->GetQuestStartTurn(eMajor, g_QuestTypeIDs.BULLY_CITY_STATE);
+			if (iStart < 0 || (iTurn - iStart) < 5)
+				continue;
+			const PlayerTypes eTarget = (PlayerTypes)pPublisherAI->GetQuestData1(eMajor, g_QuestTypeIDs.BULLY_CITY_STATE);
+			if (eTarget < MAX_MAJOR_CIVS || eTarget >= MAX_CIV_PLAYERS)
+				continue;
+			if (IsCityStateQuestTargetExempt(eTarget))
+				continue;
+			if (!IsAidPointPoolAvailable(eMajor, eTarget, kBudget, kCache))
+				continue;
+			CvMinorCivAI* pTargetAI = GET_PLAYER(eTarget).GetMinorCivAI();
+			if (pTargetAI == NULL || !pTargetAI->CanMajorBullyGold(eMajor))
+				continue;
+
+			const int iCost = pTargetAI->GetBullyGoldAidPointCost(eMajor);
+			if (!CanAffordAidPointSpend(eTarget, iCost, AID_POINT_SPEND_BULLY_GOLD, kCache))
+				continue;
+			const int iGold = pTargetAI->GetBullyGoldAmount(eMajor);
+			if (iGold <= 0)
+				continue;
+
+			int iScore = AID_POINT_SCORE_BULLY_GOLD + min(120, iGold / 10)
+				- iCost * AID_POINT_SCORE_COST_WEIGHT;
+			const int iPublisherRank = kCache.aiQuestRank[ePublisher];
+			if (iPublisherRank > 0 && iPublisherRank <= iFocusCount)
+				iScore += 120;
+			kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_BULLY_GOLD, eTarget, iCost, iScore);
+			kCandidate.eQuestMinor = ePublisher;
+			ConsiderAidPointSpendPlan(kBest, kCandidate);
+		}
+
+		// 8. Pull the next World Congress session forward only when this AI holds an outright
+		// majority of the starting votes. With an outright majority, any proposal it backs is
+		// unstoppable, so the session value is high enough to compete with the other uses.
+		if (pLeague != NULL && !pLeague->IsInSession() && pLeague->IsMember(eMajor) && pLeague->CanEverVote(eMajor))
+		{
+			const int iCost = kCache.aiActionCost[AID_POINT_ACTION_HASTEN_CONGRESS];
+			const int iHastenTurns = GC.getGame().GetAidPointHastenCongressTurns();
+			const int iTurnsUntil = pLeague->GetTurnsUntilSession();
+			if (iCost > 0 && iHastenTurns > 0 && iTurnsUntil > iHastenTurns)
+			{
+				int iMyVotes = 0;
+				int iOtherVotes = 0;
+				int iBestOtherVotes = 0;
+				for (int iMemberLoop = 0; iMemberLoop < MAX_CIV_PLAYERS; iMemberLoop++)
+				{
+					const PlayerTypes eMember = (PlayerTypes)iMemberLoop;
+					if (!pLeague->IsMember(eMember) || !GET_PLAYER(eMember).isAlive())
+						continue;
+					const int iVotes = pLeague->CalculateStartingVotesForMember(eMember);
+					if (eMember == eMajor)
+						iMyVotes = iVotes;
+					else
+					{
+						iOtherVotes += iVotes;
+						if (iVotes > iBestOtherVotes)
+							iBestOtherVotes = iVotes;
+					}
+				}
+
+				if (iMyVotes > iBestOtherVotes && iMyVotes > iOtherVotes)
+				{
+					for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+					{
+						const PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+						if (!IsAidPointPoolAffordableForFixedSpend(eMajor, eMinor, kBudget, kCache)
+							|| !CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_HASTEN_CONGRESS, kCache))
+							continue;
+
+						const int iScore = AID_POINT_SCORE_HASTEN_CONGRESS
+							- iCost * AID_POINT_SCORE_COST_WEIGHT + GetAidPointPayerBonus(eMinor, iCost, AID_POINT_SPEND_HASTEN_CONGRESS, kCache);
+						kCandidate = MakeAidPointSpendPlan(AID_POINT_SPEND_HASTEN_CONGRESS, eMinor, iCost, iScore);
+						ConsiderAidPointSpendPlan(kBest, kCandidate);
+					}
+				}
+			}
+		}
+	}
+
+	return kBest.eAction != AID_POINT_SPEND_NONE;
+}
+
+/// Execute one plan chosen by ChooseAidPointSpend. Marks the paying pool (and the per-turn action
+/// budget) only when the underlying game operation succeeds.
+bool CvDiplomacyAI::ExecuteAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, AidPointSpendBudget& kBudget)
+{
+	if (kPlan.eAction == AID_POINT_SPEND_NONE)
+		return false;
+	if (kPlan.ePayMinor < MAX_MAJOR_CIVS || kPlan.ePayMinor >= MAX_CIV_PLAYERS)
+		return false;
+	CvMinorCivAI* pMinorAI = GET_PLAYER(kPlan.ePayMinor).GetMinorCivAI();
+	if (pMinorAI == NULL)
+		return false;
+
+	bool bSuccess = false;
+	const int iTurn = GC.getGame().getGameTurn();
+	const int iPointsBefore = pMinorAI->GetEconomicAidPoints(eMajor);
+
+	switch (kPlan.eAction)
+	{
+	case AID_POINT_SPEND_EMERGENCY_PROPOSAL:
+		bSuccess = GC.getGame().DoRequestEmergencyProposalWithAidPoints(eMajor, kPlan.ePayMinor);
+		if (bSuccess)
+			kBudget.bEmergencyProposalUsed = true;
+		break;
+	case AID_POINT_SPEND_PERMANENT_VOTE:
+		bSuccess = GC.getGame().DoBuyPermanentVoteWithAidPoints(eMajor, kPlan.ePayMinor);
+		if (bSuccess)
+			kBudget.bPermanentVoteUsed = true;
+		break;
+	case AID_POINT_SPEND_DENOUNCE:
+		bSuccess = GC.getGame().DoMinorCivDenounceWithAidPoints(eMajor, kPlan.ePayMinor, kPlan.eTargetMajor, /*bRequirePayerDenounce*/ false);
+		if (bSuccess && kPlan.bRoutine)
+			kBudget.bRoutineDenounceUsed = true;
+		else if (bSuccess)
+		{
+			kBudget.bDenounceTargetFixed = true;
+			kBudget.eDenounceTarget = kPlan.eTargetMajor;
+			kBudget.iDenouncePurchases++;
+			m_aiAidPointDenounceTurn[kPlan.eTargetMajor] = iTurn;
+		}
+		break;
+	case AID_POINT_SPEND_NEXT_GREAT_PERSON:
+		bSuccess = GC.getGame().DoSetNextGreatPersonChoiceFromMajor(eMajor, kPlan.eUnit, kPlan.ePayMinor);
+		break;
+	case AID_POINT_SPEND_REROLL_QUESTS:
+		bSuccess = GC.getGame().DoMinorRerollQuestsFromMajor(eMajor, kPlan.ePayMinor);
+		break;
+	case AID_POINT_SPEND_PENDING_GIFT_UNIT:
+		bSuccess = GC.getGame().DoSetPendingGiftUnitFromMajor(eMajor, kPlan.ePayMinor, kPlan.eUnit);
+		break;
+	case AID_POINT_SPEND_BULLY_GOLD:
+	{
+		CvMinorCivAI* pTargetAI = pMinorAI;
+		const int iGold = pTargetAI->GetBullyGoldAmount(eMajor);
+		if (iGold > 0)
+		{
+			GC.getGame().DoMinorBullyGoldWithAidPointsFromMajor(eMajor, kPlan.ePayMinor, iGold);
+			const int iPointsAfter = pMinorAI->GetEconomicAidPoints(eMajor);
+			bSuccess = (kPlan.iCost == 0 || iPointsAfter < iPointsBefore);
+			if (bSuccess)
+				m_aiAidPointBullyTurn[kPlan.eQuestMinor] = iTurn;
+		}
+		break;
+	}
+	case AID_POINT_SPEND_HASTEN_CONGRESS:
+		bSuccess = GC.getGame().DoHastenCongressWithAidPointsFromMajor(eMajor, kPlan.ePayMinor);
+		break;
+	default:
+		break;
+	}
+
+	if (bSuccess)
+		kBudget.abPoolUsed[kPlan.ePayMinor] = true;
+	return bSuccess;
+}
+
+/// One HOLD line per turn for each pool that saves for a World Congress purchase
+void CvDiplomacyAI::LogAidPointGoals(PlayerTypes eMajor, const AidPointTurnCache& kCache)
+{
+	if (!GC.getLogging())
+		return;
+
+	for (int iLoop = MAX_MAJOR_CIVS; iLoop < MAX_CIV_PLAYERS; iLoop++)
+	{
+		if (kCache.aeGoalAction[iLoop] == AID_POINT_SPEND_NONE)
+			continue;
+		const PlayerTypes eMinor = (PlayerTypes)iLoop;
+		const int iPoints = GET_PLAYER(eMinor).GetMinorCivAI()->GetEconomicAidPoints(eMajor);
+		LogAidPointSpend(eMajor, MakeAidPointSpendPlan(kCache.aeGoalAction[iLoop], eMinor, kCache.aiGoalHold[iLoop], 0), "HOLD", iPoints, iPoints);
+	}
+}
+
+void CvDiplomacyAI::LogAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, const char* szOutcome, int iPointsBefore, int iPointsAfter)
+{
+	if (!GC.getLogging())
+		return;
+
+	const char* szAction = "UNKNOWN";
+	switch (kPlan.eAction)
+	{
+	case AID_POINT_SPEND_EMERGENCY_PROPOSAL: szAction = "EMERGENCY_PROPOSAL"; break;
+	case AID_POINT_SPEND_PERMANENT_VOTE: szAction = "PERMANENT_VOTE"; break;
+	case AID_POINT_SPEND_DENOUNCE: szAction = "DENOUNCE"; break;
+	case AID_POINT_SPEND_NEXT_GREAT_PERSON: szAction = "NEXT_GREAT_PERSON"; break;
+	case AID_POINT_SPEND_REROLL_QUESTS: szAction = "REROLL_QUESTS"; break;
+	case AID_POINT_SPEND_PENDING_GIFT_UNIT: szAction = "PENDING_GIFT_UNIT"; break;
+	case AID_POINT_SPEND_BULLY_GOLD: szAction = "BULLY_GOLD"; break;
+	case AID_POINT_SPEND_HASTEN_CONGRESS: szAction = "HASTEN_CONGRESS"; break;
+	default: break;
+	}
+
+	CvString strLogName("AidPointAI_Log.csv");
+	FILogFile* pLog = LOGFILEMGR.GetLog(strLogName, FILogFile::kDontTimeStamp);
+	if (pLog == NULL)
+		return;
+
+	CvString strLine;
+	strLine.Format("%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%s",
+		GC.getGame().getElapsedGameTurns(), (int)eMajor, szAction,
+		(int)kPlan.ePayMinor, (int)kPlan.eTargetMajor, (int)kPlan.eQuestMinor,
+		(int)kPlan.eUnit, kPlan.iCost, kPlan.iScore, iPointsBefore, iPointsAfter,
+		(szOutcome != NULL) ? szOutcome : "");
+	pLog->Msg(strLine);
 }
 #endif
 

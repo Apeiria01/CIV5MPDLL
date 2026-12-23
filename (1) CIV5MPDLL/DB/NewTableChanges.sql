@@ -97,6 +97,9 @@ alter table HandicapInfos add AIAutoBuildingUpgrade boolean default 0;
 INSERT INTO Defines(Name, Value) VALUES('SP_AID_POINT_DENOUNCE_COOLDOWN', 20);
 -- How many city-states the AI may pay to denounce the same target in one turn (0 = no limit).
 INSERT INTO Defines(Name, Value) VALUES('SP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN', 0);
+-- The AI stops routine denouncements of a player whom this many city-states denounced within the
+-- cooldown, whoever paid (0 = 3, negative = no routine denouncements).
+INSERT INTO Defines(Name, Value) VALUES('SP_AID_POINT_DENOUNCE_TARGET_LIMIT', 3);
 -- Extra gold (percent) both sides' international trade routes earn while a Trade Agreement runs.
 INSERT INTO Defines(Name, Value) VALUES('TRADE_AGREEMENT_ROUTE_GOLD_PERCENT', 20);
 
