@@ -731,6 +731,7 @@ public:
 
 	// use very sparingly - this is costly
 	CvString getDefineSTRING(const char* szName, bool bReportErrors = true);
+	int getDefineINT(const char* szName, bool bReportErrors = true);
 
 	// Public wrapper for modules that need a numeric Defines value.
 	int getDefineINTValue(const char* szName, bool bReportErrors = true)
@@ -8223,7 +8224,6 @@ protected:
 	// Formerly Global Defines
 	//////////////////////////////////////////////////////////////////////////
 
-	int getDefineINT(const char* szName, bool bReportErrors = true);
 	float getDefineFLOAT(const char* szName, bool bReportErrors = true);
 
 	bool getDefineValue(const char* szName, int& iValue, bool bReportErrors = true);

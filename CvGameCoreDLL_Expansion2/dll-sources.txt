@@ -194,3 +194,7 @@ Lua\CvLuaSupport.cpp
 Lua\CvLuaTeam.cpp
 Lua\CvLuaTeamTech.cpp
 Lua\CvLuaUnit.cpp
+CvCentralTreasury.cpp
+CvNationalMilitaryDispatcher.cpp
+CvProvinceChronicle.cpp
+CvProvinceProductionAI.cpp
