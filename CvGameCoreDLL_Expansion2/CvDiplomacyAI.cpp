@@ -26460,6 +26460,9 @@ void CvDiplomacyAI::DoCityStateAidPointAI()
 				kCache.abRerollChecked[kPlan.ePayMinor] = false;
 				kCache.viRerollRngDraws[kPlan.ePayMinor].clear();
 				break;
+			case AID_POINT_SPEND_EMERGENCY_PROPOSAL:
+			case AID_POINT_SPEND_PERMANENT_VOTE:
+				// The next pool starts saving in this very turn.
 			case AID_POINT_SPEND_BULLY_GOLD:
 			case AID_POINT_SPEND_DENOUNCE:
 				// Quest rewards and influence swings can change ally status, the annex reserve and
@@ -26498,8 +26501,6 @@ namespace
 	const int AID_POINT_SCORE_DENOUNCE_MIN_NET = 50;
 	// Makes an urgent denouncement take the savings of a World Congress goal last
 	const int AID_POINT_SCORE_USE_SAVINGS = -150;
-	// Permanent votes an AI without the United Nations strategy may buy with spare points
-	const int AID_POINT_SPARE_VOTES = 4;
 
 	// Do quest rerolls use this pool? They need diplomatic prestige, which is what gives a focus list.
 	bool IsAidPointRerollPool(PlayerTypes eMinor, const AidPointTurnCache& kCache)
@@ -26727,6 +26728,23 @@ int CvDiplomacyAI::GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPoint
 	return iBonus;
 }
 
+/// Points that a purchase with spare points (a routine denouncement, or a permanent vote without the
+/// United Nations strategy) leaves in the pool on top of the reserves: two quest rerolls where they are
+/// bought, the vote that a United Nations AI still wants here, and the annexation of a recent ally.
+int CvDiplomacyAI::GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache)
+{
+	int iFloor = 0;
+	if (IsAidPointRerollPool(eMinor, kCache))
+		iFloor = 2 * kCache.aiActionCost[AID_POINT_ACTION_REROLL_QUESTS];
+	else if (IsGoingForDiploVictory() && !m_pPlayer->HasAidPointPermanentVote(eMinor) && kCache.aeGoalAction[eMinor] == AID_POINT_SPEND_NONE)
+		iFloor = kCache.aiActionCost[AID_POINT_ACTION_PERMANENT_VOTE];
+
+	if (kCache.aiAnnexReserve[eMinor] <= 0 && m_pPlayer->IsAbleToAnnexCityStates() && GET_PLAYER(eMinor).GetMinorCivAI()->IsAllies(m_pPlayer->GetID()))
+		iFloor = max(iFloor, kCache.aiActionCost[AID_POINT_ACTION_ANNEX_CITY_STATE]);
+
+	return max(0, iFloor);
+}
+
 /// What a bought denouncement would cost eTarget at the city-states we know. Same loss as in
 /// CvGame::DoMinorCivDenounceWithAidPoints, without the part that grows back by itself.
 AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMajor, PlayerTypes eTarget)
@@ -26736,7 +26754,9 @@ AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMaj
 	kImpact.iBrokenAlliances = 0;
 	kImpact.iTakeovers = 0;
 	kImpact.iRecent = 0;
+	kImpact.iTurnsSinceLast = 0;
 
+	int iLastTurn = -1;
 	const int iLossPercent = GC.getGame().GetMinorCivDenounceInfluenceLossPercent(eTarget);
 	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
@@ -26747,6 +26767,7 @@ AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMaj
 			continue;
 		if (pMinorAI->IsAidPointDenounceOnCooldown(eTarget))
 			kImpact.iRecent++;
+		iLastTurn = max(iLastTurn, pMinorAI->GetTurnLastAidPointDenounce(eTarget));
 
 		if (!GET_TEAM(GetTeam()).isHasMet(kMinor.getTeam()) || !GET_TEAM(kMinor.getTeam()).isHasMet(GET_PLAYER(eTarget).getTeam()))
 			continue;
@@ -26791,6 +26812,8 @@ AidPointDenounceImpact CvDiplomacyAI::GetAidPointDenounceImpact(PlayerTypes eMaj
 				kImpact.iTakeovers++;
 		}
 	}
+	if (iLastTurn >= 0)
+		kImpact.iTurnsSinceLast = GC.getGame().getGameTurn() - iLastTurn;
 	return kImpact;
 }
 
@@ -26807,6 +26830,7 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 	const int iMaxDenouncePools = GC.getSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN();
 	const int iTargetLimitDefine = GC.getSP_AID_POINT_DENOUNCE_TARGET_LIMIT();
 	const int iDenounceTargetLimit = (iTargetLimitDefine != 0) ? iTargetLimitDefine : 3;
+	const int iDenounceCooldown = (GC.getSP_AID_POINT_DENOUNCE_COOLDOWN() > 0) ? GC.getSP_AID_POINT_DENOUNCE_COOLDOWN() : 20;
 	AidPointSpendPlan kCandidate;
 
 	// 1. Emergency proposal: only exists in the last three turns before a session, for an AI
@@ -26835,8 +26859,9 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 	}
 
 	// 2. Permanent vote: a long-term diplomatic-victory purchase of the UN grand strategy, which saves
-	// for it. Other AIs buy a few with spare points that quest rerolls do not need: votes also bring
-	// proposal rights. One purchase per turn, matching the old pass.
+	// for it. Other AIs buy a few with spare points that quest rerolls do not need, because votes also bring
+	// proposal rights: as many as the League gives every member at its current stage. One purchase per
+	// turn, matching the old pass.
 	if (!kBudget.bPermanentVoteUsed && pLeague != NULL && !pLeague->IsInSession()
 		&& pLeague->IsMember(eMajor) && pLeague->CanEverVote(eMajor))
 	{
@@ -26847,7 +26872,7 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 			if (m_pPlayer->HasAidPointPermanentVote((PlayerTypes)iMinorLoop))
 				iVotesBought++;
 		}
-		if (bDiploVictory || iVotesBought < AID_POINT_SPARE_VOTES)
+		if (bDiploVictory || iVotesBought < pLeague->GetCoreVotesForMember(eMajor))
 		{
 			const int iCost = kCache.aiActionCost[AID_POINT_ACTION_PERMANENT_VOTE];
 			if (iCost > 0)
@@ -26863,7 +26888,8 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 						continue;
 					if (!GC.getGame().CanBuyPermanentVoteWithAidPoints(eMajor, eMinor))
 						continue;
-					if (!CanAffordAidPointSpend(eMinor, iCost, AID_POINT_SPEND_PERMANENT_VOTE, kCache))
+					const int iKeep = bDiploVictory ? 0 : GetAidPointSpareFloor(eMinor, kCache);
+					if (!CanAffordAidPointSpend(eMinor, iCost + iKeep, AID_POINT_SPEND_PERMANENT_VOTE, kCache))
 						continue;
 
 					const int iScore = AID_POINT_SCORE_PERMANENT_VOTE
@@ -26923,7 +26949,7 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 					continue;
 				if (!bHostile && !bDenounced && !IsAtWar(eTarget))
 					continue;
-				iBenefit = GetAidPointDenounceBenefit(GetAidPointDenounceImpact(eMajor, eTarget), iDenounceTargetLimit);
+				iBenefit = GetAidPointDenounceBenefit(GetAidPointDenounceImpact(eMajor, eTarget), iDenounceTargetLimit, iDenounceCooldown);
 			}
 			if (iBenefit <= 0)
 				continue;
@@ -26939,8 +26965,7 @@ bool CvDiplomacyAI::ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendB
 				const int iCost = GC.getGame().GetMinorCivDenounceAidPointCost(eMajor, eMinor, eTarget);
 				if (iCost <= 0)
 					continue;
-				// A routine one leaves two quest rerolls in the pools that pay for them
-				const int iKeep = (!bBlockVictory && IsAidPointRerollPool(eMinor, kCache)) ? 2 * max(0, kCache.aiActionCost[AID_POINT_ACTION_REROLL_QUESTS]) : 0;
+				const int iKeep = bBlockVictory ? 0 : GetAidPointSpareFloor(eMinor, kCache);
 				if (!CanAffordAidPointSpend(eMinor, iCost + iKeep, AID_POINT_SPEND_DENOUNCE, kCache, /*bUseSavings*/ bBlockVictory))
 					continue;
 				const int iNet = iBenefit - iCost * AID_POINT_SCORE_COST_WEIGHT;

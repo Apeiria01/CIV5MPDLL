@@ -64,6 +64,10 @@ static void TestSavings()
 	const AidPointPoolState akTwo[2] = { Pool(9, true, 1), Pool(8, true, 2) };
 	CheckPlan(akTwo, 2, 60, "..", "the first two reroll pools always stay free");
 
+	const AidPointPoolState akThreeIdle[4] = { Pool(9, true, 1), Pool(8, true, 2), Pool(7, true, 3), Pool(45, false) };
+	CheckPlan(akThreeIdle, 4, 60, "..VE", "an idle pool with the price of a proposal does not stop saving for the vote");
+	CheckPlan(akThreeIdle, 4, 0, "...E", "nor does it add a second proposal");
+
 	const AidPointPoolState akIdle[3] = { Pool(39, false), Pool(40, false), Pool(99, true, 0, false, false) };
 	CheckPlan(akIdle, 3, 0, ".E.", "without income only a pool that has the price, never one at war");
 	const AidPointPoolState akEmpty[1] = { Pool(0, false, 0, false, false) };
@@ -112,26 +116,31 @@ static void TestEmergencyTurn()
 	Check(IsAidPointEmergencyTurn(2, 0, 5, 0), 1, "no player count");
 }
 
-static AidPointDenounceImpact Impact(int iPermille, int iBroken, int iTakeovers, int iRecent)
+static AidPointDenounceImpact Impact(int iPermille, int iBroken, int iTakeovers, int iRecent, int iTurnsSinceLast = 19)
 {
 	AidPointDenounceImpact kImpact;
 	kImpact.iInfluencePermille = iPermille;
 	kImpact.iBrokenAlliances = iBroken;
 	kImpact.iTakeovers = iTakeovers;
 	kImpact.iRecent = iRecent;
+	kImpact.iTurnsSinceLast = iTurnsSinceLast;
 	return kImpact;
 }
 
 static void TestDenounceBenefit()
 {
-	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 0), 3), 180, "influence only");
-	Check(GetAidPointDenounceBenefit(Impact(180, 1, 0, 0), 3), 330, "a broken alliance");
-	Check(GetAidPointDenounceBenefit(Impact(180, 1, 1, 0), 3), 430, "a broken alliance we take over");
-	Check(GetAidPointDenounceBenefit(Impact(180, 5, 0, 0), 3), 600, "capped");
-	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 1), 3), 120, "second in the cooldown");
-	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 2), 3), 60, "third in the cooldown");
-	Check(GetAidPointDenounceBenefit(Impact(180, 5, 5, 3), 3), 0, "no fourth one");
-	Check(GetAidPointDenounceBenefit(Impact(180, 5, 5, 0), -1), 0, "turned off");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 0), 3, 20), 180, "influence only");
+	Check(GetAidPointDenounceBenefit(Impact(180, 1, 0, 0), 3, 20), 330, "a broken alliance");
+	Check(GetAidPointDenounceBenefit(Impact(180, 1, 1, 0), 3, 20), 430, "a broken alliance we take over");
+	Check(GetAidPointDenounceBenefit(Impact(180, 5, 0, 0), 3, 20), 600, "capped");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 1), 3, 20), 120, "second in the cooldown");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 2), 3, 20), 60, "third in the cooldown");
+	Check(GetAidPointDenounceBenefit(Impact(180, 5, 5, 3), 3, 20), 0, "no fourth one");
+	Check(GetAidPointDenounceBenefit(Impact(180, 5, 5, 0), -1, 20), 0, "turned off");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 1, 0), 3, 20), 0, "not two in one turn");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 1, 6), 3, 20), 0, "spread over the cooldown");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 1, 7), 3, 20), 120, "every seventh turn");
+	Check(GetAidPointDenounceBenefit(Impact(180, 0, 0, 0, 0), 3, 20), 180, "never denounced");
 }
 
 int main()

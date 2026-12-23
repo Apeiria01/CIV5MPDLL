@@ -38,6 +38,7 @@ struct AidPointDenounceImpact
 	int iBrokenAlliances;
 	int iTakeovers;         // Broken alliances that would become ours
 	int iRecent;            // City-states that denounced the target within the cooldown, whoever paid
+	int iTurnsSinceLast;    // Turns since the last of them
 };
 
 /// Fullest pool that can save iCost points for eGoal, or -1. Ties go to the lowest index. Only pools
@@ -83,28 +84,29 @@ inline void PlanAidPointSavings(const AidPointPoolState* pPools, int iNumPools, 
 	}
 
 	// Permanent votes: the fullest half of the pools that can still buy one, at least one
-	bool bSaving = false;
+	bool bVoteSaving = false;
 	for (int iLeft = (iVotePools == 1) ? 1 : iVotePools / 2; iLeft > 0; iLeft--)
 	{
 		const int iPool = PickAidPointSavingsPool(pPools, pGoals, iNumPools, AID_POINT_GOAL_PERMANENT_VOTE, iVoteCost, 0);
 		if (iPool < 0)
 			break;
 		pGoals[iPool] = AID_POINT_GOAL_PERMANENT_VOTE;
-		bSaving = true;
+		bVoteSaving = true;
 	}
 
 	// Emergency proposal: one more pool
+	bool bEmergencySaving = false;
 	if (iEmergencyCost > 0)
 	{
 		const int iPool = PickAidPointSavingsPool(pPools, pGoals, iNumPools, AID_POINT_GOAL_EMERGENCY_PROPOSAL, iEmergencyCost, 0);
 		if (iPool >= 0)
 		{
 			pGoals[iPool] = AID_POINT_GOAL_EMERGENCY_PROPOSAL;
-			bSaving = true;
+			bEmergencySaving = true;
 		}
 	}
 
-	if (bSaving || bOtherPoolAided)
+	if (bVoteSaving || bOtherPoolAided)
 		return;
 
 	int iLast = -1;
@@ -115,7 +117,7 @@ inline void PlanAidPointSavings(const AidPointPoolState* pPools, int iNumPools, 
 		pGoals[iLast] = AID_POINT_GOAL_PERMANENT_VOTE;
 		return;
 	}
-	if (iEmergencyCost > 0)
+	if (iEmergencyCost > 0 && !bEmergencySaving)
 		iLast = PickAidPointSavingsPool(pPools, pGoals, iNumPools, AID_POINT_GOAL_EMERGENCY_PROPOSAL, iEmergencyCost, AID_POINT_REROLL_RANKS);
 	if (iLast >= 0)
 		pGoals[iLast] = AID_POINT_GOAL_EMERGENCY_PROPOSAL;
@@ -131,11 +133,14 @@ inline bool IsAidPointEmergencyTurn(int iTurnsUntilSession, int iPlayer, int iRo
 	return iTurnsUntilSession == 1;
 }
 
-/// Benefit of a routine denouncement. It shrinks with every city-state that denounced the target
-/// recently and ends at iTargetLimit, so that several rich AIs cannot grind down one player.
-inline int GetAidPointDenounceBenefit(const AidPointDenounceImpact& kImpact, int iTargetLimit)
+/// Benefit of a routine denouncement. It shrinks with every city-state that denounced the target within
+/// the cooldown and ends at iTargetLimit. The AIs together also spread them evenly over the cooldown, so
+/// that a player neither loses many alliances in a single turn nor is ground down by several rich rivals.
+inline int GetAidPointDenounceBenefit(const AidPointDenounceImpact& kImpact, int iTargetLimit, int iCooldown)
 {
 	if (iTargetLimit <= 0 || kImpact.iRecent >= iTargetLimit)
+		return 0;
+	if (kImpact.iRecent > 0 && kImpact.iTurnsSinceLast * iTargetLimit < iCooldown)
 		return 0;
 
 	int iBenefit = kImpact.iInfluencePermille

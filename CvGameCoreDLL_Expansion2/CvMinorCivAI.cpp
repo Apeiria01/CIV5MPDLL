@@ -13525,6 +13525,13 @@ void CvMinorCivAI::SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn)
 }
 
 /// Has this city-state been made to denounce eTarget too recently to do it again?
+int CvMinorCivAI::GetTurnLastAidPointDenounce(PlayerTypes eTarget) const
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+		return -1;
+	return m_aiTurnLastAidPointDenounce[eTarget];
+}
+
 bool CvMinorCivAI::IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const
 {
 	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)

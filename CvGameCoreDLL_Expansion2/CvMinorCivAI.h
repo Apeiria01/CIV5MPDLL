@@ -728,6 +728,7 @@ public:
 	void SetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer, int iTurn);
 	//! Cooldown of the aid-point denounce action for this (target major, this city-state) pair.
 	void SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn);
+	int GetTurnLastAidPointDenounce(PlayerTypes eTarget) const;
 	bool IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const;
 
 	// ****************

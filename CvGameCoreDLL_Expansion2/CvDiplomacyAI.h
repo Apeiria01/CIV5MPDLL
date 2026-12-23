@@ -1192,6 +1192,7 @@ public:
 	void PlanAidPointGoals(PlayerTypes eMajor, AidPointTurnCache& kCache);
 	bool CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache, bool bUseSavings = false);
 	int GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache);
+	int GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache);
 	AidPointDenounceImpact GetAidPointDenounceImpact(PlayerTypes eMajor, PlayerTypes eTarget);
 	void LogAidPointGoals(PlayerTypes eMajor, const AidPointTurnCache& kCache);
 	bool ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointTurnCache& kCache, AidPointSpendPlan& kBest);
