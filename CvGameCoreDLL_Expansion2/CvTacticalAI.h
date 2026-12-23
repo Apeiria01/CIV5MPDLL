@@ -527,6 +527,7 @@ public:
 		m_iY = 0;
 		m_eTargetType = AI_TACTICAL_TARGET_NONE;
 		m_iLastTurn = 0;
+		m_bIsNavalInvasion = false;
 	};
 
 	int GetX() const

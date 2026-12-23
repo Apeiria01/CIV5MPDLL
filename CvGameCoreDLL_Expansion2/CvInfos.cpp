@@ -2221,7 +2221,9 @@ ReligionTypes CvCivilizationInfo::GetReligion() const
 int CvCivilizationInfo::getCivilizationBuildings(int i) const
 {
 	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
+	// The AI also asks for classes that a mod may have removed (NO_BUILDINGCLASS)
+	if(i < 0)
+		return NO_BUILDING;
 	return m_piCivilizationBuildings ? m_piCivilizationBuildings[i] : -1;
 }
 //------------------------------------------------------------------------------
