@@ -92,6 +92,8 @@
 #define MOD_API_UNIT_STATS                          (true)
 // Enables the Extensions API
 #define MOD_API_EXTENSIONS                          gCustomMods.isAPI_EXTENSIONS()
+// Enables the area effect promotions API (IsNearbyPromotion / Give* / NearbyCityCombatMod etc.)
+#define MOD_API_AREA_EFFECT_PROMOTIONS              gCustomMods.isAPI_AREA_EFFECT_PROMOTIONS()
 // Enables the LUA Extensions API
 #define MOD_API_LUA_EXTENSIONS                      gCustomMods.isAPI_LUA_EXTENSIONS()
 
@@ -1749,6 +1751,7 @@ public:
 	MOD_OPT_DECL(EVENTS_VANILLA_FOUNDER_BENEFITS);
 	
 	MOD_OPT_DECL(API_RELIGION_EXTENSIONS);
+	MOD_OPT_DECL(API_AREA_EFFECT_PROMOTIONS);
 	MOD_OPT_DECL(API_PLAYER_LOGS);
 	MOD_OPT_DECL(API_ESPIONAGE);
 	MOD_OPT_DECL(API_TRADEROUTES);

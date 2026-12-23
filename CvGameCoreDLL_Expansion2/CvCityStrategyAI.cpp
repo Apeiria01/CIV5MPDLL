@@ -926,6 +926,23 @@ void CvCityStrategyAI::ChooseProduction(bool bUseAsyncRandom, BuildingTypes eIgn
 
 			iTempWeight = m_pBuildingProductionAI->GetWeight(eLoopBuilding);
 
+#if defined(MOD_API_UNIFIED_YIELDS_MORE)
+			// AI: actively value buildings that improve city Health and avoid those that add Disease.
+			{
+				int iHealthDelta = pkBuildingInfo->GetYieldChange(YIELD_HEALTH) - pkBuildingInfo->GetYieldChange(YIELD_DISEASE);
+				int iHealthModifier = pkBuildingInfo->GetYieldModifier(YIELD_HEALTH) - pkBuildingInfo->GetYieldModifier(YIELD_DISEASE);
+				if(iHealthModifier != 0)
+				{
+					int iCityHealthBase = m_pCity->getBaseYieldRate(YIELD_HEALTH, false) - m_pCity->getBaseYieldRate(YIELD_DISEASE, false);
+					iHealthDelta += (iCityHealthBase * iHealthModifier) / 100;
+				}
+				if(iHealthDelta != 0)
+				{
+					iTempWeight += iHealthDelta * GC.getAI_CITIZEN_VALUE_HEALTH() * 10;
+				}
+			}
+#endif
+
 			// City-state spread-building quest: prioritize the requested building
 			if (MOD_SP_UNIQUE_CITYSTATE && eLoopBuilding == eQuestBuilding)
 				iTempWeight += 300;

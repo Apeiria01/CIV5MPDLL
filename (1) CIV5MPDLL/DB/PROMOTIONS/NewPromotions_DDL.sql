@@ -248,3 +248,51 @@ create table Promotion_PromotionPrereqOrs (
 	PromotionType text references UnitPromotions(Type),
 	PrereqPromotionType text references UnitPromotions(Type)
 );
+
+-- ==================== API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL) ====================
+-- The Following Promotions Require IsNearbyPromotion and NearbyRange to be set. IsNearbyPromotion is an \"m_unitsAreaEffectPromotion\" Unit
+ALTER TABLE UnitPromotions ADD IsNearbyPromotion boolean DEFAULT 0;
+ALTER TABLE UnitPromotions ADD NearbyRange integer DEFAULT 0;
+-- Set the Domain that Gets the Bonus
+ALTER TABLE UnitPromotions ADD GiveDomain text REFERENCES Domains (Type);
+
+-- Unit gives additional combat strength to nearby units? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveCombatMod integer DEFAULT 0;
+
+-- Unit Gives HP to additional units if they kill an enemy units? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain Set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveHPHealedIfEnemyKilled integer DEFAULT 0;
+
+-- Unit Gives additional XP in combat to nearby units? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveExperiencePercent integer DEFAULT 0;
+
+-- Unit Gives a bonus to outside friendly lands unis? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveOutsideFriendlyLandsModifier integer DEFAULT 0;
+
+-- Unit Gives extra attacks to nearby units? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveExtraAttacks integer DEFAULT 0;
+
+-- Unit Gives extra defense to nearby units? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveDefenseMod integer DEFAULT 0;
+
+-- Unit gives Invisibility to another Unit? Requires CustomModOption API_AREA_EFFECT_PROMOTIONS set to 1 and IsNearbyPromotion, NearbyRange, and GiveDomain set on this Promotion.
+ALTER TABLE UnitPromotions ADD GiveInvisibility boolean DEFAULT 0;
+
+-- Unit only gives these effects at the start of the turn (works for GiveExperiencePercent, GiveCombatMod, GiveDefenseMod, GiveInvisibility, GiveOutsideFriendlyLandsModifier, GiveHPHealedIfEnemyKilled, GiveExtraAttacks)
+ALTER TABLE UnitPromotions ADD GiveOnlyOnStartingTurn boolean DEFAULT 0;
+
+-- Unit gains Combat modifier when near cities. Requires NearbyRange Set on this Promotion.
+ALTER TABLE UnitPromotions ADD NearbyCityCombatMod integer DEFAULT 0;
+
+-- Unit gains Combat modifier when near friendly cities. Requires NearbyRange Set on this Promotion.
+ALTER TABLE UnitPromotions ADD NearbyFriendlyCityCombatMod integer DEFAULT 0;
+
+-- Unit gains Combat modifier when near enemy cities. Requires NearbyRange Set on this Promotion.
+ALTER TABLE UnitPromotions ADD NearbyEnemyCityCombatMod integer DEFAULT 0;
+
+-- Unit Gives extra healing to nearby units? Must have set IsNearbyPromotion, NearbyRange, and GiveDomain for this promotion.
+ALTER TABLE UnitPromotions ADD NearbyHealEnemyTerritory integer DEFAULT 0;
+ALTER TABLE UnitPromotions ADD NearbyHealNeutralTerritory integer DEFAULT 0;
+ALTER TABLE UnitPromotions ADD NearbyHealFriendlyTerritory integer DEFAULT 0;
+-- End
+
+

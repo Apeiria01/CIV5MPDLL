@@ -678,6 +678,8 @@ protected:
 #endif
 	static int lIsNearSapper(lua_State* L);
 	static int lGetNearbyImprovementModifier(lua_State* L);
+	static int lGetNearbyCityBonusCombatMod(lua_State* L);
+	static int lGetGiveCombatModToUnit(lua_State* L);
 	static int lIsFriendlyUnitAdjacent(lua_State* L);
 	static int lGetNumEnemyUnitsAdjacent(lua_State* L);
 	static int lGetNumNearByEnemyUnitsAdjacent(lua_State* L);

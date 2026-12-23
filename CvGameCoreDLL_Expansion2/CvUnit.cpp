@@ -260,6 +260,23 @@ CvUnit::CvUnit() :
 	, m_iNeutralDamage(0)
 	, m_iNearbyEnemyCombatMod(0)
 	, m_iNearbyEnemyCombatRange(0)
+	, m_iNearbyPromotion(0)
+	, m_iNearbyUnitPromotionRange(0)
+	, m_iNearbyCityCombatMod(0)
+	, m_iNearbyFriendlyCityCombatMod(0)
+	, m_iNearbyEnemyCityCombatMod(0)
+	, m_iGiveCombatMod(0)
+	, m_iGiveHPIfEnemyKilled(0)
+	, m_iGiveExperiencePercent(0)
+	, m_iGiveOutsideFriendlyLandsModifier(0)
+	, m_iGiveDomain(NO_DOMAIN)
+	, m_iGiveExtraAttacks(0)
+	, m_iGiveDefenseMod(0)
+	, m_iGiveInvisibility(0)
+	, m_bGiveOnlyOnStartingTurn(false)
+	, m_iNearbyHealEnemyTerritory(0)
+	, m_iNearbyHealNeutralTerritory(0)
+	, m_iNearbyHealFriendlyTerritory(0)
 	, m_iSapperCount(0)
 	, m_iCanHeavyCharge(0)
 	, m_iNumExoticGoods(0)
@@ -1291,6 +1308,23 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_iNeutralDamage = 0;
 	m_iNearbyEnemyCombatMod = 0;
 	m_iNearbyEnemyCombatRange = 0;
+	m_iNearbyPromotion = 0;
+	m_iNearbyUnitPromotionRange = 0;
+	m_iNearbyCityCombatMod = 0;
+	m_iNearbyFriendlyCityCombatMod = 0;
+	m_iNearbyEnemyCityCombatMod = 0;
+	m_iGiveCombatMod = 0;
+	m_iGiveHPIfEnemyKilled = 0;
+	m_iGiveExperiencePercent = 0;
+	m_iGiveOutsideFriendlyLandsModifier = 0;
+	m_iGiveDomain = NO_DOMAIN;
+	m_iGiveExtraAttacks = 0;
+	m_iGiveDefenseMod = 0;
+	m_iGiveInvisibility = 0;
+	m_bGiveOnlyOnStartingTurn = false;
+	m_iNearbyHealEnemyTerritory = 0;
+	m_iNearbyHealNeutralTerritory = 0;
+	m_iNearbyHealFriendlyTerritory = 0;
 	m_iExtraCombatPercent = 0;
 	m_iAdjacentModifier = 0;
 	m_iRangedAttackModifier = 0;
@@ -2460,6 +2494,28 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	setXY(INVALID_PLOT_COORD, INVALID_PLOT_COORD, true);
 	if(pPlot)
 		pPlot->removeUnit(this, false);
+
+	if (MOD_API_AREA_EFFECT_PROMOTIONS && isGiveInvisibility() && pPlot != NULL)
+	{
+		int iLoop = 0;
+		int iRange = GetNearbyUnitPromotionsRange();
+		CvPlayer& kPlayer = GET_PLAYER(getOwner());
+		TeamTypes eActiveTeamKill = GC.getGame().getActiveTeam();
+		for (CvUnit* pLoopUnit = kPlayer.firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = kPlayer.nextUnit(&iLoop))
+		{
+			if (!pLoopUnit->IsCombatUnit())
+				continue;
+			if (getGiveDomain() != NO_DOMAIN && (getGiveDomain() != pLoopUnit->getDomainType()))
+				continue;
+			if (plotDistance(pPlot->getX(), pPlot->getY(), pLoopUnit->getX(), pLoopUnit->getY()) > iRange)
+				continue;
+			if (pLoopUnit->getInvisibleType() == NO_INVISIBLE && pLoopUnit->getTeam() != eActiveTeamKill)
+			{
+				auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pLoopUnit));
+				gDLL->GameplayUnitVisibility(pDllUnit.get(), true, true);
+			}
+		}
+	}
 
 	// Remove Resource Quantity from Used
 	for(int iResourceLoop = 0; iResourceLoop < GC.getNumResourceInfos(); iResourceLoop++)
@@ -8407,6 +8463,12 @@ int CvUnit::healRate(const CvPlot* pPlot) const
 	int iExtraFriendlyHeal = getExtraFriendlyHeal();
 	int iExtraNeutralHeal = getExtraNeutralHeal();
 	int iExtraEnemyHeal = getExtraEnemyHeal();
+	if (MOD_API_AREA_EFFECT_PROMOTIONS)
+	{
+		iExtraFriendlyHeal += GetHealFriendlyTerritoryFromNearbyUnit();
+		iExtraNeutralHeal += GetHealNeutralTerritoryFromNearbyUnit();
+		iExtraEnemyHeal += GetHealEnemyTerritoryFromNearbyUnit();
+	}
 
 	// Heal from religion
 	int iReligionMod = 0;
@@ -15813,6 +15875,20 @@ int CvUnit::GetGenericMaxStrengthModifier(const CvUnit* pOtherUnit, const CvPlot
 	{
 		iModifier += iNearbyImprovementModifier;
 	}
+	// API_AREA_EFFECT_PROMOTIONS: near city bonus + combat modifier from nearby units' promotions
+	if (MOD_API_AREA_EFFECT_PROMOTIONS)
+	{
+		int iNearbyCityCombatMod = GetNearbyCityBonusCombatMod();
+		if (iNearbyCityCombatMod != 0)
+		{
+			iModifier += iNearbyCityCombatMod;
+		}
+		int iGiveCombatMod = GetGiveCombatModToUnit();
+		if (iGiveCombatMod != 0)
+		{
+			iModifier += iGiveCombatMod;
+		}
+	}
 
 
 
@@ -16992,6 +17068,20 @@ int CvUnit::GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* 
 	if(iNearbyImprovementModifier != 0)
 	{
 		iModifier += iNearbyImprovementModifier;
+	}
+	// API_AREA_EFFECT_PROMOTIONS: near city bonus + combat modifier from nearby units' promotions
+	if (MOD_API_AREA_EFFECT_PROMOTIONS)
+	{
+		int iNearbyCityCombatMod = GetNearbyCityBonusCombatMod();
+		if (iNearbyCityCombatMod != 0)
+		{
+			iModifier += iNearbyCityCombatMod;
+		}
+		int iGiveCombatMod = GetGiveCombatModToUnit();
+		if (iGiveCombatMod != 0)
+		{
+			iModifier += iGiveCombatMod;
+		}
 	}
 
 	if(kPlayer.isGoldenAge())
@@ -19458,7 +19548,7 @@ int CvUnit::getHealOnPillageCount() const
 int CvUnit::getHPHealedIfDefeatEnemy() const
 {
 	VALIDATE_OBJECT
-	return m_iHPHealedIfDefeatEnemy;
+	return m_iHPHealedIfDefeatEnemy + GetGiveHPIfEnemyKilledToUnit();
 }
 
 //	--------------------------------------------------------------------------------
@@ -19629,6 +19719,11 @@ bool CvUnit::isInvisible(TeamTypes eTeam, bool bDebug, bool bCheckCargo) const
 				return true;
 			}
 		}
+	}
+
+	if (MOD_API_AREA_EFFECT_PROMOTIONS && IsHiddenByNearbyUnit() && eTeam != NO_TEAM && plot() != NULL && !plot()->isInvisibleVisibleUnit(eTeam))
+	{
+		return true;
 	}
 
 	if(m_eInvisibleType == NO_INVISIBLE)
@@ -20559,7 +20654,7 @@ void CvUnit::changeAttackModifier(int iValue)
 int CvUnit::getDefenseModifier() const
 {
 	VALIDATE_OBJECT
-	return m_iDefenseModifier + GetPerKillDefenseBonusPercent();
+	return m_iDefenseModifier + GetPerKillDefenseBonusPercent() + GetGiveDefenseModToUnit();
 }
 
 //	--------------------------------------------------------------------------------
@@ -21723,6 +21818,35 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			GC.getMap().plotManager().AddUnit(GetIDInfo(), iX, iY, iMapLayer);
 		}
 
+		UpdateAreaEffect();
+		if (MOD_API_AREA_EFFECT_PROMOTIONS && isGiveInvisibility())
+		{
+			int iRange = GetNearbyUnitPromotionsRange();
+			int iMax = maxMoves();
+			int iLoop = 0;
+			for (CvUnit* pLoopUnit = kPlayer.firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = kPlayer.nextUnit(&iLoop))
+			{
+				if (!pLoopUnit->IsCombatUnit())
+					continue;
+				if (getGiveDomain() != NO_DOMAIN && (getGiveDomain() != pLoopUnit->getDomainType()))
+					continue;
+				if (plotDistance(pNewPlot->getX(), pNewPlot->getY(), pLoopUnit->getX(), pLoopUnit->getY()) > (iRange + iMax + 1))
+					continue;
+				if (pLoopUnit->IsHiddenByNearbyUnit(pLoopUnit->plot()))
+				{
+					pLoopUnit->plot()->updateVisibility();
+				}
+				else
+				{
+					if (pLoopUnit->getInvisibleType() == NO_INVISIBLE && eOurTeam != activeTeam)
+					{
+						auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pLoopUnit));
+						gDLL->GameplayUnitVisibility(pDllUnit.get(), true, true);
+					}
+				}
+			}
+		}
+
 		// Moving into a City (friend or foe)
 		if(pNewCity != NULL)
 		{
@@ -21873,6 +21997,30 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			{
 				auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(this));
 				gDLL->GameplayUnitVisibility(pDllUnit.get(), bNewInvisibleVisible, true);
+			}
+		}
+
+		if (MOD_API_AREA_EFFECT_PROMOTIONS)
+		{
+			if (eOurTeam != activeTeam && IsHiddenByNearbyUnit(pNewPlot))
+			{
+				bool bOldInvisibleVisibleUnit = false;
+				if (pOldPlot)
+					bOldInvisibleVisibleUnit = pOldPlot->isInvisibleVisibleUnit(activeTeam);
+				bool bNewInvisibleVisibleUnit = pNewPlot->isInvisibleVisibleUnit(activeTeam);
+				if (bOldInvisibleVisibleUnit != bNewInvisibleVisibleUnit)
+				{
+					auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(this));
+					gDLL->GameplayUnitVisibility(pDllUnit.get(), bNewInvisibleVisibleUnit, true);
+				}
+			}
+			else if (eOurTeam != activeTeam && pOldPlot && IsHiddenByNearbyUnit(pOldPlot))
+			{
+				if (!IsHiddenByNearbyUnit(pNewPlot))
+				{
+					auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(this));
+					gDLL->GameplayUnitVisibility(pDllUnit.get(), true, true);
+				}
 			}
 		}
 
@@ -24502,6 +24650,648 @@ void CvUnit::changeNearbyEnemyCombatRange(int iChange)
 	CvAssert(getNearbyEnemyCombatRange() >= 0);
 }
 
+//	--------------------------------------------------------------------------------
+// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+//	--------------------------------------------------------------------------------
+void CvUnit::ChangeNearbyPromotion(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyPromotion += iValue;
+}
+
+int CvUnit::GetNearbyPromotion() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyPromotion;
+}
+
+bool CvUnit::isNearbyPromotion() const
+{
+	VALIDATE_OBJECT
+	return GetNearbyPromotion() > 0;
+}
+
+int CvUnit::GetNearbyUnitPromotionsRange() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyUnitPromotionRange;
+}
+
+void CvUnit::ChangeNearbyUnitPromotionRange(int iBonusRange)
+{
+	VALIDATE_OBJECT
+	m_iNearbyUnitPromotionRange += iBonusRange;
+}
+
+void CvUnit::ChangeNearbyCityCombatMod(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyCityCombatMod += iValue;
+}
+
+int CvUnit::getNearbyCityCombatMod() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyCityCombatMod;
+}
+
+void CvUnit::ChangeNearbyFriendlyCityCombatMod(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyFriendlyCityCombatMod += iValue;
+}
+
+int CvUnit::getNearbyFriendlyCityCombatMod() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyFriendlyCityCombatMod;
+}
+
+void CvUnit::ChangeNearbyEnemyCityCombatMod(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyEnemyCityCombatMod += iValue;
+}
+
+int CvUnit::getNearbyEnemyCityCombatMod() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyEnemyCityCombatMod;
+}
+
+int CvUnit::getGiveCombatMod() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveCombatMod;
+}
+
+void CvUnit::ChangeGiveCombatMod(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveCombatMod += iValue;
+}
+
+int CvUnit::getGiveHPIfEnemyKilled() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveHPIfEnemyKilled;
+}
+
+void CvUnit::ChangeGiveHPIfEnemyKilled(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveHPIfEnemyKilled += iValue;
+}
+
+int CvUnit::getGiveExperiencePercent() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveExperiencePercent;
+}
+
+void CvUnit::ChangeGiveExperiencePercent(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveExperiencePercent += iValue;
+}
+
+int CvUnit::getGiveOutsideFriendlyLandsModifier() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveOutsideFriendlyLandsModifier;
+}
+
+void CvUnit::ChangeGiveOutsideFriendlyLandsModifier(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveOutsideFriendlyLandsModifier += iValue;
+}
+
+const DomainTypes CvUnit::getGiveDomain() const
+{
+	VALIDATE_OBJECT
+	return (DomainTypes)m_iGiveDomain;
+}
+
+void CvUnit::ChangeGiveDomain(DomainTypes eDomain)
+{
+	VALIDATE_OBJECT
+	m_iGiveDomain = eDomain;
+}
+
+int CvUnit::getGiveExtraAttacks() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveExtraAttacks;
+}
+
+void CvUnit::ChangeGiveExtraAttacks(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveExtraAttacks += iValue;
+}
+
+int CvUnit::getGiveDefenseMod() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveDefenseMod;
+}
+
+void CvUnit::ChangeGiveDefenseMod(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveDefenseMod += iValue;
+}
+
+void CvUnit::ChangeIsGiveInvisibility(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iGiveInvisibility += iValue;
+}
+
+int CvUnit::GetIsGiveInvisibility() const
+{
+	VALIDATE_OBJECT
+	return m_iGiveInvisibility;
+}
+
+bool CvUnit::isGiveInvisibility() const
+{
+	VALIDATE_OBJECT
+	return GetIsGiveInvisibility() > 0;
+}
+
+bool CvUnit::isGiveOnlyOnStartingTurn() const
+{
+	VALIDATE_OBJECT
+	return m_bGiveOnlyOnStartingTurn;
+}
+
+void CvUnit::SetIsGiveOnlyOnStartingTurn(bool bNewValue)
+{
+	VALIDATE_OBJECT
+	m_bGiveOnlyOnStartingTurn = bNewValue;
+}
+
+int CvUnit::getNearbyHealEnemyTerritory() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyHealEnemyTerritory;
+}
+
+void CvUnit::ChangeNearbyHealEnemyTerritory(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyHealEnemyTerritory += iValue;
+}
+
+int CvUnit::getNearbyHealNeutralTerritory() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyHealNeutralTerritory;
+}
+
+void CvUnit::ChangeNearbyHealNeutralTerritory(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyHealNeutralTerritory += iValue;
+}
+
+int CvUnit::getNearbyHealFriendlyTerritory() const
+{
+	VALIDATE_OBJECT
+	return m_iNearbyHealFriendlyTerritory;
+}
+
+void CvUnit::ChangeNearbyHealFriendlyTerritory(int iValue)
+{
+	VALIDATE_OBJECT
+	m_iNearbyHealFriendlyTerritory += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+// Combat modifier when near cities (own/friendly/enemy)
+int CvUnit::GetNearbyCityBonusCombatMod(const CvPlot* pAtPlot) const
+{
+	VALIDATE_OBJECT
+	if (pAtPlot == NULL)
+	{
+		pAtPlot = plot();
+		if (pAtPlot == NULL)
+			return 0;
+	}
+
+	int iRange = GetNearbyUnitPromotionsRange();
+	if (GC.getGame().GetClosestCityDistanceInPlots(pAtPlot) > iRange)
+		return 0;
+
+	if (getNearbyCityCombatMod() != 0)
+	{
+		return getNearbyCityCombatMod();
+	}
+	else if (getNearbyFriendlyCityCombatMod() != 0)
+	{
+		CvCity* pCity = GC.getGame().GetClosestCityByPlots(pAtPlot);
+		if (pCity && pCity->plot()->IsFriendlyTerritory(getOwner()))
+			return getNearbyFriendlyCityCombatMod();
+	}
+	else if (getNearbyEnemyCityCombatMod() != 0)
+	{
+		CvCity* pCity = GC.getGame().GetClosestCityByPlots(pAtPlot);
+		if (pCity && isEnemy(pCity->getTeam()))
+			return getNearbyEnemyCityCombatMod();
+	}
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives additional XP percent to this unit?
+int CvUnit::GetGiveExperiencePercentToUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iExperience = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveExperiencePercent() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iExperience = pUnit->getGiveExperiencePercent();
+				}
+			}
+		}
+	}
+	return iExperience;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives an additional combat modifier to this unit?
+int CvUnit::GetGiveCombatModToUnit(const CvPlot* pAtPlot) const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	if (pAtPlot == NULL)
+	{
+		pAtPlot = plot();
+		if (pAtPlot == NULL)
+			return 0;
+	}
+
+	int iCombat = 0;
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveCombatMod() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(pAtPlot->getX(), pAtPlot->getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iCombat = pUnit->getGiveCombatMod();
+				}
+			}
+		}
+	}
+	return iCombat;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives an additional defense modifier to this unit?
+int CvUnit::GetGiveDefenseModToUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	CvPlot* pAtPlot = plot();
+	if (pAtPlot == NULL)
+		return 0;
+
+	int iDefense = 0;
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveDefenseMod() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(pAtPlot->getX(), pAtPlot->getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iDefense = pUnit->getGiveDefenseMod();
+				}
+			}
+		}
+	}
+	return iDefense;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives an additional outside-friendly-lands modifier to this unit?
+int CvUnit::GetGiveOutsideFriendlyLandsModifierToUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	CvPlot* pAtPlot = plot();
+	if (pAtPlot == NULL)
+		return 0;
+
+	int iModifier = 0;
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveOutsideFriendlyLandsModifier() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(pAtPlot->getX(), pAtPlot->getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iModifier = pUnit->getGiveOutsideFriendlyLandsModifier();
+				}
+			}
+		}
+	}
+	return iModifier;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives extra attacks to this unit?
+int CvUnit::GetGiveExtraAttacksToUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iExtraAttacks = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveExtraAttacks() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iExtraAttacks = pUnit->getGiveExtraAttacks();
+				}
+			}
+		}
+	}
+	return iExtraAttacks;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion heals this unit when it kills an enemy?
+int CvUnit::GetGiveHPIfEnemyKilledToUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iHP = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getGiveHPIfEnemyKilled() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()) && !IsCanAttackRanged())
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					iHP = pUnit->getGiveHPIfEnemyKilled();
+				}
+			}
+		}
+	}
+	return iHP;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives extra healing in enemy territory?
+int CvUnit::GetHealEnemyTerritoryFromNearbyUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iHeal = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getNearbyHealEnemyTerritory() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				iHeal = pUnit->getNearbyHealEnemyTerritory();
+			}
+		}
+	}
+	return iHeal;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives extra healing in neutral territory?
+int CvUnit::GetHealNeutralTerritoryFromNearbyUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iHeal = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getNearbyHealNeutralTerritory() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				iHeal = pUnit->getNearbyHealNeutralTerritory();
+			}
+		}
+	}
+	return iHeal;
+}
+
+//	--------------------------------------------------------------------------------
+// NearbyUnit promotion gives extra healing in friendly territory?
+int CvUnit::GetHealFriendlyTerritoryFromNearbyUnit() const
+{
+	VALIDATE_OBJECT
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return 0;
+
+	int iHeal = 0;
+	if (plot() == NULL)
+		return 0;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || pUnit->getNearbyHealFriendlyTerritory() == 0)
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(getX(), getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()))
+			{
+				iHeal = pUnit->getNearbyHealFriendlyTerritory();
+			}
+		}
+	}
+	return iHeal;
+}
+
+//	--------------------------------------------------------------------------------
+// Is this unit hidden from other teams by a nearby unit with a GiveInvisibility promotion?
+bool CvUnit::IsHiddenByNearbyUnit(const CvPlot* pAtPlot) const
+{
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return false;
+
+	VALIDATE_OBJECT
+	if (pAtPlot == NULL)
+	{
+		pAtPlot = plot();
+		if (pAtPlot == NULL)
+			return false;
+	}
+
+	if (!IsCombatUnit())
+		return false;
+
+	CvPlayer& kPlayer = GET_PLAYER(getOwner());
+	const std::vector<std::pair<int, int>>& possibleUnits = kPlayer.GetAreaEffectPromotionUnits();
+	for (std::vector<std::pair<int, int>>::const_iterator it = possibleUnits.begin(); it != possibleUnits.end(); ++it)
+	{
+		CvUnit* pUnit = kPlayer.getUnit(it->first);
+		if (pUnit == NULL || pUnit == this || !pUnit->isGiveInvisibility())
+			continue;
+
+		int iRange = pUnit->GetNearbyUnitPromotionsRange();
+		if (plotDistance(pAtPlot->getX(), pAtPlot->getY(), pUnit->getX(), pUnit->getY()) <= iRange)
+		{
+			if (pUnit->getGiveDomain() != NO_DOMAIN && (pUnit->getGiveDomain() == getDomainType()) && (pUnit->getTeam() == getTeam()))
+			{
+				if (!pUnit->isGiveOnlyOnStartingTurn() || (pUnit->getMoves() >= pUnit->maxMoves()))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+// Keeps the owner's area effect promotion cache up to date for this unit
+void CvUnit::UpdateAreaEffect()
+{
+	VALIDATE_OBJECT
+	if (isDelayedDeath())
+		return;
+
+	if (!MOD_API_AREA_EFFECT_PROMOTIONS)
+		return;
+
+	CvPlot* pPlot = plot();
+	if (pPlot == NULL)
+		return;
+
+	if (isNearbyPromotion())
+	{
+		CvPlayer& kPlayer = GET_PLAYER(getOwner());
+		bool bFound = false;
+		std::vector<std::pair<int, int>>& vAreaEffectPromotionUnits = kPlayer.GetAreaEffectPromotionUnits();
+		for (size_t i = 0; i < vAreaEffectPromotionUnits.size(); i++)
+		{
+			if (vAreaEffectPromotionUnits[i].first == GetID())
+			{
+				vAreaEffectPromotionUnits[i].second = pPlot->GetPlotIndex();
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+			vAreaEffectPromotionUnits.push_back(std::make_pair(GetID(), pPlot->GetPlotIndex()));
+	}
+}
+
 
 //	--------------------------------------------------------------------------------
 int CvUnit::getExtraCombatPercent() const
@@ -24889,7 +25679,7 @@ void CvUnit::changeExtraAttacks(int iChange)
 int CvUnit::getNumAttacks() const
 {
 	VALIDATE_OBJECT
-	return m_iNumAttacks;
+	return m_iNumAttacks + GetGiveExtraAttacksToUnit();
 }
 
 int CvUnit::getNumAttacksMadeThisTurn() const
@@ -25916,7 +26706,7 @@ void CvUnit::changeFriendlyLandsAttackModifier(int iChange)
 int CvUnit::getOutsideFriendlyLandsModifier() const
 {
 	VALIDATE_OBJECT
-	return m_iOutsideFriendlyLandsModifier;
+	return m_iOutsideFriendlyLandsModifier + GetGiveOutsideFriendlyLandsModifierToUnit();
 }
 
 //	--------------------------------------------------------------------------------
@@ -25971,7 +26761,7 @@ void CvUnit::changeUpgradeDiscount(int iChange)
 int CvUnit::getExperiencePercent() const
 {
 	VALIDATE_OBJECT
-	return m_iExperiencePercent;
+	return m_iExperiencePercent + GetGiveExperiencePercentToUnit();
 }
 
 //	--------------------------------------------------------------------------------
@@ -27819,6 +28609,27 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue)
 		changeNeutralDamage(thisPromotion.GetNeutralDamage() * iChange);
 		changeNearbyEnemyCombatMod(thisPromotion.GetNearbyEnemyCombatMod() * iChange);
 		changeNearbyEnemyCombatRange(thisPromotion.GetNearbyEnemyCombatRange() * iChange);
+		ChangeNearbyPromotion(thisPromotion.IsNearbyPromotion() ? iChange : 0);
+		ChangeNearbyUnitPromotionRange(thisPromotion.GetNearbyRange() * iChange);
+		ChangeNearbyCityCombatMod(thisPromotion.GetNearbyCityCombatMod() * iChange);
+		ChangeNearbyFriendlyCityCombatMod(thisPromotion.GetNearbyFriendlyCityCombatMod() * iChange);
+		ChangeNearbyEnemyCityCombatMod(thisPromotion.GetNearbyEnemyCityCombatMod() * iChange);
+		ChangeGiveCombatMod(thisPromotion.GetGiveCombatMod() * iChange);
+		ChangeGiveHPIfEnemyKilled(thisPromotion.GetGiveHPIfEnemyKilled() * iChange);
+		ChangeGiveExperiencePercent(thisPromotion.GetGiveExperiencePercent() * iChange);
+		ChangeGiveOutsideFriendlyLandsModifier(thisPromotion.GetGiveOutsideFriendlyLandsModifier() * iChange);
+		ChangeGiveExtraAttacks(thisPromotion.GetGiveExtraAttacks() * iChange);
+		ChangeGiveDefenseMod(thisPromotion.GetGiveDefenseMod() * iChange);
+		ChangeIsGiveInvisibility(thisPromotion.IsGiveInvisibility() ? iChange : 0);
+		ChangeNearbyHealEnemyTerritory(thisPromotion.GetNearbyHealEnemyTerritory() * iChange);
+		ChangeNearbyHealNeutralTerritory(thisPromotion.GetNearbyHealNeutralTerritory() * iChange);
+		ChangeNearbyHealFriendlyTerritory(thisPromotion.GetNearbyHealFriendlyTerritory() * iChange);
+		SetIsGiveOnlyOnStartingTurn(thisPromotion.IsGiveOnlyOnStartingTurn() ? iChange > 0 : false);
+		if (thisPromotion.GetGiveDomain() != NO_DOMAIN && getGiveDomain() == NO_DOMAIN)
+		{
+			ChangeGiveDomain((DomainTypes)thisPromotion.GetGiveDomain());
+		}
+		UpdateAreaEffect();
 		ChangeAdjacentModifier(thisPromotion.GetAdjacentMod() * iChange);
 		changeAttackModifier(thisPromotion.GetAttackMod() * iChange);
 		changeDefenseModifier(thisPromotion.GetDefenseMod() * iChange);
@@ -28451,6 +29262,26 @@ void CvUnit::read(FDataStream& kStream)
 	kStream >> m_iNeutralDamage;
 	kStream >> m_iNearbyEnemyCombatMod;
 	kStream >> m_iNearbyEnemyCombatRange;
+	if (uiVersion >= 11)
+	{
+		kStream >> m_iNearbyPromotion;
+		kStream >> m_iNearbyUnitPromotionRange;
+		kStream >> m_iNearbyCityCombatMod;
+		kStream >> m_iNearbyFriendlyCityCombatMod;
+		kStream >> m_iNearbyEnemyCityCombatMod;
+		kStream >> m_iGiveCombatMod;
+		kStream >> m_iGiveHPIfEnemyKilled;
+		kStream >> m_iGiveExperiencePercent;
+		kStream >> m_iGiveOutsideFriendlyLandsModifier;
+		kStream >> m_iGiveDomain;
+		kStream >> m_iGiveExtraAttacks;
+		kStream >> m_iGiveDefenseMod;
+		kStream >> m_iGiveInvisibility;
+		kStream >> m_bGiveOnlyOnStartingTurn;
+		kStream >> m_iNearbyHealEnemyTerritory;
+		kStream >> m_iNearbyHealNeutralTerritory;
+		kStream >> m_iNearbyHealFriendlyTerritory;
+	}
 
 	kStream >> m_iHealOnPillageCount;
 	kStream >> m_iFlankAttackModifier;
@@ -28781,7 +29612,7 @@ void CvUnit::write(FDataStream& kStream) const
 	VALIDATE_OBJECT
 
 	// Current version number
-	uint uiVersion = 10;
+	uint uiVersion = 11;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -28889,6 +29720,23 @@ void CvUnit::write(FDataStream& kStream) const
 	kStream << m_iNeutralDamage;
 	kStream << m_iNearbyEnemyCombatMod;
 	kStream << m_iNearbyEnemyCombatRange;
+	kStream << m_iNearbyPromotion;
+	kStream << m_iNearbyUnitPromotionRange;
+	kStream << m_iNearbyCityCombatMod;
+	kStream << m_iNearbyFriendlyCityCombatMod;
+	kStream << m_iNearbyEnemyCityCombatMod;
+	kStream << m_iGiveCombatMod;
+	kStream << m_iGiveHPIfEnemyKilled;
+	kStream << m_iGiveExperiencePercent;
+	kStream << m_iGiveOutsideFriendlyLandsModifier;
+	kStream << m_iGiveDomain;
+	kStream << m_iGiveExtraAttacks;
+	kStream << m_iGiveDefenseMod;
+	kStream << m_iGiveInvisibility;
+	kStream << m_bGiveOnlyOnStartingTurn;
+	kStream << m_iNearbyHealEnemyTerritory;
+	kStream << m_iNearbyHealNeutralTerritory;
+	kStream << m_iNearbyHealFriendlyTerritory;
 
 	kStream << m_iHealOnPillageCount;
 	kStream << m_iFlankAttackModifier;
