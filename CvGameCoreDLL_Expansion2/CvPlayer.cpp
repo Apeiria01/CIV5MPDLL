@@ -4212,6 +4212,14 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		}
 	}
 
+	// SP contest quests: count cities taken by conquest. Retaking a city whose original
+	// owner is us does not count; barbarian cities (if any) do not count either.
+	// City-states are intentionally included.
+	if (bConquest && eOldOwner != NO_PLAYER && eOriginalOwner != GetID() && !GET_PLAYER(eOldOwner).isBarbarian())
+	{
+		ChangeNumCitiesCaptured(1);
+	}
+
 #if defined(MOD_API_EXTENSIONS)
 		return pNewCity;
 #endif
@@ -5896,6 +5904,20 @@ void CvPlayer::doTurn()
 		RecordEmpireSnapshot();
 	}
 #endif
+	PlayerFief::ValidateAll(*this);
+	PlayerFief::AI_DoTurn(*this);
+	PlayerRelic::OnPlayerTurn(*this);
+	ModEvents::OnPlayerTurn(*this);
+	UnitActions::OnPlayerTurn(*this);
+	PlayerChronicle::RunAutoSync(*this);
+	BuildingCityAura::OnPlayerTurn(*this);
+
+	// Class-divide unrest depends on specialist counts, which change without publishing a
+	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
+	if (isHuman() && GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA) > 0)
+	{
+		DoUpdateHappiness();
+	}
 
 #if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
 	// World Bank resolution: the treasury pays interest every N turns (10 by default),
@@ -32950,10 +32972,10 @@ void CvPlayer::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS, false);
 #endif
 
-	// Appended at the end of the stream so 168 saves that predate the field
-	// read past it (stream returns the default 0) without shifting any of the
-	// fields above, and older DLLs simply ignore the trailing int.
-	MOD_SERIALIZE_READ(168, kStream, m_iProvinceMobilization, 0);
+	// Local happiness cap modifier (policy + building + trait percent), version-gated tail.
+	MOD_SERIALIZE_READ(170, kStream, m_iLocalHappinessCapModifier, 0);
+
+	// The initial value is set in CvPlayer::init() (with the trait cache); on load the saved value is restored.
 
 	// City-state gift unit free promotions are a derived cache rebuilt from the adopted policies
 	// (kept in sync by CvPlayer::processPolicies), so they are not serialized. Rebuilding on load
@@ -33024,6 +33046,8 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		kStream >> m_strPlayerEventState;
 	}
+	// Merged tdxjk field: read last to match the Write order.
+	MOD_SERIALIZE_READ(168, kStream, m_iProvinceMobilization, 0);
 }
 
 //	--------------------------------------------------------------------------------
@@ -33899,6 +33923,13 @@ void CvPlayer::Write(FDataStream& kStream) const
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS);
 	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
 #endif
+	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
+	kStream << m_strPromotionRankState;
+	kStream << m_strPlayerChronicleState;
+	kStream << m_strPolicySlotState;
+	kStream << m_strPlayerFiefState;
+	kStream << m_strPlayerRelicState;
+	kStream << m_strPlayerEventState;
 
 	// Must stay last: see the read side.
 	MOD_SERIALIZE_WRITE(kStream, m_iProvinceMobilization);

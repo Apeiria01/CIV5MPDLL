@@ -10293,7 +10293,8 @@ PlotVisibilityChangeResult CvPlot::changeVisibilityCount(TeamTypes eTeam, int iC
 	PlotVisibilityChangeResult eResult = VISIBILTY_CHANGE_NONE;
 	if(iChange != 0)
 	{
-		bOldVisible = getVisibilityCount(eTeam) > 0;
+		bOldVisible = isVisible(eTeam);
+		uint uiOldHash = GetVisibilityHash(eTeam);
 
 		m_aiVisibilityCount[eTeam] += iChange;
 		CvAssertFmt(m_aiVisibilityCount[eTeam]>=0, "Changing plot X:%d, Y:%d to a negative visibility", getX(), getY());

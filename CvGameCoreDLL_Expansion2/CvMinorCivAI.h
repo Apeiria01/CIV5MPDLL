@@ -419,7 +419,7 @@ public:
 	void EndAllActiveQuestsForPlayer(PlayerTypes ePlayer);
 
 	// SP extended quests: drop a single active quest of the given type from the player's list
-	void CancelQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType);
+	void CancelQuestForPlayer(PlayerTypes ePlayer, QuestTypes eType);
 	void CancelBannedBuildingQuests();
 
 	int GetNumDisplayedQuestsForPlayer(PlayerTypes ePlayer);

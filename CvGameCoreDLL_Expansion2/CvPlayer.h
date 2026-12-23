@@ -99,6 +99,35 @@ typedef std::vector< std::pair<UnitClassTypes, PromotionTypes> > UnitClassPromot
 typedef std::vector< std::pair<CivilizationTypes, LeaderHeadTypes> > CivLeaderArray;
 typedef FStaticVector<int, 180*92, true, c_eCiv5GameplayDLL, 0> CvPlotsVector; // allocate the size of HUGE Terra world just in case (this is max that we ship with)
 
+// x64: a player's replay data per data set was std::map<unsigned int, int> (one tree node per turn).
+// The turns of a data set are written in ascending order and are very sparse (one entry per turn), so a
+// sorted vector with binary search is smaller and faster; the save format is the same (see CvPlayer.cpp).
+class CvReplayTurnData
+{
+public:
+	typedef std::pair<unsigned int, int> value_type;
+	typedef std::vector<value_type>::size_type size_type;
+	typedef std::vector<value_type>::const_iterator const_iterator;
+
+	const_iterator begin() const { return m_entries.begin(); }
+	const_iterator end() const { return m_entries.end(); }
+	size_type size() const { return m_entries.size(); }
+	bool empty() const { return m_entries.empty(); }
+
+	const_iterator find(unsigned int uiTurn) const;
+	// Sets the value for a turn, replacing the old one if the turn is already present.
+	void set(unsigned int uiTurn, int iValue);
+	// Adds the value only if the turn is not present yet, like std::map::insert.
+	void insert(unsigned int uiTurn, int iValue);
+
+	friend FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom);
+	friend FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo);
+
+private:
+	size_type lowerBound(unsigned int uiTurn) const;
+	std::vector<value_type> m_entries;
+};
+
 // Chronicle event types. The numeric ranges are stable: the Lua UI maps each
 // type to a text template, and saved chronicles must stay readable forever.
 // Subject/object/value carry the IDs and numbers the template needs.

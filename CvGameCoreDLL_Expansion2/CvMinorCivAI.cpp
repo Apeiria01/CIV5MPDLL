@@ -6907,25 +6907,25 @@ void CvMinorCivAI::CancelBannedBuildingQuests()
 		{
 			const CvMinorCivQuest& kQuest = m_QuestsGiven[ePlayer][iQuestLoop];
 
-			MinorCivQuestTypes eQuest = kQuest.GetType();
-			if (eQuest != MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER && eQuest != MINOR_CIV_QUEST_SPREAD_BUILDING)
+			QuestTypes eQuest = kQuest.GetType();
+			if (eQuest != g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER && eQuest != g_QuestTypeIDs.SPREAD_BUILDING)
 				continue;
 
 			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo((BuildingTypes)kQuest.GetPrimaryData());
 			if (pkBuildingInfo == NULL || !pkBuildingInfo->IsBannedCityStateQuest())
 				continue;
 
-			if (eQuest == MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER)
+			if (eQuest == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
 				bCancelNationalWonder = true;
 			else
 				bCancelSpreadBuilding = true;
 		}
 
 		if (bCancelNationalWonder)
-			CancelQuestForPlayer(ePlayer, MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER);
+			CancelQuestForPlayer(ePlayer, g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER);
 
 		if (bCancelSpreadBuilding)
-			CancelQuestForPlayer(ePlayer, MINOR_CIV_QUEST_SPREAD_BUILDING);
+			CancelQuestForPlayer(ePlayer, g_QuestTypeIDs.SPREAD_BUILDING);
 
 		// Both are personal quests: reseed the countdown like the normal cleanup path does, so the
 		// city-state does not hand out a replacement quest to the same player in the same turn.

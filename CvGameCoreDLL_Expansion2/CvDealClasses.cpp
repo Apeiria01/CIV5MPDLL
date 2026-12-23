@@ -1876,6 +1876,17 @@ bool CvDeal::IsDualEmpireTreaty(PlayerTypes eFrom)
 	return false;
 }
 
+bool CvDeal::IsTechTrade(PlayerTypes eFrom, TechTypes eTech)
+{
+	TradedItemList::iterator it;
+	for (it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if (it->m_eItemType == TRADE_ITEM_TECHS && it->m_eFromPlayer == eFrom && (TechTypes)it->m_iData1 == eTech)
+			return true;
+	}
+	return false;
+}
+
 bool CvDeal::IsNonAggressionPactTrade(PlayerTypes eFrom)
 {
 	TradedItemList::iterator it;
@@ -1906,6 +1917,7 @@ CvDeal::DealRenewStatus CvDeal::GetItemTradeableState(TradeableItems eTradeItem)
 	case TRADE_ITEM_VOTE_COMMITMENT:
 	case TRADE_ITEM_DIPLOMATIC_MARRIAGE:
 	case TRADE_ITEM_DUAL_EMPIRE_TREATY:
+	case TRADE_ITEM_TECHS:
 	case TRADE_ITEM_NON_AGGRESSION_PACT:
 		return DEAL_NONRENEWABLE;
 		break;

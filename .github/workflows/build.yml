@@ -92,43 +92,6 @@ jobs:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: |
-            ./SDK7
-            ./SDK7.1
-            ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
-          restore-keys: |
-            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
-            ${{ runner.os }}-sdks-
-
-      - name: Download Windows SDK 7.0 SP1 and 7.1
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          echo "Downloading SDKs..."
-          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk7.iso "https://web.archive.org/web/20161230154527/http://download.microsoft.com/download/2/E/9/2E911956-F90F-4BFB-8231-E292A7B6F287/GRMSDK_EN_DVD.iso"
-          curl.exe -L --fail --retry 3 --retry-delay 5 -o ./sdk71.iso "http://download.microsoft.com/download/F/1/0/F10113F5-B750-4969-A255-274341AC6BCE/GRMSDK_EN_DVD.iso"
-          7z x ./sdk7.iso -y -o"./SDK7"
-          7z x ./sdk71.iso -y -o"./SDK7.1"
-          echo "SDKs downloaded and extracted."
-
-      - name: Download file from Google Drive
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          pip install gdown
-          mkdir GreatQingyin2013
-          FILE_ID="1uVelHLXEIwkmRkg3E7jMB2zR5jrFF3Zg"
-          gdown "https://drive.google.com/uc?id=${FILE_ID}" -O "./GreatQingyin2013/GreatQingyin12.0.zip"
-
-  build-msvc:
-    needs: [detect-changes, setup]
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.dll-source == 'true' || needs.detect-changes.outputs.workflow == 'true' || needs.detect-changes.outputs.dependencies == 'true' }}
-    runs-on: windows-2022
-    steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
@@ -137,14 +100,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          path: |
-            ./SDK7
-            ./SDK7.1
-            ./GreatQingyin2013
-          key: ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-v2
-          restore-keys: |
-            ${{ runner.os }}-sdks-sdk7.0sp1-sdk7.1-
-            ${{ runner.os }}-sdks-
+          python-version: '3.12'
 
       # The SP64 toolchain is pinned to clang-cl 19.1.7 (sp64/tools/x64-dll/build.py); the runner's own
       # LLVM is a different version, so install 19.1.7 beside it and point SP64_LLVM_BIN at it.
