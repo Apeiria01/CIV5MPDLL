@@ -253,8 +253,8 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 			continue;
 		if(pkFirst == NULL)
 			pkFirst = pkUnit;
-		// Upgrades can lead into another line
-		if(pkUnit->GetUnitCombatType() != pkFirst->GetUnitCombatType() || pkUnit->GetDomainType() != pkFirst->GetDomainType())
+		// His line is what he would be upgraded to if he had an owner. Heavy cavalry goes on as armor
+		if(pkUnit->GetDomainType() != pkFirst->GetDomainType())
 			continue;
 		const TechTypes eTech = (TechTypes)pkUnit->GetPrereqAndTech();
 		if(eTech != NO_TECH && !pTechs->HasTech(eTech))
