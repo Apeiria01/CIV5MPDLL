@@ -3,7 +3,7 @@
 -- feature attacks, pillage bonuses and siege settings. Pass this file twice:
 --   --setup barbarian_king_abilities.lua --check barbarian_king_abilities.lua --steps 30
 -- The kings belong to player 0 here, as after their capture. An earlier --setup file can set KING_ABILITY to run one test only:
--- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades or keep. KING_ABILITY = "units" only creates the kings.
+-- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades, gunpowder or keep. KING_ABILITY = "units" only creates the kings.
 -- Save that game, load it and set KING_SAVED = true: the tests then use the kings from the save.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL = 0, 1
@@ -557,6 +557,64 @@ function test.upgrades()
     say("upgrades: %s", table.concat(kept, ", "))
 end
 
+-- From Musketman on their line has support fire, a free shot before a melee attack. The shots that Alfred, and Theodoric with Archery,
+-- are ordered to fire are ordinary ranged attacks all the same: one per turn, at full strength, also at cities
+function test.gunpowder()
+    local city, p = rivalCity(5)
+    local beside
+    for i = 0, 5 do if not at(p, i):IsWater() then beside = at(p, i); break end end
+    local c = meadow()
+    local q = at(c, 0)
+    local function ready(unit) unit:SetDamage(0); unit:SetMoves(unit:MaxMoves()); unit:SetMadeAttack(false) end
+    -- An enemy with 1 HP left dies from the free shot before he can strike back
+    local function charge(unit, free, what)
+        unit:SetXY(c:GetX(), c:GetY()); ready(unit)
+        local foe = put(BARB, "INFANTRY", q)
+        hurt(foe, 1)
+        go(unit, q)
+        assert(foe:IsDead() or foe:IsDelayedDeath(), what .. " did not kill the wounded enemy")
+        equal(unit:GetDamage() == 0, free, "free shot before the melee attack of " .. what)
+    end
+    for _, who in ipairs({"ALFRED", "THEODORIC"}) do
+        local a = king(who, c)
+        if who == "THEODORIC" then a:SetHasPromotion(id.PROMOTION_KING_THEODORIC_ARCHERY, true) end
+        for _, kind in ipairs({"LONGSWORDSMAN", "MUSKETMAN", "RIFLEMAN", "GREAT_WAR_INFANTRY", "INFANTRY", "MOTORISED_INFANTRY", "MECHANIZED_INFANTRY"}) do
+            local what = who .. " as " .. kind
+            clear(around(c, 1 + 1))
+            a = assert(a:IsDelayedDeath() == false and a:UpgradeTo(id["UNIT_" .. kind], true), "no upgrade: " .. what)
+            a:SetXY(c:GetX(), c:GetY()); ready(a)
+            equal(a:IsRangedSupportFire(), kind ~= "LONGSWORDSMAN", "support fire of " .. what)
+            local foe = put(BARB, "MECHANIZED_INFANTRY", q)
+            equal(a:GetMaxRangedCombatStrength(nil, nil, true, true), a:GetBaseCombatStrength() * 150, "ranged strength of " .. what)
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, q:GetX(), q:GetY())
+            local shot = foe:GetDamage()
+            assert(shot > 0 and a:GetDamage() == 0, "the shot of " .. what)
+            assert(a:MovesLeft() == 0 and a:IsOutOfAttacks() and not a:CanRangeStrikeAt(q:GetX(), q:GetY()), "a second shot of " .. what)
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, q:GetX(), q:GetY())
+            equal(foe:GetDamage(), shot, "damage after a second order to " .. what)
+            foe:Kill()
+            clear({beside})
+            a:SetXY(beside:GetX(), beside:GetY()); ready(a)
+            city:SetDamage(0)
+            assert(a:CanRangeStrikeAt(p:GetX(), p:GetY()), what .. " should reach the city")
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, p:GetX(), p:GetY())
+            assert(city:GetDamage() > 0, "no damage to the city by " .. what)
+            assert(a:MovesLeft() == 0 and a:IsOutOfAttacks(), "a second shot at the city by " .. what)
+            charge(a, kind ~= "LONGSWORDSMAN", what)
+        end
+        a:Kill()
+    end
+    -- Everybody else with support fire has nothing but the free shot, at half strength
+    clear(around(c, 2))
+    local m = put(HERO, "MUSKETMAN", c)
+    ready(m)
+    assert(m:IsRangedSupportFire() and m:Range() == 0 and not m:CanRangeStrikeAt(q:GetX(), q:GetY()), "a Musketman cannot be ordered to shoot")
+    equal(m:GetMaxRangedCombatStrength(nil, nil, true, true), 1700, "support fire of a Musketman")
+    charge(m, true, "a Musketman")
+    m:Kill()
+    say("gunpowder: one full shot per turn, also at cities, and the free shot before a melee attack")
+end
+
 -- Nobody but his owner gets rid of a king: not a script that removes new units while he is upgraded, and not an empty treasury
 function test.keep()
     local c, removing = meadow(), false
@@ -608,7 +666,7 @@ function test.keep()
 end
 
 -- ------------------------------------------------------------------ run them one after the other, at the start of player 0's turns
-local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "alfred", "keep"}
+local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "gunpowder", "alfred", "keep"}
 if KING_ABILITY then ORDER = {KING_ABILITY} end
 local last, current, begun = nil, 0, false
 local running

@@ -15677,6 +15677,16 @@ void CvUnit::changeRangedSupportFireCount(int iChange)
 	CvAssert(getRangedSupportFireCount() >= 0);
 }
 
+//	--------------------------------------------------------------------------------
+/// Do the rules of support fire apply to a shot of this unit: free, at half its Combat Strength and never at a city?
+/// They always do for the shot before its melee attack. A unit whose promotion turns its Combat Strength into Ranged Strength
+/// can also be ordered to shoot, and that is an ordinary ranged attack.
+bool CvUnit::IsSupportShot(bool bBeforeMelee) const
+{
+	VALIDATE_OBJECT
+	return isRangedSupportFire() && (bBeforeMelee || m_kPromotionEffects.iRangedStrengthFromCombatPercent <= 0);
+}
+
 
 //	--------------------------------------------------------------------------------
 bool CvUnit::isFighting() const
@@ -17086,13 +17096,13 @@ void CvUnit::SetBaseRangedCombatStrength(int iStrength)
 
 
 //	--------------------------------------------------------------------------------
-int CvUnit::GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier) const
+int CvUnit::GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier, bool bSupportFire) const
 {
 	VALIDATE_OBJECT
 	int iBaseStrength = 0;
 
 	//fake ranged unit (impi)
-	if (isRangedSupportFire())
+	if (IsSupportShot(bSupportFire))
 	{
 		iBaseStrength = GetBaseCombatStrength() / 2;
 		iBaseStrength *= (100 + GetRangedSupportFireMod()) / 100;
@@ -18097,11 +18107,11 @@ int CvUnit::GetAirCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bInc
 
 
 //	--------------------------------------------------------------------------------
-int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage) const
+int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage, bool bSupportFire) const
 {
 	VALIDATE_OBJECT
 
-	int iAttackerStrength = GetMaxRangedCombatStrength(pDefender, pCity, true, /*bForRangedAttack*/ true);
+	int iAttackerStrength = GetMaxRangedCombatStrength(pDefender, pCity, true, /*bForRangedAttack*/ true, 0, bSupportFire);
 	int iDefenderStrength;
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());

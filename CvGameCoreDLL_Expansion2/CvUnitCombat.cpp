@@ -767,7 +767,7 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 //		plot         	-	The plot of the defending unit/city
 //		pkCombatInfo 	-	Output combat info
 //	---------------------------------------------------------------------------
-void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo, bool bMoveShot)
+void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo, bool bMoveShot, bool bSupportFire)
 {
 	BATTLE_STARTED(BATTLE_TYPE_RANGED, plot);
 	pkCombatInfo->setBattleType(BATTLE_TYPE_RANGED);
@@ -802,7 +802,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefende
 
 		//CvAssert(pkDefender->IsCanDefend());
 
-		iDamage = kAttacker.GetRangeCombatDamage(pkDefender, /*pCity*/ NULL, /*bIncludeRand*/ true);
+		iDamage = kAttacker.GetRangeCombatDamage(pkDefender, /*pCity*/ NULL, /*bIncludeRand*/ true, 0, bSupportFire);
 
 #if defined(MOD_ROG_CORE)
 		InflictDamageContext ctx;
@@ -850,7 +850,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefende
 	}
 	else // plot.isCity()
 	{
-		if (kAttacker.isRangedSupportFire()) return; // can't attack cities with this
+		if (kAttacker.IsSupportShot(bSupportFire)) return; // can't attack cities with this
 
 		CvCity* pCity = plot.getPlotCity();
 		CvAssert(pCity != NULL);
@@ -3892,7 +3892,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::Attack(CvUnit& kAttacker, CvPlot& targ
 	ATTACK_RESULT eFireSupportResult = ATTACK_ABORTED;
 	if (kAttacker.isRangedSupportFire() && pDefender->IsCanDefend())
 	{
-		eFireSupportResult = AttackRanged(kAttacker, pDefender->getX(), pDefender->getY(), CvUnitCombat::ATTACK_OPTION_NO_DEFENSIVE_SUPPORT);
+		eFireSupportResult = AttackRanged(kAttacker, pDefender->getX(), pDefender->getY(), CvUnitCombat::ATTACK_OPTION_NO_DEFENSIVE_SUPPORT, /*bSupportFire*/ true);
 		if (pDefender->isDelayedDeath())
 		{
 			// Killed him, move to the plot if we can.
@@ -4082,7 +4082,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::Attack(CvUnit& kAttacker, CvPlot& targ
 }
 
 //	---------------------------------------------------------------------------
-CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX, int iY, CvUnitCombat::ATTACK_OPTION /* eOption */)
+CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX, int iY, CvUnitCombat::ATTACK_OPTION /* eOption */, bool bSupportFire)
 {
 	//VALIDATE_OBJECT
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
@@ -4095,7 +4095,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 		return eResult;
 	}
 
-	if (!kAttacker.isRangedSupportFire())
+	if (!kAttacker.IsSupportShot(bSupportFire))
 	{
 		if(!kAttacker.canRangeStrikeAt(iX, iY))
 		{
@@ -4114,7 +4114,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	kAttacker.setFortifyTurns(0);
 
 	// New test feature - attacking/range striking uses up all moves for most Units
-	if(!kAttacker.canMoveAfterAttacking() && !kAttacker.isRangedSupportFire())
+	if(!kAttacker.canMoveAfterAttacking() && !kAttacker.IsSupportShot(bSupportFire))
 	{
 		kAttacker.finishMoves();
 		GC.GetEngineUserInterface()->changeCycleSelectionCounter(1);
@@ -4157,7 +4157,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 #endif
 
 		CvCombatInfo kCombatInfo;
-		CvUnitCombat::GenerateRangedCombatInfo(kAttacker, pDefender, *pPlot, &kCombatInfo);
+		CvUnitCombat::GenerateRangedCombatInfo(kAttacker, pDefender, *pPlot, &kCombatInfo, false, bSupportFire);
 		CvAssertMsg(!kAttacker.isDelayedDeath() && !pDefender->isDelayedDeath(), "Trying to battle and one of the units is already dead!");
 
 		uint uiParentEventID = 0;
@@ -4188,7 +4188,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	// Range-striking a City
 	else
 	{
-		if (kAttacker.isRangedSupportFire())
+		if (kAttacker.IsSupportShot(bSupportFire))
 		{
 			return eResult;
 		}
