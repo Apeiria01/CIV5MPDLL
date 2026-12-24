@@ -98,6 +98,7 @@ public:
 
 	static bool IsKing(const CvUnit* pUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
+	static bool GainsExperience(const CvUnit& kUnit);
 
 	// What its members are better at than other barbarians
 	static int GetExtraHitPoints(const CvUnit& kUnit);

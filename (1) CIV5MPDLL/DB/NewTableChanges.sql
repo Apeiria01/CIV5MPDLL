@@ -165,6 +165,8 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_TROOP_HEAL', 10);
 -- He leads his troops if he has this percentage of his HP, and leaves the front at the other one.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_HEALTH_PERCENT', 75);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_RETREAT_PERCENT', 50);
+-- 1 = wild kings gain experience in every fight and choose promotions like computer players do. Other barbarians never gain any.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_GAINS_EXPERIENCE', 0);
 
 -- The units that a king's city trains are his tribe. It trains nothing while they are this many, wherever they are.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_MAX_UNITS', 20);
