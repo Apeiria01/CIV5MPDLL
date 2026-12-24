@@ -24285,6 +24285,30 @@ void CvUnit::changeExtraMoves(int iChange)
 	m_iExtraMoves += iChange;
 }
 
+//	--------------------------------------------------------------------------------
+/// Moves without the changes by promotions: those of its unit type and what RaiseOwnMoves has added. Only promotions change the
+/// extra Moves otherwise, so the rest of them tells what was added and needs no place of its own in saved games
+int CvUnit::GetOwnMoves() const
+{
+	VALIDATE_OBJECT
+	int iMoves = m_pUnitInfo->GetMoves() + getExtraMoves();
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)iI);
+		if(pkPromotion != NULL && pkPromotion->GetMovesChange() != 0 && isHasPromotion((PromotionTypes)iI))
+			iMoves -= pkPromotion->GetMovesChange();
+	}
+	return iMoves;
+}
+
+//	--------------------------------------------------------------------------------
+/// Give the unit at least so many Moves before the changes by promotions
+void CvUnit::RaiseOwnMoves(int iMoves)
+{
+	VALIDATE_OBJECT
+	changeExtraMoves(std::max(0, iMoves - GetOwnMoves()));
+}
+
 
 //	--------------------------------------------------------------------------------
 int CvUnit::getExtraNavalMoves() const

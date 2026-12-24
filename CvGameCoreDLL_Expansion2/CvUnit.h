@@ -1191,6 +1191,8 @@ public:
 
 	int getExtraMoves() const;
 	void changeExtraMoves(int iChange);
+	int GetOwnMoves() const;
+	void RaiseOwnMoves(int iMoves);
 
 	int getExtraMoveDiscount() const;
 	void changeExtraMoveDiscount(int iChange);
