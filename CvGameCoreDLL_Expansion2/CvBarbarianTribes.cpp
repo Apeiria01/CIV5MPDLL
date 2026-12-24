@@ -86,6 +86,13 @@ bool CvBarbarianTribes::IsEnabled()
 }
 
 //	--------------------------------------------------------------------------------
+/// Do kings keep the cities that they take, instead of burning them? They do with Raging Barbarians, if a mod wants it
+bool CvBarbarianTribes::KeepsCities()
+{
+	return GC.getBARBARIAN_TRIBE_RAGING_KEEPS_CITIES() > 0 && GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS);
+}
+
+//	--------------------------------------------------------------------------------
 /// Saved games know kings by the hash of their type, so that the table can grow or change its order
 uint CvBarbarianTribes::GetKingHash(int iKing)
 {
@@ -166,6 +173,13 @@ bool CvBarbarianTribes::HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer)
 }
 
 //	--------------------------------------------------------------------------------
+/// How many of its troops stay by this city. A king who keeps all cities needs his troops for more than guarding them
+int CvBarbarianTribes::GetGuards(const Tribe& kTribe, int iCityID)
+{
+	return (KeepsCities() && iCityID != kTribe.iCityID) ? GC.getBARBARIAN_TRIBE_HELD_GUARDS() : GC.getBARBARIAN_TRIBE_GUARDS();
+}
+
+//	--------------------------------------------------------------------------------
 bool CvBarbarianTribes::IsKing(const CvUnit* pUnit)
 {
 	const Tribe* pTribe = (pUnit != NULL) ? FindTribe(*pUnit) : NULL;
@@ -185,17 +199,20 @@ bool CvBarbarianTribes::IsCommanded(const CvUnit* pUnit)
 //	THE STRENGTH OF A TRIBE
 //	Every city that it burns makes all its members stronger for good, those who are born later included. The capital of a
 //	civilization is not burned, and makes them stronger against that civilization for as long as they hold it.
+//	If the king keeps his cities, each one that he took makes them stronger for as long as he holds it.
 //	--------------------------------------------------------------------------------
-int CvBarbarianTribes::GetBurnLevel(const Tribe& kTribe)
+int CvBarbarianTribes::GetStrengthLevel(const Tribe& kTribe)
 {
-	return min(kTribe.iBurned, GC.getBARBARIAN_TRIBE_BURN_MAX_LEVEL());
+	// Only a game that was saved before kings kept their cities has both
+	const int iCities = kTribe.iBurned + (KeepsCities() ? (int)kTribe.viHeld.size() : 0);
+	return min(iCities, GC.getBARBARIAN_TRIBE_BURN_MAX_LEVEL());
 }
 
 //	--------------------------------------------------------------------------------
 int CvBarbarianTribes::GetExtraHitPoints(const CvUnit& kUnit)
 {
 	const Tribe* pTribe = FindTribe(kUnit);
-	return (pTribe != NULL) ? GetBurnLevel(*pTribe) * GC.getBARBARIAN_TRIBE_BURN_HIT_POINTS() : 0;
+	return (pTribe != NULL) ? GetStrengthLevel(*pTribe) * GC.getBARBARIAN_TRIBE_BURN_HIT_POINTS() : 0;
 }
 
 //	--------------------------------------------------------------------------------
@@ -206,7 +223,7 @@ int CvBarbarianTribes::GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy
 	if(pTribe == NULL)
 		return 0;
 	const bool bCapital = eEnemy != NO_PLAYER && HoldsCapitalOf(*pTribe, eEnemy);
-	return GetBurnLevel(*pTribe) * GC.getBARBARIAN_TRIBE_BURN_STRENGTH() + (bCapital ? GC.getBARBARIAN_TRIBE_CAPITAL_MODIFIER() : 0);
+	return GetStrengthLevel(*pTribe) * GC.getBARBARIAN_TRIBE_BURN_STRENGTH() + (bCapital ? GC.getBARBARIAN_TRIBE_CAPITAL_MODIFIER() : 0);
 }
 
 //	--------------------------------------------------------------------------------
@@ -625,7 +642,17 @@ static int CountBarbarians(const CvPlot& kPlace, int iRange)
 void CvBarbarianTribes::DoCityProduction(CvCity* pCity)
 {
 	const Tribe* pTribe = FindTribeOfCity(pCity->GetID());
-	const int iTroops = (pTribe != NULL) ? CountTroops(pTribe->iKing) : CountBarbarians(*pCity->plot(), 3);
+	int iTroops = (pTribe != NULL) ? CountTroops(pTribe->iKing) : CountBarbarians(*pCity->plot(), 3);
+	if(pTribe != NULL && KeepsCities())
+	{
+		// Many cities would overshoot the limit together, so those who are in training count as well
+		const std::vector<CvCity*> vpBases = GetBases(*pTribe);
+		for(size_t i = 0; i < vpBases.size(); i++)
+		{
+			if(vpBases[i] != pCity && vpBases[i]->isProductionUnit())
+				iTroops++;
+		}
+	}
 	if(iTroops >= ((pTribe != NULL) ? GetMaxUnits() : 2 * GC.getBARBARIAN_TRIBE_GUARDS()))
 		return;
 
@@ -658,7 +685,8 @@ void CvBarbarianTribes::AddFreeUnit(const Tribe& kTribe)
 }
 
 //	--------------------------------------------------------------------------------
-/// Burn the cities that a tribe has just taken, and hold those that cannot be burned, such as the capitals that civilizations founded.
+/// Burn the cities that a tribe has just taken, and hold those that cannot be burned, such as the capitals that civilizations founded,
+/// or all of them if the king keeps his cities.
 /// This waits until the fight is over
 void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 {
@@ -676,7 +704,8 @@ void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 		}
 		const CvPlot& kPlot = *pCity->plot();
 		const CvUnitEntry& kKing = *GC.getUnitInfo(m_vpKingInfos[kTribe.iKing]->GetUnitType());
-		if(kBarbarians.canRaze(pCity))
+		const bool bKeep = KeepsCities();
+		if(!bKeep && kBarbarians.canRaze(pCity))
 		{
 			Notify(kPlot, pCity->getPreviousOwner(), "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_BURNED", "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_BURNED", kKing, *pCity);
 			kTribe.iBurned++;
@@ -686,8 +715,12 @@ void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 		{
 			// Whoever frees the capital of a city-state can give it back
 			const bool bCityState = GET_PLAYER(pCity->getOriginalOwner()).isMinorCiv();
-			Notify(kPlot, pCity->getPreviousOwner(), bCityState ? "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_STATE_HELD" : "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_HELD",
-			       "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_HELD", kKing, *pCity);
+			const char* szMessage = "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_HELD";
+			if(bCityState)
+				szMessage = "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_STATE_HELD";
+			else if(bKeep && !pCity->IsOriginalCapital())
+				szMessage = "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_KEPT";
+			Notify(kPlot, pCity->getPreviousOwner(), szMessage, "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_HELD", kKing, *pCity);
 			// In resistance it would train nobody
 			pCity->ChangeResistanceTurns(-pCity->GetResistanceTurns());
 			AddCityBuildings(*pCity);
@@ -792,11 +825,9 @@ void CvBarbarianTribes::DoCityCaptured(const CvUnit& kUnit, int iCityID)
 }
 
 //	--------------------------------------------------------------------------------
-/// Without its king a tribe falls apart. Its members are ordinary barbarians from now on, and the cities that it held fight for themselves
-void CvBarbarianTribes::Dissolve(size_t iTribe)
+std::vector<int> CvBarbarianTribes::GetLiving(int iKing)
 {
 	int iLoop = 0;
-	const int iKing = m_vTribes[iTribe].iKing;
 	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
 	std::vector<int> viLiving;
 	for(const CvUnit* pUnit = kBarbarians.firstUnit(&iLoop); pUnit != NULL; pUnit = kBarbarians.nextUnit(&iLoop))
@@ -804,6 +835,29 @@ void CvBarbarianTribes::Dissolve(size_t iTribe)
 		if(pUnit->GetBarbarianTribe() == iKing && !pUnit->isDelayedDeath() && !pUnit->IsDead())
 			viLiving.push_back(pUnit->GetID());
 	}
+	return viLiving;
+}
+
+//	--------------------------------------------------------------------------------
+/// These units were alive before their tribe became weaker. They lose the hit points that they owed to it, but not their lives
+void CvBarbarianTribes::KeepAlive(const std::vector<int>& viUnits)
+{
+	for(size_t i = 0; i < viUnits.size(); i++)
+	{
+		CvUnit* pUnit = GET_PLAYER(BARBARIAN_PLAYER).getUnit(viUnits[i]);
+		if(pUnit != NULL && pUnit->IsDead())
+			pUnit->setDamage(pUnit->GetMaxHitPoints() - 1);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Without its king a tribe falls apart. Its members are ordinary barbarians from now on, and the cities that it held fight for themselves
+void CvBarbarianTribes::Dissolve(size_t iTribe)
+{
+	int iLoop = 0;
+	const int iKing = m_vTribes[iTribe].iKing;
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	const std::vector<int> viLiving = GetLiving(iKing);
 
 	m_vTribes.erase(m_vTribes.begin() + iTribe);
 	for(CvUnit* pUnit = kBarbarians.firstUnit(&iLoop); pUnit != NULL; pUnit = kBarbarians.nextUnit(&iLoop))
@@ -811,13 +865,7 @@ void CvBarbarianTribes::Dissolve(size_t iTribe)
 		if(pUnit->GetBarbarianTribe() == iKing)
 			pUnit->SetBarbarianTribe(-1);
 	}
-	// They lose the hit points that they owed to the tribe, but not their lives
-	for(size_t i = 0; i < viLiving.size(); i++)
-	{
-		CvUnit* pUnit = kBarbarians.getUnit(viLiving[i]);
-		if(pUnit != NULL && pUnit->IsDead())
-			pUnit->setDamage(pUnit->GetMaxHitPoints() - 1);
-	}
+	KeepAlive(viLiving);
 }
 
 //	--------------------------------------------------------------------------------
@@ -827,6 +875,13 @@ void CvBarbarianTribes::AddSurrender(const Tribe& kTribe, const CvUnit& kKing, P
 	kSurrender.iKing = kTribe.iKing;
 	kSurrender.eVictor = eVictor;
 	kSurrender.iCityID = iCityID;
+	if(KeepsCities())
+	{
+		// Those that he has just taken are his as well
+		kSurrender.viCities = kTribe.viHeld;
+		kSurrender.viCities.insert(kSurrender.viCities.end(), kTribe.viCaptured.begin(), kTribe.viCaptured.end());
+		kSurrender.viCities.erase(std::remove(kSurrender.viCities.begin(), kSurrender.viCities.end(), kTribe.iCityID), kSurrender.viCities.end());
+	}
 	kSurrender.iX = kKing.getX();
 	kSurrender.iY = kKing.getY();
 	kSurrender.iCombat = kKing.GetOwnBaseCombatStrength();
@@ -857,14 +912,14 @@ void CvBarbarianTribes::AddSurrender(const Tribe& kTribe, const CvUnit& kKing, P
 }
 
 //	--------------------------------------------------------------------------------
-/// A player killed this unit. If it was a king, he and his city surrender once the fight is over (DoSurrenders).
+/// A player killed this unit. If it was a king, he and his city, or all that he kept, surrender once the fight is over (DoSurrenders).
 void CvBarbarianTribes::DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor)
 {
 	for(size_t i = 0; i < m_vTribes.size() && pKing->getOwner() == BARBARIAN_PLAYER; i++)
 	{
 		if(m_vTribes[i].iUnitID != pKing->GetID())
 			continue;
-		// Only a civilization can hold a king. Beaten by a city-state he is gone, and his city fights on without him.
+		// Only a civilization can hold a king. Beaten by a city-state he is gone, and his cities fight on without him.
 		if(eVictor >= 0 && eVictor < MAX_MAJOR_CIVS)
 			AddSurrender(m_vTribes[i], *pKing, eVictor, m_vTribes[i].iCityID);
 		Dissolve(i);
@@ -879,13 +934,20 @@ void CvBarbarianTribes::DoCityLost(int iCityID, PlayerTypes eNewOwner)
 {
 	for(size_t i = 0; i < m_vSurrenders.size(); i++)
 	{
-		if(m_vSurrenders[i].iCityID == iCityID)
-			m_vSurrenders[i].iCityID = -1;
+		Surrender& kSurrender = m_vSurrenders[i];
+		if(kSurrender.iCityID == iCityID)
+			kSurrender.iCityID = -1;
+		kSurrender.viCities.erase(std::remove(kSurrender.viCities.begin(), kSurrender.viCities.end(), iCityID), kSurrender.viCities.end());
 	}
 	for(size_t i = 0; i < m_vTribes.size(); i++)
 	{
 		Tribe& kTribe = m_vTribes[i];
-		kTribe.viHeld.erase(std::remove(kTribe.viHeld.begin(), kTribe.viHeld.end(), iCityID), kTribe.viHeld.end());
+		if(std::find(kTribe.viHeld.begin(), kTribe.viHeld.end(), iCityID) != kTribe.viHeld.end())
+		{
+			const std::vector<int> viLiving = GetLiving(kTribe.iKing);
+			kTribe.viHeld.erase(std::remove(kTribe.viHeld.begin(), kTribe.viHeld.end(), iCityID), kTribe.viHeld.end());
+			KeepAlive(viLiving);
+		}
 		kTribe.viCaptured.erase(std::remove(kTribe.viCaptured.begin(), kTribe.viCaptured.end(), iCityID), kTribe.viCaptured.end());
 		if(kTribe.iCityID != iCityID)
 			continue;
@@ -990,8 +1052,15 @@ void CvBarbarianTribes::DoSurrenders()
 	{
 		const Surrender& kSurrender = vSurrenders[i];
 		CvPlayerAI& kVictor = GET_PLAYER(kSurrender.eVictor);
-		CvCity* pCity = GET_PLAYER(BARBARIAN_PLAYER).getCity(kSurrender.iCityID);
-		if(pCity != NULL && (pCity->isFighting() || pCity->IsBusy()))
+		CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+		CvCity* pCity = kBarbarians.getCity(kSurrender.iCityID);
+		bool bBusy = pCity != NULL && (pCity->isFighting() || pCity->IsBusy());
+		for(size_t j = 0; j < kSurrender.viCities.size(); j++)
+		{
+			const CvCity* pOther = kBarbarians.getCity(kSurrender.viCities[j]);
+			bBusy = bBusy || (pOther != NULL && (pOther->isFighting() || pOther->IsBusy()));
+		}
+		if(bBusy)
 		{
 			m_vSurrenders.push_back(kSurrender);
 			continue;
@@ -1004,6 +1073,16 @@ void CvBarbarianTribes::DoSurrenders()
 		{
 			strCity = pCity->getNameKey();
 			kVictor.acquireCity(pCity, true, false);
+		}
+		// Scripts and the end of an owner may change the others while one is handed over, so each is looked up when its turn comes
+		int iOthers = 0;
+		for(size_t j = 0; j < kSurrender.viCities.size(); j++)
+		{
+			CvCity* pOther = kBarbarians.getCity(kSurrender.viCities[j]);
+			if(pOther == NULL)
+				continue;
+			kVictor.acquireCity(pOther, true, false);
+			iOthers++;
 		}
 
 		const CvBarbarianKingEntry& kKing = *m_vpKingInfos[kSurrender.iKing];
@@ -1048,10 +1127,15 @@ void CvBarbarianTribes::DoSurrenders()
 		CvNotifications* pNotifications = kVictor.GetNotifications();
 		if(pNotifications != NULL)
 		{
-			Localization::String strMessage = Localization::Lookup(strCity.empty() ? "TXT_KEY_NOTIFICATION_BARBARIAN_KING_CAPTURED" : "TXT_KEY_NOTIFICATION_BARBARIAN_KING_SURRENDERED");
+			const char* szMessage = strCity.empty() ? "TXT_KEY_NOTIFICATION_BARBARIAN_KING_CAPTURED" : "TXT_KEY_NOTIFICATION_BARBARIAN_KING_SURRENDERED";
+			if(iOthers > 0)
+				szMessage = strCity.empty() ? "TXT_KEY_NOTIFICATION_BARBARIAN_EMPIRE_CAPTURED" : "TXT_KEY_NOTIFICATION_BARBARIAN_EMPIRE_SURRENDERED";
+			Localization::String strMessage = Localization::Lookup(szMessage);
 			strMessage << pUnit->getUnitInfo().GetTextKey();
 			if(!strCity.empty())
 				strMessage << strCity.c_str();
+			if(iOthers > 0)
+				strMessage << iOthers;
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_KING_CAPTURED");
 			pNotifications->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), pRoom->getX(), pRoom->getY(), -1);
 		}
@@ -1138,7 +1222,8 @@ static void ReadOldRaid(FDataStream& kStream, std::vector<int>& viUnits)
 }
 
 //	--------------------------------------------------------------------------------
-/// Serialization Read. The version is that of CvBarbarians: 2 = kings, 3 = their raids, 4 = tribes
+/// Serialization Read. The version is that of CvBarbarians: 2 = kings, 3 = their raids, 4 = tribes,
+/// 5 = promotions of beaten kings, 6 = all the cities that they lose
 void CvBarbarianTribes::Read(FDataStream& kStream, uint uiVersion)
 {
 	int iCount = 0;
@@ -1191,6 +1276,8 @@ void CvBarbarianTribes::Read(FDataStream& kStream, uint uiVersion)
 				kSurrender.vPromotions.push_back(std::make_pair(uiPromotion, iTurns));
 			}
 		}
+		if(uiVersion >= 6)
+			ReadList(kStream, kSurrender.viCities);
 		kSurrender.iKing = FindKingInfo(uiHash);
 		kSurrender.eVictor = (PlayerTypes)iVictor;
 		if(kSurrender.iKing >= 0)
@@ -1271,5 +1358,6 @@ void CvBarbarianTribes::Write(FDataStream& kStream)
 		kStream << (int)kSurrender.vPromotions.size();
 		for(size_t j = 0; j < kSurrender.vPromotions.size(); j++)
 			kStream << kSurrender.vPromotions[j].first << kSurrender.vPromotions[j].second;
+		WriteList(kStream, kSurrender.viCities);
 	}
 }

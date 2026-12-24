@@ -7,6 +7,8 @@
 -- An earlier --setup file can set KING_TEST = {"invade", "burn"} to run only these tests. Some need other settings:
 -- "capital", "relocate" or "cross" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
 -- "discount" is of most interest on HANDICAP_DEITY.
+-- The tests from "keep" to "burnt" change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
+-- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. The human gets the empire with --player opening.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
 for slot = SET.MAX_CIV_PLAYERS - 1, SET.MAX_MAJOR_CIVS, -1 do if Players[slot]:IsAlive() then TOWN = slot end end
@@ -62,11 +64,12 @@ end
 -- that their cities trained
 local mine, arrivals = {}, {}
 local function name(unit) return unit:GetOwner() .. ":" .. unit:GetID() end
+local spared                       -- the units of this player stay
 local function tidy()
     for _, k in ipairs(Game.GetBarbarianKings()) do mine[BARB .. ":" .. k.UnitID] = true end
     for slot = 0, BARB do
         local extra = {}
-        for unit in Players[slot]:Units() do if not mine[name(unit)] then extra[#extra + 1] = unit end end
+        for unit in Players[slot]:Units() do if not mine[name(unit)] and slot ~= spared then extra[#extra + 1] = unit end end
         for _, unit in ipairs(extra) do
             if slot == BARB then arrivals[#arrivals + 1] = {turn = Game.GetGameTurn(), kind = unit:GetUnitType(), tribe = unit:GetBarbarianTribe(), sea = unit:GetDomainType() == DomainTypes.DOMAIN_SEA, plot = unit:GetPlot()} end
             unit:Kill()
@@ -962,6 +965,256 @@ function test.minor()
     equal(city:GetOwner(), TOWN, "owner of the city after the AI took it")
     assert(town:IsAlive(), "the city-state is not back")
     say("minor: the city-state's capital fell after %d turns, and is now free again", now() - k.PhaseTurn)
+end
+
+-- ---------------------------------- with Raging Barbarians, if the mod wants it: kings keep the cities that they take
+local RAGING = GameOptionTypes.GAMEOPTION_RAGING_BARBARIANS
+local MORE = {at(8, 0), at(8, 5), at(13, 1), at(13, 6), at(4, 9), at(9, 10)}   -- places for cities of the rival
+local function level() return math.min(#tribe().Held + tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) end
+local function rage(on)
+    assert(SET.BARBARIAN_TRIBE_RAGING_KEEPS_CITIES == 1, "the kings of this database do not keep their cities")
+    Game.SetOption(RAGING, on)
+end
+-- One of the tribe walks into a city that has no defenders any more. What becomes of it is decided in the next turn of the barbarians
+local function seize(p, owner, kind)
+    local city = p:GetPlotCity() or found(owner or RIVAL, p)
+    city:SetPopulation(12, true)
+    local piece = member(nil, ring(p, 1)[1], 100)
+    live(piece):SetXY(p:GetX(), p:GetY())
+    equal(p:GetPlotCity():GetOwner(), BARB, "owner of a city that they take")
+    return piece
+end
+local function empire(count)
+    local pieces = {}
+    for i = 1, count do pieces[i] = seize(MORE[i]) end
+    turn()
+    equal(#tribe().Held, count, "cities that they hold")
+    return pieces
+end
+local function owned(player, places) local n = 0; for _, p in ipairs(places) do if p:IsCity() and p:GetPlotCity():GetOwner() == player then n = n + 1 end end return n end
+-- The king stands in the open with few hit points left, and a strong unit of this player attacks him
+local function defeat(player)
+    local spot = ring(HOME, 3)[1]
+    assert(spot:GetNumUnits() == 0, "no room for the king")
+    local lord = king()
+    lord:SetXY(spot:GetX(), spot:GetY())
+    heal(lord, 5)
+    local from
+    for _, p in ipairs(ring(spot, 1)) do if p:GetNumUnits() == 0 and not p:IsCity() then from = p end end
+    local piece = put(player, "INFANTRY", from, 500)
+    live(piece):SetMoves(5 * SET.MOVE_DENOMINATOR)
+    live(piece):PushMission(MissionTypes.MISSION_MOVE_TO, spot:GetX(), spot:GetY())
+    return lord:GetUnitType()
+end
+local function kingsOf(player, kind) local n = 0; for unit in Players[player]:Units() do if unit:GetUnitType() == kind and not unit:IsDelayedDeath() then n = n + 1 end end return n end
+local function state(player)
+    local p, cities = Players[player], {}
+    for city in p:Cities() do
+        cities[#cities + 1] = string.format("%s pop %d resistance %d%s%s%s%s", city:GetName(), city:GetPopulation(), city:GetResistanceTurns(), city:IsOccupied() and " occupied" or "", city:IsPuppet() and " puppet" or "", city:IsRazing() and " razing" or "", city:IsCapital() and " capital" or "")
+    end
+    say("player %d%s: happiness %d, gold %d (%+d), units %d, cities: %s", player, p:IsHuman() and " (human)" or "", p:GetExcessHappiness(), p:GetGold(), p:CalculateGoldRate(), p:GetNumUnits(), table.concat(cities, "; "))
+end
+local function heard(player, from, pattern)
+    local n = 0
+    for i = from, Players[player]:GetNumNotifications() - 1 do
+        local text = Players[player]:GetNotificationStr(i)
+        if text:upper():find(pattern) then n = n + 1; say("player %d reads: %s", player, text) end
+    end
+    return n
+end
+
+-- They take one city after the other and keep them. Each brings a unit and makes all of them stronger, and trains troops. When they lose one,
+-- the bonus shrinks, and nobody dies of it
+function test.keep()
+    rage(true)
+    target(false)
+    found(RIVAL, NEXT)
+    local t = troops(many(ARMY + 2, 120))
+    local bystander = put(HERO, "WARRIOR", at(-10, 8), 20)
+    equal(tribe().Burned, 0, "cities burned before")
+    local hp, lord = live(t[1]):GetMaxHitPoints(), king():GetMaxHitPoints()
+    upkeep = function() healall(t); heal(king()); barb:GetCityByID(tribe().CityID):SetDamage(0) end
+    local days = {}
+    spared = BARB   -- the free unit of a city is its guard
+    local function free() local n = 0; for unit in barb:Units() do if not mine[name(unit)] then n = n + 1 end end return n end
+    for n = 1, 2 do
+        local k = wait(25, function(k) return #k.Held >= n end, "the fall of city " .. n)
+        days[n] = now() - 1
+        equal(#k.Held, n, "cities that they hold")
+        equal(k.Burned, 0, "cities burned")
+        equal(free(), n * SET.BARBARIAN_TRIBE_CITY_UNITS, "free units for the cities")
+        equal(owned(BARB, {TARGET, NEXT}), n, "cities of the barbarians")
+        equal(king():GetMaxHitPoints(), lord + n * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points of the king")
+        for _, piece in ipairs(t) do
+            if live(piece) then
+                equal(live(piece):GetMaxHitPoints(), hp + n * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points of a unit")
+                equal(bonus(live(piece), live(bystander)), n * SET.BARBARIAN_TRIBE_BURN_STRENGTH, "bonus against a unit")
+            end
+        end
+        for _, held in ipairs(k.Held) do equal(barb:GetCityByID(held):GetResistanceTurns(), 0, "turns of resistance") end
+        if n == 1 then
+            equal(k.Strategy, INVADE, "strategy after the first city")
+            local place = TARGET:IsCity() and TARGET:GetPlotCity():GetOwner() == BARB and TARGET or NEXT
+            k = turn()   -- the king may have been there before the others. One of them stays when they arrive
+            local guards = 0
+            for unit in barb:Units() do
+                if unit:GetBarbarianTribe() == k.Tribe and unit:GetID() ~= k.UnitID and not has(k.Units, {id = unit:GetID()}) and far(unit:GetPlot(), place) <= SET.BARBARIAN_RAID_DEFENSE_RANGE then guards = guards + 1 end
+            end
+            equal(guards, SET.BARBARIAN_TRIBE_HELD_GUARDS, "guards of the first city")
+        end
+    end
+    say("keep: the cities fell on turns %d and %d", days[1], days[2])
+    spared = nil
+    tidy()
+    arrivals, T.train = {}, true
+    for _ = 1, 4 do turn() end
+    T.train = nil
+    for _, p in ipairs({HOME, TARGET, NEXT}) do
+        local there = 0
+        for _, a in ipairs(arrivals) do equal(a.tribe, tribe().Tribe, "tribe of a trained unit"); if far(a.plot, p) <= 2 then there = there + 1 end end
+        assert(there > 0, "nobody was trained in the city at " .. p:GetX() .. "," .. p:GetY())
+        say("keep: %d units trained in 4 turns at %d,%d, population %d", there, p:GetX(), p:GetY(), p:GetPlotCity():GetPopulation())
+    end
+    upkeep = nil
+    local weak = member(nil, at(-3, 6), 20, 5)
+    equal(live(weak):GetMaxHitPoints(), 100 + 2 * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points before the loss")
+    Players[HERO]:AcquireCity(NEXT:GetPlotCity(), true, false)
+    equal(#tribe().Held, 1, "cities that they hold after they lost one")
+    equal(owned(HERO, {NEXT}), 1, "cities of the one who took it")
+    equal(owned(BARB, {HOME, TARGET}), 2, "cities that they still have")
+    assert(live(weak) and not live(weak):IsDead(), "a wounded unit died with the bonus")
+    equal(live(weak):GetMaxHitPoints(), 100 + SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points after the loss")
+    local sound = live(member(nil, at(-3, 7), 20))
+    equal(bonus(sound, live(bystander)), SET.BARBARIAN_TRIBE_BURN_STRENGTH, "bonus after the loss")
+    say("keep: the wounded unit has %d hit points left", health(live(weak)))
+end
+
+-- More than five cities do not make them stronger, and all of them together respect the limit of the tribe
+function test.limit()
+    rage(true)
+    empire(#MORE)
+    equal(#tribe().Held, 6, "cities that they hold")
+    equal(live(member(nil, at(-3, 6), 20)):GetMaxHitPoints(), 100 + SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points with 6 cities")
+    local places, n, most = {}, 0, 0
+    for distance = 4, 8 do for _, p in ipairs(ring(at(-4, 7), distance)) do if p:GetNumUnits() == 0 and not p:IsCity() then places[#places + 1] = p end end end
+    local function size() local all = 0; for unit in barb:Units() do if unit:GetBarbarianTribe() == tribe().Tribe and unit:IsCombatUnit() then all = all + 1 end end return all - 1 end
+    local function training() local all = 0; for city in barb:Cities() do if city:GetProductionUnit() >= 0 then all = all + 1 end end return all end
+    while size() + training() < LIMIT - 2 do n = n + 1; member(nil, assert(places[n], "no room"), 1) end
+    spared, T.train = BARB, true
+    for _ = 1, 6 do turn(); most = math.max(most, size()) end
+    equal(most, LIMIT, "troops of 7 cities that train")
+    say("limit: %d troops, limit %d", most, LIMIT)
+end
+
+-- Whoever beats the king in battle gets him, his city and all others that he holds, in the same turn
+function test.empire()
+    rage(true)
+    spared = HERO
+    empire(3)
+    coroutine.yield("dusk")
+    state(HERO)
+    local before, places = Players[HERO]:GetNumNotifications(), {HOME, MORE[1], MORE[2], MORE[3]}
+    local kind = defeat(HERO)
+    coroutine.yield("dawn")
+    equal(#Game.GetBarbarianKings(), 0, "kings")
+    equal(owned(HERO, places), 4, "cities of the victor")
+    equal(kingsOf(HERO, kind), 1, "kings of the victor")
+    equal(barb:GetNumCities(), 0, "cities of the barbarians")
+    state(HERO)
+    if Players[HERO]:IsHuman() then
+        equal(heard(HERO, before, "BARBARIAN_EMPIRE"), 1, "messages about the empire")
+        -- What the player would choose in the popups: annex the first city and make puppets of the others
+        for i, p in ipairs(places) do p:GetPlotCity():DoTask(i == 1 and TaskTypes.TASK_ANNEX_PUPPET or TaskTypes.TASK_CREATE_PUPPET, -1, -1, 0) end
+        state(HERO)
+    end
+    for _ = 1, 5 do coroutine.yield("dawn") end
+    state(HERO)
+end
+
+-- Taking his own first city counts as well
+function test.throne()
+    rage(true)
+    spared = HERO
+    empire(3)
+    coroutine.yield("dusk")
+    local before, kind = Players[HERO]:GetNumNotifications(), king():GetUnitType()
+    king():SetXY(at(0, 3):GetX(), at(0, 3):GetY())
+    local piece = put(HERO, "INFANTRY", ring(HOME, 1)[1], 500)
+    live(piece):SetXY(HOME:GetX(), HOME:GetY())
+    coroutine.yield("dawn")
+    equal(#Game.GetBarbarianKings(), 0, "kings")
+    equal(owned(HERO, {HOME, MORE[1], MORE[2], MORE[3]}), 4, "cities of the victor")
+    equal(kingsOf(HERO, kind), 1, "kings of the victor")
+    equal(kingsOf(BARB, kind), 0, "kings of the barbarians")
+    state(HERO)
+    if Players[HERO]:IsHuman() then equal(heard(HERO, before, "BARBARIAN_EMPIRE"), 1, "messages about the empire") end
+end
+
+-- A city-state cannot hold a king. He is gone, and his cities stay barbarian. It keeps only the city that it took itself
+function test.bystander(take)
+    rage(true)
+    empire(3)
+    coroutine.yield("dusk")
+    local kind = king():GetUnitType()
+    if take then
+        king():SetXY(at(0, 3):GetX(), at(0, 3):GetY())
+        live(put(TOWN, "INFANTRY", ring(HOME, 1)[1], 500)):SetXY(HOME:GetX(), HOME:GetY())
+    else
+        king():ChangeDamage(1000, TOWN)
+    end
+    coroutine.yield("dawn")
+    equal(#Game.GetBarbarianKings(), 0, "kings")
+    equal(kingsOf(BARB, kind) + kingsOf(TOWN, kind) + kingsOf(HERO, kind), 0, "units of the king")
+    equal(owned(BARB, {MORE[1], MORE[2], MORE[3]}), 3, "captured cities that stay barbarian")
+    equal(HOME:GetPlotCity():GetOwner(), take and TOWN or BARB, "owner of his own city")
+    arrivals, T.train = {}, true
+    for _ = 1, 3 do coroutine.yield("dawn") end
+    for _, a in ipairs(arrivals) do equal(a.tribe, -1, "tribe of a unit without a king") end
+    say("bystander: the cities without a king trained %d units in 3 turns", #arrivals)
+end
+function test.usurper() test.bystander(true) end
+
+-- The king has taken the last city of a civilization and the capital of a city-state. Both are out of the game until the victor decides
+function test.fallen()
+    rage(true)
+    spared = HERO
+    wall(false)
+    for city in Players[RIVAL]:Cities() do if city:Plot() ~= TARGET and not city:IsCapital() then error("another city of the rival") end end
+    local seat = Players[RIVAL]:GetCapitalCity():Plot()
+    seize(TARGET); seize(seat); seize(TOWNPLOT, TOWN)
+    turn()
+    equal(#tribe().Held, 3, "cities that they hold")
+    assert(not Players[RIVAL]:IsAlive() and not Players[TOWN]:IsAlive(), "somebody lives on without a city")
+    coroutine.yield("dusk")
+    defeat(HERO)
+    coroutine.yield("dawn")
+    equal(barb:GetNumCities(), 0, "cities of the barbarians")
+    for _, p in ipairs({HOME, TARGET, seat, TOWNPLOT}) do say("fallen: the city at %d,%d belongs to player %d, founder %d", p:GetX(), p:GetY(), p:GetPlotCity():GetOwner(), p:GetPlotCity():GetOriginalOwner()) end
+    say("fallen: civilization alive %s, city-state alive %s", tostring(Players[RIVAL]:IsAlive()), tostring(Players[TOWN]:IsAlive()))
+    state(HERO)
+end
+
+-- Without the option they burn what they can, hold a capital, and the victor gets the king and his own city only
+function test.burnt()
+    Game.SetOption(RAGING, false)
+    spared = HERO
+    seize(TARGET); seize(NEXT)
+    local seat = Players[OTHER]:GetCapitalCity():Plot()
+    found(OTHER, at(18, 6))
+    seize(seat)
+    turn()
+    equal(tribe().Burned, 2, "cities burned")
+    equal(#tribe().Held, 1, "cities that they hold")
+    assert(not TARGET:IsCity() and not NEXT:IsCity(), "a city was not burned")
+    equal(live(member(nil, at(-3, 6), 20)):GetMaxHitPoints(), 100 + 2 * SET.BARBARIAN_TRIBE_BURN_HIT_POINTS, "hit points")
+    coroutine.yield("dusk")
+    local before = Players[HERO]:GetNumNotifications()
+    local kind = defeat(HERO)
+    coroutine.yield("dawn")
+    equal(owned(HERO, {HOME}), 1, "the king's city")
+    equal(kingsOf(HERO, kind), 1, "kings of the victor")
+    equal(seat:GetPlotCity():GetOwner(), BARB, "owner of the capital that he held")
+    if Players[HERO]:IsHuman() then equal(heard(HERO, before, "BARBARIAN_KING_SURRENDERED"), 1, "messages about the king") end
 end
 
 -- A king's city trains units of his own kind more often. Their weights are the usual ones, a tenth of the square of their strength, times

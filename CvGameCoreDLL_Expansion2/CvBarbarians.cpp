@@ -308,7 +308,7 @@ void CvBarbarians::Write(FDataStream& kStream)
 	// 3: their raids
 	// 4: their tribes
 	// 5: promotions of kings waiting to surrender
-	uint uiVersion = 5;
+	uint uiVersion = 6;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 

@@ -1027,7 +1027,7 @@ static std::vector<int> GetReserves(const Tribe& kTribe, int iGo, const CvPlot* 
 		if(IsUnderAttack(*GET_PLAYER(BARBARIAN_PLAYER).getCity(vBases[iBase].first)))
 			continue;
 		std::sort(vvTroops[iBase].begin(), vvTroops[iBase].end());
-		const int iGuards = max(0, GC.getBARBARIAN_TRIBE_GUARDS() - vBases[iBase].second);
+		const int iGuards = max(0, CvBarbarianTribes::GetGuards(kTribe, vBases[iBase].first) - vBases[iBase].second);
 		for(int i = 0; i + iGuards < (int)vvTroops[iBase].size(); i++)
 		{
 			viReserves.push_back(vvTroops[iBase][i].second);
@@ -1278,6 +1278,8 @@ static void Warn(const Tribe& kTribe, const CvCity& kCity)
 	if(pNotifications == NULL || pKing == NULL)
 		return;
 	const char* szMessage = !bInvasion ? "TXT_KEY_NOTIFICATION_BARBARIAN_RAID" : bAlly ? "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION_ALLY" : "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION";
+	if(bInvasion && !bAlly && CvBarbarianTribes::KeepsCities())
+		szMessage = "TXT_KEY_NOTIFICATION_BARBARIAN_INVASION_KEEP";
 	const char* szSummary = !bInvasion ? "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_RAID" : bAlly ? "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_INVASION_ALLY" : "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_INVASION";
 	Localization::String strMessage = Localization::Lookup(szMessage);
 	strMessage << pKing->getUnitInfo().GetTextKey() << kCity.getNameKey();
@@ -1509,7 +1511,7 @@ static void LeaveGuards(Tribe& kTribe)
 				vTroops.push_back(std::make_pair(StrengthOf(kUnit), kUnit.GetID()));
 		}
 		std::sort(vTroops.begin(), vTroops.end());
-		for(size_t iTroop = 0; iTroop < vTroops.size() && iGuards < GC.getBARBARIAN_TRIBE_GUARDS() && (int)viUnits.size() > GC.getBARBARIAN_INVASION_RETREAT_UNITS() + 1; iTroop++, iGuards++)
+		for(size_t iTroop = 0; iTroop < vTroops.size() && iGuards < CvBarbarianTribes::GetGuards(kTribe, pCity->GetID()) && (int)viUnits.size() > GC.getBARBARIAN_INVASION_RETREAT_UNITS() + 1; iTroop++, iGuards++)
 		{
 			viUnits.erase(std::remove(viUnits.begin(), viUnits.end(), vTroops[iTroop].second), viUnits.end());
 		}
@@ -1564,6 +1566,9 @@ static void TakeNextCity(Tribe& kTribe)
 static void ReviewInvasion(Tribe& kTribe)
 {
 	Campaign& kCampaign = kTribe.kCampaign;
+	// The king may have taken a city before any of his troops were near enough to stay there
+	if(CvBarbarianTribes::KeepsCities())
+		LeaveGuards(kTribe);
 	CvCity* pCity = GetTarget(kTribe);
 	if(pCity != NULL)
 		SendReinforcements(kTribe, *pCity);

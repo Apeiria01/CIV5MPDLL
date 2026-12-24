@@ -4,6 +4,7 @@
 	A camp can turn into a barbarian city, and every such city has a king of its own. The troops that it trains are his
 	tribe. They follow him (CvBarbarianTribeAI), and no other barbarian does. Whoever beats the king in battle gets him
 	and his city. Whoever takes the city gets the king. Without him the tribe falls apart.
+	If kings keep the cities that they take (KeepsCities), the victor gets those as well.
 
 	Part of every game whose mods fill the BarbarianKings table. Without a row in it nothing here does anything.
 	------------------------------------------------------------------------------------------------------- */
@@ -76,7 +77,7 @@ public:
 		int iKing = -1;					// row of the BarbarianKings table, and the number of the tribe (CvUnit::GetBarbarianTribe)
 		int iUnitID = -1;				// the king himself
 		int iCityID = -1;				// his own city
-		std::vector<int> viHeld;		// cities that the tribe took and cannot burn. They train troops too
+		std::vector<int> viHeld;		// cities that the tribe took and did not burn. They train troops too
 		std::vector<int> viCaptured;	// cities that it has just taken (DoCaptured)
 		int iBurned = 0;				// cities that it has burned
 		int iPillageTurn = -1;			// last turn when pillaging brought it a free unit
@@ -84,6 +85,7 @@ public:
 	};
 
 	static bool IsEnabled();
+	static bool KeepsCities();
 	static std::vector<CvBarbarianKingEntry*>& GetKingInfos() { return m_vpKingInfos; }
 	static void CacheCityBuildings();
 	static int FindKingInfo(uint uiHash);
@@ -95,6 +97,7 @@ public:
 	static bool IsSeaTribe(const Tribe& kTribe) { return m_vpKingInfos[kTribe.iKing]->GetDomain() == DOMAIN_SEA; }
 	static std::vector<CvCity*> GetBases(const Tribe& kTribe);
 	static bool HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer);
+	static int GetGuards(const Tribe& kTribe, int iCityID);
 
 	static bool IsKing(const CvUnit* pUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
@@ -140,6 +143,7 @@ private:
 		int iKing;
 		PlayerTypes eVictor;
 		int iCityID;
+		std::vector<int> viCities;		// the others that he held, if he kept those that he took
 		int iX;
 		int iY;
 		int iCombat;
@@ -156,7 +160,9 @@ private:
 		int iTurn = -1;
 	};
 
-	static int GetBurnLevel(const Tribe& kTribe);
+	static int GetStrengthLevel(const Tribe& kTribe);
+	static std::vector<int> GetLiving(int iKing);
+	static void KeepAlive(const std::vector<int>& viUnits);
 	static const Tribe* FindTribeOfCity(int iCityID);
 	static bool HasAvailableKing();
 	static int ChooseKing(const CvPlot* pPlot);

@@ -183,6 +183,11 @@ ALTER TABLE HandicapInfos ADD BarbarianTribeCityAttackChange INTEGER DEFAULT 0;
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_STRENGTH', 20);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_HIT_POINTS', 20);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_MAX_LEVEL', 5);
+-- 1 = with the game option Raging Barbarians they keep every city that they take and train troops there. The two bonuses above then count
+-- the cities that they hold instead of those that they burned, and whoever defeats the king gets all his cities.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_KEEPS_CITIES', 0);
+-- In such a game so many of them stay by each city that they took, and BARBARIAN_TRIBE_GUARDS only by the king's own.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_HELD_GUARDS', 1);
 -- They hold the original capital of a civilization, and train troops there. Combat strength in percent against its founder meanwhile.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CAPITAL_MODIFIER', 50);
 -- Units that join them for each city that they take, and for the first improvement or trade route that they pillage in a turn.
