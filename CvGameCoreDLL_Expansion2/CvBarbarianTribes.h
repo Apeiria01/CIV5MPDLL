@@ -144,6 +144,7 @@ public:
 	static void DoCityProduction(CvCity* pCity);
 	static void DoCaptured(Tribe& kTribe);
 	static void DoSurrenders();
+	static void FinishOrder();
 	static bool IsSurrendering(int iCityID, PlayerTypes eNewOwner);
 	static bool IsPlunderBuilding(BuildingTypes eBuilding);
 

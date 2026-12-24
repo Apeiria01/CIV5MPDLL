@@ -1743,6 +1743,44 @@ void CvBarbarianTribes::AddTurncoat(const Turncoat& kTurncoat)
 }
 
 //	--------------------------------------------------------------------------------
+//	ORDERS OF HUMANS
+//	Every computer of a multiplayer game carries out the orders of all players in the same sequence, but it updates its game on its own clock,
+//	and more than one order can come in between two updates. If a beaten king waited for the next update (CvPlayer::updateTimers), the next
+//	order would find him and his cities with their new owner on one computer and not yet on another. So this happens at the end of the order
+//	that beat him. Whatever happens outside of orders happens within an update, which finishes it as before.
+//	--------------------------------------------------------------------------------
+void CvBarbarianTribes::FinishOrder()
+{
+	// Decided only by what is part of saved games, so that somebody who has just joined decides alike
+	bool bPending = !m_vSurrenders.empty();
+	for(int i = 0; i < MAX_PLAYERS && !bPending && !m_vTribes.empty(); i++)
+	{
+		int iLoop = 0;
+		const CvPlayerAI& kPlayer = GET_PLAYER((PlayerTypes)i);
+		for(const CvUnit* pUnit = kPlayer.firstUnit(&iLoop); pUnit != NULL && !bPending; pUnit = kPlayer.nextUnit(&iLoop))
+		{
+			bPending = pUnit->isDelayedDeath() && !pUnit->isBarbarian() && FindTribe(pUnit->GetBarbarianTribe()) != NULL;
+		}
+	}
+	if(!bPending)
+		return;
+
+	// The same steps as in an update: first the dead leave the map, and those who join a tribe appear, then the king is handed over
+	for(int i = 0; i < MAX_PLAYERS; i++)
+	{
+		int iLoop = 0;
+		CvPlayerAI& kPlayer = GET_PLAYER((PlayerTypes)i);
+		if(!kPlayer.isAlive())
+			continue;
+		for(CvUnit* pUnit = kPlayer.firstUnit(&iLoop); pUnit != NULL; pUnit = kPlayer.nextUnit(&iLoop))
+		{
+			pUnit->doDelayedDeath();
+		}
+	}
+	DoSurrenders();
+}
+
+//	--------------------------------------------------------------------------------
 //	SAVED GAMES
 //	--------------------------------------------------------------------------------
 void CvBarbarianTribes::Reset()
