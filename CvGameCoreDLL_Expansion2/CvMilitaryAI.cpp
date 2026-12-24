@@ -14,6 +14,7 @@
 #include "CvMilitaryAI.h"
 #include "CvGrandStrategyAI.h"
 #include "CvCitySpecializationAI.h"
+#include "CvBarbarianTribes.h"
 #include "Fireworks/FVariableSystem.h"
 #include "cvStopWatch.h"
 
@@ -993,9 +994,34 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 	CvMilitaryTarget chosenTarget;
 	CvPlayer &kEnemy = GET_PLAYER(eEnemy);
 
+	// Barbarians: only cities that we know and could take now, as far as we can see, with the troops that we can spare
+	const bool bBarbarians = eEnemy == BARBARIAN_PLAYER;
+	bool bCanShipTroops = false;
+	if(bBarbarians)
+	{
+		int iRequired = 0;
+		bCanShipTroops = MilitaryAIHelpers::NumberOfFillableSlots(m_pPlayer, MUFORMATION_NAVAL_INVASION, true, &iRequired) >= iRequired;
+	}
+
 	// Estimate the relative strength of units near our cities and near their cities (can't use TacticalAnalysisMap because we may not be at war - and that it isn't current if we are calling this from the DiploAI)
 	for (pFriendlyCity = m_pPlayer->firstCity(&iFriendlyLoop); pFriendlyCity != NULL; pFriendlyCity = m_pPlayer->nextCity(&iFriendlyLoop))
 	{
+		if(bBarbarians)
+		{
+			// The troops that could meet here, if there is anything to go for
+			pFriendlyCity->iScratch = 0;
+			for(pEnemyCity = kEnemy.firstCity(&iEnemyLoop); pEnemyCity != NULL; pEnemyCity = kEnemy.nextCity(&iEnemyLoop))
+			{
+				if(pEnemyCity->isRevealed(m_pPlayer->getTeam(), false) && plotDistance(pFriendlyCity->getX(), pFriendlyCity->getY(), pEnemyCity->getX(), pEnemyCity->getY()) <= GC.getBARBARIAN_SIEGE_RANGE())
+				{
+					int iPower = 0;
+					GetBarbarianSiegeFormation(pFriendlyCity->plot(), &iPower);
+					pFriendlyCity->iScratch = iPower;
+					break;
+				}
+			}
+			continue;
+		}
 		CvPlot* pPlot = pFriendlyCity->plot();
 		int iX = pPlot->getX();
 		int iY = pPlot->getY();
@@ -1030,7 +1056,12 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 	for(pEnemyCity = kEnemy.firstCity(&iEnemyLoop); pEnemyCity != NULL; pEnemyCity = kEnemy.nextCity(&iEnemyLoop))
 	{
 		CvPlot* pPlot = pEnemyCity->plot();
-		if(pPlot->isRevealed(m_pPlayer->getTeam()))
+		if(bBarbarians)
+		{
+			// -1 = no target. The tile may be known from the time before the city, so ask the city itself
+			pEnemyCity->iScratch = pEnemyCity->isRevealed(m_pPlayer->getTeam(), false) ? GetBarbarianDefense(*pEnemyCity) : -1;
+		}
+		else if(pPlot->isRevealed(m_pPlayer->getTeam()))
 		{
 			int iX = pPlot->getX();
 			int iY = pPlot->getY();
@@ -1071,6 +1102,15 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 	{
 		for(pEnemyCity = GET_PLAYER(eEnemy).firstCity(&iEnemyLoop); pEnemyCity != NULL; pEnemyCity = GET_PLAYER(eEnemy).nextCity(&iEnemyLoop))
 		{
+			// Too strong, for now
+			if(bBarbarians && (pEnemyCity->iScratch < 0 || pFriendlyCity->iScratch <= 0 || (__int64)pFriendlyCity->iScratch * 100 < (__int64)pEnemyCity->iScratch * GC.getBARBARIAN_SIEGE_STRENGTH_PERCENT()))
+			{
+				continue;
+			}
+			if(bBarbarians && (plotDistance(pFriendlyCity->getX(), pFriendlyCity->getY(), pEnemyCity->getX(), pEnemyCity->getY()) > GC.getBARBARIAN_SIEGE_RANGE()))
+			{
+				continue;
+			}
 			if(pEnemyCity->plot()->isRevealed(m_pPlayer->getTeam()))
 			{
 				CvMilitaryTarget target;
@@ -1096,6 +1136,18 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 					if (!pFriendlyCity->isCoastal() && target.m_bAttackBySea)
 					{
 						continue;
+					}
+					if (bBarbarians && !target.m_bAttackBySea && !CanReachBarbarianCity(pFriendlyCity->plot(), pEnemyCity->plot()))
+					{
+						continue;
+					}
+					if (bBarbarians && target.m_bAttackBySea)
+					{
+						if (!bCanShipTroops || !FindBarbarianSiegeForce(MUFORMATION_NAVAL_INVASION, pFriendlyCity->plot(), target.iMusterNearbyUnitPower) ||
+						        (__int64)target.iMusterNearbyUnitPower * 100 < (__int64)target.iTargetNearbyUnitPower * GC.getBARBARIAN_SIEGE_STRENGTH_PERCENT())
+						{
+							continue;
+						}
 					}
 				}
 
@@ -1354,6 +1406,11 @@ int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOper
 	int iRatio = 1;
 	iRatio = (iFriendlyStrength * 100) / iEnemyStrength;
 	iRatio = min(1000, iRatio);
+	if (target.m_pTargetCity->isBarbarian())
+	{
+		// An army that is twice as strong as it has to be will do. After that it matters what the city is worth
+		iRatio = min(iRatio, 2 * GC.getBARBARIAN_SIEGE_STRENGTH_PERCENT());
+	}
 	uliRtnValue *= iRatio;
 
 	if (target.m_pTargetCity->IsOriginalCapital())
@@ -1374,6 +1431,14 @@ int CvMilitaryAI::ScoreTarget(CvMilitaryTarget& target, AIOperationTypes eAIOper
 	if(m_pPlayer->IsCityAlreadyTargeted(target.m_pTargetCity, NO_DOMAIN, 50))
 	{
 		uliRtnValue /= 10;
+	}
+
+	if (target.m_pTargetCity->isBarbarian())
+	{
+		// Its size is all that we can see of what it is worth
+		uliRtnValue *= 1 + (target.m_pTargetCity->getPopulation() / 3);
+		uliRtnValue = uliRtnValue * GetBarbarianCityValue(*target.m_pTargetCity) / 10000;
+		return (int)min((unsigned long long)10000000, uliRtnValue);
 	}
 
 	uliRtnValue /= 1000;
@@ -2751,6 +2816,481 @@ void CvMilitaryAI::UseStrategy(MilitaryAIStrategyTypes eStrategy, bool bUsingStr
 }
 #endif
 
+/// Do computer players plan sieges of the cities that barbarian kings hold? They do if a mod with kings wants it
+bool CvMilitaryAI::PlansBarbarianSieges()
+{
+	return GC.getBARBARIAN_SIEGES() > 0 && CvBarbarianTribes::IsEnabled();
+}
+
+/// Is this unit close enough to one of our cities to defend it?
+bool CvMilitaryAI::IsAtHome(const CvUnit& kUnit) const
+{
+	if(kUnit.plot() == NULL)
+	{
+		return false;
+	}
+	if(kUnit.plot()->getOwner() == m_pPlayer->GetID())
+	{
+		return true;
+	}
+	int iLoop;
+	for(const CvCity* pLoopCity = m_pPlayer->firstCity(&iLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iLoop))
+	{
+		if(plotDistance(pLoopCity->getX(), pLoopCity->getY(), kUnit.getX(), kUnit.getY()) <= 3)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/// Is this one of the troops on land that a siege of barbarians could take from the defense?
+static bool IsHomeTroop(const CvUnit& kUnit)
+{
+	return kUnit.getDomainType() == DOMAIN_LAND && kUnit.IsCanAttack() && kUnit.getArmyID() == FFreeList::INVALID_INDEX && kUnit.AI_getUnitAIType() != UNITAI_EXPLORE;
+}
+
+/// The units (IDs) that do not leave for a siege of barbarians: the garrison of each city, or else the unit that is closest to it
+std::vector<int> CvMilitaryAI::GetCityGuards() const
+{
+	std::vector<int> viGuards;
+	int iCityLoop;
+	for(const CvCity* pLoopCity = m_pPlayer->firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iCityLoop))
+	{
+		const CvUnit* pGuard = pLoopCity->GetGarrisonedUnit();
+		if(pGuard == NULL)
+		{
+			int iBestDistance = 4;
+			int iUnitLoop;
+			for(const CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iUnitLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iUnitLoop))
+			{
+				const int iDistance = plotDistance(pLoopCity->getX(), pLoopCity->getY(), pLoopUnit->getX(), pLoopUnit->getY());
+				if(iDistance < iBestDistance && IsHomeTroop(*pLoopUnit) && std::find(viGuards.begin(), viGuards.end(), pLoopUnit->GetID()) == viGuards.end())
+				{
+					pGuard = pLoopUnit;
+					iBestDistance = iDistance;
+				}
+			}
+		}
+		if(pGuard != NULL)
+		{
+			viGuards.push_back(pGuard->GetID());
+		}
+	}
+	return viGuards;
+}
+
+/// The siege of a barbarian city that is under way, or NULL. There is one at a time
+CvAIOperation* CvMilitaryAI::GetBarbarianSiege()
+{
+	int iOperationID;
+	if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_BASIC_CITY_ATTACK, &iOperationID, BARBARIAN_PLAYER) || m_pPlayer->haveAIOperationOfType(AI_OPERATION_NAVAL_ATTACK, &iOperationID, BARBARIAN_PLAYER))
+	{
+		return m_pPlayer->getAIOperation(iOperationID);
+	}
+	return NULL;
+}
+
+/// The first operation of this type that belongs to a war, or NULL. Sieges of barbarians do not begin and end with wars
+CvAIOperation* CvMilitaryAI::FindWarOperation(AIOperationTypes eType)
+{
+	for(CvAIOperation* pOperation = m_pPlayer->getFirstAIOperation(); pOperation != NULL; pOperation = m_pPlayer->getNextAIOperation())
+	{
+		if(pOperation->GetOperationType() == eType && !pOperation->IsBarbarianSiege())
+		{
+			return pOperation;
+		}
+	}
+	return NULL;
+}
+
+/// Is this unit free to go against barbarians from this city, as far as we are concerned? Only those who are near on the same land go. Guards stay, and so do
+/// the last troops at home. While we are at war, those who are out in the field have other things to do. Ships are always free
+bool CvMilitaryAI::IsFreeForBarbarianSiege(const CvUnit& kUnit, const CvPlot* pMusterPlot, const std::vector<int>& viCityGuards, int iSpareLandUnits) const
+{
+	if(kUnit.getDomainType() != DOMAIN_LAND)
+	{
+		return true;
+	}
+	if(pMusterPlot == NULL || kUnit.getArea() != pMusterPlot->getArea() || plotDistance(kUnit.getX(), kUnit.getY(), pMusterPlot->getX(), pMusterPlot->getY()) > 10 || std::find(viCityGuards.begin(), viCityGuards.end(), kUnit.GetID()) != viCityGuards.end())
+	{
+		return false;
+	}
+	if(IsAtHome(kUnit))
+	{
+		return iSpareLandUnits > 0;
+	}
+	const MilitaryAIStrategyTypes eAtWar = (MilitaryAIStrategyTypes)GC.getInfoTypeForString("MILITARYAISTRATEGY_AT_WAR");
+	return eAtWar == NO_MILITARYAISTRATEGY || !m_pabUsingStrategy[eAtWar];
+}
+
+/// Is this unit fit for a siege of barbarians? The operation asks the same
+static bool IsFitForBarbarianSiege(const CvUnit& kUnit)
+{
+	return kUnit.getDomainType() == DOMAIN_LAND && kUnit.IsCanAttack() && kUnit.getArmyID() == FFreeList::INVALID_INDEX && kUnit.canRecruitFromTacticalAI()
+	       && kUnit.AI_getUnitAIType() != UNITAI_EXPLORE && kUnit.getDropRange() == 0
+	       && kUnit.GetCurrHitPoints() >= kUnit.GetMaxHitPoints() * GC.getAI_OPERATIONAL_PERCENT_HEALTH_FOR_OPERATION() / 100
+	       && kUnit.GetDeployFromOperationTurn() + GC.getAI_TACTICAL_MAP_TEMP_ZONE_TURNS() < GC.getGame().getGameTurn();
+}
+
+/// Only a blow takes a city
+static bool CanTakeCity(const CvUnit& kUnit)
+{
+	return kUnit.getDomainType() == DOMAIN_LAND && kUnit.IsCanAttackWithMove() && !kUnit.isNoCapture();
+}
+
+/// How many of the land units at home can go against barbarians? Enough stay for the defense, and at least as many as there are cities
+int CvMilitaryAI::GetNumSpareLandUnits() const
+{
+	int iUnits = 0;
+	int iLoop;
+	for(const CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iLoop))
+	{
+		if(IsHomeTroop(*pLoopUnit) && IsAtHome(*pLoopUnit))
+		{
+			iUnits++;
+		}
+	}
+	return max(0, iUnits - max(GetMandatoryReserveSize(), m_pPlayer->getNumCities()));
+}
+
+/// The strength of the land units in this army. Ships help, but do not decide a siege
+static int GetLandPower(const CvPlayer& kPlayer, CvArmyAI& kArmy)
+{
+	int iPower = 0;
+	for(int iUnitID = kArmy.GetFirstUnitID(); iUnitID != ARMY_NO_UNIT; iUnitID = kArmy.GetNextUnitID())
+	{
+		const CvUnit* pUnit = kPlayer.getUnit(iUnitID);
+		if(pUnit != NULL && pUnit->getDomainType() == DOMAIN_LAND)
+		{
+			iPower += pUnit->GetPower();
+		}
+	}
+	return iPower;
+}
+
+/// Is this place in a formation for a ship?
+static bool IsSeaSlot(const CvFormationSlotEntry& kSlot)
+{
+	switch(kSlot.m_primaryUnitType)
+	{
+	case UNITAI_ATTACK_SEA:
+	case UNITAI_ASSAULT_SEA:
+	case UNITAI_RESERVE_SEA:
+	case UNITAI_ESCORT_SEA:
+	case UNITAI_CARRIER_SEA:
+	case UNITAI_ADMIRAL:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/// Do we have the land units for this formation near this city, and how strong would they be? Those that it cannot do without come first,
+/// and the strongest units, as in the operation
+bool CvMilitaryAI::FindBarbarianSiegeForce(MultiunitFormationTypes eFormation, const CvPlot* pMusterPlot, int& iPower) const
+{
+	iPower = 0;
+	CvMultiUnitFormationInfo* pkFormation = GC.getMultiUnitFormationInfo(eFormation);
+	int iSpare = GetNumSpareLandUnits();
+	if(pkFormation == NULL)
+	{
+		return false;
+	}
+
+	const std::vector<int> viGuards = GetCityGuards();
+	std::vector<const CvUnit*> vpUnits;
+	int iLoop;
+	for(const CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iLoop))
+	{
+		if(IsFitForBarbarianSiege(*pLoopUnit) && IsFreeForBarbarianSiege(*pLoopUnit, pMusterPlot, viGuards, 1))
+		{
+			vpUnits.push_back(pLoopUnit);
+		}
+	}
+
+	int iTakers = 0;
+	for(int iPass = 0; iPass < 2; iPass++)
+	{
+		for(int iSlot = 0; iSlot < pkFormation->getNumFormationSlotEntries(); iSlot++)
+		{
+			const CvFormationSlotEntry& kSlot = pkFormation->getFormationSlotEntry(iSlot);
+			if(kSlot.m_requiredSlot != (iPass == 0) || IsSeaSlot(kSlot))
+			{
+				continue;
+			}
+			std::vector<const CvUnit*>::iterator itFound = vpUnits.end();
+			for(int iType = 0; iType < 2 && itFound == vpUnits.end(); iType++)
+			{
+				const UnitAITypes eType = (UnitAITypes)((iType == 0) ? kSlot.m_primaryUnitType : kSlot.m_secondaryUnitType);
+				for(std::vector<const CvUnit*>::iterator it = vpUnits.begin(); it != vpUnits.end(); ++it)
+				{
+					if((*it)->getUnitInfo().GetUnitAIType(eType) && (iSpare > 0 || !IsAtHome(**it)) && (itFound == vpUnits.end() || (*it)->GetPower() > (*itFound)->GetPower()))
+					{
+						itFound = it;
+					}
+				}
+			}
+			if(itFound != vpUnits.end())
+			{
+				iPower += (*itFound)->GetPower();
+				iTakers += CanTakeCity(**itFound) ? 1 : 0;
+				iSpare -= IsAtHome(**itFound) ? 1 : 0;
+				vpUnits.erase(itFound);
+			}
+			else if(iPass == 0)
+			{
+				return false;
+			}
+		}
+	}
+	return iTakers >= 2;
+}
+
+/// Can our troops walk from this city to a barbarian city? Closed borders can be in the way, which only the path of a unit takes into account
+bool CvMilitaryAI::CanReachBarbarianCity(const CvPlot* pMusterPlot, CvPlot* pTargetPlot)
+{
+	const std::vector<int> viGuards = GetCityGuards();
+	int iLoop;
+	for(CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iLoop))
+	{
+		// One of them stands for all
+		if(IsFitForBarbarianSiege(*pLoopUnit) && IsFreeForBarbarianSiege(*pLoopUnit, pMusterPlot, viGuards, 1))
+		{
+			return GC.getIgnoreUnitsPathFinder().DoesPathExist(*pLoopUnit, pLoopUnit->plot(), pTargetPlot);
+		}
+	}
+	return false;
+}
+
+/// The army for a siege of barbarians: the usual one if there are enough troops, or else a small one. NO_MUFORMATION without either
+MultiunitFormationTypes CvMilitaryAI::GetBarbarianSiegeFormation(const CvPlot* pMusterPlot, int* piPower) const
+{
+	const bool bBigger = GC.getGame().getHandicapInfo().GetID() > 4 && !(GC.getMap().GetAIMapHint() & 1);
+	const MultiunitFormationTypes aeFormations[] = {MUFORMATION_BIGGER_CITY_ATTACK_FORCE, MUFORMATION_BASIC_CITY_ATTACK_FORCE, MUFORMATION_SMALL_CITY_ATTACK_FORCE};
+	int iPower = 0;
+	MultiunitFormationTypes eBest = NO_MUFORMATION;
+	for(int i = bBigger ? 0 : 1; i < 3 && eBest == NO_MUFORMATION; i++)
+	{
+		if(FindBarbarianSiegeForce(aeFormations[i], pMusterPlot, iPower))
+		{
+			eBest = aeFormations[i];
+		}
+	}
+	if(piPower != NULL)
+	{
+		*piPower = (eBest != NO_MUFORMATION) ? iPower : 0;
+	}
+	return eBest;
+}
+
+/// The strength of a barbarian city with its defenders, in the units of CvUnit::GetPower. Only what we see counts. If we do not see the
+/// city, we expect the guards that a tribe always leaves there, each as strong as the average of our own troops
+int CvMilitaryAI::GetBarbarianDefense(const CvCity& kCity) const
+{
+	const TeamTypes eTeam = m_pPlayer->getTeam();
+	const int iRange = 5;
+
+	// A unit of the same strength and hit points has this power (strength ^ 1.5, see CvUnitEntry::DoUpdatePower)
+	const __int64 iStrength = max(0, kCity.getStrengthValue());
+	__int64 iRoot = 0;
+	while((iRoot + 1) * (iRoot + 1) <= iStrength)
+	{
+		iRoot++;
+	}
+	const bool bVisible = kCity.plot()->isVisible(eTeam);
+	const __int64 iHitPoints = max(0, kCity.GetMaxHitPoints() - (bVisible ? kCity.getDamage() : 0));	// its wounds are only known while we see it
+	__int64 iPower = iStrength * iRoot * iHitPoints / (1000 * GC.getMAX_HIT_POINTS());
+
+	int iGuards = 0;
+	int iLoop;
+	for(const CvUnit* pLoopUnit = GET_PLAYER(BARBARIAN_PLAYER).firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = GET_PLAYER(BARBARIAN_PLAYER).nextUnit(&iLoop))
+	{
+		const int iDistance = plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), kCity.getX(), kCity.getY());
+		// A unit in the city is part of the strength of the city, and falls with it
+		if(iDistance == 0 || iDistance > iRange || !pLoopUnit->IsCombatUnit() || pLoopUnit->isEmbarked() || !pLoopUnit->plot()->isVisible(eTeam) || pLoopUnit->isInvisible(eTeam, false))
+		{
+			continue;
+		}
+		iPower += (__int64)pLoopUnit->GetPower() * (100 + CvBarbarianTribes::GetCombatModifier(*pLoopUnit, m_pPlayer->GetID())) * pLoopUnit->GetMaxHitPoints() / (100 * GC.getMAX_HIT_POINTS());
+		iGuards++;
+	}
+
+	if(!bVisible)
+	{
+		int iExpected = 1;
+		const std::vector<CvBarbarianTribes::Tribe>& vTribes = CvBarbarianTribes::GetTribes();
+		for(size_t i = 0; i < vTribes.size(); i++)
+		{
+			if(vTribes[i].iCityID == kCity.GetID())
+			{
+				iExpected = CvBarbarianTribes::GetGuards(vTribes[i], kCity.GetID());
+			}
+		}
+		__int64 iOwnPower = 0;
+		int iOwnUnits = 0;
+		for(const CvUnit* pLoopUnit = m_pPlayer->firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = m_pPlayer->nextUnit(&iLoop))
+		{
+			if(pLoopUnit->getDomainType() == DOMAIN_LAND && pLoopUnit->IsCanAttack())
+			{
+				iOwnPower += pLoopUnit->GetPower();
+				iOwnUnits++;
+			}
+		}
+		if(iOwnUnits > 0)
+		{
+			iPower += max(0, iExpected - iGuards) * iOwnPower / iOwnUnits;
+		}
+	}
+	return (int)min(iPower, (__int64)MAX_INT / 2);
+}
+
+/// What a barbarian city is worth to us, in percent of an ordinary one of its size. ScoreTarget knows about capitals and our lost cities
+int CvMilitaryAI::GetBarbarianCityValue(const CvCity& kCity) const
+{
+	int iPercent = 100;
+	const std::vector<CvBarbarianTribes::Tribe>& vTribes = CvBarbarianTribes::GetTribes();
+	for(size_t i = 0; i < vTribes.size(); i++)
+	{
+		// The king's own city brings him, and if he keeps what he takes, all his other cities. We only count those that we know
+		if(vTribes[i].iCityID == kCity.GetID())
+		{
+			iPercent = GC.getBARBARIAN_SIEGE_KING_PERCENT();
+			for(size_t j = 0; CvBarbarianTribes::KeepsCities() && j < vTribes[i].viHeld.size(); j++)
+			{
+				const CvCity* pHeld = GET_PLAYER(BARBARIAN_PLAYER).getCity(vTribes[i].viHeld[j]);
+				if(pHeld != NULL && pHeld->isRevealed(m_pPlayer->getTeam(), false))
+				{
+					iPercent += GC.getBARBARIAN_SIEGE_EMPIRE_PERCENT();
+				}
+			}
+		}
+	}
+
+	int iLoop;
+	for(const CvCity* pLoopCity = m_pPlayer->firstCity(&iLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iLoop))
+	{
+		if(plotDistance(pLoopCity->getX(), pLoopCity->getY(), kCity.getX(), kCity.getY()) <= GC.getBARBARIAN_SIEGE_THREAT_RANGE())
+		{
+			iPercent = iPercent * GC.getBARBARIAN_SIEGE_THREAT_PERCENT() / 100;
+			break;
+		}
+	}
+	return max(0, iPercent);
+}
+
+/// Do we need our troops against somebody else, or for our own cities? Then barbarian cities have to wait
+bool CvMilitaryAI::IsNeededAtHome()
+{
+	const MilitaryAIStrategyTypes eCriticalDefenses = (MilitaryAIStrategyTypes)GC.getInfoTypeForString("MILITARYAISTRATEGY_EMPIRE_DEFENSE_CRITICAL");
+	if(eCriticalDefenses != NO_MILITARYAISTRATEGY && IsUsingStrategy(eCriticalDefenses))
+	{
+		return true;
+	}
+
+	bool bAtWar = false;
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes)iPlayerLoop;
+		if(eLoopPlayer == m_pPlayer->GetID() || !m_pDiplomacyAI->IsPlayerValid(eLoopPlayer))
+		{
+			continue;
+		}
+		const WarStateTypes eWarState = m_pDiplomacyAI->GetWarState(eLoopPlayer);
+		if(eWarState == NO_WAR_STATE_TYPE)
+		{
+			continue;
+		}
+		bAtWar = true;
+		if(eWarState == WAR_STATE_NEARLY_DEFEATED || eWarState == WAR_STATE_DEFENSIVE || eWarState == WAR_STATE_STALEMATE || m_pDiplomacyAI->GetMilitaryThreat(eLoopPlayer) >= THREAT_SEVERE)
+		{
+			return true;
+		}
+	}
+	if(bAtWar && m_pDiplomacyAI->GetStateAllWars() == STATE_ALL_WARS_LOSING)
+	{
+		return true;
+	}
+
+	// Somebody is about to take one of our cities
+	int iLoop;
+	for(const CvCity* pLoopCity = m_pPlayer->firstCity(&iLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iLoop))
+	{
+		if(pLoopCity->getDamage() * 2 >= pLoopCity->GetMaxHitPoints())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/// Call off a siege of barbarians that has lost its point
+void CvMilitaryAI::ReviewBarbarianSiege()
+{
+	CvAIOperation* pSiege = GetBarbarianSiege();
+	if(pSiege == NULL)
+	{
+		return;
+	}
+
+	const CvCity* pCity = (pSiege->GetTargetPlot() != NULL) ? pSiege->GetTargetPlot()->getPlotCity() : NULL;
+	CvArmyAI* pArmy = (pSiege->GetFirstArmyID() != -1) ? m_pPlayer->getArmyAI(pSiege->GetFirstArmyID()) : NULL;
+	if(pCity == NULL || !pCity->isBarbarian())
+	{
+		pSiege->Kill(AI_ABORT_TARGET_ALREADY_CAPTURED);
+	}
+	else if(!PlansBarbarianSieges() || IsNeededAtHome())
+	{
+		pSiege->Kill(AI_ABORT_WAR_STATE_CHANGE);
+	}
+	else if(pArmy == NULL || pSiege->GetOperationState() == AI_OPERATION_STATE_RECRUITING_UNITS || (__int64)GetLandPower(*m_pPlayer, *pArmy) * 100 < (__int64)GetBarbarianDefense(*pCity) * GC.getBARBARIAN_SIEGE_RETREAT_PERCENT())
+	{
+		pSiege->Kill(AI_ABORT_HALF_STRENGTH);
+	}
+	else if(GC.getGame().getGameTurn() - pSiege->GetSiegeTurn() > GC.getBARBARIAN_SIEGE_MAX_TURNS())
+	{
+		pSiege->Kill(AI_ABORT_LOST_PATH);	// they are stuck
+	}
+}
+
+/// Send spare troops to a barbarian city, if we know one that they can take
+void CvMilitaryAI::StartBarbarianSiege()
+{
+	if(!PlansBarbarianSieges() || m_pPlayer->isMinorCiv() || m_pPlayer->isBarbarian() || GET_PLAYER(BARBARIAN_PLAYER).getNumCities() <= 0 || GetBarbarianSiege() != NULL)
+	{
+		return;
+	}
+	if(IsNeededAtHome())
+	{
+		return;
+	}
+
+	const CvMilitaryTarget kTarget = FindBestAttackTarget(AI_OPERATION_BASIC_CITY_ATTACK, BARBARIAN_PLAYER);
+	if(kTarget.m_pTargetCity == NULL)
+	{
+		return;
+	}
+	CvAIOperation* pSiege = m_pPlayer->addAIOperation(kTarget.m_bAttackBySea ? AI_OPERATION_NAVAL_ATTACK : AI_OPERATION_BASIC_CITY_ATTACK, BARBARIAN_PLAYER, kTarget.m_pTargetCity->getArea(), kTarget.m_pTargetCity, kTarget.m_pMusterCity);
+	if(pSiege == NULL)
+	{
+		return;
+	}
+	pSiege->SetSiegeTurn(GC.getGame().getGameTurn());
+
+	// If some troops find no way to the meeting place, those who go are weaker than expected
+	CvArmyAI* pArmy = (pSiege->GetFirstArmyID() != -1) ? m_pPlayer->getArmyAI(pSiege->GetFirstArmyID()) : NULL;
+	int iTakers = 0;
+	for(int iUnitID = (pArmy != NULL) ? pArmy->GetFirstUnitID() : ARMY_NO_UNIT; iUnitID != ARMY_NO_UNIT; iUnitID = pArmy->GetNextUnitID())
+	{
+		const CvUnit* pUnit = m_pPlayer->getUnit(iUnitID);
+		iTakers += (pUnit != NULL && CanTakeCity(*pUnit)) ? 1 : 0;
+	}
+	if(iTakers < 2 || pSiege->GetOperationState() != AI_OPERATION_STATE_GATHERING_FORCES || (__int64)GetLandPower(*m_pPlayer, *pArmy) * 100 < (__int64)GetBarbarianDefense(*kTarget.m_pTargetCity) * GC.getBARBARIAN_SIEGE_STRENGTH_PERCENT())
+	{
+		pSiege->Kill(AI_ABORT_HALF_STRENGTH);
+	}
+}
+
 /// Abort or start operations as appropriate given the current threats and war states
 void CvMilitaryAI::UpdateOperations()
 {
@@ -2771,6 +3311,8 @@ void CvMilitaryAI::UpdateOperations()
 	MilitaryAIStrategyTypes eBuildCriticalDefenses = (MilitaryAIStrategyTypes) GC.getInfoTypeForString("MILITARYAISTRATEGY_EMPIRE_DEFENSE_CRITICAL");
 
 	// SEE IF THERE ARE OPERATIONS THAT NEED TO BE ABORTED
+
+	ReviewBarbarianSiege();
 
 	// Are we willing to risk pressing forward vs. barbarians?
 	bool bWillingToAcceptRisk = (m_iTotalThreatWeight / 2) < GetBarbarianThreatTotal();
@@ -2820,9 +3362,10 @@ void CvMilitaryAI::UpdateOperations()
 		while(bFoundOneToDelete)
 		{
 			bFoundOneToDelete = false;
-			if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_BASIC_CITY_ATTACK, &iOperationID))
+			pOperation = FindWarOperation(AI_OPERATION_BASIC_CITY_ATTACK);
+			if(pOperation)
 			{
-				m_pPlayer->getAIOperation(iOperationID)->Kill(AI_ABORT_WAR_STATE_CHANGE);
+				pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
 				bFoundOneToDelete = true;
 			}
 			if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_PILLAGE_ENEMY, &iOperationID))
@@ -2840,9 +3383,10 @@ void CvMilitaryAI::UpdateOperations()
 				m_pPlayer->getAIOperation(iOperationID)->Kill(AI_ABORT_WAR_STATE_CHANGE);
 				bFoundOneToDelete = true;
 			}
-			if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_NAVAL_ATTACK, &iOperationID))
+			pOperation = FindWarOperation(AI_OPERATION_NAVAL_ATTACK);
+			if(pOperation)
 			{
-				m_pPlayer->getAIOperation(iOperationID)->Kill(AI_ABORT_WAR_STATE_CHANGE);
+				pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
 				bFoundOneToDelete = true;
 			}
 		}
@@ -2910,9 +3454,9 @@ void CvMilitaryAI::UpdateOperations()
 
 					// If we are losing, make sure attacks are not running
 				case WAR_STATE_DEFENSIVE:
-					if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_BASIC_CITY_ATTACK, &iOperationID))
+					pOperation = FindWarOperation(AI_OPERATION_BASIC_CITY_ATTACK);
+					if(pOperation)
 					{
-						pOperation = m_pPlayer->getAIOperation(iOperationID);
 						if(pOperation->GetEnemy() == eLoopPlayer)
 						{
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
@@ -2926,9 +3470,9 @@ void CvMilitaryAI::UpdateOperations()
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
 						}
 					}
-					if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_NAVAL_ATTACK, &iOperationID))
+					pOperation = FindWarOperation(AI_OPERATION_NAVAL_ATTACK);
+					if(pOperation)
 					{
-						pOperation = m_pPlayer->getAIOperation(iOperationID);
 						if(pOperation->GetEnemy() == eLoopPlayer)
 						{
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
@@ -2938,9 +3482,9 @@ void CvMilitaryAI::UpdateOperations()
 
 					// If nearly defeated, call off all operations in enemy territory
 				case WAR_STATE_NEARLY_DEFEATED:
-					if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_BASIC_CITY_ATTACK, &iOperationID))
+					pOperation = FindWarOperation(AI_OPERATION_BASIC_CITY_ATTACK);
+					if(pOperation)
 					{
-						pOperation = m_pPlayer->getAIOperation(iOperationID);
 						if(pOperation->GetEnemy() == eLoopPlayer)
 						{
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
@@ -2954,9 +3498,9 @@ void CvMilitaryAI::UpdateOperations()
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
 						}
 					}
-					if(m_pPlayer->haveAIOperationOfType(AI_OPERATION_NAVAL_ATTACK, &iOperationID))
+					pOperation = FindWarOperation(AI_OPERATION_NAVAL_ATTACK);
+					if(pOperation)
 					{
-						pOperation = m_pPlayer->getAIOperation(iOperationID);
 						if(pOperation->GetEnemy() == eLoopPlayer)
 						{
 							pOperation->Kill(AI_ABORT_WAR_STATE_CHANGE);
@@ -3000,12 +3544,20 @@ void CvMilitaryAI::UpdateOperations()
 
 	// SEE WHAT OPERATIONS WE SHOULD ADD
 	//
+	// Sieges of barbarian cities. In a war they come after the operations against civilizations
+	//
+	if(!IsUsingStrategy(eStrategyFightAWar))
+	{
+		StartBarbarianSiege();
+	}
+
+	//
 	// Operation vs. Barbarians
 	//
 	// If running the eradicate barbarian strategy, the threat is low (no higher than 1 major threat), we're not at war, /*and we have enough units*/, then launch a new operation.
 	// Which one is based on whether or not we saw any barbarian camps
 	if(IsUsingStrategy(eStrategyBarbs) && !IsUsingStrategy(eStrategyFightAWar) && !IsUsingStrategy(eBuildCriticalDefenses) && !m_pPlayer->haveAIOperationOfType(AI_OPERATION_DESTROY_BARBARIAN_CAMP)
-	        && bWillingToAcceptRisk)
+	        && bWillingToAcceptRisk && GetBarbarianSiege() == NULL)
 	{
 		// We should have AI build for this
 		m_pPlayer->addAIOperation(AI_OPERATION_DESTROY_BARBARIAN_CAMP);
@@ -3313,6 +3865,8 @@ void CvMilitaryAI::UpdateOperations()
 				}
 			}
 		}
+
+		StartBarbarianSiege();
 	}
 
 	//

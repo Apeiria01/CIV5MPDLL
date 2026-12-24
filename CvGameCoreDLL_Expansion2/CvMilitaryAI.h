@@ -212,6 +212,15 @@ public:
 	CvAIOperation* GetNukeAttackOperation(PlayerTypes eEnemy);
 	CvAIOperation* GetPureNavalAttackOperation(PlayerTypes eEnemy);
 
+	// Planned sieges of barbarian cities
+	static bool PlansBarbarianSieges();
+	bool IsAtHome(const CvUnit& kUnit) const;
+	std::vector<int> GetCityGuards() const;
+	CvAIOperation* GetBarbarianSiege();
+	int GetNumSpareLandUnits() const;
+	bool IsFreeForBarbarianSiege(const CvUnit& kUnit, const CvPlot* pMusterPlot, const std::vector<int>& viCityGuards, int iSpareLandUnits) const;
+	MultiunitFormationTypes GetBarbarianSiegeFormation(const CvPlot* pMusterPlot, int* piPower = NULL) const;
+
 	// Emergency purchases
 	CvUnit* BuyEmergencyUnit(UnitAITypes eUnitType, CvCity* pCity);
 	bool BuyEmergencyBuilding(CvCity* pCity);
@@ -301,6 +310,14 @@ private:
 	void WarStateChange(PlayerTypes ePlayer, WarStateTypes eNewWarState, WarStateTypes eOldWarState);
 	void UpdateMilitaryStrategies();
 	void UpdateOperations();
+	CvAIOperation* FindWarOperation(AIOperationTypes eType);
+	bool IsNeededAtHome();
+	bool FindBarbarianSiegeForce(MultiunitFormationTypes eFormation, const CvPlot* pMusterPlot, int& iPower) const;
+	bool CanReachBarbarianCity(const CvPlot* pMusterPlot, CvPlot* pTargetPlot);
+	int GetBarbarianDefense(const CvCity& kCity) const;
+	int GetBarbarianCityValue(const CvCity& kCity) const;
+	void ReviewBarbarianSiege();
+	void StartBarbarianSiege();
 	void MakeEmergencyPurchases();
 	void MakeOffensivePurchases();
 	void RequestImprovements();

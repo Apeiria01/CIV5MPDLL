@@ -106,6 +106,7 @@ void CvAIOperation::Reset()
 	m_iStartCityY = -1;
 	m_eMoveType = INVALID_AI_OPERATION_MOVE_TYPE;
 	m_iLastTurnMoved = -1;
+	m_iSiegeTurn = -1;
 	m_viArmyIDs.clear();
 }
 
@@ -446,6 +447,12 @@ bool CvAIOperation::FinishedBuilding(OperationSlot thisOperationSlot)
 	return false;
 }
 
+/// Is this a planned siege of a barbarian city?
+bool CvAIOperation::IsBarbarianSiege() const
+{
+	return m_eEnemy == BARBARIAN_PLAYER && (GetOperationType() == AI_OPERATION_BASIC_CITY_ATTACK || GetOperationType() == AI_OPERATION_NAVAL_ATTACK);
+}
+
 /// Assigns available units to our operation. Returns true if all needed units assigned.
 bool CvAIOperation::GrabUnitsFromTheReserves(CvPlot* pMusterPlot, CvPlot* pTargetPlot)
 {
@@ -459,6 +466,22 @@ bool CvAIOperation::GrabUnitsFromTheReserves(CvPlot* pMusterPlot, CvPlot* pTarge
 	for(it = m_viListOfUnitsWeStillNeedToBuild.begin(); it != m_viListOfUnitsWeStillNeedToBuild.end(); ++it)
 	{
 		secondList.push_back(*it);
+	}
+
+	// Only so many troops can go against barbarians, so those that the army cannot do without come first
+	if(IsBarbarianSiege())
+	{
+		std::vector<OperationSlot> vOptional;
+		std::vector<OperationSlot> vRequired;
+		for(it = secondList.begin(); it != secondList.end(); ++it)
+		{
+			const CvArmyAI* pArmy = GET_PLAYER(m_eOwner).getArmyAI(it->m_iArmyID);
+			CvMultiUnitFormationInfo* pkFormation = (pArmy != NULL) ? GC.getMultiUnitFormationInfo(pArmy->GetFormationIndex()) : NULL;
+			const bool bRequiredSlot = pkFormation != NULL && pkFormation->getFormationSlotEntry(it->m_iSlotID).m_requiredSlot;
+			(bRequiredSlot ? vRequired : vOptional).push_back(*it);
+		}
+		secondList = vRequired;
+		secondList.insert(secondList.end(), vOptional.begin(), vOptional.end());
 	}
 
 	// Clear main list
@@ -1162,13 +1185,16 @@ void CvAIOperation::Read(FDataStream& kStream)
 	kStream >> m_viArmyIDs;
 	kStream >> m_viListOfUnitsWeStillNeedToBuild;
 	kStream >> m_viListOfUnitsCitiesHaveCommittedToBuild;
+	m_iSiegeTurn = -1;
+	if(uiVersion >= 2)
+		kStream >> m_iSiegeTurn;
 }
 
 /// Write serialized data
 void CvAIOperation::Write(FDataStream& kStream) const
 {
-	// Current version number
-	uint uiVersion = 1;
+	// Current version number. Only sieges of barbarian cities need the second one, so all other saved games stay as they were
+	uint uiVersion = (m_iSiegeTurn >= 0) ? 2 : 1;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -1189,6 +1215,8 @@ void CvAIOperation::Write(FDataStream& kStream) const
 	kStream << m_viArmyIDs;
 	kStream << m_viListOfUnitsWeStillNeedToBuild;
 	kStream << m_viListOfUnitsCitiesHaveCommittedToBuild;
+	if(uiVersion >= 2)
+		kStream << m_iSiegeTurn;
 }
 
 // PRIVATE FUNCTIONS
@@ -1592,6 +1620,26 @@ private:
 
 typedef FStaticVector< CvOperationSearchUnit, 128, true, c_eCiv5GameplayDLL > CvOperationSearchUnitList;
 
+/// Those with the most power of the units that are at most 10 tiles away
+static void GetStrongestUnits(const CvOperationSearchUnitList& kSearchList, CvOperationSearchUnitList& kStrongestList)
+{
+	int iBestPower = 0;
+	for(CvOperationSearchUnitList::const_iterator it = kSearchList.begin(); it != kSearchList.end(); ++it)
+	{
+		const int iPower = it->GetUnit()->GetPower();
+		if(it->GetDistance() > 10 || iPower < iBestPower)
+		{
+			continue;
+		}
+		if(iPower > iBestPower)
+		{
+			kStrongestList.clear();
+			iBestPower = iPower;
+		}
+		kStrongestList.push_back(*it);
+	}
+}
+
 static CvUnit* GetClosestUnit(CvOperationSearchUnitList& kSearchList, CvPlot* pkMusterPlot, CvPlot* pkTarget, bool bNeedToCheckTarget)
 {
 	CvUnit* pkBestUnit = NULL;
@@ -1660,6 +1708,10 @@ bool CvAIOperation::FindBestFitReserveUnit(OperationSlot thisOperationSlot, CvPl
 
 	*bRequired = true;
 
+	const bool bBarbarianSiege = IsBarbarianSiege();
+	const int iSpareLandUnits = bBarbarianSiege ? ownerPlayer.GetMilitaryAI()->GetNumSpareLandUnits() : 0;
+	const std::vector<int> viCityGuards = bBarbarianSiege ? ownerPlayer.GetMilitaryAI()->GetCityGuards() : std::vector<int>();
+
 	// All naval operation targeting a city?   Change target
 	if (pTargetToUse && !pTargetToUse->isWater() && IsAllNavalOperation())
 	{
@@ -1679,6 +1731,10 @@ bool CvAIOperation::FindBestFitReserveUnit(OperationSlot thisOperationSlot, CvPl
 			for(CvUnit* pLoopUnit = ownerPlayer.firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = ownerPlayer.nextUnit(&iLoop))
 			{
 				const UnitAITypes eLoopUnitAIType = pLoopUnit->AI_getUnitAIType();
+
+				// A siege of barbarians leaves enough troops at home and in a war
+				if(bBarbarianSiege && !ownerPlayer.GetMilitaryAI()->IsFreeForBarbarianSiege(*pLoopUnit, pMusterPlot, viCityGuards, iSpareLandUnits))
+					continue;
 
 				// Make sure he's not needed by the tactical AI or already in an army or scouting
 				if(pLoopUnit->canRecruitFromTacticalAI() && pLoopUnit->getArmyID() == FFreeList::INVALID_INDEX &&
@@ -1735,7 +1791,18 @@ bool CvAIOperation::FindBestFitReserveUnit(OperationSlot thisOperationSlot, CvPl
 				}
 			}
 
-			pBestUnit = GetClosestUnit(kSearchList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			// Few troops go against barbarians, so the best of those who are near come first
+			pBestUnit = NULL;
+			if(bBarbarianSiege)
+			{
+				CvOperationSearchUnitList kStrongestList;
+				GetStrongestUnits(kSearchList, kStrongestList);
+				pBestUnit = GetClosestUnit(kStrongestList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			}
+			if(pBestUnit == NULL)
+			{
+				pBestUnit = GetClosestUnit(kSearchList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			}
 
 			// Did we find one?
 			if(pBestUnit != NULL)
@@ -1757,6 +1824,10 @@ bool CvAIOperation::FindBestFitReserveUnit(OperationSlot thisOperationSlot, CvPl
 			for(CvUnit* pLoopUnit = ownerPlayer.firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = ownerPlayer.nextUnit(&iLoop))
 			{
 				const UnitAITypes eLoopUnitAIType = pLoopUnit->AI_getUnitAIType();
+
+				// A siege of barbarians leaves enough troops at home and in a war
+				if(bBarbarianSiege && !ownerPlayer.GetMilitaryAI()->IsFreeForBarbarianSiege(*pLoopUnit, pMusterPlot, viCityGuards, iSpareLandUnits))
+					continue;
 
 				// Make sure he's not needed by the tactical AI or already in an army or scouting
 				if(pLoopUnit->canRecruitFromTacticalAI() && pLoopUnit->getArmyID() == FFreeList::INVALID_INDEX &&
@@ -1813,7 +1884,18 @@ bool CvAIOperation::FindBestFitReserveUnit(OperationSlot thisOperationSlot, CvPl
 				}
 			}
 
-			pBestUnit = GetClosestUnit(kSearchList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			// Few troops go against barbarians, so the best of those who are near come first
+			pBestUnit = NULL;
+			if(bBarbarianSiege)
+			{
+				CvOperationSearchUnitList kStrongestList;
+				GetStrongestUnits(kSearchList, kStrongestList);
+				pBestUnit = GetClosestUnit(kStrongestList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			}
+			if(pBestUnit == NULL)
+			{
+				pBestUnit = GetClosestUnit(kSearchList, pMusterPlot, pTargetToUse, NeedToCheckPathToTarget());
+			}
 
 			// Did we find one?
 			if(pBestUnit != NULL)
@@ -2167,6 +2249,9 @@ void CvAIOperationBasicCityAttack::Write(FDataStream& kStream) const
 
 MultiunitFormationTypes CvAIOperationBasicCityAttack::GetFormation() const
 {
+	if(m_eEnemy == BARBARIAN_PLAYER)
+		return GET_PLAYER(m_eOwner).GetMilitaryAI()->GetBarbarianSiegeFormation(GetStartCityPlot());
+
 	return (GC.getGame().getHandicapInfo().GetID() > 4 && !(GC.getMap().GetAIMapHint() & 1)) ? MUFORMATION_BIGGER_CITY_ATTACK_FORCE : MUFORMATION_BASIC_CITY_ATTACK_FORCE;
 }
 
@@ -2202,7 +2287,8 @@ bool CvAIOperationBasicCityAttack::ArmyInPosition(CvArmyAI* pArmy)
 		if(pCenterOfMass && plotDistance(pCenterOfMass->getX(), pCenterOfMass->getY(), m_iTargetX, m_iTargetY) <= GC.getAI_OPERATIONAL_CITY_ATTACK_DEPLOY_RANGE())
 		{
 			// Notify Diplo AI we're in place for attack
-			GET_PLAYER(GetOwner()).GetDiplomacyAI()->SetMusteringForAttack(GetEnemy(), true);
+			if(GetEnemy() != BARBARIAN_PLAYER)	// there is no diplomacy with them
+				GET_PLAYER(GetOwner()).GetDiplomacyAI()->SetMusteringForAttack(GetEnemy(), true);
 
 			// Notify tactical AI to focus on this area
 			CvTemporaryZone zone;
@@ -5446,7 +5532,8 @@ bool CvAIOperationNavalAttack::ArmyInPosition(CvArmyAI* pArmy)
 		if(pCenterOfMass && plotDistance(pCenterOfMass->getX(), pCenterOfMass->getY(), m_iTargetX, m_iTargetY) <= GC.getAI_OPERATIONAL_CITY_ATTACK_DEPLOY_RANGE() * 2)
 		{
 			// Notify Diplo AI we're in place for attack
-			GET_PLAYER(GetOwner()).GetDiplomacyAI()->SetMusteringForAttack(GetEnemy(), true);
+			if(GetEnemy() != BARBARIAN_PLAYER)	// there is no diplomacy with them
+				GET_PLAYER(GetOwner()).GetDiplomacyAI()->SetMusteringForAttack(GetEnemy(), true);
 
 			// Notify tactical AI to focus on this area
 			CvTemporaryZone zone;

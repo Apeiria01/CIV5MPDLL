@@ -252,6 +252,24 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_TRIBES_PER_CITY', 2)
 -- the like, is divided by this. At 150 a city-state's city that would fall in 9 turns counts as one of a civilization that falls in 6.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_MINOR_PERCENT', 150);
 
+-- 1 = computer players plan sieges of the cities that kings hold, as they do in a war against a civilization, if they know the city and can
+-- spare the troops. 0 = their units only attack such a city when they happen to see it.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGES', 0);
+-- Tiles from one of their own cities to the target.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_RANGE', 20);
+-- They go if their army is this strong compared to what they see of the defense, in percent, and turn back below the second number.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_STRENGTH_PERCENT', 150);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_RETREAT_PERCENT', 75);
+-- An army that has not reached the city after so many turns goes home.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_MAX_TURNS', 30);
+-- What a city is worth to them, in percent of an ordinary one: the king's own, and so much more for each other city that he holds and
+-- would lose with it.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_KING_PERCENT', 200);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_EMPIRE_PERCENT', 100);
+-- One that is this close to a city of theirs is a threat, and its value is multiplied by this percentage.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_THREAT_RANGE', 8);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_THREAT_PERCENT', 150);
+
 -- What kings can do. Nothing here is limited to them.
 -- Base combat strength grows by this percentage of the summed base strength of all visible enemy units within this range.
 ALTER TABLE UnitPromotions ADD NearbyEnemyStrengthPercent INTEGER DEFAULT 0;
