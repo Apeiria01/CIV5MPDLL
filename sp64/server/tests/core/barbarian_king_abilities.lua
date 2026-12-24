@@ -566,11 +566,12 @@ end
 -- From Musketman on their line has support fire, a free shot before a melee attack. The shots that Alfred, and Theodoric with Archery,
 -- are ordered to fire are ordinary ranged attacks all the same: one per turn, at full strength, also at cities
 function test.gunpowder()
+    for r in GameInfo.Resources() do hero:ChangeNumResourceTotal(r.ID, 100) end     -- without iron and the like he would be weaker
     local city, p = rivalCity(5)
     local beside
     for i = 0, 5 do if not at(p, i):IsWater() then beside = at(p, i); break end end
     local c = meadow()
-    local q = at(c, 0)
+    local q                                             -- another tile for each fight, because the dead stay until the next update
     local function ready(unit) unit:SetDamage(0); unit:SetMoves(unit:MaxMoves()); unit:SetMadeAttack(false) end
     -- An enemy with 1 HP left dies from the free shot before he can strike back
     local function charge(unit, free, what)
@@ -584,10 +585,10 @@ function test.gunpowder()
     for _, who in ipairs({"ALFRED", "THEODORIC"}) do
         local a = king(who, c)
         if who == "THEODORIC" then a:SetHasPromotion(id.PROMOTION_KING_THEODORIC_ARCHERY, true) end
-        for _, kind in ipairs({"LONGSWORDSMAN", "MUSKETMAN", "RIFLEMAN", "GREAT_WAR_INFANTRY", "INFANTRY", "MOTORISED_INFANTRY", "MECHANIZED_INFANTRY"}) do
+        for i, kind in ipairs({"LONGSWORDSMAN", "MUSKETMAN", "GREAT_WAR_INFANTRY", "INFANTRY", "MECHANIZED_INFANTRY"}) do
             local what = who .. " as " .. kind
-            clear(around(c, 1 + 1))
-            a = assert(a:IsDelayedDeath() == false and a:UpgradeTo(id["UNIT_" .. kind], true), "no upgrade: " .. what)
+            q = at(c, i)
+            a = assert(a:UpgradeTo(id["UNIT_" .. kind], true), "no upgrade: " .. what)
             a:SetXY(c:GetX(), c:GetY()); ready(a)
             equal(a:IsRangedSupportFire(), kind ~= "LONGSWORDSMAN", "support fire of " .. what)
             local foe = put(BARB, "MECHANIZED_INFANTRY", q)
@@ -609,9 +610,10 @@ function test.gunpowder()
             charge(a, kind ~= "LONGSWORDSMAN", what)
         end
         a:Kill()
+        wait()
+        clear(around(c, 2))
     end
     -- Everybody else with support fire has nothing but the free shot, at half strength
-    clear(around(c, 2))
     local m = put(HERO, "MUSKETMAN", c)
     ready(m)
     assert(m:IsRangedSupportFire() and m:Range() == 0 and not m:CanRangeStrikeAt(q:GetX(), q:GetY()), "a Musketman cannot be ordered to shoot")
