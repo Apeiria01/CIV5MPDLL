@@ -125,8 +125,10 @@ UnitTypes CvBarbarianTribes::GetKingUnit(const CvUnit& kUnit)
 {
 	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
 	{
-		const PromotionTypes ePromotion = (m_vpKingInfos[i] != NULL) ? m_vpKingInfos[i]->GetPromotion() : NO_PROMOTION;
-		if(ePromotion != NO_PROMOTION && kUnit.isHasPromotion(ePromotion))
+		if(m_vpKingInfos[i] == NULL)
+			continue;
+		const PromotionTypes ePromotion = m_vpKingInfos[i]->GetPromotion();
+		if(m_vpKingInfos[i]->GetUnitType() == kUnit.getUnitType() || (ePromotion != NO_PROMOTION && kUnit.isHasPromotion(ePromotion)))
 			return m_vpKingInfos[i]->GetUnitType();
 	}
 	return NO_UNIT;
@@ -1562,18 +1564,9 @@ void CvBarbarianTribes::MarkTurncoat(CvUnit& kUnit, const Tribe* pTribe)
 		return;
 	if(!kUnit.IsCombatUnit() || kUnit.getDomainType() == DOMAIN_AIR || kUnit.IsImmobile() || kUnit.isSuicide() || kUnit.isEmbarked() || kUnit.isCargo())
 		return;
-	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
-	{
-		if(m_vpKingInfos[i] != NULL && m_vpKingInfos[i]->GetUnitType() == kUnit.getUnitType())
-			return;
-	}
-	// Kings who were upgraded are of another type, but still have the promotion that let them keep their strength
-	for(int i = 0; i < GC.getNumPromotionInfos(); i++)
-	{
-		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)i);
-		if(pkPromotion != NULL && pkPromotion->IsKeepBaseCombatOnUpgrade() && kUnit.isHasPromotion((PromotionTypes)i))
-			return;
-	}
+	// A king who was won over serves no other king, whatever he fights as by now
+	if(GetKingUnit(kUnit) != NO_UNIT)
+		return;
 	if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x7c0a7e51).mix(kUnit.GetID()).mix(kUnit.getOwner()).mix(kUnit.plot()->GetPseudoRandomSeed())) < iChance)
 		kUnit.SetBarbarianTribe(pTribe->iKing);
 }

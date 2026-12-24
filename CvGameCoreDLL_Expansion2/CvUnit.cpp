@@ -6050,6 +6050,12 @@ int CvUnit::GetCaptureChance(CvUnit *pEnemy)
 				return 0;
 			}
 
+			// A wild king at sea can learn to board ships, but a king who was won over never becomes a barbarian again
+			if (isBarbarian() && CvBarbarianTribes::GetKingUnit(*pEnemy) != NO_UNIT)
+			{
+				return 0;
+			}
+
 			if (m_iCaptureDefeatedEnemyChance > 0)
 			{
 				return m_iCaptureDefeatedEnemyChance;
