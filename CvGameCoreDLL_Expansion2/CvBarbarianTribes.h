@@ -119,6 +119,8 @@ public:
 	static void DoCityProduction(CvCity* pCity);
 	static void DoCaptured(Tribe& kTribe);
 	static void DoSurrenders();
+	static bool IsSurrendering(int iCityID, PlayerTypes eNewOwner);
+	static bool IsPlunderBuilding(BuildingTypes eBuilding);
 
 	// Called when something happens to a barbarian unit or city
 	static void DoUnitCreated(CvUnit* pUnit);
@@ -174,7 +176,8 @@ private:
 	static int CountTroops(int iKing, int* piShips = NULL);
 	static void AddFreeUnit(const Tribe& kTribe);
 	static void HealFromPlunder(CvUnit& kPlunderer, bool bImprovement);
-	static void AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement);
+	static bool AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement);
+	static void ClaimLand(const Tribe& kTribe);
 	static void AddPlunderedBuilding(const Tribe& kTribe);
 	static void HealTroops(const Tribe& kTribe);
 	static void AddSurrender(const Tribe& kTribe, const CvUnit& kKing, PlayerTypes eVictor, int iCityID);
@@ -189,6 +192,7 @@ private:
 	static std::vector<Surrender> m_vSurrenders;
 	static std::vector<DeletedUnit> m_vDeletedUnits;
 	static PlayerTypes m_eSparedPlayer;
+	static int m_iHandedOver;			// the city that DoSurrenders gives to the victor right now
 };
 
 #endif // CVBARBARIANTRIBES_H

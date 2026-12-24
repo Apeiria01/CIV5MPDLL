@@ -9,7 +9,7 @@
 -- "discount" is of most interest on HANDICAP_DEITY.
 -- The tests from "keep" to "burnt" change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
 -- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. The human gets the empire with --player opening.
--- The tests from "spoils" to "tame" are about plunder, which needs BARBARIAN_TRIBE_RAGING_PLUNDER=1. Run them alone, too.
+-- The tests from "spoils" to "growth" are about plunder, which needs BARBARIAN_TRIBE_RAGING_PLUNDER=1. Run them alone, too.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
 for slot = SET.MAX_CIV_PLAYERS - 1, SET.MAX_MAJOR_CIVS, -1 do if Players[slot]:IsAlive() then TOWN = slot end end
@@ -1233,7 +1233,7 @@ local function loot(kind, unit, hp, p)
     assert(p:IsImprovementPillaged() or p:GetImprovementType() == -1, "nobody pillaged the " .. (kind or "FARM"))
     return unit, p
 end
--- What a city has: its improvements by plot, the buildings that plunder can bring, and the cheapest one that it could build now
+-- What a city has: its improvements by plot, the land without any, the buildings that plunder can bring, and the cheapest one that it could build now
 local function wealth(place)
     local w, city = {land = {}, count = 0, broken = 0, free = 0, buildings = {}}, place:GetPlotCity()
     for i = 0, Map.GetNumPlots() - 1 do
@@ -1241,7 +1241,7 @@ local function wealth(place)
         local worker = p:GetWorkingCity()
         if p:GetOwner() == BARB and p ~= place and not p:IsCity() and worker and worker:GetID() == city:GetID() then
             local kind = p:GetImprovementType()
-            if kind == -1 then w.free = w.free + 1 elseif p:IsImprovementPillaged() then w.broken = w.broken + 1 else w.count = w.count + 1; w.land[i] = GameInfo.Improvements[kind].Type:sub(13) end
+            if kind == -1 then if not p:IsWater() then w.free = w.free + 1 end elseif p:IsImprovementPillaged() then w.broken = w.broken + 1 else w.count = w.count + 1; w.land[i] = GameInfo.Improvements[kind].Type:sub(13) end
         end
     end
     local lowest
@@ -1442,21 +1442,183 @@ function test.trade()
     say("trade: a caravan brings %s", news(before, after))
 end
 
--- What plunder built stays when somebody takes the city, like everything else that he takes
+-- The buildings that plunder can bring, one of each in this city. Which of them does it still have? Some civilizations have their own instead
+local function stock(place)
+    for row in GameInfo.BarbarianCity_PlunderBuildings() do place:GetPlotCity():SetNumRealBuilding(id[row.BuildingType], 1) end
+end
+local function stocked(place)
+    local city, there, gone = place:GetPlotCity(), {}, {}
+    for row in GameInfo.BarbarianCity_PlunderBuildings() do
+        local b = GameInfo.Buildings[row.BuildingType]
+        local own = GameInfo.Civilization_BuildingClassOverrides({CivilizationType = GameInfo.Civilizations[Players[city:GetOwner()]:GetCivilizationType()].Type, BuildingClassType = b.BuildingClass})()
+        local list = city:GetNumRealBuilding(id[own and own.BuildingType or b.Type]) > 0 and there or gone
+        list[#list + 1] = b.Type:sub(10)
+    end
+    return there, gone
+end
+local function all(place, what) local _, gone = stocked(place); equal(table.concat(gone, " "), "", "buildings lost in " .. what) end
+-- Some of them are never captured, so all of them are there only if the king is defeated
+local function some(place, what)
+    local there, gone = stocked(place)
+    for _, b in ipairs(gone) do assert(GameInfo.Buildings["BUILDING_" .. b].ConquestProb < 100 or GameInfo.Buildings["BUILDING_" .. b].NeverCapture, b .. " is lost in " .. what) end
+    for _, b in ipairs(there) do assert(not GameInfo.Buildings["BUILDING_" .. b].NeverCapture, b .. " stays in " .. what) end
+    assert(#gone > 0, "nothing is lost in " .. what)
+    say("%s: %d buildings stay, %d are lost", what, #there, #gone)
+end
+
+-- One held city falls while the king lives: the usual rules. Then his first city is stormed, and all that is left goes to the victor whole
 function test.prize()
     plunders()
-    learn("AGRICULTURE", "MASONRY", "ANIMAL_HUSBANDRY", "THE_WHEEL", "CONSTRUCTION")
+    learn("AGRICULTURE", "MASONRY")
     spared = HERO
-    for _ = 1, 5 do loot("FARM"); turn(); for key in pairs(mine) do mine[key] = nil end; tidy() end
+    empire(3)
+    for _ = 1, 3 do loot("FARM"); turn(); for key in pairs(mine) do mine[key] = nil end; tidy() end
     local before = wealth(HOME)
-    assert(before.count >= 3 and #before.buildings >= 3, "too little to lose")
-    Players[HERO]:AcquireCity(HOME:GetPlotCity(), true, false)
-    equal(HOME:GetPlotCity():GetOwner(), HERO, "owner of the city")
-    local kept, left = 0, {}
+    assert(before.count >= 3, "too little to lose")
+    for _, p in ipairs({HOME, MORE[1], MORE[2], MORE[3]}) do stock(p) end
+    Players[HERO]:AcquireCity(MORE[3]:GetPlotCity(), true, false)
+    some(MORE[3], "a held city")
+    coroutine.yield("dusk")
+    king():SetXY(at(0, 3):GetX(), at(0, 3):GetY())
+    live(put(HERO, "INFANTRY", ring(HOME, 1)[1], 500)):SetXY(HOME:GetX(), HOME:GetY())
+    equal(HOME:GetPlotCity():GetOwner(), HERO, "owner of the first city")
+    all(HOME, "the first city")
+    coroutine.yield("dawn")
+    equal(owned(HERO, {HOME, MORE[1], MORE[2], MORE[3]}), 4, "cities of the victor")
+    all(MORE[1], "the second city")
+    all(MORE[2], "the third city")
+    local kept = 0
     for i in pairs(before.land) do if Map.GetPlotByIndex(i):GetImprovementType() ~= -1 then kept = kept + 1 end end
-    for _, b in ipairs(before.buildings) do if HOME:GetPlotCity():GetNumBuilding(id["BUILDING_" .. b]) > 0 then left[#left + 1] = b end end
     equal(kept, before.count, "improvements after the conquest")
-    say("prize: %d improvements, buildings before: %s, after: %s", kept, table.concat(before.buildings, " "), table.concat(left, " "))
+end
+
+-- The same if the king is beaten in battle. With a city-state as the victor his cities stay barbarian, and fall by the usual rules later
+function test.heir()
+    plunders()
+    spared = HERO
+    empire(2)
+    for _, p in ipairs({HOME, MORE[1], MORE[2]}) do stock(p) end
+    coroutine.yield("dusk")
+    defeat(HERO)
+    coroutine.yield("dawn")
+    equal(owned(HERO, {HOME, MORE[1], MORE[2]}), 3, "cities of the victor")
+    for i, p in ipairs({HOME, MORE[1], MORE[2]}) do all(p, "city " .. i) end
+end
+function test.orphan()
+    plunders()
+    empire(1)
+    stock(HOME); stock(MORE[1])
+    coroutine.yield("dusk")
+    king():ChangeDamage(1000, TOWN)
+    coroutine.yield("dawn")
+    equal(#Game.GetBarbarianKings(), 0, "kings")
+    Players[HERO]:AcquireCity(HOME:GetPlotCity(), true, false)
+    some(HOME, "a city without a king")
+end
+-- Without the option the usual rules are all there is
+function test.plain()
+    Game.SetOption(RAGING, false)
+    spared = HERO
+    stock(HOME)
+    coroutine.yield("dusk")
+    defeat(HERO)
+    coroutine.yield("dawn")
+    equal(owned(HERO, {HOME}), 1, "cities of the victor")
+    some(HOME, "his city without the option")
+end
+
+-- When nothing is left to improve, the first city claims one tile per turn that nobody owns or uses, and the next plunder improves it
+function test.claim()
+    plunders()
+    learn("AGRICULTURE")
+    local function mineOnly(p) return p:GetOwner() == BARB end
+    local city = HOME:GetPlotCity()
+    for _, p in ipairs(ring(HOME, 1)) do if mineOnly(p) then p:SetImprovementType(id.IMPROVEMENT_FARM) end end
+    -- What the second ring has: a camp, ruins, a fort that somebody pays for, somebody's unit, somebody's land, a mountain and a cow. Snow is further away
+    local second, taboo = ring(HOME, 2), {}
+    assert(#second >= 7, "too little land")
+    second[1]:SetImprovementType(id.IMPROVEMENT_BARBARIAN_CAMP)
+    second[2]:SetImprovementType(id.IMPROVEMENT_GOODY_HUT)
+    second[3]:SetImprovementType(id.IMPROVEMENT_FORT); second[3]:SetPlayerResponsibleForImprovement(HERO)
+    put(HERO, "WARRIOR", second[4])
+    second[5]:SetOwner(OTHER, Players[OTHER]:GetCapitalCity():GetID(), true, true)
+    second[6]:SetPlotType(PlotTypes.PLOT_MOUNTAIN, false, false)
+    for i = 1, 6 do taboo[second[i]:GetPlotIndex()] = {i, second[i]:GetOwner(), second[i]:GetImprovementType()} end
+    local cold = ring(HOME, 3)[1]
+    cold:SetTerrainType(id.TERRAIN_SNOW, false, false)
+    second[7]:SetResourceType(id.RESOURCE_COW, 1)
+    local hero = Players[HERO]:GetTeam()
+    second[7]:ChangeVisibilityCount(hero, 1, -1, true, true)
+    local owner = {}
+    local function look() local new = {}; for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetOwner() == BARB and owner[i] ~= BARB then new[#new + 1] = p; assert(owner[i] == nil or owner[i] == -1, "land of player " .. tostring(owner[i])) end; owner[i] = p:GetOwner() end return new end
+    look()
+    local claimed, all = 0, {}
+    for day = 1, 40 do
+        spared = HERO
+        for _, p in ipairs(look()) do taboo[p:GetPlotIndex()] = nil end   -- the border can also grow by itself
+        local before = wealth(HOME)
+        loot("FARM")
+        local new = look()
+        local after = wealth(HOME)
+        assert(#new <= 1, "more than one tile")
+        if after.count > before.count then equal(#new, 0, "tiles on a day with an improvement") end
+        local p = new[1]
+        if p then
+            claimed = claimed + 1
+            all[#all + 1] = p
+            assert(not taboo[p:GetPlotIndex()], "tile " .. tostring((taboo[p:GetPlotIndex()] or {})[1]) .. " is not free")
+            if second[7]:GetOwner() ~= BARB then equal(before.free, 0, "free tiles before the claim") end   -- they may not know yet how to improve that one
+            assert(p:GetWorkingCity() and p:GetWorkingCity():GetID() == city:GetID(), "another city works it")
+            local beside = false
+            for d = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do local q = Map.PlotDirection(p:GetX(), p:GetY(), d); if q and q:GetOwner() == BARB then beside = true end end
+            assert(beside, "a tile apart from the others")
+            if p == second[7] then equal(p:GetRevealedOwner(hero, false), BARB, "border that a civilization sees") end
+            assert(p ~= cold, "a tile that nobody can work")
+            loot("FARM")
+            equal(#look(), 0, "tiles after the second plunder of the turn")
+        elseif after.count == before.count then
+            break
+        end
+        turn()
+        for key in pairs(mine) do mine[key] = nil end
+        tidy()
+        put(HERO, "WARRIOR", second[4])
+    end
+    assert(claimed >= 5, "only " .. claimed .. " tiles")
+    equal(second[7]:GetOwner(), BARB, "owner of the tile with the cow")
+    for i, t in pairs(taboo) do local p = Map.GetPlotByIndex(i); equal(p:GetOwner(), t[2], "owner of tile " .. t[1]); equal(p:GetImprovementType(), t[3], "improvement of tile " .. t[1]) end
+    say("claim: %d tiles, the last at distance %d, %d improvements", claimed, far(HOME, all[#all]), wealth(HOME).count)
+    -- The land goes with the city
+    Players[HERO]:AcquireCity(city, true, false)
+    for _, p in ipairs(all) do equal(p:GetOwner(), HERO, "owner of a claimed tile after the conquest") end
+end
+
+-- A random improvement gives Food or Production, also if they know others
+function test.useful()
+    plunders()
+    for tech in GameInfo.Technologies() do if tech.Era == "ERA_ANCIENT" or tech.Era == "ERA_CLASSICAL" or tech.Era == "ERA_MEDIEVAL" then learn(tech.Type:sub(6)) end end
+    local own, seen = {}, {}
+    for _, p in ipairs(ring(HOME, 1)) do if p:GetOwner() == BARB then own[#own + 1] = p end end
+    own[1]:SetResourceType(id.RESOURCE_DEER, 1); own[1]:SetFeatureType(id.FEATURE_FOREST)
+    own[2]:SetResourceType(id.RESOURCE_SILK, 1)
+    own[3]:SetFeatureType(id.FEATURE_JUNGLE)
+    for _ = 1, 14 do
+        local before = wealth(HOME)
+        loot("MANUFACTORY")
+        for i, kind in pairs(wealth(HOME).land) do
+            if not before.land[i] then
+                local p, what = Map.GetPlotByIndex(i), id["IMPROVEMENT_" .. kind]
+                local food, production = p:CalculateImprovementYieldChange(what, YieldTypes.YIELD_FOOD, BARB), p:CalculateImprovementYieldChange(what, YieldTypes.YIELD_PRODUCTION, BARB)
+                assert(food + production > 0, kind .. " gives nothing")
+                seen[#seen + 1] = string.format("%s %d/%d%s", kind, food, production, p:GetResourceType(BARB) >= 0 and " " .. GameInfo.Resources[p:GetResourceType(BARB)].Type:sub(10) or "")
+            end
+        end
+        turn()
+        for key in pairs(mine) do mine[key] = nil end
+        tidy()
+    end
+    assert(#seen >= 5, "only " .. #seen .. " improvements")
+    say("useful: %s", table.concat(seen, ", "))
 end
 
 -- Without the option plunder heals only the one who does it, and brings only a unit, if there is room for it

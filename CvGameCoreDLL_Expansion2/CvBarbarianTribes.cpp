@@ -17,6 +17,7 @@ std::vector<CvBarbarianTribes::Tribe> CvBarbarianTribes::m_vTribes;
 std::vector<CvBarbarianTribes::Surrender> CvBarbarianTribes::m_vSurrenders;
 std::vector<CvBarbarianTribes::DeletedUnit> CvBarbarianTribes::m_vDeletedUnits;
 PlayerTypes CvBarbarianTribes::m_eSparedPlayer = NO_PLAYER;
+int CvBarbarianTribes::m_iHandedOver = -1;
 
 //	--------------------------------------------------------------------------------
 bool CvBarbarianKingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility)
@@ -846,6 +847,24 @@ static bool IsPlainImprovement(const CvBuildInfo& kBuild)
 }
 
 //	--------------------------------------------------------------------------------
+/// Improvements that this player can make here for Food or Production. bOwnLand = the tile has to be theirs already
+static std::vector<BuildTypes> GetUsefulBuilds(const CvPlayer& kPlayer, const CvPlot& kPlot, bool bOwnLand)
+{
+	std::vector<BuildTypes> veBuilds;
+	for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+	{
+		const BuildTypes eBuild = (BuildTypes)iBuild;
+		const CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
+		if(pkBuild == NULL || !IsPlainImprovement(*pkBuild) || !kPlayer.canBuild(&kPlot, eBuild, false, false, false, bOwnLand))
+			continue;
+		const ImprovementTypes eImprovement = (ImprovementTypes)pkBuild->getImprovement();
+		if(kPlot.calculateImprovementYieldChange(eImprovement, YIELD_FOOD, kPlayer.GetID()) > 0 || kPlot.calculateImprovementYieldChange(eImprovement, YIELD_PRODUCTION, kPlayer.GetID()) > 0)
+			veBuilds.push_back(eBuild);
+	}
+	return veBuilds;
+}
+
+//	--------------------------------------------------------------------------------
 /// Repair the land of a city or improve a free tile that its citizens can work, with this improvement if it fits any. False = nothing to do
 static bool ImproveLand(CvCity& kCity, ImprovementTypes eWanted)
 {
@@ -869,20 +888,21 @@ static bool ImproveLand(CvCity& kCity, ImprovementTypes eWanted)
 		return true;
 	}
 
-	// First the improvement that they pillaged, whether barbarians know how to make it or not, then all that they know
+	// First the improvement that they pillaged, whether barbarians know how to make it or not, then all that they know and that
+	// gives Food or Production
 	for(int iPass = (eWanted != NO_IMPROVEMENT) ? 0 : 1; iPass < 2; iPass++)
 	{
 		std::vector<std::pair<CvPlot*, std::vector<BuildTypes> > > vChoices;
 		for(size_t i = 0; i < vpFree.size(); i++)
 		{
 			std::vector<BuildTypes> veBuilds;
-			for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+			if(iPass == 1)
+				veBuilds = GetUsefulBuilds(kOwner, *vpFree[i], true);
+			for(int iBuild = 0; iPass == 0 && iBuild < GC.getNumBuildInfos(); iBuild++)
 			{
 				const BuildTypes eBuild = (BuildTypes)iBuild;
 				const CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
-				if(pkBuild == NULL || !IsPlainImprovement(*pkBuild) || (iPass == 0 && pkBuild->getImprovement() != eWanted))
-					continue;
-				if(iPass == 0 ? (vpFree[i]->canBuild(eBuild, kCity.getOwner()) && !kOwner.IsBuildBlockedByFeature(eBuild, vpFree[i]->getFeatureType())) : kOwner.canBuild(vpFree[i], eBuild, false, false, false))
+				if(pkBuild != NULL && pkBuild->getImprovement() == eWanted && IsPlainImprovement(*pkBuild) && vpFree[i]->canBuild(eBuild, kCity.getOwner()) && !kOwner.IsBuildBlockedByFeature(eBuild, vpFree[i]->getFeatureType()))
 					veBuilds.push_back(eBuild);
 			}
 			if(!veBuilds.empty())
@@ -904,14 +924,93 @@ static bool ImproveLand(CvCity& kCity, ImprovementTypes eWanted)
 }
 
 //	--------------------------------------------------------------------------------
-/// Plunder improves the land of the king's own city, and that of the others when nothing is left to do there
-void CvBarbarianTribes::AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement)
+/// Plunder improves the land of the king's own city, and that of the others when nothing is left to do there. False = nothing in any of them
+bool CvBarbarianTribes::AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement)
 {
 	const std::vector<CvCity*> vpBases = GetBases(kTribe);
 	for(size_t i = 0; i < vpBases.size(); i++)
 	{
 		if(ImproveLand(*vpBases[i], GC.getBARBARIAN_TRIBE_PLUNDER_SAME_IMPROVEMENT() > 0 ? eImprovement : NO_IMPROVEMENT))
-			return;
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Can this city claim a tile next to its land? Nobody may own it, use it or stand on it
+static bool IsFreeLand(const CvCity& kCity, CvPlot& kPlot)
+{
+	if(kPlot.isOwned() || kPlot.isCity() || kPlot.isGoody() || kPlot.getImprovementType() == GC.getGame().GetBarbarianCampImprovementType())
+		return false;
+	if(kPlot.isWater() ? !GET_TEAM(kCity.getTeam()).isWaterWork() : (kPlot.isImpassable() || kPlot.isMountain()))
+		return false;
+	if(!kPlot.hasYield() && kPlot.getResourceType(kCity.getTeam()) == NO_RESOURCE)
+		return false;
+	// A civilization keeps up this fort or road
+	if(kPlot.GetPlayerResponsibleForImprovement() != NO_PLAYER || kPlot.GetPlayerResponsibleForRoute() != NO_PLAYER)
+		return false;
+	for(int i = 0; i < kPlot.getNumUnits(); i++)
+	{
+		const CvUnit* pUnit = kPlot.getUnitByIndex(i);
+		if(pUnit != NULL && !pUnit->isBarbarian())
+			return false;
+	}
+
+	bool bAdjacent = false;
+	for(int i = 0; i < NUM_DIRECTION_TYPES && !bAdjacent; i++)
+	{
+		CvPlot* pNext = plotDirection(kPlot.getX(), kPlot.getY(), (DirectionTypes)i);
+		bAdjacent = pNext != NULL && pNext->getOwner() == kCity.getOwner() && pNext->GetCityPurchaseID() == kCity.GetID();
+	}
+	if(!bAdjacent)
+		return false;
+
+	// The closest city works a tile, so it would be of no use to this one
+	int iLoop = 0;
+	const int iDistance = plotDistance(kPlot.getX(), kPlot.getY(), kCity.getX(), kCity.getY());
+	const CvPlayerAI& kOwner = GET_PLAYER(kCity.getOwner());
+	for(const CvCity* pOther = kOwner.firstCity(&iLoop); pOther != NULL; pOther = kOwner.nextCity(&iLoop))
+	{
+		if(plotDistance(kPlot.getX(), kPlot.getY(), pOther->getX(), pOther->getY()) < iDistance)
+			return false;
+	}
+	return true;
+}
+
+//	--------------------------------------------------------------------------------
+/// All their land is in use, so the first of their cities that can gets one more tile: best one that the next plunder can improve, then
+/// one with a resource that they cannot use yet, then any other. Among those a close one
+void CvBarbarianTribes::ClaimLand(const Tribe& kTribe)
+{
+	const std::vector<CvCity*> vpBases = GetBases(kTribe);
+	for(size_t i = 0; i < vpBases.size(); i++)
+	{
+		CvCity& kCity = *vpBases[i];
+		std::vector<CvPlot*> vpBest;
+		int iBest = 0;
+		for(int j = 1; j < kCity.GetNumWorkablePlots(); j++)	// 0 is the city
+		{
+			CvPlot* pPlot = kCity.GetCityCitizens()->GetCityPlotFromIndex(j);
+			if(pPlot == NULL || !IsFreeLand(kCity, *pPlot))
+				continue;
+			int iValue = 100 - plotDistance(pPlot->getX(), pPlot->getY(), kCity.getX(), kCity.getY());
+			if(pPlot->getImprovementType() == NO_IMPROVEMENT && !GetUsefulBuilds(GET_PLAYER(kCity.getOwner()), *pPlot, false).empty())
+				iValue += 200;
+			else if(pPlot->getResourceType(kCity.getTeam()) != NO_RESOURCE)
+				iValue += 100;
+			if(iValue > iBest)
+			{
+				iBest = iValue;
+				vpBest.clear();
+			}
+			if(iValue == iBest)
+				vpBest.push_back(pPlot);
+		}
+		if(vpBest.empty())
+			continue;
+		const CvPlot& kPlot = *vpBest[GC.getGame().getJonRandNum(vpBest.size(), "Barbarian plunder claims a tile")];
+		kCity.DoAcquirePlot(kPlot.getX(), kPlot.getY());
+		return;
 	}
 }
 
@@ -967,7 +1066,8 @@ void CvBarbarianTribes::DoPillaged(CvUnit& kUnit, ImprovementTypes eImprovement)
 	pTribe->iPillageTurn = iTurn;
 	if(bPlunder)
 	{
-		AddPlunderedImprovement(*pTribe, eImprovement);
+		if(!AddPlunderedImprovement(*pTribe, eImprovement))
+			ClaimLand(*pTribe);
 		AddPlunderedBuilding(*pTribe);
 	}
 	for(int i = 0; bRoom && i < GC.getBARBARIAN_TRIBE_PILLAGE_UNITS(); i++)
@@ -1200,6 +1300,36 @@ static CvPlot* FindPlaceForKing(CvPlayerAI& kVictor, const CvPlot& kPlace, Domai
 }
 
 //	--------------------------------------------------------------------------------
+/// Does this player get the city by defeating a king or by taking his first city? What plunder can build stays there then
+/// (CvPlayer::acquireCity)
+bool CvBarbarianTribes::IsSurrendering(int iCityID, PlayerTypes eNewOwner)
+{
+	if(!IsPlunderUsed())
+		return false;
+	if(iCityID == m_iHandedOver)
+		return true;
+	for(size_t i = 0; i < m_vTribes.size(); i++)
+	{
+		if(m_vTribes[i].iCityID == iCityID)
+			return true;
+	}
+	// They have beaten the king in this fight and walk into a city before it is handed over
+	for(size_t i = 0; i < m_vSurrenders.size(); i++)
+	{
+		const Surrender& kSurrender = m_vSurrenders[i];
+		if(kSurrender.eVictor == eNewOwner && (kSurrender.iCityID == iCityID || std::find(kSurrender.viCities.begin(), kSurrender.viCities.end(), iCityID) != kSurrender.viCities.end()))
+			return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+bool CvBarbarianTribes::IsPlunderBuilding(BuildingTypes eBuilding)
+{
+	return std::find(m_vePlunderBuildings.begin(), m_vePlunderBuildings.end(), eBuilding) != m_vePlunderBuildings.end();
+}
+
+//	--------------------------------------------------------------------------------
 /// Hand over beaten kings and their cities. This waits for the end of the fight: a captured unit that appears
 /// inside a city which has not fallen yet would conquer it.
 void CvBarbarianTribes::DoSurrenders()
@@ -1233,6 +1363,7 @@ void CvBarbarianTribes::DoSurrenders()
 		if(pCity != NULL)
 		{
 			strCity = pCity->getNameKey();
+			m_iHandedOver = kSurrender.iCityID;
 			kVictor.acquireCity(pCity, true, false);
 		}
 		// Scripts and the end of an owner may change the others while one is handed over, so each is looked up when its turn comes
@@ -1242,9 +1373,11 @@ void CvBarbarianTribes::DoSurrenders()
 			CvCity* pOther = kBarbarians.getCity(kSurrender.viCities[j]);
 			if(pOther == NULL)
 				continue;
+			m_iHandedOver = kSurrender.viCities[j];
 			kVictor.acquireCity(pOther, true, false);
 			iOthers++;
 		}
+		m_iHandedOver = -1;
 
 		const CvBarbarianKingEntry& kKing = *m_vpKingInfos[kSurrender.iKing];
 		CvUnitEntry* pkUnit = GC.getUnitInfo(kKing.GetUnitType());

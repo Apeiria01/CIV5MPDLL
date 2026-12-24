@@ -3145,6 +3145,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	eOldOwner = pOldCity->getOwner();
 	eOriginalOwner = pOldCity->getOriginalOwner();
 	const int iOldCityID = pOldCity->GetID();
+	// What plunder can bring to a barbarian king stays in his cities when he is defeated
+	const bool bKingBeaten = bConquest && pOldCity->getOwner() == BARBARIAN_PLAYER && CvBarbarianTribes::IsSurrendering(iOldCityID, GetID());
 
 	// The old city will be deleted. Snapshot only this conqueror's active
 	// siege and its victims before a change of borders can displace units.
@@ -3745,12 +3747,13 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 					CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
 					if(pkBuildingInfo)
 					{
-						if(!pkLoopBuildingInfo->IsNeverCapture())
+						const bool bSpoils = bKingBeaten && CvBarbarianTribes::IsPlunderBuilding(eLoopBuilding);
+						if(bSpoils || !pkLoopBuildingInfo->IsNeverCapture())
 						{
 							if(!isProductionMaxedBuildingClass(((BuildingClassTypes)(pkBuildingInfo->GetBuildingClassType())), true))
 							{
 								// here would be a good place to put additional checks (for example, influence)
-								if(!bConquest || bRecapture || (GC.getGame().getJonRandNum(100, "Capture Probability") < pkLoopBuildingInfo->GetConquestProbability()))
+								if(!bConquest || bRecapture || bSpoils || (GC.getGame().getJonRandNum(100, "Capture Probability") < pkLoopBuildingInfo->GetConquestProbability()))
 								{
 									iNum += paiNumRealBuilding[iI];
 								}

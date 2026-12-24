@@ -200,6 +200,8 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CITY_UNITS', 1);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PILLAGE_UNITS', 1);
 -- 1 = with the game option Raging Barbarians the first plunder of a turn also brings one of their cities an improvement and a building
 -- from BarbarianCity_PlunderBuildings, even if the tribe has all its units, and every plunder heals them (the numbers below).
+-- When no tile is left to improve, the city claims one that nobody owns instead. Whoever defeats the king or takes his first city gets his
+-- cities with all the buildings of that table.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_PLUNDER', 0);
 -- HP for the unit that plunders, not less than PILLAGE_HEAL_AMOUNT for an improvement, and for each other one of its tribe this close to it.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PLUNDER_HEAL', 50);
