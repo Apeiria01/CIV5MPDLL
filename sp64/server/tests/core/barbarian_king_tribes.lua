@@ -7,7 +7,7 @@
 -- An earlier --setup file can set KING_TEST = {"invade", "burn"} to run only these tests. Some need other settings:
 -- "capital", "relocate" or "cross" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
 -- "discount" is of most interest on HANDICAP_DEITY.
--- The tests from "keep" to "burnt" change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
+-- The tests from "keep" to "burnt" and those of turncoats change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
 -- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. The human gets the empire with --player opening.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
@@ -1104,6 +1104,268 @@ function test.limit()
     for _ = 1, 6 do turn(); most = math.max(most, size()) end
     equal(most, LIMIT, "troops of 7 cities that train")
     say("limit: %d troops, limit %d", most, LIMIT)
+end
+
+-- The military units that a tribe kills join it with half of their hit points. Needs BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE=100. Run each of
+-- these tests alone, too: "turncoat", "bastion", "fleetcoat", "crowd", "loyal", "garrison" and "rout"
+local function defect(on)
+    assert(SET.BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE == 100, "nobody changes sides with this database")
+    Game.SetOption(RAGING, on ~= false)
+    spared = BARB
+end
+-- Barbarians that this script has not placed
+local function joined()
+    local list = {}
+    for unit in barb:Units() do if not mine[name(unit)] and unit:GetID() ~= tribe().UnitID and not unit:IsDelayedDeath() then list[#list + 1] = unit end end
+    return list
+end
+local function kind(unit) return GameInfo.Units[unit:GetUnitType()].Type end
+local function hit(piece, p, shoot)
+    local unit = live(piece)
+    unit:SetMoves(3 * SET.MOVE_DENOMINATOR)
+    if shoot then p:ChangeVisibilityCount(barb:GetTeam(), 1, -1, true, true) end   -- they do not see every target yet
+    unit:PushMission(shoot and MissionTypes.MISSION_RANGE_ATTACK or MissionTypes.MISSION_MOVE_TO, p:GetX(), p:GetY())
+    if live(piece) then live(piece):SetMoves(0) end
+end
+local function gone(piece) return live(piece) == nil or live(piece):IsDelayedDeath() end
+local function half(unit, what)
+    equal(unit:GetBarbarianTribe(), tribe().Tribe, "tribe of " .. what)
+    equal(health(unit), math.floor(unit:GetMaxHitPoints() * SET.BARBARIAN_TRIBE_TURNCOAT_HEALTH_PERCENT / 100), "hit points of " .. what)
+end
+local function promotions(unit)
+    local list = {}
+    local function yes(value) return value == true or value == 1 end
+    for row in GameInfo.UnitPromotions() do
+        if unit:IsHasPromotion(row.ID) and not (yes(row.AllowsEmbarkation) or yes(row.EmbarkedAllWater) or yes(row.EmbarkedDeepWater)) then list[#list + 1] = row.Type end
+    end
+    return table.concat(list, " ")
+end
+
+-- A blow, a shot and a lost attack. What the unit was is still there, and it obeys from the next turn on
+function test.turncoat()
+    defect()
+    local a, b, c = at(-4, 5), at(0, 9), at(6, 9)
+    local legion = put(HERO, "ROMAN_LEGION", a, 1, 1)
+    local u = live(legion)
+    for _, p in ipairs({"COVER_1", "SHOCK_1", "MEDIC"}) do u:SetHasPromotion(id["PROMOTION_" .. p], true) end
+    local lost
+    for row in GameInfo.Unit_FreePromotions({UnitType = "UNIT_ROMAN_LEGION"}) do lost = lost or row.PromotionType end
+    if lost then u:SetHasPromotion(id[lost], false) end
+    u:SetLevel(4); u:SetExperience(35); u:SetName("Old Guard")
+    local archer = put(HERO, "ARCHER", b, nil, 1)
+    local axe, bow = member(nil, ring(a, 1)[1], 100), member("ARCHER", ring(b, 2)[1], 100)
+    live(axe):SetHasPromotion(id.PROMOTION_BOARDING_PARTY_3, true); live(axe):SetHasPromotion(id.PROMOTION_SP_FORCE_3, true)   -- they capture units as well
+    local before = promotions(u)
+    assert(before:find("COVER_1") and before:find("SHOCK_1") and before:find("MEDIC"), "promotions of the victim: " .. before)
+    local news, units = Players[HERO]:GetNumNotifications(), Players[HERO]:GetNumUnits()
+    hit(axe, a); hit(bow, b, true)
+    assert(gone(legion) and gone(archer), "the victims live")
+    local fallen = u:GetExperience()   -- its last fight counts as well
+    coroutine.yield("dusk")
+    local list = joined()
+    equal(#list, 2, "turncoats")
+    equal(Players[HERO]:GetNumUnits(), units - 2, "units of the old owner")
+    for _, unit in ipairs(list) do
+        half(unit, kind(unit))
+        say("turncoat: %s with %d of %d hp at distance %d from where it fell, moves %d, strength %d/%d", kind(unit), health(unit), unit:GetMaxHitPoints(), far(unit:GetPlot(), kind(unit) == "UNIT_ARCHER" and b or a), unit:MovesLeft(), unit:GetBaseCombatStrength(), unit:GetBaseRangedCombatStrength())
+        if kind(unit) == "UNIT_ARCHER" then equal(far(unit:GetPlot(), b), 0, "distance of the archer from its place") else
+            equal(far(unit:GetPlot(), a), 0, "distance of the legion from its place")
+            equal(promotions(unit), before, "promotions")
+            equal(unit:GetLevel(), 4, "level"); equal(unit:GetExperience(), fallen, "experience"); equal(unit:GetNameNoDesc(), "Old Guard", "name")
+        end
+    end
+    say("turncoat: promotions %s, lost before %s", before, tostring(lost))
+    if Players[HERO]:IsHuman() then equal(heard(HERO, news, "BARBARIAN_TURNCOAT"), 1, "messages for two turncoats"); heard(HERO, news, "NOW FIGHTS") end
+    -- The other way round: a unit dies in its attack on one of the tribe
+    local rock, fool = member(nil, c, 200), put(HERO, "WARRIOR", ring(c, 1)[1], 1, 1)
+    hit(fool, c)
+    assert(gone(fool) and live(rock), "the attack did not end as planned")
+    -- They fight for the tribe now
+    local bait = put(HERO, "WARRIOR", ring(a, 2)[1], 1, 5)
+    coroutine.yield("dawn")
+    equal(#joined(), 3, "turncoats after the lost attack")
+    for _, unit in ipairs(joined()) do assert(unit:MovesLeft() > 0, kind(unit) .. " cannot move in the turn after it fell") end
+    local where, ids = {}, {}
+    for _, unit in ipairs(joined()) do ids[unit:GetID()] = true; where[unit:GetID()] = unit:GetPlot() end
+    local acted = 0
+    for _ = 1, 3 do
+        coroutine.yield("dusk")
+        for i, p in pairs(where) do local unit = barb:GetUnitByID(i); if unit and unit:GetPlot() ~= p then acted = acted + 1; where[i] = nil end end
+        coroutine.yield("dawn")
+    end
+    assert(acted > 0, "no turncoat has done anything in 3 turns")
+    say("turncoat: %d of 3 have moved within 3 turns, the bait is %s", acted, live(bait) and "alive" or "dead")
+    -- Without the king they are ordinary barbarians
+    local mark = tribe().Tribe
+    coroutine.yield("dusk")
+    king():ChangeDamage(1000, TOWN)
+    coroutine.yield("dawn")
+    local left = 0
+    for unit in barb:Units() do if ids[unit:GetID()] then left = left + 1; equal(unit:GetBarbarianTribe(), -1, "tribe without a king") end end
+    assert(left > 0, "all turncoats are gone")
+    say("turncoat: %d left without the king, tribe was %d", left, mark)
+end
+
+-- The king himself, the shot of his city and its defence against an attack
+function test.bastion()
+    defect()
+    local p, q = ring(HOME, 2)[1], ring(HOME, 1)[1]
+    local victim = put(HERO, "WARRIOR", p, 1, 1)
+    HOME:GetPlotCity():DoTask(TaskTypes.TASK_RANGED_ATTACK, p:GetX(), p:GetY(), 0)
+    assert(gone(victim), "the city did not kill")
+    coroutine.yield("dusk")
+    equal(#joined(), 1, "turncoats of the city"); half(joined()[1], "the first"); equal(joined()[1]:GetPlot(), p, "place")
+    local fool = put(HERO, "SWORDSMAN", q, 1, 1)
+    hit(fool, HOME)
+    assert(gone(fool), "the attacker of the city lives")
+    coroutine.yield("dawn")
+    equal(#joined(), 2, "turncoats after the attack on the city")
+    local spot
+    for _, r in ipairs(ring(HOME, 1)) do if r:GetNumUnits() == 0 then spot = r end end
+    local last = put(HERO, "SPEARMAN", spot, 1, 1)
+    king():SetMoves(3 * SET.MOVE_DENOMINATOR)
+    king():PushMission(MissionTypes.MISSION_MOVE_TO, spot:GetX(), spot:GetY())
+    assert(gone(last), "the king did not kill")
+    coroutine.yield("dusk")
+    equal(#joined(), 3, "turncoats after the king's blow")
+end
+
+-- Ships, in the tribe of a king on land
+function test.fleetcoat()
+    defect()
+    local p = at(0, -4)
+    local victim, killer = put(HERO, "TRIREME", p, 1, 1), member("TRIREME", ring(p, 1, true)[1], 100)
+    hit(killer, p)
+    assert(gone(victim), "the ship lives")
+    coroutine.yield("dusk")
+    equal(#joined(), 1, "ships that changed sides"); half(joined()[1], "the ship")
+    assert(joined()[1]:GetPlot():IsWater(), "a ship on land")
+    -- Siege units and archers too, and then some turns of peace and war for all of them
+    coroutine.yield("dawn")
+    local q = at(-4, 6)
+    local slinger = member("ARCHER", ring(q, 2)[1], 100)
+    for _, what in ipairs({"CATAPULT", "HORSEMAN", "SCOUT"}) do
+        local one = put(HERO, what, q, 1, 1)
+        hit(slinger, q, true)
+        assert(gone(one), what .. " lives")
+        coroutine.yield("dusk"); coroutine.yield("dawn")
+    end
+    equal(#joined(), 4, "turncoats of four kinds")
+    target(false)
+    troops(many(ARMY + 2, 100))
+    local where = {}
+    for _ = 1, 12 do turn(); for _, unit in ipairs(joined()) do where[kind(unit)] = (where[kind(unit)] or "") .. string.format(" %d,%d", unit:GetX() - X, unit:GetY() - Y) end end
+    for what, way in pairs(where) do say("fleetcoat: %s went%s", what, way) end
+    say("fleetcoat: strategy %d, held %d", tribe().Strategy, #tribe().Held)
+end
+
+-- At the limit of the tribe, beside a second defender, and without any room
+function test.crowd()
+    defect()
+    local p = at(-6, 8)
+    local places = {}
+    for distance = 1, 6 do for _, r in ipairs(ring(at(6, 9), distance)) do if r:GetNumUnits() == 0 and not r:IsCity() then places[#places + 1] = r end end end
+    for k = 1, LIMIT - 1 do member(nil, assert(places[k], "no room"), 1) end
+    local bow = member("ARCHER", ring(p, 2)[1], 100)
+    local function size() local all = 0; for unit in barb:Units() do if unit:GetBarbarianTribe() == tribe().Tribe and unit:IsCombatUnit() and unit:GetID() ~= tribe().UnitID then all = all + 1 end end return all end
+    equal(size(), LIMIT, "troops before")
+    local first, second = put(HERO, "WARRIOR", p, 1, 1), put(HERO, "WARRIOR", p, 1, 1)
+    hit(bow, p, true)
+    assert(gone(first) ~= gone(second), "one of two should die")
+    T.train = true
+    coroutine.yield("dusk")
+    equal(#joined(), 1, "turncoats beside a second defender"); half(joined()[1], "the first")
+    equal(far(joined()[1]:GetPlot(), p), 1, "distance from the place with a second defender")
+    equal(far(joined()[1]:GetPlot(), live(bow):GetPlot()), 1, "distance from the killer")
+    equal(size(), LIMIT + 1, "troops above the limit")
+    local survivor = gone(first) and second or first
+    live(survivor):SetXY(at(-14, 9):GetX(), at(-14, 9):GetY())   -- nobody else falls
+    for _ = 1, 2 do coroutine.yield("dawn") end
+    local full = size()   -- the city finishes whoever it was training before
+    assert(full <= LIMIT + 2, "the city went on training above the limit")
+    for _ = 1, 3 do coroutine.yield("dawn") end
+    equal(size(), full, "troops three turns later: nobody is trained above the limit")
+    say("crowd: %d troops with the turncoat, then %d", LIMIT + 1, full)
+    T.train = nil
+    -- Enemies on all sides
+    local old = joined()[1]; if old then old:Kill() end
+    local left = survivor
+    live(left):SetXY(p:GetX(), p:GetY()); heal(live(left), 1); local buddy = put(HERO, "WARRIOR", p, 1, 1)
+    for _, r in ipairs(ring(p, 1)) do for unit in barb:Units() do if unit:GetPlot() == r then unit:Kill() end end; put(HERO, "WARRIOR", r, 100) end
+    if not live(bow) then bow = member("ARCHER", ring(p, 2)[1], 100) else live(bow):SetXY(ring(p, 2)[1]:GetX(), ring(p, 2)[1]:GetY()) end
+    local before = #joined()
+    hit(bow, p, true)
+    assert(gone(left) ~= gone(buddy), "one of two should die again")
+    coroutine.yield("dusk")
+    equal(#joined(), before, "turncoats without any room")
+    say("crowd: %d troops, limit %d", size(), LIMIT)
+end
+
+-- Who does not change sides
+function test.loyal()
+    defect()
+    for _, case in ipairs({{"BAZOOKA"}, {"CITADEL_EARLY"}, {"BARBARIAN_KING_BURH"}, {"BARBARIAN_KING_VERCINGETORIX"}, {"SWORDSMAN", "crowned"}, {"WORKER"}, {"WARRIOR", "embarked"}, {"WARRIOR", "camp"}, {"WARRIOR", "off"}, {"WARRIOR", "control"}}) do
+        local what, how = case[1], case[2]
+        for _, unit in ipairs(joined()) do unit:Kill() end
+        local p = how == "embarked" and at(-6, -1) or at(-6, 8)
+        local bow = how == "camp" and put(BARB, "ARCHER", ring(p, 2)[1], 100) or member("ARCHER", ring(p, 2)[1], 100)
+        live(bow):SetHasPromotion(id.PROMOTION_INDIRECT_FIRE, true)
+        local victim
+        if how == "embarked" then
+            local shore = at(-6, 0)
+            victim = put(HERO, what, shore, 1); live(victim):SetHasPromotion(id.PROMOTION_EMBARKATION, true)
+            live(victim):Embark(p); live(victim):SetXY(p:GetX(), p:GetY()); live(victim):SetEmbarked(true); heal(live(victim), 1)
+            assert(live(victim) and live(victim):IsEmbarked(), "not embarked")
+        else victim = put(HERO, what, p, nil, 1) end
+        if how == "crowned" then live(victim):SetHasPromotion(id.PROMOTION_BARBARIAN_KING, true) end
+        Game.SetOption(RAGING, how ~= "off")
+        hit(bow, p, true)
+        local dead = gone(victim)
+        coroutine.yield("dusk")
+        local n = #joined()
+        say("loyal: %s %s dead %s, joined %d", what, how or "", tostring(dead), n)
+        assert(dead, what .. " " .. (how or "") .. " did not die")
+        equal(n, how == "control" and 1 or 0, "turncoats of " .. what .. " " .. (how or ""))
+        coroutine.yield("dawn")
+        remove(bow)
+    end
+end
+
+-- A city falls with two defenders in it. They leave it on the other side, and the city has one owner
+function test.garrison()
+    defect()
+    found(RIVAL, TARGET)
+    local one, two = put(RIVAL, "WARRIOR", TARGET, 1), put(RIVAL, "SPEARMAN", TARGET, 1)
+    local killer = member(nil, ring(TARGET, 1)[1], 100)
+    live(killer):SetXY(TARGET:GetX(), TARGET:GetY())
+    equal(TARGET:GetPlotCity():GetOwner(), BARB, "owner of the city")
+    assert(gone(one) and gone(two), "the garrison lives")
+    local list = joined()
+    equal(#list, 2, "turncoats of the garrison")
+    for _, unit in ipairs(list) do half(unit, "a defender"); equal(far(unit:GetPlot(), TARGET), 1, "distance from the city") end
+    coroutine.yield("dusk"); coroutine.yield("dawn")
+    equal(#tribe().Held, 1, "cities that they hold")
+end
+
+-- A battle that is lost: a dozen defenders, two for each place, against the usual troops of the tribe
+function test.rout()
+    defect()
+    local size = function() local all, hp = 0, 0; for unit in barb:Units() do if unit:GetBarbarianTribe() == tribe().Tribe and unit:GetID() ~= tribe().UnitID then all = all + 1; hp = hp + health(unit) end end return all, hp end
+    target(false)
+    local army = {}
+    for _, p in ipairs(ring(TARGET, 1)) do for _ = 1, 2 do army[#army + 1] = put(RIVAL, "WARRIOR", p) end end
+    troops(many(ARMY + 2, 20))
+    local start = size()
+    local lines, most = {}, 0
+    for i = 1, 25 do
+        local k = turn()
+        local n, hp = size()
+        most = math.max(most, n)
+        lines[#lines + 1] = string.format("%d/%d", n, count(army, function() return true end))
+        if #k.Held > 0 and count(army, function() return true end) == 0 then break end
+    end
+    say("rout: tribe %d at the start, at most %d; tribe/defenders by turn: %s; turncoats alive %d, held %d", start, most, table.concat(lines, " "), #joined(), #tribe().Held)
+    assert(most > start, "the tribe did not grow")
 end
 
 -- Whoever beats the king in battle gets him, his city and all others that he holds, in the same turn

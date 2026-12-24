@@ -1539,6 +1539,7 @@ void CvUnitCombat::ResolveRangedCityVsUnitCombat(const CvCombatInfo& kCombatInfo
 #else
 					pkDefender->changeDamage(iDamage, pkAttacker->getOwner());
 #endif
+					CvBarbarianTribes::DoUnitKilledByCity(*pkDefender, *pkAttacker);
 
 					// Update experience
 #if defined(MOD_UNITS_XP_TIMES_100)
@@ -1619,6 +1620,7 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 #else
 		pkAttacker->changeDamage(iDefenderDamageInflicted, pkDefender->getOwner());
 #endif
+		CvBarbarianTribes::DoUnitKilledByCity(*pkAttacker, *pkDefender);
 		pkDefender->changeDamage(iAttackerDamageInflicted);
 		pkAttacker->DoCityAttackEffects(*pkDefender, iAttackerDamageInflicted);
 

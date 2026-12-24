@@ -2528,6 +2528,10 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 
 	CvUnitCaptureDefinition kCaptureDef;
 	getCaptureDefinition(&kCaptureDef);
+	CvBarbarianTribes::Turncoat kTurncoat;
+	const bool bTurncoat = CvBarbarianTribes::GetTurncoat(*this, kTurncoat);
+	if(bTurncoat)
+		kCaptureDef.eCapturingPlayer = NO_PLAYER;	// Nobody gets it twice
 	
 #if defined(MOD_EVENTS_UNIT_CAPTURE)
 	if (MOD_EVENTS_UNIT_CAPTURE && (kCaptureDef.eCapturingPlayer != NO_PLAYER && kCaptureDef.eCaptureUnitType != NO_UNIT)) {
@@ -2627,6 +2631,8 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 
 	// Create the captured unit that will replace this unit (if the capture definition is valid)
 	CvUnit::createCaptureUnit(kCaptureDef);
+	if(bTurncoat)
+		CvBarbarianTribes::AddTurncoat(kTurncoat);
 
 	if(GC.getGame().getActivePlayer() == kCaptureDef.eOldPlayer)
 	{
@@ -21621,6 +21627,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	CvPlot* pNewPlot = 0;
 	FStaticVector<IDInfo, 10, true, c_eCiv5GameplayDLL, 0> oldUnitList;
 	FStaticVector<CvUnitCaptureDefinition, 8, true, c_eCiv5GameplayDLL, 0> kCaptureUnitList;
+	std::vector<CvBarbarianTribes::Turncoat> vTurncoats;
 	ActivityTypes eOldActivityType = NO_ACTIVITY;
 	int iI;
 	TeamTypes activeTeam = GC.getGame().getActiveTeam();
@@ -21707,7 +21714,16 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 #else
 										kPlayer.DoYieldsFromKill(getUnitType(), pLoopUnit->getUnitType(), iX, iY, pLoopUnit->isBarbarian(), 0);
 #endif
+										// A turncoat has to wait like captured units: here it would take the city itself
+										const IDInfo kFallen = pLoopUnit->GetIDInfo();
+										CvBarbarianTribes::Turncoat kTurncoat;
+										CvBarbarianTribes::DoUnitKilled(*pLoopUnit, getOwner(), GetID());
+										const bool bTurncoat = CvBarbarianTribes::GetTurncoat(*pLoopUnit, kTurncoat);
+										if(bTurncoat)
+											pLoopUnit->SetBarbarianTribe(-1);
 										pLoopUnit->kill(false, getOwner());
+										if(bTurncoat && ::getUnit(kFallen) == NULL)
+											vTurncoats.push_back(kTurncoat);
 									}
 								}
 								// Ran into a noncombat unit
@@ -22509,6 +22525,10 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	{
 		createCaptureUnit(kCaptureUnitList[uiCaptureIndex]);
 	}
+	for(size_t i = 0; i < vTurncoats.size(); i++)
+	{
+		CvBarbarianTribes::AddTurncoat(vTurncoats[i]);
+	}
 
 	CvAssert(pOldPlot != pNewPlot);
 
@@ -23047,7 +23067,13 @@ int CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, float fAdditionalTextD
 #endif
 		}
 
+		const bool bWasDying = isDelayedDeath();
 		kill(true, ePlayer);
+#if defined(MOD_API_UNIT_STATS)
+		// Only the first blow kills, and a script may have saved the unit
+		if(!bWasDying && isDelayedDeath())
+			CvBarbarianTribes::DoUnitKilled(*this, ePlayer, iUnit);
+#endif
 
 		CvString szMsg;
 		CvString szUnitAIString;

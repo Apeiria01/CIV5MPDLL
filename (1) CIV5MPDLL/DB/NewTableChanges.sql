@@ -188,6 +188,10 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_BURN_MAX_LEVEL', 5);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_KEEPS_CITIES', 0);
 -- In such a game so many of them stay by each city that they took, and BARBARIAN_TRIBE_GUARDS only by the king's own.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_HELD_GUARDS', 1);
+-- With the same game option a military unit that a tribe kills joins it with this chance in percent (0 = never), and with this percentage
+-- of its HP. Not aircraft, embarked units, those that cannot move or that are used up in their attack, and kings.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE', 0);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_TURNCOAT_HEALTH_PERCENT', 50);
 -- They hold the original capital of a civilization, and train troops there. Combat strength in percent against its founder meanwhile.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CAPITAL_MODIFIER', 50);
 -- Units that join them for each city that they take, and for the first improvement or trade route that they pillage in a turn.
