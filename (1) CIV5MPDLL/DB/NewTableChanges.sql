@@ -138,6 +138,11 @@ CREATE TABLE IF NOT EXISTS BarbarianCity_FreeBuildings (
     BuildingType text NOT NULL references Buildings(Type)
 );
 
+-- Buildings that plunder can bring to a king's city, see BARBARIAN_TRIBE_RAGING_PLUNDER. A city gets the cheapest one that it could build.
+CREATE TABLE IF NOT EXISTS BarbarianCity_PlunderBuildings (
+    BuildingType text NOT NULL references Buildings(Type)
+);
+
 -- How likely the cities of a king train units of a class, in percent of the usual chance: 200 = twice as likely, 0 = never. A class
 -- without a row has 100. The cities decide between ships and land units first, so this only shifts the choice among the one or the other.
 CREATE TABLE IF NOT EXISTS BarbarianKing_UnitClassWeights (
@@ -193,6 +198,15 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CAPITAL_MODIFIER', 50);
 -- Units that join them for each city that they take, and for the first improvement or trade route that they pillage in a turn.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CITY_UNITS', 1);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PILLAGE_UNITS', 1);
+-- 1 = with the game option Raging Barbarians the first plunder of a turn also brings one of their cities an improvement and a building
+-- from BarbarianCity_PlunderBuildings, even if the tribe has all its units, and every plunder heals them (the numbers below).
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_PLUNDER', 0);
+-- HP for the unit that plunders, not less than PILLAGE_HEAL_AMOUNT for an improvement, and for each other one of its tribe this close to it.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PLUNDER_HEAL', 50);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PLUNDER_TROOP_HEAL', 25);
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PLUNDER_HEAL_RANGE', 2);
+-- 1 = the improvement is of the pillaged kind if that fits a tile of the city, 0 = always a random one.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_PLUNDER_SAME_IMPROVEMENT', 1);
 
 -- Their campaigns. Turns are scaled by the game speed's ConstructPercent.
 -- They meet this far from a city, and wait there for the others at most so many turns once half of them have come.

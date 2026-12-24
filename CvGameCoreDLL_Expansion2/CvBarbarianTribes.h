@@ -80,12 +80,13 @@ public:
 		std::vector<int> viHeld;		// cities that the tribe took and did not burn. They train troops too
 		std::vector<int> viCaptured;	// cities that it has just taken (DoCaptured)
 		int iBurned = 0;				// cities that it has burned
-		int iPillageTurn = -1;			// last turn when pillaging brought it a free unit
+		int iPillageTurn = -1;			// last turn when pillaging brought it a free unit, or something for its cities
 		Campaign kCampaign;
 	};
 
 	static bool IsEnabled();
 	static bool KeepsCities();
+	static bool IsPlunderUsed();
 	static std::vector<CvBarbarianKingEntry*>& GetKingInfos() { return m_vpKingInfos; }
 	static void CacheCityBuildings();
 	static int FindKingInfo(uint uiHash);
@@ -123,7 +124,7 @@ public:
 	static void DoUnitCreated(CvUnit* pUnit);
 	static void DoUnitDeleted(const CvUnit& kUnit);
 	static void DoUnitTrained(const CvCity& kCity, CvUnit* pUnit);
-	static void DoPillaged(const CvUnit& kUnit);
+	static void DoPillaged(CvUnit& kUnit, ImprovementTypes eImprovement);
 	static void DoCityCaptured(const CvUnit& kUnit, int iCityID);
 	static void DoCityLost(int iCityID, PlayerTypes eNewOwner);
 	static void DoKingBeaten(const CvUnit* pKing, PlayerTypes eVictor);
@@ -172,6 +173,9 @@ private:
 	static UnitTypes ChooseUnit(const CvCity& kCity, const Tribe* pTribe);
 	static int CountTroops(int iKing, int* piShips = NULL);
 	static void AddFreeUnit(const Tribe& kTribe);
+	static void HealFromPlunder(CvUnit& kPlunderer, bool bImprovement);
+	static void AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement);
+	static void AddPlunderedBuilding(const Tribe& kTribe);
 	static void HealTroops(const Tribe& kTribe);
 	static void AddSurrender(const Tribe& kTribe, const CvUnit& kKing, PlayerTypes eVictor, int iCityID);
 	static void Dissolve(size_t iTribe);
@@ -179,6 +183,7 @@ private:
 
 	static std::vector<CvBarbarianKingEntry*> m_vpKingInfos;
 	static std::vector<BuildingTypes> m_veCityBuildings;
+	static std::vector<BuildingTypes> m_vePlunderBuildings;
 	static std::vector<bool> m_vbKingSeen;
 	static std::vector<Tribe> m_vTribes;
 	static std::vector<Surrender> m_vSurrenders;

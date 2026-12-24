@@ -4211,9 +4211,14 @@ bool CvPlayerTrade::PlunderTradeRoute(int iTradeConnectionID)
 		{
 			if (pLoopUnit->plot() == pPlunderPlot)
 			{
+#if defined(MOD_API_EXTENSIONS)
+				// Two of them can share the tile, and plunder heals the one that did it
+				if (pUnit != NULL && pUnit->plot() == pPlunderPlot && CvBarbarianTribes::IsPlunderUsed())
+					pLoopUnit = pUnit;
+#endif
 				// New members of a tribe appear in its city
 				if (CvBarbarianTribes::FindTribe(*pLoopUnit) != NULL)
-					CvBarbarianTribes::DoPillaged(*pLoopUnit);
+					CvBarbarianTribes::DoPillaged(*pLoopUnit, NO_IMPROVEMENT);
 				else
 					CvBarbarians::DoSpawnBarbarianUnit(pPlunderPlot, true, true);
 				break;

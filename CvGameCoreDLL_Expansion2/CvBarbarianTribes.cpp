@@ -11,6 +11,7 @@
 
 std::vector<CvBarbarianKingEntry*> CvBarbarianTribes::m_vpKingInfos;
 std::vector<BuildingTypes> CvBarbarianTribes::m_veCityBuildings;
+std::vector<BuildingTypes> CvBarbarianTribes::m_vePlunderBuildings;
 std::vector<bool> CvBarbarianTribes::m_vbKingSeen;
 std::vector<CvBarbarianTribes::Tribe> CvBarbarianTribes::m_vTribes;
 std::vector<CvBarbarianTribes::Surrender> CvBarbarianTribes::m_vSurrenders;
@@ -65,17 +66,24 @@ int CvBarbarianKingEntry::GetUnitClassPercent(UnitClassTypes eClass) const
 }
 
 //	--------------------------------------------------------------------------------
-void CvBarbarianTribes::CacheCityBuildings()
+static void ReadBuildings(const char* szQuery, std::vector<BuildingTypes>& veBuildings)
 {
-	m_veCityBuildings.clear();
+	veBuildings.clear();
 	Database::Results kResults;
-	if(DB.Execute(kResults, "select Buildings.ID from BarbarianCity_FreeBuildings inner join Buildings on BuildingType = Buildings.Type order by Buildings.ID"))
+	if(DB.Execute(kResults, szQuery))
 	{
 		while(kResults.Step())
 		{
-			m_veCityBuildings.push_back((BuildingTypes)kResults.GetInt(0));
+			veBuildings.push_back((BuildingTypes)kResults.GetInt(0));
 		}
 	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvBarbarianTribes::CacheCityBuildings()
+{
+	ReadBuildings("select Buildings.ID from BarbarianCity_FreeBuildings inner join Buildings on BuildingType = Buildings.Type order by Buildings.ID", m_veCityBuildings);
+	ReadBuildings("select Buildings.ID from BarbarianCity_PlunderBuildings inner join Buildings on BuildingType = Buildings.Type order by Buildings.ID", m_vePlunderBuildings);
 }
 
 //	--------------------------------------------------------------------------------
@@ -90,6 +98,13 @@ bool CvBarbarianTribes::IsEnabled()
 bool CvBarbarianTribes::KeepsCities()
 {
 	return GC.getBARBARIAN_TRIBE_RAGING_KEEPS_CITIES() > 0 && GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS);
+}
+
+//	--------------------------------------------------------------------------------
+/// Does plunder heal a tribe and build up its cities? It does with Raging Barbarians, if a mod wants it
+bool CvBarbarianTribes::IsPlunderUsed()
+{
+	return GC.getBARBARIAN_TRIBE_RAGING_PLUNDER() > 0 && GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS);
 }
 
 //	--------------------------------------------------------------------------------
@@ -800,16 +815,162 @@ void CvBarbarianTribes::DoUnitTrained(const CvCity& kCity, CvUnit* pUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// Someone pillaged an improvement or plundered a trade route
-void CvBarbarianTribes::DoPillaged(const CvUnit& kUnit)
+/// The unit that plunders and those of its tribe near it regain hit points
+void CvBarbarianTribes::HealFromPlunder(CvUnit& kPlunderer, bool bImprovement)
+{
+	int iLoop = 0;
+	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
+	for(CvUnit* pUnit = kBarbarians.firstUnit(&iLoop); pUnit != NULL; pUnit = kBarbarians.nextUnit(&iLoop))
+	{
+		if(pUnit->GetBarbarianTribe() != kPlunderer.GetBarbarianTribe() || pUnit->getDamage() <= 0 || pUnit->isDelayedDeath() || pUnit->IsDead())
+			continue;
+		int iHeal = 0;
+		if(pUnit == &kPlunderer)	// An improvement has already healed it like any other unit
+			iHeal = GC.getBARBARIAN_TRIBE_PLUNDER_HEAL() - (bImprovement ? GC.getPILLAGE_HEAL_AMOUNT() : 0);
+		else if(plotDistance(pUnit->getX(), pUnit->getY(), kPlunderer.getX(), kPlunderer.getY()) <= GC.getBARBARIAN_TRIBE_PLUNDER_HEAL_RANGE())
+			iHeal = GC.getBARBARIAN_TRIBE_PLUNDER_TROOP_HEAL();
+		if(iHeal > 0)
+			pUnit->changeDamage(-min(iHeal, pUnit->getDamage()));
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Improvements that workers of every civilization make to use a tile. Forts, unique improvements, those of great people and those that
+/// change the land are not among them
+static bool IsPlainImprovement(const CvBuildInfo& kBuild)
+{
+	const CvImprovementEntry* pkImprovement = (kBuild.getImprovement() != NO_IMPROVEMENT) ? GC.getImprovementInfo((ImprovementTypes)kBuild.getImprovement()) : NULL;
+	return pkImprovement != NULL && kBuild.getTerrainChange() == NO_TERRAIN && !pkImprovement->IsCreatedByGreatPerson() && !pkImprovement->IsSpecificCivRequired() &&
+	       !pkImprovement->IsPermanent() && !pkImprovement->IsNoRemove() && !pkImprovement->IsOutsideBorders() && !pkImprovement->IsRequiresImprovement() &&
+	       !pkImprovement->IsRemovesResource() && pkImprovement->GetDefenseModifier() == 0 && pkImprovement->GetCreateItemMod() == 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Repair the land of a city or improve a free tile that its citizens can work, with this improvement if it fits any. False = nothing to do
+static bool ImproveLand(CvCity& kCity, ImprovementTypes eWanted)
+{
+	CvGame& kGame = GC.getGame();
+	const CvPlayerAI& kOwner = GET_PLAYER(kCity.getOwner());
+	std::vector<CvPlot*> vpPillaged;
+	std::vector<CvPlot*> vpFree;
+	for(int i = 1; i < kCity.GetNumWorkablePlots(); i++)	// 0 is the city
+	{
+		CvPlot* pPlot = kCity.GetCityCitizens()->GetCityPlotFromIndex(i);
+		if(pPlot == NULL || pPlot->getOwner() != kCity.getOwner() || !kCity.GetCityCitizens()->IsCanWork(pPlot))
+			continue;
+		if(pPlot->getImprovementType() == NO_IMPROVEMENT)
+			vpFree.push_back(pPlot);
+		else if(pPlot->IsImprovementPillaged())
+			vpPillaged.push_back(pPlot);
+	}
+	if(!vpPillaged.empty())
+	{
+		vpPillaged[kGame.getJonRandNum(vpPillaged.size(), "Barbarian plunder repairs a tile")]->SetImprovementPillaged(false);
+		return true;
+	}
+
+	// First the improvement that they pillaged, whether barbarians know how to make it or not, then all that they know
+	for(int iPass = (eWanted != NO_IMPROVEMENT) ? 0 : 1; iPass < 2; iPass++)
+	{
+		std::vector<std::pair<CvPlot*, std::vector<BuildTypes> > > vChoices;
+		for(size_t i = 0; i < vpFree.size(); i++)
+		{
+			std::vector<BuildTypes> veBuilds;
+			for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+			{
+				const BuildTypes eBuild = (BuildTypes)iBuild;
+				const CvBuildInfo* pkBuild = GC.getBuildInfo(eBuild);
+				if(pkBuild == NULL || !IsPlainImprovement(*pkBuild) || (iPass == 0 && pkBuild->getImprovement() != eWanted))
+					continue;
+				if(iPass == 0 ? (vpFree[i]->canBuild(eBuild, kCity.getOwner()) && !kOwner.IsBuildBlockedByFeature(eBuild, vpFree[i]->getFeatureType())) : kOwner.canBuild(vpFree[i], eBuild, false, false, false))
+					veBuilds.push_back(eBuild);
+			}
+			if(!veBuilds.empty())
+				vChoices.push_back(std::make_pair(vpFree[i], veBuilds));
+		}
+		if(vChoices.empty())
+			continue;
+
+		const std::pair<CvPlot*, std::vector<BuildTypes> >& kChoice = vChoices[kGame.getJonRandNum(vChoices.size(), "Barbarian plunder improves a tile")];
+		const CvBuildInfo& kBuild = *GC.getBuildInfo(kChoice.second[kGame.getJonRandNum(kChoice.second.size(), "Barbarian plunder brings an improvement")]);
+		// Not as the work of a unit (CvPlot::changeBuildProgress): Super Power's script for that turns some farms of the AI into citadels
+		CvPlot& kPlot = *kChoice.first;
+		kPlot.setImprovementType((ImprovementTypes)kBuild.getImprovement(), kCity.getOwner());
+		if(kPlot.getFeatureType() != NO_FEATURE && kBuild.isFeatureRemove(kPlot.getFeatureType()))
+			kPlot.setFeatureType(NO_FEATURE);
+		return true;
+	}
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+/// Plunder improves the land of the king's own city, and that of the others when nothing is left to do there
+void CvBarbarianTribes::AddPlunderedImprovement(const Tribe& kTribe, ImprovementTypes eImprovement)
+{
+	const std::vector<CvCity*> vpBases = GetBases(kTribe);
+	for(size_t i = 0; i < vpBases.size(); i++)
+	{
+		if(ImproveLand(*vpBases[i], GC.getBARBARIAN_TRIBE_PLUNDER_SAME_IMPROVEMENT() > 0 ? eImprovement : NO_IMPROVEMENT))
+			return;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Plunder brings the cheapest building of the list that the king's own city could build, or that the next of his cities could
+void CvBarbarianTribes::AddPlunderedBuilding(const Tribe& kTribe)
+{
+	const std::vector<CvCity*> vpBases = GetBases(kTribe);
+	for(size_t i = 0; i < vpBases.size(); i++)
+	{
+		CvCity& kCity = *vpBases[i];
+		BuildingTypes eCheapest = NO_BUILDING;
+		int iLowest = 0;
+		for(size_t j = 0; j < m_vePlunderBuildings.size(); j++)
+		{
+			const BuildingTypes eBuilding = m_vePlunderBuildings[j];
+			const CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
+			// A captured city can have the unique building of its founder instead
+			if(pkBuilding == NULL || kCity.GetNumBuildingClass((BuildingClassTypes)pkBuilding->GetBuildingClassType()) > 0 || !kCity.canConstruct(eBuilding))
+				continue;
+			const int iCost = kCity.getProductionNeeded(eBuilding);
+			if(eCheapest == NO_BUILDING || iCost < iLowest)
+			{
+				eCheapest = eBuilding;
+				iLowest = iCost;
+			}
+		}
+		if(eCheapest != NO_BUILDING)
+		{
+			kCity.GetCityBuildings()->SetNumRealBuilding(eCheapest, 1);
+			return;
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Someone pillaged this improvement, or plundered a trade route (NO_IMPROVEMENT)
+void CvBarbarianTribes::DoPillaged(CvUnit& kUnit, ImprovementTypes eImprovement)
 {
 	const int iTurn = GC.getGame().getGameTurn();
 	Tribe* pTribe = FindTribe(kUnit);
-	if(pTribe == NULL || pTribe->iPillageTurn == iTurn || CountTroops(pTribe->iKing) >= GetMaxUnits())
+	if(pTribe == NULL)
+		return;
+	const bool bPlunder = IsPlunderUsed();
+	if(bPlunder)
+		HealFromPlunder(kUnit, eImprovement != NO_IMPROVEMENT);
+	if(pTribe->iPillageTurn == iTurn)
+		return;
+	const bool bRoom = CountTroops(pTribe->iKing) < GetMaxUnits();
+	if(!bRoom && !bPlunder)
 		return;
 
 	pTribe->iPillageTurn = iTurn;
-	for(int i = 0; i < GC.getBARBARIAN_TRIBE_PILLAGE_UNITS(); i++)
+	if(bPlunder)
+	{
+		AddPlunderedImprovement(*pTribe, eImprovement);
+		AddPlunderedBuilding(*pTribe);
+	}
+	for(int i = 0; bRoom && i < GC.getBARBARIAN_TRIBE_PILLAGE_UNITS(); i++)
 	{
 		AddFreeUnit(*pTribe);
 	}

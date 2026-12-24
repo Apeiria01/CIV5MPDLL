@@ -9,6 +9,7 @@
 -- "discount" is of most interest on HANDICAP_DEITY.
 -- The tests from "keep" to "burnt" change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
 -- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. The human gets the empire with --player opening.
+-- The tests from "spoils" to "tame" are about plunder, which needs BARBARIAN_TRIBE_RAGING_PLUNDER=1. Run them alone, too.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
 for slot = SET.MAX_CIV_PLAYERS - 1, SET.MAX_MAJOR_CIVS, -1 do if Players[slot]:IsAlive() then TOWN = slot end end
@@ -1217,6 +1218,304 @@ function test.burnt()
     if Players[HERO]:IsHuman() then equal(heard(HERO, before, "BARBARIAN_KING_SURRENDERED"), 1, "messages about the king") end
 end
 
+-- ---------------------------------- with Raging Barbarians, if the mod wants it: plunder heals them and builds up the king's cities
+local function learn(...) for _, tech in ipairs({...}) do Teams[barb:GetTeam()]:SetHasTech(id["TECH_" .. tech], true) end end
+-- One of the tribe, or this unit, pillages an improvement of the rival, far from the cities of the tribe
+local function loot(kind, unit, hp, p)
+    for i = 0, Map.GetNumPlots() - 1 do
+        local q = Map.GetPlotByIndex(i)
+        if not p and q:GetY() > Y + 1 and far(q, HOME) >= 5 and far(q, TOWNPLOT) >= 4 and q:GetOwner() ~= BARB and not q:IsCity() and q:GetNumUnits() == 0 and q:GetImprovementType() == -1 then p = q end
+    end
+    farm(p, RIVAL, kind)
+    if unit then unit:SetXY(p:GetX(), p:GetY()) else unit = live(member(nil, p, 40, hp)) end
+    unit:SetMoves(2 * SET.MOVE_DENOMINATOR)
+    unit:PushMission(MissionTypes.MISSION_PILLAGE)
+    assert(p:IsImprovementPillaged() or p:GetImprovementType() == -1, "nobody pillaged the " .. (kind or "FARM"))
+    return unit, p
+end
+-- What a city has: its improvements by plot, the buildings that plunder can bring, and the cheapest one that it could build now
+local function wealth(place)
+    local w, city = {land = {}, count = 0, broken = 0, free = 0, buildings = {}}, place:GetPlotCity()
+    for i = 0, Map.GetNumPlots() - 1 do
+        local p = Map.GetPlotByIndex(i)
+        local worker = p:GetWorkingCity()
+        if p:GetOwner() == BARB and p ~= place and not p:IsCity() and worker and worker:GetID() == city:GetID() then
+            local kind = p:GetImprovementType()
+            if kind == -1 then w.free = w.free + 1 elseif p:IsImprovementPillaged() then w.broken = w.broken + 1 else w.count = w.count + 1; w.land[i] = GameInfo.Improvements[kind].Type:sub(13) end
+        end
+    end
+    local lowest
+    for row in GameInfo.BarbarianCity_PlunderBuildings() do
+        local b = GameInfo.Buildings[row.BuildingType]
+        if city:GetNumBuilding(b.ID) > 0 then w.buildings[#w.buildings + 1] = b.Type:sub(10)
+        elseif city:CanConstruct(b.ID) and (not lowest or b.Cost < lowest or (b.Cost == lowest and b.ID < w.next)) then lowest, w.next = b.Cost, b.ID end
+    end
+    return w
+end
+local function news(before, after)
+    local what
+    for i, kind in pairs(after.land) do if not before.land[i] then what = kind end end
+    return what
+end
+local function plunders() rage(true); assert(SET.BARBARIAN_TRIBE_RAGING_PLUNDER == 1, "plunder does nothing in this database") end
+local WHOLE, PART, REACH = SET.BARBARIAN_TRIBE_PLUNDER_HEAL, SET.BARBARIAN_TRIBE_PLUNDER_TROOP_HEAL, SET.BARBARIAN_TRIBE_PLUNDER_HEAL_RANGE
+
+-- Who plunders and those of his tribe near him heal, and nobody else does. Every plunder counts
+function test.spoils()
+    plunders()
+    another()
+    local p = at(-3, 6)
+    local function beside(distance, home) for _, q in ipairs(ring(p, distance)) do if q:GetNumUnits() == 0 and not q:IsCity() then return q end end end
+    local near, edge, beyond = member(nil, beside(1), 40, 20), member(nil, beside(REACH), 40, 20), member(nil, beside(REACH + 1), 40, 20)
+    local foreign = member(nil, beside(1), 40, 20, SECOND)
+    local wild = put(BARB, "BARBARIAN_WARRIOR", beside(1), 40, 20)
+    local sound = member(nil, beside(2), 40)
+    local seat = beside(2)
+    king():SetXY(seat:GetX(), seat:GetY())
+    heal(king(), 20)
+    local raider = loot("FARM", nil, 20, p)
+    equal(health(raider), 20 + WHOLE, "hit points of the one who plunders")
+    equal(health(live(near)), 20 + PART, "hit points one tile away")
+    equal(health(live(edge)), 20 + PART, "hit points at the edge")
+    equal(health(king()), 20 + PART, "hit points of the king near them")
+    equal(health(live(beyond)), 20, "hit points further away")
+    equal(health(live(foreign)), 20, "hit points in another tribe")
+    equal(health(live(wild)), 20, "hit points without a tribe")
+    equal(live(sound):GetDamage(), 0, "damage of one who was not hurt")
+    -- The second plunder of the turn, by the one beside him
+    loot("MINE", live(near), nil, live(near):GetPlot())
+    equal(health(live(near)), 20 + PART + WHOLE, "hit points after the second plunder")
+    equal(health(raider), math.min(raider:GetMaxHitPoints(), 20 + WHOLE + PART), "hit points of the first one after it")
+    equal(health(king()), 20 + (far(king():GetPlot(), live(near):GetPlot()) <= REACH and 2 or 1) * PART, "hit points of the king after it")
+    -- What an ability heals comes on top
+    local able = GameInfo.UnitPromotions.PROMOTION_KING_FRITIGERN
+    local piece = member(nil, at(4, 11), 40)
+    live(piece):SetHasPromotion(able.ID, true)
+    heal(live(piece), 10)
+    loot("FARM", live(piece), nil, live(piece):GetPlot())
+    equal(health(live(piece)), 10 + WHOLE + able.ImprovementPillageHeal, "hit points with Fritigern's ability")
+    -- A road brings nothing
+    local walker, road = member(nil, at(8, 9), 40, 20), at(8, 9)
+    road:SetOwner(RIVAL, Players[RIVAL]:GetCapitalCity():GetID(), true, true)
+    road:SetRouteType(id.ROUTE_ROAD)
+    live(walker):SetMoves(2 * SET.MOVE_DENOMINATOR)
+    live(walker):PushMission(MissionTypes.MISSION_PILLAGE)
+    assert(road:IsRoutePillaged(), "nobody pillaged the road")
+    equal(health(live(walker)), 20, "hit points after pillaging a road")
+end
+
+-- One improvement and one building per turn, of the pillaged kind if it fits, and a pillaged tile first
+function test.gift()
+    plunders()
+    learn("AGRICULTURE", "MASONRY", "ANIMAL_HUSBANDRY", "THE_WHEEL", "CONSTRUCTION")
+    local own = {}
+    for _, p in ipairs(ring(HOME, 1)) do if p:GetOwner() == BARB and p:GetY() >= Y then own[#own + 1] = p end end
+    assert(#own >= 4, "too little land")
+    own[1]:SetPlotType(PlotTypes.PLOT_HILLS, false, false)
+    local function day(kind, want)
+        local before = wealth(HOME)
+        loot(kind)
+        local after = wealth(HOME)
+        local new = news(before, after)
+        equal(after.count, before.count + 1, "improvements after " .. kind)
+        equal(#after.buildings, #before.buildings + 1, "buildings after " .. kind)
+        assert(before.next and HOME:GetPlotCity():GetNumBuilding(before.next) == 1, "not the cheapest building")
+        if want then equal(new, want, "improvement for " .. kind) end
+        loot("FARM")   -- the same turn
+        local again = wealth(HOME)
+        equal(again.count, after.count, "improvements after the second plunder")
+        equal(#again.buildings, #after.buildings, "buildings after the second plunder")
+        say("gift: %s brings %s and %s", kind, new, GameInfo.Buildings[before.next].Type)
+        arrivals = {}
+        turn()
+        equal(#arrivals, SET.BARBARIAN_TRIBE_PILLAGE_UNITS, "free units")
+        for key in pairs(mine) do mine[key] = nil end
+        tidy()
+        return new
+    end
+    day("MINE", "MINE")
+    equal(own[1]:GetImprovementType(), id.IMPROVEMENT_MINE, "improvement on the hill")
+    day("FARM", "FARM")
+    own[1]:SetImprovementPillaged(true)
+    local before = wealth(HOME)
+    day("FARM", "MINE")
+    assert(not own[1]:IsImprovementPillaged(), "the mine is not repaired")
+    equal(wealth(HOME).free, before.free, "free tiles after a repair")
+    local random = day("MANUFACTORY")
+    assert(random ~= "MANUFACTORY", "the work of a great person")
+    for i in pairs(wealth(HOME).land) do
+        local unit = live(member(nil, Map.GetPlotByIndex(i), 40))
+        unit:SetMoves(2 * SET.MOVE_DENOMINATOR)
+        assert(not unit:CanPillage(unit:GetPlot()), "they can pillage their own land")
+        break
+    end
+end
+
+-- The king's own city is filled first, and then the next one. Barbarians do not touch the land of others
+function test.spill()
+    plunders()
+    learn("AGRICULTURE", "MASONRY")
+    empire(1)
+    local place, first = MORE[1], {}
+    local others = {}
+    for i = 0, Map.GetNumPlots() - 1 do local p = Map.GetPlotByIndex(i); if p:GetOwner() ~= BARB then others[i] = p:GetImprovementType() end end
+    local a, b, days = wealth(HOME), wealth(place), 0
+    for d = 1, 40 do
+        local _, spot = loot("FARM")
+        others[spot:GetPlotIndex()] = nil
+        local x, y = wealth(HOME), wealth(place)
+        if y.count > b.count or y.broken < b.broken then equal(x.count, a.count, "improvements at home on the day of the first abroad"); first.land = first.land or d end
+        if #y.buildings > #b.buildings then assert(not a.next, "the home city could have had the building"); first.building = first.building or d end
+        assert(x.count + x.broken + y.count + y.broken >= a.count + a.broken + b.count + b.broken, "an improvement was lost")
+        assert(x.count - a.count + y.count - b.count <= 1 and #x.buildings - #a.buildings + #y.buildings - #b.buildings <= 1, "too much in one turn")
+        if x.count == a.count and y.count == b.count and #x.buildings == #a.buildings and #y.buildings == #b.buildings then break end
+        a, b, days = x, y, d
+        turn()
+        for key in pairs(mine) do mine[key] = nil end
+        tidy()
+    end
+    assert(first.land and first.building, "nothing for the second city")
+    for i, kind in pairs(others) do local p = Map.GetPlotByIndex(i); if p:GetOwner() ~= BARB then equal(p:GetImprovementType(), kind, "improvement in the land of others") end end
+    say("spill: home %d improvements, %s. Second city from day %d and %d: %d improvements, %s. Nothing left after %d days", a.count, table.concat(a.buildings, " "), first.land, first.building, b.count, table.concat(b.buildings, " "), days)
+end
+
+-- A tribe that has all its units gets the rest all the same
+function test.brim()
+    plunders()
+    learn("AGRICULTURE")
+    local places = {}
+    for distance = 5, 9 do for _, p in ipairs(ring(HOME, distance)) do if p:GetNumUnits() == 0 and not p:IsCity() and far(p, TOWNPLOT) > 1 then places[#places + 1] = p end end end
+    for i = 1, LIMIT - 1 do member(nil, assert(places[i], "no room"), 1) end
+    local before = wealth(HOME)
+    loot("FARM")   -- the last place
+    local after = wealth(HOME)
+    equal(after.count, before.count + 1, "improvements at the limit")
+    equal(#after.buildings, #before.buildings + 1, "buildings at the limit")
+    arrivals = {}
+    turn()
+    equal(#arrivals, 0, "free units at the limit")
+end
+
+-- A trade route heals them and brings a random improvement
+function test.trade()
+    plunders()
+    learn("AGRICULTURE")
+    for tech in GameInfo.Technologies() do if tech.Era == "ERA_ANCIENT" or tech.Era == "ERA_CLASSICAL" then Teams[Players[RIVAL]:GetTeam()]:SetHasTech(tech.ID, true) end end
+    found(OTHER, NEXT)
+    spared = RIVAL   -- the caravan is a new unit
+    Teams[Players[RIVAL]:GetTeam()]:Meet(Players[OTHER]:GetTeam(), true)
+    Teams[Players[RIVAL]:GetTeam()]:MakePeace(Players[OTHER]:GetTeam())
+    for i = 0, Map.GetNumPlots() - 1 do Map.GetPlotByIndex(i):SetRevealed(Players[RIVAL]:GetTeam(), true) end
+    local van = live(put(RIVAL, "CARAVAN", TARGET))
+    van:SetMoves(2 * SET.MOVE_DENOMINATOR)
+    assert(van:CanMakeTradeRouteAt(TARGET, NEXT:GetX(), NEXT:GetY(), TradeConnectionTypes.TRADE_CONNECTION_INTERNATIONAL), "no trade route")
+    -- It takes an order only in its owner's own turn
+    T.rival = function()
+        van:SetMoves(2 * SET.MOVE_DENOMINATOR)
+        van:PushMission(MissionTypes.MISSION_ESTABLISH_TRADE_ROUTE, NEXT:GetPlotIndex(), TradeConnectionTypes.TRADE_CONNECTION_INTERNATIONAL)
+        T.rival = nil
+    end
+    local thief, near
+    for _ = 1, 12 do
+        turn()
+        for key in pairs(mine) do mine[key] = nil end
+        tidy()
+        for unit in Players[RIVAL]:Units() do
+            local p = unit:GetPlot()
+            if not thief and unit:IsTrade() and not p:IsCity() then
+                thief = live(member(nil, p, 40, 20))
+                thief:SetMoves(2 * SET.MOVE_DENOMINATOR)
+                assert(thief:CanPlunderTradeRoute(p), "the caravan cannot be plundered")
+            end
+        end
+        if thief then break end
+    end
+    assert(thief, "nobody found the caravan")
+    for _, q in ipairs(ring(thief:GetPlot(), 1)) do if not near and q:GetNumUnits() == 0 and not q:IsCity() then near = member(nil, q, 40, 20) end end
+    local before = wealth(HOME)
+    thief:PushMission(MissionTypes.MISSION_PLUNDER_TRADE_ROUTE)
+    local after = wealth(HOME)
+    equal(health(thief), 20 + WHOLE, "hit points of the one who plunders")
+    equal(health(live(near)), 20 + PART, "hit points beside him")
+    equal(after.count, before.count + 1, "improvements")
+    equal(#after.buildings, #before.buildings + 1, "buildings")
+    say("trade: a caravan brings %s", news(before, after))
+end
+
+-- What plunder built stays when somebody takes the city, like everything else that he takes
+function test.prize()
+    plunders()
+    learn("AGRICULTURE", "MASONRY", "ANIMAL_HUSBANDRY", "THE_WHEEL", "CONSTRUCTION")
+    spared = HERO
+    for _ = 1, 5 do loot("FARM"); turn(); for key in pairs(mine) do mine[key] = nil end; tidy() end
+    local before = wealth(HOME)
+    assert(before.count >= 3 and #before.buildings >= 3, "too little to lose")
+    Players[HERO]:AcquireCity(HOME:GetPlotCity(), true, false)
+    equal(HOME:GetPlotCity():GetOwner(), HERO, "owner of the city")
+    local kept, left = 0, {}
+    for i in pairs(before.land) do if Map.GetPlotByIndex(i):GetImprovementType() ~= -1 then kept = kept + 1 end end
+    for _, b in ipairs(before.buildings) do if HOME:GetPlotCity():GetNumBuilding(id["BUILDING_" .. b]) > 0 then left[#left + 1] = b end end
+    equal(kept, before.count, "improvements after the conquest")
+    say("prize: %d improvements, buildings before: %s, after: %s", kept, table.concat(before.buildings, " "), table.concat(left, " "))
+end
+
+-- Without the option plunder heals only the one who does it, and brings only a unit, if there is room for it
+function test.tame()
+    Game.SetOption(RAGING, false)
+    learn("AGRICULTURE")
+    local p = at(-3, 6)
+    local near = member(nil, ring(p, 1)[1], 40, 20)
+    local before = {HOME:GetPlotCity():GetNumBuildings()}
+    for _, q in ipairs(ring(HOME, 1)) do before[#before + 1] = q:GetImprovementType() end
+    equal(health((loot("FARM", nil, 20, p))), 20 + SET.PILLAGE_HEAL_AMOUNT, "hit points of the one who plunders")
+    equal(health(live(near)), 20, "hit points beside him")
+    local after = {HOME:GetPlotCity():GetNumBuildings()}
+    for _, q in ipairs(ring(HOME, 1)) do after[#after + 1] = q:GetImprovementType() end
+    for i = 1, #before do equal(after[i], before[i], "building or improvement " .. i) end
+    arrivals = {}
+    turn()
+    equal(#arrivals, SET.BARBARIAN_TRIBE_PILLAGE_UNITS, "free units")
+end
+
+-- What it is worth: KING_GROW = {plunders, turns, inland}. The city grows and trains as in a real game, with hills, a forest and grass
+-- around it, and a river instead of the sea if it is inland. Barbarians know more there, so that more buildings are left to get
+function test.growth()
+    plunders()
+    learn("AGRICULTURE", "MASONRY", "ANIMAL_HUSBANDRY", "THE_WHEEL", "BRONZE_WORKING", "CONSTRUCTION")
+    local days, last, inland = unpack(KING_GROW)
+    if inland then
+        for distance = 1, 4 do for _, p in ipairs(ring(HOME, distance, true)) do bare(p) end end
+        Map.RecalculateAreas()
+        HOME:SetWOfRiver(true, FlowDirectionTypes.FLOWDIRECTION_NORTH)
+        learn("ENGINEERING", "MACHINERY")
+    end
+    local n = 0
+    for distance = 1, 3 do for _, p in ipairs(ring(HOME, distance)) do
+        n = n + 1
+        if n % 3 == 0 then p:SetPlotType(PlotTypes.PLOT_HILLS, false, false) elseif n % 5 == 0 then p:SetFeatureType(id.FEATURE_FOREST) end
+    end end
+    local city = HOME:GetPlotCity()
+    T.grow, arrivals = true, {}
+    local function show(day)
+        local w = wealth(HOME)
+        say("growth %d: day %d population %d food %+.1f production %.1f per turn (troops %d) improvements %d free %d buildings %s | trained %d", days, day, city:GetPopulation(), city:FoodDifferenceTimes100() / 100, city:GetYieldRateTimes100(YieldTypes.YIELD_PRODUCTION) / 100, city:GetCurrentProductionDifferenceTimes100(false, false) / 100, w.count, w.free, table.concat(w.buildings, " "), #arrivals)
+    end
+    show(0)
+    for day = 1, last do
+        -- The unit that plunder brings is not trained, so it does not count here
+        if day <= days then
+            local trained = #arrivals
+            loot(day % 2 == 0 and "MINE" or "FARM")
+            for key in pairs(mine) do mine[key] = nil end
+            tidy()
+            while #arrivals > trained do table.remove(arrivals) end
+        end
+        turn()
+        if day % 5 == 0 then show(day) end
+    end
+    T.grow = nil
+end
+
 -- A king's city trains units of his own kind more often. Their weights are the usual ones, a tenth of the square of their strength, times
 -- the percentage in BarbarianKing_UnitClassWeights. The barbarians learn what the first of these units needs
 function test.kind()
@@ -1291,6 +1590,46 @@ function fleet.raid()
     for i, b in ipairs(boats) do equal(b:GetImprovementType(), -1, "fishing boats " .. i) end   -- nothing is left of them
 end
 
+-- Ships plunder for the city as well. Rollo's ability heals him for the two other improvements as before
+function fleet.spoils()
+    plunders()
+    learn("AGRICULTURE", "FISHERY", "SAILING", "OPTICS")
+    local fish
+    for _, p in ipairs(ring(HOME, 1, true)) do if not fish and p:GetOwner() == BARB then fish = p end end
+    assert(fish, "no water of his own")
+    fish:SetResourceType(id.RESOURCE_CRAB, 1)
+    local function sail(p) for _, q in ipairs(ring(p, 1, true)) do if q:GetNumUnits() == 0 then return q end end end
+    local spot = ring(TARGET, 3, true)[1]
+    local mate = member("BARBARIAN_GALLEY", sail(spot), 40, 20)
+    local ship = member("BARBARIAN_GALLEY", spot, 40, 20)
+    local before = wealth(HOME)
+    loot("FISHING_BOATS", live(ship), nil, spot)
+    equal(health(live(ship)), 20 + WHOLE, "hit points of the ship")
+    equal(health(live(mate)), 20 + PART, "hit points of the one beside it")
+    local after = wealth(HOME)
+    equal(after.count, before.count + 1, "improvements")
+    equal(#after.buildings, #before.buildings + 1, "buildings")
+    say("fleet: fishing boats bring %s and %s", news(before, after), GameInfo.Buildings[before.next].Type)
+    -- Barbarians cannot work water tiles (CvGame::setInitialItems), so boats of their own would be of no use
+    assert(not HOME:GetPlotCity():CanWork(fish), "their city can work water now")
+    equal(fish:GetImprovementType(), -1, "improvement on the water")
+    -- The king himself: two farms of the city that he plunders are close
+    local city = target(true)
+    local farms = {}
+    for _, p in ipairs(ring(TARGET, 1)) do if #farms < 2 and p:GetWorkingCity() and p:GetWorkingCity():GetID() == city:GetID() then p:SetImprovementType(id.IMPROVEMENT_FARM); farms[#farms + 1] = p end end
+    equal(#farms, 2, "farms of the city")
+    local lord, water = king(), nil
+    for _, p in ipairs(ring(TARGET, 1, true)) do if p:GetNumUnits() == 0 and p:GetOwner() == RIVAL then water = p end end
+    assert(water, "no water beside the city")
+    water:SetImprovementType(id.IMPROVEMENT_FISHING_BOATS)
+    lord:SetXY(water:GetX(), water:GetY())
+    heal(lord, 20)
+    lord:SetMoves(3 * SET.MOVE_DENOMINATOR)
+    lord:PushMission(MissionTypes.MISSION_PILLAGE)
+    assert(farms[1]:IsImprovementPillaged() and farms[2]:IsImprovementPillaged(), "his ability did nothing")
+    equal(health(lord), 20 + WHOLE + 2 * SET.PILLAGE_HEAL_AMOUNT, "hit points of Rollo")
+end
+
 -- The city trains land units only until there are enough of them
 function fleet.train()
     troops(many(math.ceil(LIMIT * (100 - SET.BARBARIAN_TRIBE_SHIP_PERCENT_SEA) / 100), 1))
@@ -1312,6 +1651,7 @@ for _, which in ipairs(KING_TEST or ORDER) do T.order[#T.order + 1] = which end
 local function freeze(who)
     local player = Players[who]
     if who ~= BARB then for unit in player:Units() do unit:SetMoves(0) end end
+    if who == BARB and T.grow then return end
     for city in player:Cities() do city:SetProduction(who == BARB and T.train and 9999 or 0); city:SetFood(0) end
     if who < TOWN then player:SetGold(0) end
 end
@@ -1345,6 +1685,7 @@ GameEvents.CityCaptureComplete.Add(function(old)
 end)
 GameEvents.PlayerDoTurn.Add(function(who)
     freeze(who)
+    if who == RIVAL and T.rival then T.rival() end
     if who ~= BARB and who ~= HERO then return end
     tidy()
     if not co or not HOME:IsCity() or moment ~= (who == BARB and "dawn" or "dusk") then return end
