@@ -173,6 +173,22 @@ bool CvBarbarianTribes::IsKing(const CvUnit* pUnit)
 }
 
 //	--------------------------------------------------------------------------------
+/// The ordinary unit that a king fights as, for the types of kings. Every other type stands for itself
+UnitTypes CvBarbarianTribes::GetLineUnit(UnitTypes eUnit)
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const CvBarbarianKingEntry* pkKing = m_vpKingInfos[i];
+		if(pkKing == NULL || pkKing->GetUnitType() != eUnit || pkKing->GetLineUnitClass() == NO_UNITCLASS)
+			continue;
+		const CvUnitClassInfo* pkClass = GC.getUnitClassInfo(pkKing->GetLineUnitClass());
+		if(pkClass != NULL && pkClass->getDefaultUnitIndex() >= 0)
+			return (UnitTypes)pkClass->getDefaultUnitIndex();
+	}
+	return eUnit;
+}
+
+//	--------------------------------------------------------------------------------
 /// Does this barbarian follow the orders of a king (CvBarbarianTribeAI)? The tactical AI commands all the others. A king who died
 /// without an enemy's doing is on the list until the next turn, but gives no more orders
 bool CvBarbarianTribes::IsCommanded(const CvUnit* pUnit)
@@ -1040,6 +1056,8 @@ void CvBarbarianTribes::DoSurrenders()
 		pUnit->SetBaseCombatStrength(kSurrender.iCombat);
 		if(kSurrender.iRangedCombat > 0)
 			pUnit->SetBaseRangedCombatStrength(kSurrender.iRangedCombat);
+		// He also keeps his Moves and the way into the ocean. Both follow from what barbarians know, so they are not part of the surrender
+		UpdateKingStrength(*pUnit, kKing);
 		for(size_t j = 0; j < kSurrender.vPromotions.size(); j++)
 		{
 			const uint uiHash = kSurrender.vPromotions[j].first;

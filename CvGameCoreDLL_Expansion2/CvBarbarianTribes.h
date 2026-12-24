@@ -97,6 +97,7 @@ public:
 	static bool HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer);
 
 	static bool IsKing(const CvUnit* pUnit);
+	static UnitTypes GetLineUnit(UnitTypes eUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
 
 	// What its members are better at than other barbarians

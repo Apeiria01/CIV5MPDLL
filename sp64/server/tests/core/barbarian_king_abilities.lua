@@ -540,7 +540,13 @@ function test.upgrades()
         equal(old:GetDomainType() == DomainTypes.DOMAIN_SEA, ship, who .. " at sea")
         local next = GameInfo.Unit_ClassUpgrades{UnitType = row.UnitType}().UnitClassType
         local kind = GameInfo.UnitClasses[next].DefaultUnit
+        -- He pays what the unit he fights as would pay, and keeps the Moves he had
+        local same = put(HERO, GameInfo.UnitClasses[row.LineUnitClassType].DefaultUnit:gsub("^UNIT_", ""), ship and sea or c)
+        local price, usual, moves = old:UpgradePrice(id[kind]), same:UpgradePrice(id[kind]), old:MaxMoves()
+        same:Kill()
+        equal(price, usual, "price of the first upgrade of " .. who)
         local new = assert(old:UpgradeTo(id[kind], true), who .. " cannot be upgraded")
+        equal(new:MaxMoves(), math.max(moves, (GameInfo.Units[kind].Moves + (who == "FRITIGERN" and 1 or 0)) * MOVE), "Moves of the upgraded " .. who)
         equal(name(new), (kind:gsub("^UNIT_", "")), "new kind of " .. who)
         assert(has(new, "BARBARIAN_KING") and has(new, "KING_" .. who), who .. " lost a promotion")
         if who == "VERCINGETORIX" then

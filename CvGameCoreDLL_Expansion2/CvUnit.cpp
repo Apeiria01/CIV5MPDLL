@@ -2210,12 +2210,15 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 
 	setMaxHitPointsChangeFromRazedCityPop(pUnit->getMaxHitPointsChangeFromRazedCityPop());
 
-	// Each upgrade in the line can inherit a higher strength from the previous unit.
+	// Each upgrade in the line can inherit a higher strength and more Moves from the previous unit, and does not lose the ocean.
 	if(bKeepBaseCombat)
 	{
 		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
 		if(m_iBaseRangedCombat > 0)
 			SetBaseRangedCombatStrength(std::max(m_iBaseRangedCombat, pUnit->m_iBaseRangedCombat));
+		RaiseOwnMoves(pUnit->GetOwnMoves());
+		if(!pUnit->isTerrainImpassable((TerrainTypes)GC.getDEEP_WATER_TERRAIN()))
+			LiftOceanBan();
 	}
 
 	SetCombatStrengthChangeFromKilledUnits(pUnit->GetCombatStrengthChangeFromKilledUnits());
@@ -14614,7 +14617,7 @@ int CvUnit::upgradePrice(UnitTypes eUnit) const
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
-	iPrice += (std::max(0, (kPlayer.getProductionNeeded(eUnit) - kPlayer.getProductionNeeded(getUnitType()))) * /*2*/ GC.getUNIT_UPGRADE_COST_PER_PRODUCTION());
+	iPrice += (std::max(0, (kPlayer.getProductionNeeded(eUnit) - kPlayer.getProductionNeeded(CvBarbarianTribes::GetLineUnit(getUnitType())))) * /*2*/ GC.getUNIT_UPGRADE_COST_PER_PRODUCTION());
 
 	// Upgrades for later units are more expensive
 	const TechTypes eTech = (TechTypes) pkUnitInfo->GetPrereqAndTech();
