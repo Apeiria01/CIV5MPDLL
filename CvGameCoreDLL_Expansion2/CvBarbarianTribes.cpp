@@ -65,6 +65,30 @@ int CvBarbarianKingEntry::GetUnitClassPercent(UnitClassTypes eClass) const
 }
 
 //	--------------------------------------------------------------------------------
+/// The promotion by which he is known whatever he fights as: the free promotion of his unit that no other unit has. NO_PROMOTION if there is none
+PromotionTypes CvBarbarianKingEntry::GetPromotion() const
+{
+	if(m_iPromotion == -2)
+	{
+		int iFound = NO_PROMOTION;
+		const CvUnitEntry* pkUnit = (m_eUnit != NO_UNIT) ? GC.getUnitInfo(m_eUnit) : NULL;
+		for(int i = 0; pkUnit != NULL && i < GC.getNumPromotionInfos() && iFound == NO_PROMOTION; i++)
+		{
+			bool bOwn = pkUnit->GetFreePromotions(i);
+			for(int j = 0; bOwn && j < GC.getNumUnitInfos(); j++)
+			{
+				const CvUnitEntry* pkOther = (j != (int)m_eUnit) ? GC.getUnitInfo((UnitTypes)j) : NULL;
+				bOwn = (pkOther == NULL || !pkOther->GetFreePromotions(i));
+			}
+			if(bOwn)
+				iFound = i;
+		}
+		m_iPromotion = iFound;
+	}
+	return (PromotionTypes)m_iPromotion;
+}
+
+//	--------------------------------------------------------------------------------
 void CvBarbarianTribes::CacheCityBuildings()
 {
 	m_veCityBuildings.clear();
@@ -83,6 +107,19 @@ void CvBarbarianTribes::CacheCityBuildings()
 bool CvBarbarianTribes::IsEnabled()
 {
 	return !m_vpKingInfos.empty() && !GC.getGame().isOption(GAMEOPTION_NO_BARBARIANS);
+}
+
+//	--------------------------------------------------------------------------------
+/// The unit row of the king that this unit is, also after he was won over and upgraded. NO_UNIT for everybody else
+UnitTypes CvBarbarianTribes::GetKingUnit(const CvUnit& kUnit)
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const PromotionTypes ePromotion = (m_vpKingInfos[i] != NULL) ? m_vpKingInfos[i]->GetPromotion() : NO_PROMOTION;
+		if(ePromotion != NO_PROMOTION && kUnit.isHasPromotion(ePromotion))
+			return m_vpKingInfos[i]->GetUnitType();
+	}
+	return NO_UNIT;
 }
 
 //	--------------------------------------------------------------------------------
@@ -173,6 +210,22 @@ bool CvBarbarianTribes::IsKing(const CvUnit* pUnit)
 }
 
 //	--------------------------------------------------------------------------------
+/// The ordinary unit that a king fights as, for the types of kings. Every other type stands for itself
+UnitTypes CvBarbarianTribes::GetLineUnit(UnitTypes eUnit)
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const CvBarbarianKingEntry* pkKing = m_vpKingInfos[i];
+		if(pkKing == NULL || pkKing->GetUnitType() != eUnit || pkKing->GetLineUnitClass() == NO_UNITCLASS)
+			continue;
+		const CvUnitClassInfo* pkClass = GC.getUnitClassInfo(pkKing->GetLineUnitClass());
+		if(pkClass != NULL && pkClass->getDefaultUnitIndex() >= 0)
+			return (UnitTypes)pkClass->getDefaultUnitIndex();
+	}
+	return eUnit;
+}
+
+//	--------------------------------------------------------------------------------
 /// Does this barbarian follow the orders of a king (CvBarbarianTribeAI)? The tactical AI commands all the others. A king who died
 /// without an enemy's doing is on the list until the next turn, but gives no more orders
 bool CvBarbarianTribes::IsCommanded(const CvUnit* pUnit)
@@ -231,7 +284,21 @@ bool CvBarbarianTribes::CanCapture(const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// A wild king is as strong as the best unit of his line that barbarians know by now, and never weaker than his own unit row
+/// Do units of this type enter the ocean from the start?
+static bool IsOceanUnit(const CvUnitEntry& kUnit)
+{
+	for(int i = 0; i < GC.getNumPromotionInfos(); i++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)i);
+		if(pkPromotion != NULL && kUnit.GetFreePromotions(i) && pkPromotion->GetTerrainImpassable(GC.getDEEP_WATER_TERRAIN()))
+			return false;
+	}
+	return kUnit.GetDomainType() == DOMAIN_SEA;
+}
+
+//	--------------------------------------------------------------------------------
+/// A wild king is as strong and as fast as the best units of his line that barbarians know by now, and never less than his own unit row.
+/// At sea he can enter the ocean as soon as one of them can
 static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 {
 	if(kKing.GetLineUnitClass() == NO_UNITCLASS)
@@ -239,6 +306,8 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 
 	int iCombat = 0;
 	int iRangedCombat = 0;
+	int iMoves = 0;
+	bool bOcean = false;
 	const CvTeamTechs* pTechs = GET_TEAM(BARBARIAN_TEAM).GetTeamTechs();
 	const CvUnitEntry* pkFirst = NULL;
 	std::vector<bool> vbSeen(GC.getNumUnitClassInfos(), false);
@@ -253,8 +322,8 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 			continue;
 		if(pkFirst == NULL)
 			pkFirst = pkUnit;
-		// Upgrades can lead into another line
-		if(pkUnit->GetUnitCombatType() != pkFirst->GetUnitCombatType() || pkUnit->GetDomainType() != pkFirst->GetDomainType())
+		// His line is what he would be upgraded to if he had an owner. Heavy cavalry goes on as armor
+		if(pkUnit->GetDomainType() != pkFirst->GetDomainType())
 			continue;
 		const TechTypes eTech = (TechTypes)pkUnit->GetPrereqAndTech();
 		if(eTech != NO_TECH && !pTechs->HasTech(eTech))
@@ -262,6 +331,8 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 
 		iCombat = max(iCombat, pkUnit->GetCombat());
 		iRangedCombat = max(iRangedCombat, pkUnit->GetRangedCombat());
+		iMoves = max(iMoves, pkUnit->GetMoves());
+		bOcean = bOcean || IsOceanUnit(*pkUnit);
 		for(int i = 0; i < GC.getNumUnitClassInfos(); i++)
 		{
 			if(!vbSeen[i] && pkUnit->GetUpgradeUnitClass(i))
@@ -276,6 +347,9 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 		kUnit.SetBaseCombatStrength(iCombat);
 	if(iRangedCombat > kUnit.GetBaseRangedCombatStrength())
 		kUnit.SetBaseRangedCombatStrength(iRangedCombat);
+	kUnit.RaiseOwnMoves(iMoves);
+	if(bOcean)
+		kUnit.LiftOceanBan();
 }
 
 //	--------------------------------------------------------------------------------
@@ -1019,6 +1093,8 @@ void CvBarbarianTribes::DoSurrenders()
 		pUnit->SetBaseCombatStrength(kSurrender.iCombat);
 		if(kSurrender.iRangedCombat > 0)
 			pUnit->SetBaseRangedCombatStrength(kSurrender.iRangedCombat);
+		// He also keeps his Moves and the way into the ocean. Both follow from what barbarians know, so they are not part of the surrender
+		UpdateKingStrength(*pUnit, kKing);
 		for(size_t j = 0; j < kSurrender.vPromotions.size(); j++)
 		{
 			const uint uiHash = kSurrender.vPromotions[j].first;

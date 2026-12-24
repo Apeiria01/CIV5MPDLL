@@ -2210,12 +2210,15 @@ void CvUnit::convert(CvUnit* pUnit, bool bIsUpgrade)
 
 	setMaxHitPointsChangeFromRazedCityPop(pUnit->getMaxHitPointsChangeFromRazedCityPop());
 
-	// Each upgrade in the line can inherit a higher strength from the previous unit.
+	// Each upgrade in the line can inherit a higher strength and more Moves from the previous unit, and does not lose the ocean.
 	if(bKeepBaseCombat)
 	{
 		SetBaseCombatStrength(std::max((int)m_iBaseCombat, (int)pUnit->m_iBaseCombat));
 		if(m_iBaseRangedCombat > 0)
 			SetBaseRangedCombatStrength(std::max(m_iBaseRangedCombat, pUnit->m_iBaseRangedCombat));
+		RaiseOwnMoves(pUnit->GetOwnMoves());
+		if(!pUnit->isTerrainImpassable((TerrainTypes)GC.getDEEP_WATER_TERRAIN()))
+			LiftOceanBan();
 	}
 
 	SetCombatStrengthChangeFromKilledUnits(pUnit->GetCombatStrengthChangeFromKilledUnits());
@@ -14614,7 +14617,7 @@ int CvUnit::upgradePrice(UnitTypes eUnit) const
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
-	iPrice += (std::max(0, (kPlayer.getProductionNeeded(eUnit) - kPlayer.getProductionNeeded(getUnitType()))) * /*2*/ GC.getUNIT_UPGRADE_COST_PER_PRODUCTION());
+	iPrice += (std::max(0, (kPlayer.getProductionNeeded(eUnit) - kPlayer.getProductionNeeded(CvBarbarianTribes::GetLineUnit(getUnitType())))) * /*2*/ GC.getUNIT_UPGRADE_COST_PER_PRODUCTION());
 
 	// Upgrades for later units are more expensive
 	const TechTypes eTech = (TechTypes) pkUnitInfo->GetPrereqAndTech();
@@ -15675,6 +15678,16 @@ void CvUnit::changeRangedSupportFireCount(int iChange)
 	VALIDATE_OBJECT
 	m_iRangedSupportFireCount = (m_iRangedSupportFireCount + iChange);
 	CvAssert(getRangedSupportFireCount() >= 0);
+}
+
+//	--------------------------------------------------------------------------------
+/// Do the rules of support fire apply to a shot of this unit: free, at half its Combat Strength and never at a city?
+/// They always do for the shot before its melee attack. A unit whose promotion turns its Combat Strength into Ranged Strength
+/// can also be ordered to shoot, and that is an ordinary ranged attack.
+bool CvUnit::IsSupportShot(bool bBeforeMelee) const
+{
+	VALIDATE_OBJECT
+	return isRangedSupportFire() && (bBeforeMelee || m_kPromotionEffects.iRangedStrengthFromCombatPercent <= 0);
 }
 
 
@@ -17086,13 +17099,13 @@ void CvUnit::SetBaseRangedCombatStrength(int iStrength)
 
 
 //	--------------------------------------------------------------------------------
-int CvUnit::GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier) const
+int CvUnit::GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier, bool bSupportFire) const
 {
 	VALIDATE_OBJECT
 	int iBaseStrength = 0;
 
 	//fake ranged unit (impi)
-	if (isRangedSupportFire())
+	if (IsSupportShot(bSupportFire))
 	{
 		iBaseStrength = GetBaseCombatStrength() / 2;
 		iBaseStrength *= (100 + GetRangedSupportFireMod()) / 100;
@@ -18097,11 +18110,11 @@ int CvUnit::GetAirCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bInc
 
 
 //	--------------------------------------------------------------------------------
-int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage) const
+int CvUnit::GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage, bool bSupportFire) const
 {
 	VALIDATE_OBJECT
 
-	int iAttackerStrength = GetMaxRangedCombatStrength(pDefender, pCity, true, /*bForRangedAttack*/ true);
+	int iAttackerStrength = GetMaxRangedCombatStrength(pDefender, pCity, true, /*bForRangedAttack*/ true, 0, bSupportFire);
 	int iDefenderStrength;
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
@@ -24275,6 +24288,43 @@ void CvUnit::changeExtraMoves(int iChange)
 	m_iExtraMoves += iChange;
 }
 
+//	--------------------------------------------------------------------------------
+/// Moves without the changes by promotions: those of its unit type and what RaiseOwnMoves has added. Only promotions change the
+/// extra Moves otherwise, so the rest of them tells what was added and needs no place of its own in saved games
+int CvUnit::GetOwnMoves() const
+{
+	VALIDATE_OBJECT
+	int iMoves = m_pUnitInfo->GetMoves() + getExtraMoves();
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)iI);
+		if(pkPromotion != NULL && pkPromotion->GetMovesChange() != 0 && isHasPromotion((PromotionTypes)iI))
+			iMoves -= pkPromotion->GetMovesChange();
+	}
+	return iMoves;
+}
+
+//	--------------------------------------------------------------------------------
+/// Give the unit at least so many Moves before the changes by promotions
+void CvUnit::RaiseOwnMoves(int iMoves)
+{
+	VALIDATE_OBJECT
+	changeExtraMoves(std::max(0, iMoves - GetOwnMoves()));
+}
+
+//	--------------------------------------------------------------------------------
+/// Take away the promotions that keep early ships out of the ocean
+void CvUnit::LiftOceanBan()
+{
+	VALIDATE_OBJECT
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)iI);
+		if(pkPromotion != NULL && pkPromotion->GetTerrainImpassable(GC.getDEEP_WATER_TERRAIN()) && isHasPromotion((PromotionTypes)iI))
+			setHasPromotion((PromotionTypes)iI, false);
+	}
+}
+
 
 //	--------------------------------------------------------------------------------
 int CvUnit::getExtraNavalMoves() const
@@ -24629,20 +24679,20 @@ void CvUnit::DoPlagueTransfer(CvUnit& defender)
 		if (pNotifications)
 		{
 			Localization::String strMessage = Localization::Lookup("TXT_KEY_UNIT_PLAGUE_TRANSFER");
-			strMessage << getUnitInfo().GetTextKey();
-			strMessage << defender.getUnitInfo().GetTextKey();
+			strMessage << GetKingOrTypeNameKey();
+			strMessage << defender.GetKingOrTypeNameKey();
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_UNIT_PLAGUE_TRANSFER_S");
-			strSummary << getUnitInfo().GetTextKey();
+			strSummary << GetKingOrTypeNameKey();
 			pNotifications->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), getX(), getY(), (int)getUnitType(), getOwner());
 		}
 		CvNotifications* pNotificationsOther = GET_PLAYER(defender.getOwner()).GetNotifications();
 		if (pNotificationsOther)
 		{
 			Localization::String strMessage = Localization::Lookup("TXT_KEY_UNIT_PLAGUE_TRANSFER_THEM");
-			strMessage << getUnitInfo().GetTextKey();
-			strMessage << defender.getUnitInfo().GetTextKey();
+			strMessage << GetKingOrTypeNameKey();
+			strMessage << defender.GetKingOrTypeNameKey();
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_UNIT_PLAGUE_TRANSFER_THEM_S");
-			strSummary << defender.getUnitInfo().GetTextKey();
+			strSummary << defender.GetKingOrTypeNameKey();
 
 			pNotificationsOther->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), getX(), getY(), (int)getUnitType(), getOwner());
 		}
@@ -27674,21 +27724,22 @@ const CvString CvUnit::getName() const
 {
 	VALIDATE_OBJECT
 	CvString strBuffer;
+	const CvString strOwnName = GetOwnName();
 
-	if(m_strName.IsEmpty())
+	if(strOwnName.IsEmpty())
 	{
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
-		// For units, getUnitInfo().GetTextKey() (ie getNameKey()) and getUnitInfo().GetDescription() are the same
-		return GetLocalizedText(getNameKey());
+		// For units, getUnitInfo().GetTextKey() (ie GetTypeNameKey()) and getUnitInfo().GetDescription() are the same
+		return GetLocalizedText(GetTypeNameKey());
 #else
 		return getUnitInfo().GetDescription();
 #endif
 	}
 
-	Localization::String name = Localization::Lookup(m_strName);
+	Localization::String name = Localization::Lookup(strOwnName);
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
-		// For units, getUnitInfo().GetTextKey() (ie getNameKey()) and getUnitInfo().GetDescription() are the same
-	strBuffer.Format("%s (%s)", name.toUTF8(), GetLocalizedText(getNameKey()).c_str());
+		// For units, getUnitInfo().GetTextKey() (ie GetTypeNameKey()) and getUnitInfo().GetDescription() are the same
+	strBuffer.Format("%s (%s)", name.toUTF8(), GetLocalizedText(GetTypeNameKey()).c_str());
 #else
 	strBuffer.Format("%s (%s)", name.toUTF8(), getUnitInfo().GetDescription());
 #endif
@@ -27698,7 +27749,53 @@ const CvString CvUnit::getName() const
 
 
 //	--------------------------------------------------------------------------------
+/// The name that the player gave it, or that it was born with. A barbarian king who was upgraded goes by his old name unless he got
+/// another one. It is looked up each time and never saved, so it is right in every language and for kings from older saves
+const CvString CvUnit::GetOwnName() const
+{
+	VALIDATE_OBJECT
+	if(m_strName.IsEmpty())
+	{
+		const UnitTypes eKing = CvBarbarianTribes::GetKingUnit(*this);
+		if(eKing != NO_UNIT && eKing != getUnitType())
+			return GC.getUnitInfo(eKing)->GetTextKey();
+	}
+	return m_strName.GetCString();
+}
+
+
+//	--------------------------------------------------------------------------------
+/// What messages call a barbarian king: the name that the player gave him or else his own. NULL for other units
+static const char* GetKingMessageKey(const CvUnit& kUnit, const CvString& strName)
+{
+	const UnitTypes eKing = CvBarbarianTribes::GetKingUnit(kUnit);
+	if(eKing == NO_UNIT)
+		return NULL;
+	return strName.IsEmpty() ? GC.getUnitInfo(eKing)->GetTextKey() : strName.c_str();
+}
+
+
+//	--------------------------------------------------------------------------------
 const char* CvUnit::getNameKey() const
+{
+	VALIDATE_OBJECT
+	const char* szKing = GetKingMessageKey(*this, m_strName);
+	return (szKing != NULL) ? szKing : GetTypeNameKey();
+}
+
+
+//	--------------------------------------------------------------------------------
+/// For messages that name the unit row and leave out the names that promotions give (UnitPromotions_UnitName)
+const char* CvUnit::GetKingOrTypeNameKey() const
+{
+	VALIDATE_OBJECT
+	const char* szKing = GetKingMessageKey(*this, m_strName);
+	return (szKing != NULL) ? szKing : getUnitInfo().GetTextKey();
+}
+
+
+//	--------------------------------------------------------------------------------
+const char* CvUnit::GetTypeNameKey() const
 {
 	VALIDATE_OBJECT
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
@@ -29578,7 +29675,7 @@ void CvUnit::read(FDataStream& kStream)
 #endif
 
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
-	MOD_SERIALIZE_READ(46, kStream, m_strUnitName, getNameKey());
+	MOD_SERIALIZE_READ(46, kStream, m_strUnitName, GetTypeNameKey());
 #endif
 	kStream >> m_strName;
 #if defined(MOD_GLOBAL_NO_LOST_GREATWORKS)

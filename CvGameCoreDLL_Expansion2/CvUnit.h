@@ -573,6 +573,7 @@ public:
 	bool isRangedSupportFire() const;
 	int getRangedSupportFireCount() const;
 	void changeRangedSupportFireCount(int iChange);
+	bool IsSupportShot(bool bBeforeMelee) const;
 
 	bool isFighting() const;
 	bool isAttacking() const;
@@ -617,11 +618,11 @@ public:
 #endif 
 
 
-	int GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier = 0) const;
+	int GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier = 0, bool bSupportFire = false) const;
 	int GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier = 0) const;
 
 	int GetAirCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0) const;
-	int GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0) const;
+	int GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0, bool bSupportFire = false) const;
 
 	bool canAirAttack() const;
 	bool canAirDefend(const CvPlot* pPlot = NULL) const;
@@ -1190,6 +1191,9 @@ public:
 
 	int getExtraMoves() const;
 	void changeExtraMoves(int iChange);
+	int GetOwnMoves() const;
+	void RaiseOwnMoves(int iMoves);
+	void LiftOceanBan();
 
 	int getExtraMoveDiscount() const;
 	void changeExtraMoveDiscount(int iChange);
@@ -1599,7 +1603,10 @@ public:
 	void changeExtraDomainModifier(DomainTypes eIndex, int iChange);
 
 	const CvString getName() const;
-	const char* getNameKey() const;
+	const char* getNameKey() const;			// in messages
+	const char* GetTypeNameKey() const;		// what it fights as
+	const CvString GetOwnName() const;		// the name of its own, or empty
+	const char* GetKingOrTypeNameKey() const;
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
 	const CvString getUnitName() const;
 	void setUnitName(const CvString strNewValue);

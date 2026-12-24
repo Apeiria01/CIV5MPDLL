@@ -1050,9 +1050,35 @@ function fleet.train()
     for _, a in ipairs(arrivals) do assert(a.sea, "the city trained a land unit: " .. GameInfo.Units[a.kind].Type) end
 end
 
+-- A wild king is as strong and as fast as the best unit of his line that barbarians know, and enters the ocean with the first ship that
+-- can. His own promotions come on top. Barbarians keep the techs, so this is the last test
+function test.grow()
+    local team, row = Teams[barb:GetTeam()], nil
+    for r in GameInfo.BarbarianKings() do if id[r.UnitType] == king():GetUnitType() then row = r end end
+    local extra = king():MaxMoves() / SET.MOVE_DENOMINATOR - GameInfo.Units[row.UnitType].Moves
+    local kind, steps = GameInfo.UnitClasses[row.LineUnitClassType].DefaultUnit, 0
+    while kind do
+        local unit = GameInfo.Units[kind]
+        team:SetHasTech(id[unit.PrereqTech], true)
+        turn()
+        local k = king()
+        equal(k:GetBaseCombatStrength(), unit.Combat, "strength with " .. kind)
+        equal(k:MaxMoves(), (unit.Moves + extra) * SET.MOVE_DENOMINATOR, "Moves with " .. kind)
+        if unit.Domain == "DOMAIN_SEA" then
+            local ban = GameInfo.Unit_FreePromotions{UnitType = kind, PromotionType = "PROMOTION_OCEAN_IMPASSABLE"}() ~= nil
+            equal(k:IsHasPromotion(id.PROMOTION_OCEAN_IMPASSABLE), ban, "ocean ban with " .. kind)
+        end
+        steps = steps + 1
+        local next = GameInfo.Unit_ClassUpgrades{UnitType = kind}()
+        kind = next and GameInfo.UnitClasses[next.UnitClassType].DefaultUnit
+    end
+    say("grow: %d steps", steps)
+end
+fleet.grow = test.grow
+
 -- ------------------------------------------------------------------ run them one after the other
-local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "careful", "places", "discount", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind", "overflow"}
-if GameInfo.BarbarianKings({Type = "BARBARIAN_KING_ROLLO"})() then test, ORDER = fleet, {"invade", "raid", "train"} end
+local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "careful", "places", "discount", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind", "overflow", "grow"}
+if GameInfo.BarbarianKings({Type = "BARBARIAN_KING_ROLLO"})() then test, ORDER = fleet, {"invade", "raid", "train", "grow"} end
 for _, which in ipairs(KING_TEST or ORDER) do T.order[#T.order + 1] = which end
 
 -- The civilizations do nothing but watch, and the barbarians' cities train nobody unless a test wants that

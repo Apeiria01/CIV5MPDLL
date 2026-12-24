@@ -6433,7 +6433,7 @@ int CvLuaUnit::lGetName(lua_State* L)
 int CvLuaUnit::lGetNameNoDesc(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
-	CvString name = pkUnit->getNameNoDesc();
+	CvString name = pkUnit->GetOwnName();
 	lua_pushstring(L, name.c_str());
 	return 1;
 }
@@ -6441,7 +6441,7 @@ int CvLuaUnit::lGetNameNoDesc(lua_State* L)
 int CvLuaUnit::lHasName(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
-	CvString name = pkUnit->getNameNoDesc();
+	CvString name = pkUnit->GetOwnName();
 	lua_pushboolean(L, !name.IsEmpty());
 	return 1;
 }
@@ -6451,7 +6451,7 @@ int CvLuaUnit::lGetNameKey(lua_State* L)
 {
 	CvUnit* pkUnit = GetInstance(L);
 
-	lua_pushstring(L, pkUnit->getNameKey());
+	lua_pushstring(L, pkUnit->GetTypeNameKey());
 	return 1;
 }
 //------------------------------------------------------------------------------

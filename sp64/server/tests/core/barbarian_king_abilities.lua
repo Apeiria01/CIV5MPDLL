@@ -3,7 +3,7 @@
 -- feature attacks, pillage bonuses and siege settings. Pass this file twice:
 --   --setup barbarian_king_abilities.lua --check barbarian_king_abilities.lua --steps 30
 -- The kings belong to player 0 here, as after their capture. An earlier --setup file can set KING_ABILITY to run one test only:
--- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades or keep. KING_ABILITY = "units" only creates the kings.
+-- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades, gunpowder, keep or names. KING_ABILITY = "units" only creates the kings.
 -- Save that game, load it and set KING_SAVED = true: the tests then use the kings from the save.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL = 0, 1
@@ -540,7 +540,13 @@ function test.upgrades()
         equal(old:GetDomainType() == DomainTypes.DOMAIN_SEA, ship, who .. " at sea")
         local next = GameInfo.Unit_ClassUpgrades{UnitType = row.UnitType}().UnitClassType
         local kind = GameInfo.UnitClasses[next].DefaultUnit
+        -- He pays what the unit he fights as would pay, and keeps the Moves he had
+        local same = put(HERO, GameInfo.UnitClasses[row.LineUnitClassType].DefaultUnit:gsub("^UNIT_", ""), ship and sea or c)
+        local price, usual, moves = old:UpgradePrice(id[kind]), same:UpgradePrice(id[kind]), old:MaxMoves()
+        same:Kill()
+        equal(price, usual, "price of the first upgrade of " .. who)
         local new = assert(old:UpgradeTo(id[kind], true), who .. " cannot be upgraded")
+        equal(new:MaxMoves(), math.max(moves, (GameInfo.Units[kind].Moves + (who == "FRITIGERN" and 1 or 0)) * MOVE), "Moves of the upgraded " .. who)
         equal(name(new), (kind:gsub("^UNIT_", "")), "new kind of " .. who)
         assert(has(new, "BARBARIAN_KING") and has(new, "KING_" .. who), who .. " lost a promotion")
         if who == "VERCINGETORIX" then
@@ -555,6 +561,109 @@ function test.upgrades()
     end
     equal(#kept, 8, "kings")
     say("upgrades: %s", table.concat(kept, ", "))
+end
+
+-- An upgraded king goes by his own name, as other units with a name of their own do: the name first, then what he fights as
+function test.names()
+    local c = meadow()
+    local _, _, sea = rivalCity(3)
+    local function named(unit, own, what)
+        equal(unit:HasName(), own ~= "", what .. " has a name of his own")
+        equal(unit:GetNameNoDesc(), own, "name of " .. what)
+        equal(unit:GetNameKey(), GameInfo.Units[unit:GetUnitType()].Description, "what " .. what .. " fights as")
+    end
+    local count = 0
+    for row in GameInfo.BarbarianKings() do
+        local who = row.Type:gsub("BARBARIAN_KING_", "")
+        local key = GameInfo.Units[row.UnitType].Description
+        local unit = king(who, GameInfo.Units[row.UnitType].Domain == "DOMAIN_SEA" and sea or c)
+        named(unit, "", who)
+        for turn = 1, 2 do
+            local next = GameInfo.Unit_ClassUpgrades{UnitType = GameInfo.Units[unit:GetUnitType()].Type}().UnitClassType
+            unit = assert(unit:UpgradeTo(id[GameInfo.UnitClasses[next].DefaultUnit], true), who .. " cannot be upgraded")
+            named(unit, key, who .. " after upgrade " .. turn)
+            if who == "ALFRED" and turn == 1 then       -- the name that the player gives him wins, also after the next upgrade
+                unit:SetName("Bob"); key = "Bob"
+                named(unit, key, "the renamed Alfred")
+            end
+        end
+        if who == "ALFRED" then
+            unit:SetName("")
+            named(unit, GameInfo.Units[row.UnitType].Description, "Alfred without the given name")
+        end
+        count = count + 1
+        unit:Kill()
+    end
+    equal(count, 8, "kings")
+    for promotion in GameInfo.UnitPromotions() do       -- his pupils stay what they are
+        if promotion.Type:match("^PROMOTION_KING_THEODORIC_") then
+            local unit = put(HERO, "LONGSWORDSMAN", c)
+            unit:SetHasPromotion(promotion.ID, true)
+            named(unit, "", "a unit with " .. promotion.Type)
+            unit:Kill()
+        end
+    end
+    say("names: eight kings keep theirs through two upgrades, a given name wins, and tactics name nobody")
+end
+
+-- From Musketman on their line has support fire, a free shot before a melee attack. The shots that Alfred, and Theodoric with Archery,
+-- are ordered to fire are ordinary ranged attacks all the same: one per turn, at full strength, also at cities
+function test.gunpowder()
+    for r in GameInfo.Resources() do hero:ChangeNumResourceTotal(r.ID, 100) end     -- without iron and the like he would be weaker
+    local city, p = rivalCity(5)
+    local beside
+    for i = 0, 5 do if not at(p, i):IsWater() then beside = at(p, i); break end end
+    local c = meadow()
+    local q                                             -- another tile for each fight, because the dead stay until the next update
+    local function ready(unit) unit:SetDamage(0); unit:SetMoves(unit:MaxMoves()); unit:SetMadeAttack(false) end
+    -- An enemy with 1 HP left dies from the free shot before he can strike back
+    local function charge(unit, free, what)
+        unit:SetXY(c:GetX(), c:GetY()); ready(unit)
+        local foe = put(BARB, "INFANTRY", q)
+        hurt(foe, 1)
+        go(unit, q)
+        assert(foe:IsDead() or foe:IsDelayedDeath(), what .. " did not kill the wounded enemy")
+        equal(unit:GetDamage() == 0, free, "free shot before the melee attack of " .. what)
+    end
+    for _, who in ipairs({"ALFRED", "THEODORIC"}) do
+        local a = king(who, c)
+        if who == "THEODORIC" then a:SetHasPromotion(id.PROMOTION_KING_THEODORIC_ARCHERY, true) end
+        for i, kind in ipairs({"LONGSWORDSMAN", "MUSKETMAN", "GREAT_WAR_INFANTRY", "INFANTRY", "MECHANIZED_INFANTRY"}) do
+            local what = who .. " as " .. kind
+            q = at(c, i)
+            a = assert(a:UpgradeTo(id["UNIT_" .. kind], true), "no upgrade: " .. what)
+            a:SetXY(c:GetX(), c:GetY()); ready(a)
+            equal(a:IsRangedSupportFire(), kind ~= "LONGSWORDSMAN", "support fire of " .. what)
+            local foe = put(BARB, "MECHANIZED_INFANTRY", q)
+            equal(a:GetMaxRangedCombatStrength(nil, nil, true, true), a:GetBaseCombatStrength() * 150, "ranged strength of " .. what)
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, q:GetX(), q:GetY())
+            local shot = foe:GetDamage()
+            assert(shot > 0 and a:GetDamage() == 0, "the shot of " .. what)
+            assert(a:MovesLeft() == 0 and a:IsOutOfAttacks() and not a:CanRangeStrikeAt(q:GetX(), q:GetY()), "a second shot of " .. what)
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, q:GetX(), q:GetY())
+            equal(foe:GetDamage(), shot, "damage after a second order to " .. what)
+            foe:Kill()
+            clear({beside})
+            a:SetXY(beside:GetX(), beside:GetY()); ready(a)
+            city:SetDamage(0)
+            assert(a:CanRangeStrikeAt(p:GetX(), p:GetY()), what .. " should reach the city")
+            a:PushMission(MissionTypes.MISSION_RANGE_ATTACK, p:GetX(), p:GetY())
+            assert(city:GetDamage() > 0, "no damage to the city by " .. what)
+            assert(a:MovesLeft() == 0 and a:IsOutOfAttacks(), "a second shot at the city by " .. what)
+            charge(a, kind ~= "LONGSWORDSMAN", what)
+        end
+        a:Kill()
+        wait()
+        clear(around(c, 2))
+    end
+    -- Everybody else with support fire has nothing but the free shot, at half strength
+    local m = put(HERO, "MUSKETMAN", c)
+    ready(m)
+    assert(m:IsRangedSupportFire() and m:Range() == 0 and not m:CanRangeStrikeAt(q:GetX(), q:GetY()), "a Musketman cannot be ordered to shoot")
+    equal(m:GetMaxRangedCombatStrength(nil, nil, true, true), 1700, "support fire of a Musketman")
+    charge(m, true, "a Musketman")
+    m:Kill()
+    say("gunpowder: one full shot per turn, also at cities, and the free shot before a melee attack")
 end
 
 -- Nobody but his owner gets rid of a king: not a script that removes new units while he is upgraded, and not an empty treasury
@@ -608,7 +717,7 @@ function test.keep()
 end
 
 -- ------------------------------------------------------------------ run them one after the other, at the start of player 0's turns
-local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "alfred", "keep"}
+local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "gunpowder", "alfred", "keep", "names"}
 if KING_ABILITY then ORDER = {KING_ABILITY} end
 local last, current, begun = nil, 0, false
 local running
