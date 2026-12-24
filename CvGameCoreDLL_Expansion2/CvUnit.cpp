@@ -11026,7 +11026,7 @@ bool CvUnit::pillage()
 				PillageExtraImprovements(*pCity, m_kPromotionEffects.iPillageExtraPlots);
 		}
 
-		CvBarbarianTribes::DoPillaged(*this);
+		CvBarbarianTribes::DoPillaged(*this, eTempImprovement);
 	}
 
 	return true;
