@@ -65,6 +65,30 @@ int CvBarbarianKingEntry::GetUnitClassPercent(UnitClassTypes eClass) const
 }
 
 //	--------------------------------------------------------------------------------
+/// The promotion by which he is known whatever he fights as: the free promotion of his unit that no other unit has. NO_PROMOTION if there is none
+PromotionTypes CvBarbarianKingEntry::GetPromotion() const
+{
+	if(m_iPromotion == -2)
+	{
+		int iFound = NO_PROMOTION;
+		const CvUnitEntry* pkUnit = (m_eUnit != NO_UNIT) ? GC.getUnitInfo(m_eUnit) : NULL;
+		for(int i = 0; pkUnit != NULL && i < GC.getNumPromotionInfos() && iFound == NO_PROMOTION; i++)
+		{
+			bool bOwn = pkUnit->GetFreePromotions(i);
+			for(int j = 0; bOwn && j < GC.getNumUnitInfos(); j++)
+			{
+				const CvUnitEntry* pkOther = (j != (int)m_eUnit) ? GC.getUnitInfo((UnitTypes)j) : NULL;
+				bOwn = (pkOther == NULL || !pkOther->GetFreePromotions(i));
+			}
+			if(bOwn)
+				iFound = i;
+		}
+		m_iPromotion = iFound;
+	}
+	return (PromotionTypes)m_iPromotion;
+}
+
+//	--------------------------------------------------------------------------------
 void CvBarbarianTribes::CacheCityBuildings()
 {
 	m_veCityBuildings.clear();
@@ -83,6 +107,19 @@ void CvBarbarianTribes::CacheCityBuildings()
 bool CvBarbarianTribes::IsEnabled()
 {
 	return !m_vpKingInfos.empty() && !GC.getGame().isOption(GAMEOPTION_NO_BARBARIANS);
+}
+
+//	--------------------------------------------------------------------------------
+/// The unit row of the king that this unit is, also after he was won over and upgraded. NO_UNIT for everybody else
+UnitTypes CvBarbarianTribes::GetKingUnit(const CvUnit& kUnit)
+{
+	for(size_t i = 0; i < m_vpKingInfos.size(); i++)
+	{
+		const PromotionTypes ePromotion = (m_vpKingInfos[i] != NULL) ? m_vpKingInfos[i]->GetPromotion() : NO_PROMOTION;
+		if(ePromotion != NO_PROMOTION && kUnit.isHasPromotion(ePromotion))
+			return m_vpKingInfos[i]->GetUnitType();
+	}
+	return NO_UNIT;
 }
 
 //	--------------------------------------------------------------------------------

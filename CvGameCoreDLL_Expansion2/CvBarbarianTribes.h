@@ -27,9 +27,11 @@ public:
 	int GetWeight(bool bCoastal) const { return bCoastal ? m_iSeaWeight : m_iLandWeight; }
 	DomainTypes GetDomain() const;
 	int GetUnitClassPercent(UnitClassTypes eClass) const;
+	PromotionTypes GetPromotion() const;
 
 private:
 	UnitTypes m_eUnit = NO_UNIT;
+	mutable int m_iPromotion = -2;			// GetPromotion, -2 = not looked up yet
 	UnitClassTypes m_eLineUnitClass = NO_UNITCLASS;
 	CvString m_strCityName;
 	int m_iLandWeight = 0;
@@ -97,6 +99,7 @@ public:
 	static bool HoldsCapitalOf(const Tribe& kTribe, PlayerTypes ePlayer);
 
 	static bool IsKing(const CvUnit* pUnit);
+	static UnitTypes GetKingUnit(const CvUnit& kUnit);
 	static UnitTypes GetLineUnit(UnitTypes eUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
 

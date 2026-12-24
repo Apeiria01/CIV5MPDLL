@@ -1603,7 +1603,10 @@ public:
 	void changeExtraDomainModifier(DomainTypes eIndex, int iChange);
 
 	const CvString getName() const;
-	const char* getNameKey() const;
+	const char* getNameKey() const;			// in messages
+	const char* GetTypeNameKey() const;		// what it fights as
+	const CvString GetOwnName() const;		// the name of its own, or empty
+	const char* GetKingOrTypeNameKey() const;
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
 	const CvString getUnitName() const;
 	void setUnitName(const CvString strNewValue);

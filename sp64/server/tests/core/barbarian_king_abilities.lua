@@ -3,7 +3,7 @@
 -- feature attacks, pillage bonuses and siege settings. Pass this file twice:
 --   --setup barbarian_king_abilities.lua --check barbarian_king_abilities.lua --steps 30
 -- The kings belong to player 0 here, as after their capture. An earlier --setup file can set KING_ABILITY to run one test only:
--- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades, gunpowder or keep. KING_ABILITY = "units" only creates the kings.
+-- vercingetorix, fritigern, theodoric, arminius, rollo, alfred, genseric, modu, upgrades, gunpowder, keep or names. KING_ABILITY = "units" only creates the kings.
 -- Save that game, load it and set KING_SAVED = true: the tests then use the kings from the save.
 local id, BARB = GameInfoTypes, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL = 0, 1
@@ -563,6 +563,49 @@ function test.upgrades()
     say("upgrades: %s", table.concat(kept, ", "))
 end
 
+-- An upgraded king goes by his own name, as other units with a name of their own do: the name first, then what he fights as
+function test.names()
+    local c = meadow()
+    local _, _, sea = rivalCity(3)
+    local function named(unit, own, what)
+        equal(unit:HasName(), own ~= "", what .. " has a name of his own")
+        equal(unit:GetNameNoDesc(), own, "name of " .. what)
+        equal(unit:GetNameKey(), GameInfo.Units[unit:GetUnitType()].Description, "what " .. what .. " fights as")
+    end
+    local count = 0
+    for row in GameInfo.BarbarianKings() do
+        local who = row.Type:gsub("BARBARIAN_KING_", "")
+        local key = GameInfo.Units[row.UnitType].Description
+        local unit = king(who, GameInfo.Units[row.UnitType].Domain == "DOMAIN_SEA" and sea or c)
+        named(unit, "", who)
+        for turn = 1, 2 do
+            local next = GameInfo.Unit_ClassUpgrades{UnitType = GameInfo.Units[unit:GetUnitType()].Type}().UnitClassType
+            unit = assert(unit:UpgradeTo(id[GameInfo.UnitClasses[next].DefaultUnit], true), who .. " cannot be upgraded")
+            named(unit, key, who .. " after upgrade " .. turn)
+            if who == "ALFRED" and turn == 1 then       -- the name that the player gives him wins, also after the next upgrade
+                unit:SetName("Bob"); key = "Bob"
+                named(unit, key, "the renamed Alfred")
+            end
+        end
+        if who == "ALFRED" then
+            unit:SetName("")
+            named(unit, GameInfo.Units[row.UnitType].Description, "Alfred without the given name")
+        end
+        count = count + 1
+        unit:Kill()
+    end
+    equal(count, 8, "kings")
+    for promotion in GameInfo.UnitPromotions() do       -- his pupils stay what they are
+        if promotion.Type:match("^PROMOTION_KING_THEODORIC_") then
+            local unit = put(HERO, "LONGSWORDSMAN", c)
+            unit:SetHasPromotion(promotion.ID, true)
+            named(unit, "", "a unit with " .. promotion.Type)
+            unit:Kill()
+        end
+    end
+    say("names: eight kings keep theirs through two upgrades, a given name wins, and tactics name nobody")
+end
+
 -- From Musketman on their line has support fire, a free shot before a melee attack. The shots that Alfred, and Theodoric with Archery,
 -- are ordered to fire are ordinary ranged attacks all the same: one per turn, at full strength, also at cities
 function test.gunpowder()
@@ -674,7 +717,7 @@ function test.keep()
 end
 
 -- ------------------------------------------------------------------ run them one after the other, at the start of player 0's turns
-local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "gunpowder", "alfred", "keep"}
+local ORDER = {"vercingetorix", "fritigern", "theodoric", "arminius", "rollo", "genseric", "modu", "upgrades", "gunpowder", "alfred", "keep", "names"}
 if KING_ABILITY then ORDER = {KING_ABILITY} end
 local last, current, begun = nil, 0, false
 local running
