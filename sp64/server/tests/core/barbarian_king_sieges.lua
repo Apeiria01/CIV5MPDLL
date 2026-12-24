@@ -3,6 +3,7 @@
 -- (the numbers for BARBARIAN_SIEGE_ are those of the mod):
 --   --spec barbarian_king_tribes.json --setup scene.lua --setup barbarian_king_sieges.lua --check barbarian_king_sieges.lua --steps 30
 -- where scene.lua sets SIEGE_SCENE = "take". The scenes are at the end of the file. Every turn is reported.
+-- "sea" expects a landing if BARBARIAN_SIEGE_BY_SEA is 1, and that nobody goes if it is 0.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 if SiegeTest then
     for _, line in ipairs(SiegeTest.lines) do print("CHECK " .. line) end
@@ -107,11 +108,11 @@ function scene.raging()
 end
 -- The city burns or falls to somebody else while they march
 function scene.gone() garrisons(); troops(HERO, CAPITAL, ARMY); see(KING, 3); S.later = {[3] = function() Players[BYSTANDER]:AcquireCity(KING:GetPlotCity(), true, false) end} end
--- They land there
+-- Only a landing could reach him: there is also water in the east, because the map goes around
 function scene.sea(weak)
     garrisons()
     Teams[hero:GetTeam()]:SetHasTech(id.TECH_OPTICS, true)
-    for dx = 1, 9 do for dy = 0, H - 1 - Y do bare(at(dx, dy), true) end end
+    for dx = 1, 17 do for dy = 0, H - 1 - Y do if dx <= 9 or dx >= 16 then bare(at(dx, dy), true) end end end
     Map.RecalculateAreas()
     troops(HERO, CAPITAL, weak and ARMY or {{"RIFLEMAN", 7}, {"CANNON", 4}, {"PIKEMAN", 3}}); see(KING, 3)
     local count = 0
@@ -119,17 +120,29 @@ function scene.sea(weak)
 end
 
 function scene.shore() scene.sea(true) end
+-- They can embark, and the direct way crosses water, but there is a way over land. In "bay" it is more than twice as long: around three
+-- arms of the sea, in the north, the south and the north again
+local function dig(wet)
+    garrisons()
+    Teams[hero:GetTeam()]:SetHasTech(id.TECH_OPTICS, true)
+    for dx = 1, 9 do for dy = 0, H - 1 - Y do if wet(dx, dy) then bare(at(dx, dy), true) end end end
+    Map.RecalculateAreas()
+    troops(HERO, CAPITAL, ARMY); see(KING, 3)
+end
+function scene.cove() dig(function(dx, dy) return dx >= 3 and dx <= 7 and dy <= 6 end) end
+function scene.bay() dig(function(dx, dy) return dx == 5 and dy <= 9 or (dx == 2 or dx == 8) and dy >= 2 end) end
 
 -- Before the city was there
 if SIEGE_SCENE == "old" then for i = 0, Map.GetNumPlots() - 1 do Map.GetPlotByIndex(i):SetRevealed(hero:GetTeam(), true) end end
 
 local begun, turn0
 local function report()
-    local spread, guards, near = {}, {0, 0}, {0, 0}
+    local spread, guards, near, afloat = {}, {0, 0}, {0, 0}, 0
     for unit in hero:Units() do
         if unit:IsCombatUnit() then
             local d = far(unit:GetPlot(), KING)
             spread[#spread + 1] = d
+            if unit:GetDomainType() == DomainTypes.DOMAIN_LAND and unit:GetPlot():IsWater() then afloat = afloat + 1 end
             for i, p in ipairs({CAPITAL, SECOND}) do
                 local away = far(unit:GetPlot(), p)
                 if away == 0 then guards[i] = guards[i] + 1 end
@@ -141,15 +154,18 @@ local function report()
     local close = 0
     for _, d in ipairs(spread) do if d <= 3 then close = close + 1 end end
     S.most = math.max(S.most, close)
+    if S.most == 0 then S.afloat = math.max(S.afloat or 0, afloat) end
     local foes = 0
     for unit in barb:Units() do if unit:IsCombatUnit() then foes = foes + 1 end end
     local city = KING:GetPlotCity()
-    say("turn %d: king's city of %d (strength %s, damage %s), held city of %d, tiles from it %s, guards %d+%d of %d+%d near, barbarians %d, cities %d", Game.GetGameTurn() - turn0, owner(KING), city and math.floor(city:GetStrengthValue() / 100) or "-", city and city:GetDamage() or "-", owner(HELD), table.concat(spread, " "), guards[1], guards[2], near[1], near[2], foes, hero:GetNumCities())
+    say("turn %d: king's city of %d (strength %s, damage %s), held city of %d, tiles from it %s, guards %d+%d of %d+%d near, barbarians %d, cities %d, at sea %d", Game.GetGameTurn() - turn0, owner(KING), city and math.floor(city:GetStrengthValue() / 100) or "-", city and city:GetDamage() or "-", owner(HELD), table.concat(spread, " "), guards[1], guards[2], near[1], near[2], foes, hero:GetNumCities(), afloat)
     if SIEGE_SCENE == "raging" and theKing() then S.held = math.max(S.held or 0, #theKing().Held) end
     if SIEGE_SCENE == "raging" and not S.both and owner(KING) == HERO then S.both = owner(HELD); say("the king's city fell, and the held city belongs to %d", S.both) end
 end
--- What has to be true in the end. S.most is the largest number of their units that were within 3 tiles of the king's city on one turn
-local GO, STAY = {take = 1, raging = 1, called = 1}, {unknown = 1, old = 1, few = 1, small = 1, shore = 1, war = 1}
+-- What has to be true in the end. S.most is the largest number of their units that were within 3 tiles of the king's city on one turn,
+-- S.afloat of those at sea before the first one was there. From then on every unit finds its own way, and may cross a creek
+local BY_SEA = SET.BARBARIAN_SIEGE_BY_SEA == 1
+local GO, STAY = {take = 1, raging = 1, called = 1, cove = 1, bay = 1}, {unknown = 1, old = 1, few = 1, small = 1, shore = 1, war = 1, sea = not BY_SEA}
 function S.verdict()
     assert(begun, "no king")
     if GO[SIEGE_SCENE] then assert(owner(KING) == HERO, "they did not take the king's city") end
@@ -157,7 +173,8 @@ function S.verdict()
     if STAY[SIEGE_SCENE] then assert(S.most <= 2 and owner(KING) == BARB, "they went, " .. S.most .. " units") end
     if SIEGE_SCENE == "strong" then assert(owner(KING) == BARB, "the king's city fell") end
     if SIEGE_SCENE == "gone" then assert(S.most <= 2 and owner(KING) == BYSTANDER, "they went on, " .. S.most .. " units") end
-    if SIEGE_SCENE == "sea" then assert(S.most >= 4, "they did not land, " .. S.most .. " units") end
+    if not BY_SEA then assert((S.afloat or 0) == 0, "they went over water, " .. (S.afloat or 0) .. " units") end
+    if SIEGE_SCENE == "sea" and BY_SEA then assert(S.most >= 4, "they did not land, " .. S.most .. " units") end
 end
 GameEvents.PlayerDoTurn.Add(function(who)
     for city in Players[who]:Cities() do city:SetProduction(0); city:SetFood(0) end

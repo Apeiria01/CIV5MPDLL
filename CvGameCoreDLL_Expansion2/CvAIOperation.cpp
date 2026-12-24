@@ -453,6 +453,11 @@ bool CvAIOperation::IsBarbarianSiege() const
 	return m_eEnemy == BARBARIAN_PLAYER && (GetOperationType() == AI_OPERATION_BASIC_CITY_ATTACK || GetOperationType() == AI_OPERATION_NAVAL_ATTACK);
 }
 
+bool CvAIOperation::IsSiegeOnFoot() const
+{
+	return GC.getBARBARIAN_SIEGE_BY_SEA() <= 0 && m_eEnemy == BARBARIAN_PLAYER && GetOperationType() == AI_OPERATION_BASIC_CITY_ATTACK;
+}
+
 /// Assigns available units to our operation. Returns true if all needed units assigned.
 bool CvAIOperation::GrabUnitsFromTheReserves(CvPlot* pMusterPlot, CvPlot* pTargetPlot)
 {
@@ -1075,8 +1080,11 @@ CvPlot* CvAIOperation::ComputeCenterOfMassForTurn(CvArmyAI* pArmy, CvPlot **ppCl
 			{
 				// Push center of mass forward a number of hexes equal to average movement
 				GC.getStepFinder().SetData(&m_eEnemy);
-				GC.getStepFinder().SetDestValidFunc(NULL); // remove the area check
-				GC.getStepFinder().SetValidFunc(StepValidAnyArea); // remove the area check
+				if (!IsSiegeOnFoot() || pCenterOfMass->getArea() != pGoalPlot->getArea())	// the middle of an army around a bay can be an island
+				{
+					GC.getStepFinder().SetDestValidFunc(NULL); // remove the area check
+					GC.getStepFinder().SetValidFunc(StepValidAnyArea); // remove the area check
+				}
 				bool bFound = GC.getStepFinder().GeneratePath(pCenterOfMass->getX(), pCenterOfMass->getY(), pGoalPlot->getX(), pGoalPlot->getY(), m_eOwner, false);
 				GC.getStepFinder().SetValidFunc(StepValid); // remove the area check
 				GC.getStepFinder().SetDestValidFunc(StepDestValid); // restore the area check

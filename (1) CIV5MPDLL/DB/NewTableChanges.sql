@@ -255,6 +255,8 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_INVASION_MINOR_PERCENT', 150)
 -- 1 = computer players plan sieges of the cities that kings hold, as they do in a war against a civilization, if they know the city and can
 -- spare the troops. 0 = their units only attack such a city when they happen to see it.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGES', 0);
+-- 1 = they also sail to cities that they cannot walk to. 0 = only sieges over land, where the troops walk all the way.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_BY_SEA', 0);
 -- Tiles from one of their own cities to the target.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_SIEGE_RANGE', 20);
 -- They go if their army is this strong compared to what they see of the defense, in percent, and turn back below the second number.

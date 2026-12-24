@@ -997,7 +997,7 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 	// Barbarians: only cities that we know and could take now, as far as we can see, with the troops that we can spare
 	const bool bBarbarians = eEnemy == BARBARIAN_PLAYER;
 	bool bCanShipTroops = false;
-	if(bBarbarians)
+	if(bBarbarians && GC.getBARBARIAN_SIEGE_BY_SEA() > 0)
 	{
 		int iRequired = 0;
 		bCanShipTroops = MilitaryAIHelpers::NumberOfFillableSlots(m_pPlayer, MUFORMATION_NAVAL_INVASION, true, &iRequired) >= iRequired;
@@ -1132,6 +1132,17 @@ CvMilitaryTarget CvMilitaryAI::FindBestAttackTarget(AIOperationTypes eAIOperatio
 				else
 				{
 					ShouldAttackBySea(eEnemy, target);
+
+					// By sea is also what is shorter that way. If they only go over land, there has to be a way, and it may be a long one
+					if (bBarbarians && target.m_bAttackBySea && GC.getBARBARIAN_SIEGE_BY_SEA() <= 0)
+					{
+						target.m_bAttackBySea = false;
+						target.m_iPathLength = GC.getStepFinder().GetStepDistanceBetweenPoints(m_pPlayer->GetID(), eEnemy, pFriendlyCity->plot(), pEnemyCity->plot());
+						if (target.m_iPathLength <= 0)
+						{
+							continue;
+						}
+					}
 
 					if (!pFriendlyCity->isCoastal() && target.m_bAttackBySea)
 					{
@@ -3057,7 +3068,7 @@ bool CvMilitaryAI::CanReachBarbarianCity(const CvPlot* pMusterPlot, CvPlot* pTar
 		// One of them stands for all
 		if(IsFitForBarbarianSiege(*pLoopUnit) && IsFreeForBarbarianSiege(*pLoopUnit, pMusterPlot, viGuards, 1))
 		{
-			return GC.getIgnoreUnitsPathFinder().DoesPathExist(*pLoopUnit, pLoopUnit->plot(), pTargetPlot);
+			return GC.getIgnoreUnitsPathFinder().DoesPathExist(*pLoopUnit, pLoopUnit->plot(), pTargetPlot, (GC.getBARBARIAN_SIEGE_BY_SEA() > 0) ? 0 : CvUnit::MOVEFLAG_STAY_ON_LAND);
 		}
 	}
 	return false;
@@ -3239,7 +3250,7 @@ void CvMilitaryAI::ReviewBarbarianSiege()
 	{
 		pSiege->Kill(AI_ABORT_TARGET_ALREADY_CAPTURED);
 	}
-	else if(!PlansBarbarianSieges() || IsNeededAtHome())
+	else if(!PlansBarbarianSieges() || IsNeededAtHome() || (pSiege->GetOperationType() == AI_OPERATION_NAVAL_ATTACK && GC.getBARBARIAN_SIEGE_BY_SEA() <= 0))
 	{
 		pSiege->Kill(AI_ABORT_WAR_STATE_CHANGE);
 	}

@@ -558,7 +558,7 @@ public:
 class CvIgnoreUnitsPathFinder: public CvAStar
 {
 public:
-	bool DoesPathExist(CvUnit& unit, CvPlot* pStartPlot, CvPlot* pEndPlot);
+	bool DoesPathExist(CvUnit& unit, CvPlot* pStartPlot, CvPlot* pEndPlot, int iFlags = 0);
 	CvPlot* GetLastOwnedPlot(CvPlot* pStartPlot, CvPlot* pEndPlot, PlayerTypes iOwner) const;
 	int GetPathLength();
 	CvPlot* GetPathFirstPlot() const;

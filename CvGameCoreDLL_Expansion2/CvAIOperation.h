@@ -195,6 +195,8 @@ public:
 	void SetDefaultArea(int iDefaultArea);
 
 	bool IsBarbarianSiege() const;
+	/// Do the troops of this siege of a barbarian city walk all the way, and never embark?
+	bool IsSiegeOnFoot() const;
 	/// Turn when this siege of a barbarian city began (CvMilitaryAI::StartBarbarianSiege), -1 for all other operations
 	int GetSiegeTurn() const { return m_iSiegeTurn; }
 	void SetSiegeTurn(int iTurn) { m_iSiegeTurn = iTurn; }
