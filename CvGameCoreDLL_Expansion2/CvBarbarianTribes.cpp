@@ -231,7 +231,21 @@ bool CvBarbarianTribes::CanCapture(const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// A wild king is as strong and as fast as the best units of his line that barbarians know by now, and never less than his own unit row
+/// Do units of this type enter the ocean from the start?
+static bool IsOceanUnit(const CvUnitEntry& kUnit)
+{
+	for(int i = 0; i < GC.getNumPromotionInfos(); i++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)i);
+		if(pkPromotion != NULL && kUnit.GetFreePromotions(i) && pkPromotion->GetTerrainImpassable(GC.getDEEP_WATER_TERRAIN()))
+			return false;
+	}
+	return kUnit.GetDomainType() == DOMAIN_SEA;
+}
+
+//	--------------------------------------------------------------------------------
+/// A wild king is as strong and as fast as the best units of his line that barbarians know by now, and never less than his own unit row.
+/// At sea he can enter the ocean as soon as one of them can
 static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 {
 	if(kKing.GetLineUnitClass() == NO_UNITCLASS)
@@ -240,6 +254,7 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 	int iCombat = 0;
 	int iRangedCombat = 0;
 	int iMoves = 0;
+	bool bOcean = false;
 	const CvTeamTechs* pTechs = GET_TEAM(BARBARIAN_TEAM).GetTeamTechs();
 	const CvUnitEntry* pkFirst = NULL;
 	std::vector<bool> vbSeen(GC.getNumUnitClassInfos(), false);
@@ -264,6 +279,7 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 		iCombat = max(iCombat, pkUnit->GetCombat());
 		iRangedCombat = max(iRangedCombat, pkUnit->GetRangedCombat());
 		iMoves = max(iMoves, pkUnit->GetMoves());
+		bOcean = bOcean || IsOceanUnit(*pkUnit);
 		for(int i = 0; i < GC.getNumUnitClassInfos(); i++)
 		{
 			if(!vbSeen[i] && pkUnit->GetUpgradeUnitClass(i))
@@ -279,6 +295,8 @@ static void UpdateKingStrength(CvUnit& kUnit, const CvBarbarianKingEntry& kKing)
 	if(iRangedCombat > kUnit.GetBaseRangedCombatStrength())
 		kUnit.SetBaseRangedCombatStrength(iRangedCombat);
 	kUnit.RaiseOwnMoves(iMoves);
+	if(bOcean)
+		kUnit.LiftOceanBan();
 }
 
 //	--------------------------------------------------------------------------------

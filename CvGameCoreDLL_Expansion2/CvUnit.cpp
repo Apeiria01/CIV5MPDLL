@@ -24309,6 +24309,19 @@ void CvUnit::RaiseOwnMoves(int iMoves)
 	changeExtraMoves(std::max(0, iMoves - GetOwnMoves()));
 }
 
+//	--------------------------------------------------------------------------------
+/// Take away the promotions that keep early ships out of the ocean
+void CvUnit::LiftOceanBan()
+{
+	VALIDATE_OBJECT
+	for(int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	{
+		const CvPromotionEntry* pkPromotion = GC.getPromotionInfo((PromotionTypes)iI);
+		if(pkPromotion != NULL && pkPromotion->GetTerrainImpassable(GC.getDEEP_WATER_TERRAIN()) && isHasPromotion((PromotionTypes)iI))
+			setHasPromotion((PromotionTypes)iI, false);
+	}
+}
+
 
 //	--------------------------------------------------------------------------------
 int CvUnit::getExtraNavalMoves() const

@@ -1193,6 +1193,7 @@ public:
 	void changeExtraMoves(int iChange);
 	int GetOwnMoves() const;
 	void RaiseOwnMoves(int iMoves);
+	void LiftOceanBan();
 
 	int getExtraMoveDiscount() const;
 	void changeExtraMoveDiscount(int iChange);
