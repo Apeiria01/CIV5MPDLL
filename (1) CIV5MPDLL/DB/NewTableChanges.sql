@@ -146,6 +146,9 @@ CREATE TABLE IF NOT EXISTS BarbarianKing_UnitClassWeights (
     Percent integer NOT NULL default 100
 );
 
+-- Combat strength in percent that all units have against barbarians with the game option Raging Barbarians (25 in the original game).
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_RAGING_COMBAT_MODIFIER', 25);
+
 -- Both are scaled by the game speed's ConstructPercent: the first turn with a barbarian city, and the chance per camp and turn.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_START_TURN', 10);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_CITY_CHANCE_PERCENT', 1);

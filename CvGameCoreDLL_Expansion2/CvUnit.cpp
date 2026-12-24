@@ -7094,7 +7094,7 @@ int CvUnit::GetBarbarianCombatBonusTotal() const
 
 	if(GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS))
 	{
-		iTotalBonus += 25;
+		iTotalBonus += GC.getBARBARIAN_RAGING_COMBAT_MODIFIER();
 	}
 	return iTotalBonus;
 }
