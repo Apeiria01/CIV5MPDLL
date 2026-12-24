@@ -1318,7 +1318,7 @@ function test.loyal()
             live(victim):Embark(p); live(victim):SetXY(p:GetX(), p:GetY()); live(victim):SetEmbarked(true); heal(live(victim), 1)
             assert(live(victim) and live(victim):IsEmbarked(), "not embarked")
         else victim = put(HERO, what, p, nil, 1) end
-        if how == "crowned" then live(victim):SetHasPromotion(id.PROMOTION_BARBARIAN_KING, true) end
+        if how == "crowned" then live(victim):SetHasPromotion(id.PROMOTION_KING_ARMINIUS, true) end
         Game.SetOption(RAGING, how ~= "off")
         hit(bow, p, true)
         local dead = gone(victim)
