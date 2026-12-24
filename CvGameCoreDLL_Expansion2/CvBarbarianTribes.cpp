@@ -235,6 +235,13 @@ bool CvBarbarianTribes::IsCommanded(const CvUnit* pUnit)
 }
 
 //	--------------------------------------------------------------------------------
+/// Does this barbarian learn from his fights? Only wild kings do, if a mod wants it
+bool CvBarbarianTribes::GainsExperience(const CvUnit& kUnit)
+{
+	return GC.getBARBARIAN_KING_GAINS_EXPERIENCE() > 0 && kUnit.isBarbarian() && IsKing(&kUnit);
+}
+
+//	--------------------------------------------------------------------------------
 //	THE STRENGTH OF A TRIBE
 //	Every city that it burns makes all its members stronger for good, those who are born later included. The capital of a
 //	civilization is not burned, and makes them stronger against that civilization for as long as they hold it.
@@ -895,6 +902,12 @@ void CvBarbarianTribes::Dissolve(size_t iTribe)
 }
 
 //	--------------------------------------------------------------------------------
+/// The level and the experience of a beaten king travel in the list of his promotions, under names that no promotion has.
+/// That needs no field of their own in saved games, and a DLL that does not know them skips them
+static const char* const KING_LEVEL = "BARBARIAN_KING_LEVEL";
+static const char* const KING_EXPERIENCE = "BARBARIAN_KING_EXPERIENCE_TIMES_100";
+
+//	--------------------------------------------------------------------------------
 void CvBarbarianTribes::AddSurrender(const Tribe& kTribe, const CvUnit& kKing, PlayerTypes eVictor, int iCityID)
 {
 	Surrender kSurrender;
@@ -926,6 +939,11 @@ void CvBarbarianTribes::AddSurrender(const Tribe& kTribe, const CvUnit& kKing, P
 		}
 #endif
 		kSurrender.vPromotions.push_back(std::make_pair(FString::Hash(pPromotion->GetType()), iTurns));
+	}
+	if(kKing.getLevel() > 1 || kKing.getExperienceTimes100() > 0)
+	{
+		kSurrender.vPromotions.push_back(std::make_pair(FString::Hash(KING_LEVEL), kKing.getLevel()));
+		kSurrender.vPromotions.push_back(std::make_pair(FString::Hash(KING_EXPERIENCE), kKing.getExperienceTimes100()));
 	}
 	m_vSurrenders.push_back(kSurrender);
 }
@@ -1099,6 +1117,18 @@ void CvBarbarianTribes::DoSurrenders()
 		{
 			const uint uiHash = kSurrender.vPromotions[j].first;
 			const int iTurns = kSurrender.vPromotions[j].second;
+			if(uiHash == FString::Hash(KING_LEVEL))
+			{
+				pUnit->setLevel(iTurns);
+				continue;
+			}
+			if(uiHash == FString::Hash(KING_EXPERIENCE))
+			{
+				// On top of what his new owner gives to every new unit, and in proportion to what a level costs there (CvUnit::convert)
+				const int iExperience = (int)((long long)iTurns * max(1, 100 + kVictor.getLevelExperienceModifier()) / 100);
+				pUnit->setExperienceTimes100(pUnit->getExperienceTimes100() + iExperience);
+				continue;
+			}
 			const PromotionTypes ePromotion = (PromotionTypes)GC.getInfoTypeForHash(uiHash, true);
 			if(ePromotion < 0 || ePromotion >= GC.getNumPromotionInfos())
 				continue;
@@ -1120,6 +1150,7 @@ void CvBarbarianTribes::DoSurrenders()
 		}
 		pUnit->setDamage(pUnit->GetMaxHitPoints() / 2);
 		pUnit->finishMoves();
+		pUnit->testPromotionReady();
 
 		CvNotifications* pNotifications = kVictor.GetNotifications();
 		if(pNotifications != NULL)

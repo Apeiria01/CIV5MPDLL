@@ -988,7 +988,8 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 
 	// bonus xp in combat from handicap?
 	int iXPPercent = GC.getGame().getHandicapInfo().getAIFreeXPPercent();
-	if (iXPPercent && !kPlayer.isHuman() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
+	// Not for barbarians: the only ones who gain experience are kings, and the difficulty level does not make them learn faster
+	if (iXPPercent && !kPlayer.isHuman() && !isBarbarian() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
 	{
 		changeExperiencePercent(iXPPercent);
 	}
@@ -2751,7 +2752,8 @@ CvUnit *CvUnit::createCaptureUnit(const CvUnitCaptureDefinition &kCaptureDef)
 		pkCapturedUnit->SetIsNewCapture(true);
 		try // kCaptureDef.pCapturingUnit may not a valid pointer. For safety, try catch.
 		{
-			if (pkCapturedUnit && pkCapturedUnit->IsCombatUnit() && kCaptureDef.pCapturingUnit != nullptr)
+			// The prize of a barbarian king learns nothing from him
+			if (pkCapturedUnit && pkCapturedUnit->IsCombatUnit() && !pkCapturedUnit->isBarbarian() && kCaptureDef.pCapturingUnit != nullptr)
 			{
 				pkCapturedUnit->setExperienceTimes100(kCaptureDef.pCapturingUnit->getExperienceTimes100() / 4);
 				pkCapturedUnit->setLevel(1);
@@ -7097,7 +7099,7 @@ int CvUnit::GetBarbarianCombatBonusTotal() const
 
 	if(GC.getGame().isOption(GAMEOPTION_RAGING_BARBARIANS))
 	{
-		iTotalBonus += 25;
+		iTotalBonus += GC.getBARBARIAN_RAGING_COMBAT_MODIFIER();
 	}
 	return iTotalBonus;
 }
@@ -23362,11 +23364,11 @@ void CvUnit::changeExperience(int iChange, int iMax, bool bFromCombat, bool bInB
 #endif
 {
 	VALIDATE_OBJECT
-	// Barbs don't get XP or Promotions
+	// Barbs don't get XP or Promotions, except a king in a fight
 #if defined(MOD_UNITS_XP_TIMES_100)
-		if (isBarbarian() && iChangeTimes100 > 0)
+		if (isBarbarian() && iChangeTimes100 > 0 && !(bFromCombat && CvBarbarianTribes::GainsExperience(*this)))
 #else
-		if (isBarbarian() && iChange > 0)
+		if (isBarbarian() && iChange > 0 && !(bFromCombat && CvBarbarianTribes::GainsExperience(*this)))
 #endif
 	{
 		return;
@@ -23473,7 +23475,8 @@ void CvUnit::changeExperience(int iChange, int iMax, bool bFromCombat, bool bInB
 #endif
 		}
 
-		if(bUpdateGlobal)
+		// Barbarians have no Great Generals or Admirals
+		if(bUpdateGlobal && !isBarbarian())
 		{
 			// Add Unit GG mod
 			if (getDomainType() == DOMAIN_LAND) 
@@ -28494,6 +28497,10 @@ bool CvUnit::isPromotionValid(PromotionTypes ePromotion) const
 		if(getDamage() == 0)
 			return false;
 	}
+
+	// Barbarians do not heal by themselves. A wild king cannot trade a promotion for it, and healing while he acts would be no use to him
+	if((promotionInfo->IsInstaHeal() || promotionInfo->IsAlwaysHeal()) && CvBarbarianTribes::GainsExperience(*this))
+		return false;
 
 	// Can't acquire interception promotion if unit can't intercept!
 	if(promotionInfo->GetInterceptionCombatModifier() != 0 || promotionInfo->GetInterceptionDamageMod() != 0)
