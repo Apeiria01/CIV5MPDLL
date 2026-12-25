@@ -21868,6 +21868,10 @@ bool CvCity::doCheckProduction()
 
 	CvPlayerAI& thisPlayer = GET_PLAYER(getOwner());
 
+	// All barbarians are one player, and camps soon have as many ships of one class as a player may have. The cities of barbarian kings train
+	// without that limit (CvPlayer::canTrain), so their orders must not lose their production to it either
+	const bool bBarbarianCity = isBarbarian() && CvBarbarianTribes::IsEnabled();
+
 	int iNumUnitInfos = GC.getNumUnitInfos();
 	{
 		AI_PERF_FORMAT_NESTED("City-AI-perf.csv", ("CvCity::doCheckProduction_Unit, Turn %03d, %s, %s", GC.getGame().getElapsedGameTurns(), GetPlayer()->getCivilizationShortDescription(), getName().c_str()) );
@@ -21880,7 +21884,7 @@ bool CvCity::doCheckProduction()
 				int iUnitProduction = getUnitProduction(eUnit);
 				if(iUnitProduction > 0)
 				{
-					if(thisPlayer.isProductionMaxedUnitClass((UnitClassTypes)(pkUnitInfo)->GetUnitClassType()))
+					if(!bBarbarianCity && thisPlayer.isProductionMaxedUnitClass((UnitClassTypes)(pkUnitInfo)->GetUnitClassType()))
 					{
 						iProductionGold = ((iUnitProduction * iMaxedUnitGoldPercent) / 100);
 

@@ -183,6 +183,8 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_GUARDS', 2);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_GUARD_RANGE', 5);
 -- They can take cities, unlike other barbarians. Combat strength in percent when they attack one.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER', 200);
+-- Their ships and kings at sea get this percentage of it, with what the difficulty level adds. City bonuses of their own always count.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CITY_ATTACK_SHIP_PERCENT', 100);
 -- What the difficulty level adds to BARBARIAN_TRIBE_MAX_UNITS and to BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER. Can be negative.
 ALTER TABLE HandicapInfos ADD BarbarianTribeMaxUnitsChange INTEGER DEFAULT 0;
 ALTER TABLE HandicapInfos ADD BarbarianTribeCityAttackChange INTEGER DEFAULT 0;
@@ -199,6 +201,8 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_HELD_GUARDS', 1);
 -- of its HP. Not aircraft, embarked units, those that cannot move or that are used up in their attack, and kings.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE', 0);
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_TURNCOAT_HEALTH_PERCENT', 50);
+-- 1 = it only joins while the tribe has fewer units than BARBARIAN_TRIBE_MAX_UNITS with what the level adds. 0 = always.
+INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT', 0);
 -- They hold the original capital of a civilization, and train troops there. Combat strength in percent against its founder meanwhile.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_TRIBE_CAPITAL_MODIFIER', 50);
 -- Units that join them for each city that they take, and for the first improvement or trade route that they pillage in a turn.

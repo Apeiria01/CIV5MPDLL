@@ -309,7 +309,10 @@ int CvBarbarianTribes::GetCombatModifier(const CvUnit& kUnit, PlayerTypes eEnemy
 /// In percent
 int CvBarbarianTribes::GetCityAttackModifier(const CvUnit& kUnit)
 {
-	return (FindTribe(kUnit) != NULL) ? GC.getBARBARIAN_TRIBE_CITY_ATTACK_MODIFIER() + GC.getGame().getHandicapInfo().GetBarbarianTribeCityAttackChange() : 0;
+	if(FindTribe(kUnit) == NULL)
+		return 0;
+	const int iModifier = GC.getBARBARIAN_TRIBE_CITY_ATTACK_MODIFIER() + GC.getGame().getHandicapInfo().GetBarbarianTribeCityAttackChange();
+	return (kUnit.getDomainType() == DOMAIN_SEA) ? iModifier * GC.getBARBARIAN_TRIBE_CITY_ATTACK_SHIP_PERCENT() / 100 : iModifier;
 }
 
 //	--------------------------------------------------------------------------------
@@ -1678,10 +1681,13 @@ CvPlot* CvBarbarianTribes::FindRoomForTurncoat(const Turncoat& kTurncoat)
 }
 
 //	--------------------------------------------------------------------------------
-/// The old unit is gone and a new one like it joins the tribe, even above its limit. It waits for the tribe's next turn
+/// The old unit is gone and a new one like it joins the tribe, unless a mod keeps the tribe within its limit. It waits for the tribe's next turn
 void CvBarbarianTribes::AddTurncoat(const Turncoat& kTurncoat)
 {
 	const Tribe* pTribe = FindTribe(kTurncoat.iTribe);
+	// Counted here and not when the unit dies, so that several who die in one turn find those who joined before them
+	if(pTribe != NULL && GC.getBARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT() != 0 && CountTroops(pTribe->iKing) >= GetMaxUnits())
+		return;
 	CvPlot* pPlot = (pTribe != NULL) ? FindRoomForTurncoat(kTurncoat) : NULL;
 	if(pPlot == NULL)
 		return;
