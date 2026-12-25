@@ -18,6 +18,7 @@ std::vector<CvBarbarianTribes::Surrender> CvBarbarianTribes::m_vSurrenders;
 std::vector<CvBarbarianTribes::DeletedUnit> CvBarbarianTribes::m_vDeletedUnits;
 PlayerTypes CvBarbarianTribes::m_eSparedPlayer = NO_PLAYER;
 int CvBarbarianTribes::m_iHandedOver = -1;
+bool CvBarbarianTribes::m_bMarked = true;
 int CvBarbarianTribes::m_aiTurncoatNews[MAX_MAJOR_CIVS];
 
 //	--------------------------------------------------------------------------------
@@ -1757,19 +1758,29 @@ void CvBarbarianTribes::AddTurncoat(const Turncoat& kTurncoat)
 //	--------------------------------------------------------------------------------
 void CvBarbarianTribes::FinishOrder()
 {
-	// Decided only by what is part of saved games, so that somebody who has just joined decides alike
+	// Decided only by what is part of saved games, so that somebody who has just joined decides alike. m_bMarked is not saved, but it
+	// only skips a search that would find nothing: it is set by every mark and by loading, and cleared when a search meets no mark at all
 	bool bPending = !m_vSurrenders.empty();
-	for(int i = 0; i < MAX_PLAYERS && !bPending && !m_vTribes.empty(); i++)
+	if(!bPending && (m_vTribes.empty() || !m_bMarked))
+		return;
+	bool bMarked = false;
+	for(int i = 0; i < MAX_PLAYERS && !bPending; i++)
 	{
 		int iLoop = 0;
 		const CvPlayerAI& kPlayer = GET_PLAYER((PlayerTypes)i);
 		for(const CvUnit* pUnit = kPlayer.firstUnit(&iLoop); pUnit != NULL && !bPending; pUnit = kPlayer.nextUnit(&iLoop))
 		{
-			bPending = pUnit->isDelayedDeath() && !pUnit->isBarbarian() && FindTribe(pUnit->GetBarbarianTribe()) != NULL;
+			if(pUnit->isBarbarian() || pUnit->GetBarbarianTribe() < 0)
+				continue;
+			bMarked = true;
+			bPending = pUnit->isDelayedDeath() && FindTribe(pUnit->GetBarbarianTribe()) != NULL;
 		}
 	}
 	if(!bPending)
+	{
+		m_bMarked = bMarked;
 		return;
+	}
 
 	// The same steps as in an update: first the dead leave the map, and those who join a tribe appear, then the king is handed over
 	for(int i = 0; i < MAX_PLAYERS; i++)
@@ -1780,7 +1791,9 @@ void CvBarbarianTribes::FinishOrder()
 			continue;
 		for(CvUnit* pUnit = kPlayer.firstUnit(&iLoop); pUnit != NULL; pUnit = kPlayer.nextUnit(&iLoop))
 		{
-			pUnit->doDelayedDeath();
+			// Not doDelayedDeath: that waits for the timer of the last mission, which depends on what this computer shows
+			if(pUnit->isDelayedDeath() && !pUnit->isFighting())
+				pUnit->kill(false);
 		}
 	}
 	DoSurrenders();
@@ -1795,6 +1808,7 @@ void CvBarbarianTribes::Reset()
 	m_vTribes.clear();
 	m_vSurrenders.clear();
 	m_vDeletedUnits.clear();
+	m_bMarked = true;
 	std::fill(m_aiTurncoatNews, m_aiTurncoatNews + MAX_MAJOR_CIVS, -1);
 	CvBarbarianTribeAI::Reset();
 }
@@ -1871,6 +1885,7 @@ static void ReadOldRaid(FDataStream& kStream, std::vector<int>& viUnits)
 /// 5 = promotions of beaten kings, 6 = all the cities that they lose
 void CvBarbarianTribes::Read(FDataStream& kStream, uint uiVersion)
 {
+	m_bMarked = true;
 	int iCount = 0;
 	uint uiHash = 0;
 	kStream >> iCount;

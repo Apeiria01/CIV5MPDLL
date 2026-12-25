@@ -1132,7 +1132,7 @@ public:
 
 	// The barbarian king whom the unit follows, see CvBarbarianTribes
 	int GetBarbarianTribe() const { return m_iBarbarianTribe; }
-	void SetBarbarianTribe(int iKing) { m_iBarbarianTribe = iKing; }
+	void SetBarbarianTribe(int iKing);
 
 	int GetHeavyChargeAddMoves() const;
 	int GetHeavyChargeExtraDamage() const;

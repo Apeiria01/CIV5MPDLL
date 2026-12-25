@@ -35147,6 +35147,15 @@ void CvUnit::RecordAttack()
 }
 
 //	--------------------------------------------------------------------------------
+void CvUnit::SetBarbarianTribe(int iKing)
+{
+	VALIDATE_OBJECT
+	m_iBarbarianTribe = iKing;
+	if(iKing >= 0 && !isBarbarian())
+		CvBarbarianTribes::NoteMark();
+}
+
+//	--------------------------------------------------------------------------------
 /// Percentage of the ranged damage that a random enemy next to the unit takes after every tile moved
 int CvUnit::GetMoveShotDamagePercent() const
 {

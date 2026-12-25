@@ -92,6 +92,7 @@ void CvLuaUnit::RegistStaticFunctions() {
 	REGIST_STATIC_FUNCTION(CvLuaUnit::lSetScenarioData);
 	REGIST_STATIC_FUNCTION(CvLuaUnit::lSetHasPromotion);
 	REGIST_STATIC_FUNCTION(CvLuaUnit::lSetDeployFromOperationTurn);
+	REGIST_STATIC_FUNCTION(CvLuaUnit::lSetBarbarianTribe);
 
 	REGIST_STATIC_FUNCTION(CvLuaUnit::lChangeCargoSpace);
 	REGIST_STATIC_FUNCTION(CvLuaUnit::lChangeDamage);
@@ -2417,10 +2418,19 @@ int CvLuaUnit::lGetBarbarianTribe(lua_State* L)
 	return BasicLuaMethod(L, &CvUnit::GetBarbarianTribe);
 }
 //------------------------------------------------------------------------------
-//void SetBarbarianTribe(int iKing);
+//bool SetBarbarianTribe(int iKing);
+// -1 = no tribe. Returns false and changes nothing for a tribe that does not exist, a unit that is not barbarian, and a king.
+// All computers of a multiplayer game have to call it, so the interface must send it like the other functions that change a unit.
 int CvLuaUnit::lSetBarbarianTribe(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvUnit::SetBarbarianTribe);
+	CvUnit* pkUnit = GetInstance(L);
+	const int iKing = lua_isnumber(L, 2) ? lua_tointeger(L, 2) : -2;
+	const bool bResult = !CvBarbarianTribes::IsKing(pkUnit) && (iKing == -1 || (pkUnit->isBarbarian() && CvBarbarianTribes::FindTribe(iKing) != NULL));
+	if(bResult)
+		pkUnit->SetBarbarianTribe(iKing);
+
+	lua_pushboolean(L, bResult);
+	return 1;
 }
 
 //------------------------------------------------------------------------------

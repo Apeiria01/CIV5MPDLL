@@ -906,6 +906,8 @@ void CvDllNetMessageHandler::ResponseRenameCity(PlayerTypes ePlayer, int iCityID
 		if (NetworkMessageUtil::ReceiveLargeArgContainer.ParseFromString(str)) {
 			if (InvokeRecorder::getInvokeExist(str)) {
 				NetworkMessageUtil::ReceiveLargeArgContainer.Clear();
+				// The sender ran the function before, but it finishes the order at the same place in the sequence as everybody else
+				CvBarbarianTribes::FinishOrder();
 				return;
 			}
 			auto L = luaL_newstate();
@@ -971,6 +973,7 @@ void CvDllNetMessageHandler::ResponseRenameCity(PlayerTypes ePlayer, int iCityID
 			}
 			lua_close(L);
 			NetworkMessageUtil::ReceiveLargeArgContainer.Clear();
+			CvBarbarianTribes::FinishOrder();
 			return;
 		}
 		NetworkMessageUtil::ReceiveLargeArgContainer.Clear();

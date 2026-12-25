@@ -160,6 +160,7 @@ public:
 	// Called when they kill a unit of somebody else, and when it is deleted
 	static void DoUnitKilled(CvUnit& kUnit, PlayerTypes eKiller, int iKillerUnit);
 	static void DoUnitKilledByCity(CvUnit& kUnit, const CvCity& kCity);
+	static void NoteMark() { m_bMarked = true; }
 	static bool GetTurncoat(const CvUnit& kUnit, Turncoat& kTurncoat);
 	static void AddTurncoat(const Turncoat& kTurncoat);
 
@@ -227,6 +228,7 @@ private:
 	static std::vector<DeletedUnit> m_vDeletedUnits;
 	static PlayerTypes m_eSparedPlayer;
 	static int m_iHandedOver;			// the city that DoSurrenders gives to the victor right now
+	static bool m_bMarked;				// some unit that is not barbarian may have the number of a tribe (FinishOrder)
 	static int m_aiTurncoatNews[MAX_MAJOR_CIVS];	// last turn when a player heard of turncoats, only to say it once
 };
 
