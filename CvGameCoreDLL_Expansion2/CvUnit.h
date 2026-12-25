@@ -2917,6 +2917,7 @@ protected:
 	PromotionEffects m_kPromotionEffects;
 	bool m_bCreatingProtectedUpgrade = false;  // transient, only during init()
 
+	bool m_bKeepInMemory = false;		// a script cannot delete it right now, only let it die (PillageExtraImprovements). Not saved
 	int m_iBarbarianTribe = -1;			// the row of its king in BarbarianKings, or -1
 
 	int m_iHeavyChargeAddMoves = 0;

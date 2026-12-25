@@ -1754,6 +1754,7 @@ if (MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
 
 	m_kPromotionEffects = PromotionEffects();
 	m_iBarbarianTribe = -1;
+	m_bKeepInMemory = false;
 
 	m_iHeavyChargeAddMoves = 0;
 	m_iHeavyChargeExtraDamage = 0;
@@ -2407,7 +2408,7 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer /*= NO_PLAYER*/)
 	}
 #endif
 
-	if(bDelay)
+	if(bDelay || m_bKeepInMemory)
 	{
 		startDelayedDeath();
 		return;
@@ -11031,14 +11032,15 @@ bool CvUnit::pillage()
 		DoAdjacentPlotDamage(pPlot, getAOEDamageOnPillage());
 
 		HealFromPillagedImprovement();
-		if(m_kPromotionEffects.iPillageExtraPlots > 0 && pPlot->getTeam() != getTeam())
+		if(m_kPromotionEffects.iPillageExtraPlots > 0 && !IsDead() && !isDelayedDeath() && pPlot->getTeam() != getTeam())
 		{
 			CvCity* pCity = pPlot->getWorkingCity();
 			if(pCity != NULL && pCity->getOwner() == pPlot->getOwner())
 				PillageExtraImprovements(*pCity, m_kPromotionEffects.iPillageExtraPlots);
 		}
 
-		CvBarbarianTribes::DoPillaged(*this, eTempImprovement);
+		if(!IsDead() && !isDelayedDeath())
+			CvBarbarianTribes::DoPillaged(*this, eTempImprovement);
 	}
 
 	return true;
@@ -35190,7 +35192,7 @@ void CvUnit::DoKillRewards(const CvUnit& kLoser)
 void CvUnit::HealFromPillagedImprovement()
 {
 	const int iHeal = GC.getPILLAGE_HEAL_AMOUNT() + m_kPromotionEffects.iImprovementPillageHeal;
-	changeDamage(-(hasHealOnPillage() ? getDamage() : std::min(getDamage(), std::max(0, iHeal))));
+	changeDamage(-(hasHealOnPillage() ? getDamage() : std::min(getDamage(), iHeal)));
 }
 
 //	--------------------------------------------------------------------------------
@@ -35206,35 +35208,60 @@ void CvUnit::DoCityAttackEffects(CvCity& kCity, int iDamage)
 }
 
 //	--------------------------------------------------------------------------------
+static bool CanPillageExtra(const CvPlot& kPlot, PlayerTypes eOwner)
+{
+	if(kPlot.getOwner() != eOwner || kPlot.getImprovementType() == NO_IMPROVEMENT || kPlot.IsImprovementPillaged())
+		return false;
+	const CvImprovementEntry* pkImprovement = GC.getImprovementInfo(kPlot.getImprovementType());
+	return pkImprovement != NULL && !pkImprovement->IsPermanent() && kPlot.getImprovementType() != (ImprovementTypes)GC.getRUINS_IMPROVEMENT() && kPlot.GetFortress() == NULL;
+}
+
+//	--------------------------------------------------------------------------------
 /// Secondary pillages grant gold and healing only. They never start another pillage chain.
 void CvUnit::PillageExtraImprovements(CvCity& kCity, int iCount)
 {
 	VALIDATE_OBJECT
 
+	const PlayerTypes eOwner = kCity.getOwner();
+	const CvPlot& kCityPlot = *kCity.plot();
 	std::vector<CvPlot*> vpPlots;
 	for(int iI = 1; iI < kCity.GetNumWorkablePlots(); iI++)	// 0 is the city
 	{
 		CvPlot* pPlot = kCity.GetCityCitizens()->GetCityPlotFromIndex(iI);
-		if(pPlot == NULL || pPlot->getOwner() != kCity.getOwner() || pPlot->getWorkingCity() != &kCity || pPlot->getImprovementType() == NO_IMPROVEMENT || pPlot->IsImprovementPillaged())
-			continue;
-		CvImprovementEntry* pkImprovement = GC.getImprovementInfo(pPlot->getImprovementType());
-		if(pkImprovement != NULL && !pkImprovement->IsPermanent() && pPlot->getImprovementType() != (ImprovementTypes)GC.getRUINS_IMPROVEMENT() && pPlot->GetFortress() == NULL)
+		if(pPlot != NULL && pPlot->getWorkingCity() == &kCity && CanPillageExtra(*pPlot, eOwner))
 			vpPlots.push_back(pPlot);
 	}
 
-	for(int iLeft = iCount; iLeft > 0 && !vpPlots.empty(); iLeft--)
+	// Every pillage runs scripts. They may change any of these plots, the city (not used from here on) and this unit,
+	// which has to stay in memory because the callers still use it.
+	const bool bKept = m_bKeepInMemory;
+	m_bKeepInMemory = true;
+	for(int iLeft = iCount; iLeft > 0 && !IsDead() && !isDelayedDeath(); iLeft--)
 	{
-		const int i = GC.getGame().randRangeExclusive(0, vpPlots.size(), CvSeeder::fromRaw(0x1a5c9e26).mix(GetID()).mix(kCity.plot()->GetPseudoRandomSeed()).mix(iLeft));
+		for(size_t i = vpPlots.size(); i > 0; i--)
+		{
+			if(!CanPillageExtra(*vpPlots[i - 1], eOwner))
+				vpPlots.erase(vpPlots.begin() + (i - 1));
+		}
+		if(vpPlots.empty())
+			break;
+
+		const int i = GC.getGame().randRangeExclusive(0, vpPlots.size(), CvSeeder::fromRaw(0x1a5c9e26).mix(GetID()).mix(kCityPlot.GetPseudoRandomSeed()).mix(iLeft));
 		CvPlot& kPlot = *vpPlots[i];
 		vpPlots.erase(vpPlots.begin() + i);
 
 		DoPillageGold(kPlot);
-		if(GC.getImprovementInfo(kPlot.getImprovementType())->IsDestroyedWhenPillaged())
-			kPlot.setImprovementType(NO_IMPROVEMENT);
-		else
-			kPlot.SetImprovementPillaged(true);
-		HealFromPillagedImprovement();
+		if(CanPillageExtra(kPlot, eOwner))
+		{
+			if(GC.getImprovementInfo(kPlot.getImprovementType())->IsDestroyedWhenPillaged())
+				kPlot.setImprovementType(NO_IMPROVEMENT);
+			else
+				kPlot.SetImprovementPillaged(true);
+			if(!IsDead() && !isDelayedDeath())
+				HealFromPillagedImprovement();
+		}
 	}
+	m_bKeepInMemory = bKept;
 }
 
 //	--------------------------------------------------------------------------------
