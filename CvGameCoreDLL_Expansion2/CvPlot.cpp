@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvPlot.h"
 #include "CvCity.h"
 #include "CvUnit.h"
@@ -4276,7 +4277,7 @@ bool CvPlot::isFriendlyCityOrPassableImprovement(PlayerTypes ePlayer, bool, cons
 	}
 
 	// Barbarians have no friendly territory, but their ships can still use their own cities
-	if (pPlotCity && ePlayer == BARBARIAN_PLAYER && pPlotCity->getOwner() == ePlayer) {
+	if (pPlotCity && pPlotCity->getOwner() == ePlayer && CvBarbarianTribes::HasEmpireRules(ePlayer)) {
 		return true;
 	}
 

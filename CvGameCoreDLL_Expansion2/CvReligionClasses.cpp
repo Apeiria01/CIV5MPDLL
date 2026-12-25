@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvGameCoreDLLUtil.h"
 #include "ICvDLLUserInterface.h"
 #include "CvGameCoreUtils.h"
@@ -678,7 +679,7 @@ CvGameReligions::FOUNDING_RESULT CvGameReligions::CanCreatePantheon(PlayerTypes 
 	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
 	const int iFaith = kPlayer.GetFaith();
 
-	if(kPlayer.isMinorCiv() || kPlayer.isBarbarian())
+	if(kPlayer.isMinorCiv() || CvBarbarianTribes::HasEmpireRules(ePlayer))
 	{
 		return FOUNDING_INVALID_PLAYER;
 	}
@@ -7771,12 +7772,12 @@ bool CvReligionAI::HaveNearbyConversionTarget(ReligionTypes eReligion, bool bCan
 		return false;
 	}
 
-	for(int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	for(int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++)
 	{
 		PlayerTypes ePlayer = (PlayerTypes)iPlayer;
 
 		// Must be someone else
-		if(ePlayer == m_pPlayer->GetID())
+		if(ePlayer == m_pPlayer->GetID() || CvBarbarianTribes::HasEmpireRules(ePlayer))
 		{
 			continue;
 

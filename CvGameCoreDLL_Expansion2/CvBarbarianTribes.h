@@ -127,6 +127,7 @@ public:
 	static UnitTypes GetLineUnit(UnitTypes eUnit);
 	static bool IsCommanded(const CvUnit* pUnit);
 	static bool GainsExperience(const CvUnit& kUnit);
+	static bool HasEmpireRules(PlayerTypes ePlayer);
 
 	// What its members are better at than other barbarians
 	static int GetExtraHitPoints(const CvUnit& kUnit);

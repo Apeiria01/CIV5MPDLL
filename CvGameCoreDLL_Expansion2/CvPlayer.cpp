@@ -3936,7 +3936,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 
 	// If the old owner is "killed," then notify everyone's Grand Strategy AI
 	// Barbarians live on without cities
-	if(!bNoKillPunishment && !GET_PLAYER(eOldOwner).isBarbarian() && GET_PLAYER(eOldOwner).getNumCities() == 0 && !GET_PLAYER(eOldOwner).GetPlayerTraits()->IsStaysAliveZeroCities())
+	if(!bNoKillPunishment && !CvBarbarianTribes::HasEmpireRules(eOldOwner) && GET_PLAYER(eOldOwner).getNumCities() == 0 && !GET_PLAYER(eOldOwner).GetPlayerTraits()->IsStaysAliveZeroCities())
 	{
 		if(!isMinorCiv() && !isBarbarian())
 		{
@@ -4169,7 +4169,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		args->Push(iCaptureGreatWorks);
 		args->Push(pNewCity->GetID());
 		bool bResult;
-		CvBarbarianTribes::SetSparedPlayer((isBarbarian() || eOldOwner == BARBARIAN_PLAYER) ? eOldOwner : NO_PLAYER);
+		CvBarbarianTribes::SetSparedPlayer((CvBarbarianTribes::HasEmpireRules(GetID()) || CvBarbarianTribes::HasEmpireRules(eOldOwner)) ? eOldOwner : NO_PLAYER);
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
 		CvBarbarianTribes::SetSparedPlayer(NO_PLAYER);
 	}
@@ -4932,7 +4932,7 @@ bool CvPlayer::CanLiberatePlayer(PlayerTypes ePlayer)
 bool CvPlayer::CanLiberatePlayerCity(PlayerTypes ePlayer)
 {
 	// A city founded by barbarians has nobody to be given back to
-	if (GET_PLAYER(ePlayer).isBarbarian())
+	if (CvBarbarianTribes::HasEmpireRules(ePlayer))
 	{
 		return false;
 	}
@@ -6343,7 +6343,7 @@ void CvPlayer::doTurnPostDiplomacy()
 		}
 	}
 
-	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv() && !isBarbarian())
+	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv() && !CvBarbarianTribes::HasEmpireRules(GetID()))
 	{
 		if (GetPlayerPolicies()->IsTimeToChooseIdeology() && GetPlayerPolicies()->GetLateGamePolicyTree() == NO_POLICY_BRANCH_TYPE)
 		{
@@ -22083,7 +22083,7 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 		if(pNewCapitalCity != NULL)
 		{
 			// Need to set our original capital x,y? Barbarians have none, all of their cities can be razed
-			if((GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1) && !isBarbarian())
+			if((GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1) && !CvBarbarianTribes::HasEmpireRules(GetID()))
 			{
 				m_iOriginalCapitalX = pNewCapitalCity->getX();
 				m_iOriginalCapitalY = pNewCapitalCity->getY();
@@ -22151,7 +22151,7 @@ void CvPlayer::SetHasLostCapital(bool bValue, PlayerTypes eConqueror)
 		m_eConqueror = eConqueror;
 
 		// Don't really care if a City State or the barbarians lost their capital
-		if(!isMinorCiv() && !isBarbarian())
+		if(!isMinorCiv() && !CvBarbarianTribes::HasEmpireRules(GetID()))
 		{
 			int iMostOriginalCapitals = 0;
 			TeamTypes eWinningTeam = NO_TEAM;
@@ -25371,7 +25371,7 @@ void CvPlayer::DoDeficit()
 	if(GetPlayerTraits()->IsNoDoDeficit()) return;
 
 	// Barbarians have no treasury to look after, with a city or without
-	if(isBarbarian()) return;
+	if(CvBarbarianTribes::HasEmpireRules(GetID())) return;
 
 	int iNumMilitaryUnits = 0;
 
@@ -47844,7 +47844,7 @@ bool CvPlayer::CheckAndUpdateWarCasualtiesCounter()
 	this->SetWarCasualtiesCounter(0);
 
 	// Barbarians lose units all over the world, the few cities they have do not pay for that
-	if (this->isBarbarian())
+	if (CvBarbarianTribes::HasEmpireRules(GetID()))
 	{
 		return true;
 	}

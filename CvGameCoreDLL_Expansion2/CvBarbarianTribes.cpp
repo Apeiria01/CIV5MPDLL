@@ -276,6 +276,14 @@ bool CvBarbarianTribes::GainsExperience(const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
+/// Is this player the barbarians, and do the rules for barbarians with land and cities apply to them (BARBARIAN_EMPIRE_RULES)?
+/// If not, they are treated as in games without kings
+bool CvBarbarianTribes::HasEmpireRules(PlayerTypes ePlayer)
+{
+	return ePlayer == BARBARIAN_PLAYER && GC.getBARBARIAN_EMPIRE_RULES() != 0;
+}
+
+//	--------------------------------------------------------------------------------
 //	THE STRENGTH OF A TRIBE
 //	Every city that it burns makes all its members stronger for good, those who are born later included. The capital of a
 //	civilization is not burned, and makes them stronger against that civilization for as long as they hold it.

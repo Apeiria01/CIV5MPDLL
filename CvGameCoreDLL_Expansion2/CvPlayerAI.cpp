@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvBarbarianTribeAI.h"
 #include "CvPlayerAI.h"
 #include "CvRandom.h"
@@ -300,7 +301,7 @@ void CvPlayerAI::AI_unitUpdate()
 void CvPlayerAI::AI_conquerCity(CvCity* pCity, PlayerTypes eOldOwner)
 {
 	// What a barbarian tribe does with a city is decided in CvBarbarianTribes::DoCaptured
-	if(isBarbarian())
+	if(CvBarbarianTribes::HasEmpireRules(GetID()))
 	{
 		return;
 	}

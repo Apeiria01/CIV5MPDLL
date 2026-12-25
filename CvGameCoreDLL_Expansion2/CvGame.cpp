@@ -13056,7 +13056,7 @@ void CvGame::DoTestConquestVictory()
 
 	// A capital that barbarians hold still has to be taken from them
 	int iBarbarianLoop;
-	for(const CvCity* pLoopCity = GET_PLAYER(BARBARIAN_PLAYER).firstCity(&iBarbarianLoop); pLoopCity != NULL; pLoopCity = GET_PLAYER(BARBARIAN_PLAYER).nextCity(&iBarbarianLoop))
+	for(const CvCity* pLoopCity = GET_PLAYER(BARBARIAN_PLAYER).firstCity(&iBarbarianLoop); pLoopCity != NULL && CvBarbarianTribes::HasEmpireRules(BARBARIAN_PLAYER); pLoopCity = GET_PLAYER(BARBARIAN_PLAYER).nextCity(&iBarbarianLoop))
 	{
 		if(pLoopCity->getOriginalOwner() < MAX_MAJOR_CIVS && pLoopCity->IsOriginalCapital())
 		{

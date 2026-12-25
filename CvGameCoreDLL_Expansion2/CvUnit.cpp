@@ -988,8 +988,8 @@ void CvUnit::initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitA
 
 	// bonus xp in combat from handicap?
 	int iXPPercent = GC.getGame().getHandicapInfo().getAIFreeXPPercent();
-	// Not for barbarians: the only ones who gain experience are kings, and the difficulty level does not make them learn faster
-	if (iXPPercent && !kPlayer.isHuman() && !isBarbarian() && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
+	// With the rules for barbarian empires not for barbarians: the only ones who gain experience are kings, and the difficulty level does not make them learn faster
+	if (iXPPercent && !kPlayer.isHuman() && !CvBarbarianTribes::HasEmpireRules(getOwner()) && /*kPlayer.GetID() < MAX_MAJOR_CIVS &&*/ canAcquirePromotionAny())
 	{
 		changeExperiencePercent(iXPPercent);
 	}
@@ -2760,7 +2760,7 @@ CvUnit *CvUnit::createCaptureUnit(const CvUnitCaptureDefinition &kCaptureDef)
 		try // kCaptureDef.pCapturingUnit may not a valid pointer. For safety, try catch.
 		{
 			// The prize of a barbarian king learns nothing from him
-			if (pkCapturedUnit && pkCapturedUnit->IsCombatUnit() && !pkCapturedUnit->isBarbarian() && kCaptureDef.pCapturingUnit != nullptr)
+			if (pkCapturedUnit && pkCapturedUnit->IsCombatUnit() && !CvBarbarianTribes::HasEmpireRules(pkCapturedUnit->getOwner()) && kCaptureDef.pCapturingUnit != nullptr)
 			{
 				pkCapturedUnit->setExperienceTimes100(kCaptureDef.pCapturingUnit->getExperienceTimes100() / 4);
 				pkCapturedUnit->setLevel(1);
@@ -4204,7 +4204,7 @@ bool CvUnit::canMoveInto(const CvPlot& plot, byte bMoveFlags) const
 	}
 
 	// Barbarians have special restrictions early in the game, but not around their own cities
-	if(isBarbarian() && (GC.getGame().getGameTurn() < GC.getGame().GetBarbarianReleaseTurn()) && (plot.isOwned()) && plot.getOwner() != getOwner())
+	if(isBarbarian() && (GC.getGame().getGameTurn() < GC.getGame().GetBarbarianReleaseTurn()) && (plot.isOwned()) && !(plot.getOwner() == getOwner() && CvBarbarianTribes::HasEmpireRules(getOwner())))
 	{
 		return false;
 	}
@@ -23509,8 +23509,8 @@ void CvUnit::changeExperience(int iChange, int iMax, bool bFromCombat, bool bInB
 #endif
 		}
 
-		// Barbarians have no Great Generals or Admirals
-		if(bUpdateGlobal && !isBarbarian())
+		// Barbarians have no Great Generals or Admirals. Without the rules for their empires only kings do not count, who learn nothing in other games
+		if(bUpdateGlobal && !CvBarbarianTribes::HasEmpireRules(getOwner()) && !CvBarbarianTribes::GainsExperience(*this))
 		{
 			// Add Unit GG mod
 			if (getDomainType() == DOMAIN_LAND) 

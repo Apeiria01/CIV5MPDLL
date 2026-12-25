@@ -7,6 +7,7 @@
 	------------------------------------------------------------------------------------------------------- */
 
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvGameCoreUtils.h"
 #include "ICvDLLUserInterface.h"
 #include "CvCityStateUAClasses.h"
@@ -528,7 +529,7 @@ int CvTreasury::CalculateBaseNetGoldTimes100()
 int CvTreasury::CalculateUnitCost(int& iFreeUnits, int& iPaidUnits, int& iBaseUnitCost, int& iExtraCost)
 {
 	// If player has 0 Cities then no Unit cost. Barbarians never pay for their units
-	if(m_pPlayer->getNumCities() == 0 || m_pPlayer->isBarbarian())
+	if(m_pPlayer->getNumCities() == 0 || CvBarbarianTribes::HasEmpireRules(m_pPlayer->GetID()))
 	{
 		return 0;
 	}
