@@ -177,6 +177,12 @@ local function siege(pieces, city)
     for _, piece in ipairs(pieces) do power(live(piece), strength) end
     return strength
 end
+-- A king keeps away from a fortress if its answer costs him more than his blow costs the city. This makes him strong enough for a turn
+local function bold(city)
+    local unit, strength = king(), king():GetBaseCombatStrength()
+    local function answer() return unit:GetCombatDamage(city:GetStrengthValue(), unit:GetMaxAttackStrength(unit:GetPlot(), city:Plot(), nil), city:GetDamage(), false, true, false) end
+    while blow(unit, city) < answer() do strength = strength + 1; unit:SetBaseCombatStrength(strength) end
+end
 local function farm(p, owner, kind)
     if p:GetOwner() ~= owner then p:SetOwner(owner, Players[owner]:GetCapitalCity():GetID(), true, true) end
     p:SetImprovementType(id["IMPROVEMENT_" .. (kind or "FARM")])
@@ -438,10 +444,11 @@ function test.overflow() test.burn(true) end
 -- The last blows cost some of them their lives, the king takes the city, and the rest turn to the next one in the same turn
 function test.toll()
     local city, t = target(true), troops(many(ARMY, 300))
+    bold(city)
     siege(t, city)
     local function beside(unit) return far(unit:GetPlot(), TARGET) == 1 end
     local function all() return true end
-    upkeep = function() healall(t); heal(king()); city:SetDamage(0) end
+    upkeep = function() healall(t); heal(king()); city:SetDamage(0); bold(city) end
     wait(25, function(k) return k.Phase == ATTACK and count(t, beside) >= 4 and far(king():GetPlot(), TARGET) <= 2 end, "the siege")
     upkeep = nil
     found(RIVAL, NEXT)
@@ -512,9 +519,10 @@ end
 -- The king fights in the front line. Badly wounded he withdraws to his army, but not home, and heals there like those beside him
 function test.king()
     local city, t = target(true), troops(many(ARMY, 300))
+    bold(city)
     siege(t, city)
     local hp = king():GetMaxHitPoints()
-    upkeep = function() healall(t); heal(king(), hp); city:SetDamage(0) end
+    upkeep = function() healall(t); heal(king(), hp); city:SetDamage(0); bold(city) end
     equal(turn().Strategy, INVADE, "strategy")
     local struck = false
     wait(20, function() for _, s in ipairs(strikes) do struck = struck or s == king():GetID() end return struck end, "an attack of the king")
