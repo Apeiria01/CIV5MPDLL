@@ -317,7 +317,7 @@ void CvPlayerAI::AI_conquerCity(CvCity* pCity, PlayerTypes eOldOwner)
 			if(GetDiplomacyAI()->DoPossibleMinorLiberation(eOriginalOwner, pCity->GetID()))
 				return;
 		}
-		else // major civ
+		else if(!GET_PLAYER(eOriginalOwner).isBarbarian()) // major civ. The diplomacy AI keeps no records about barbarians
 		{
 			bool bLiberate = false;
 			if (GET_PLAYER(eOriginalOwner).isAlive())
