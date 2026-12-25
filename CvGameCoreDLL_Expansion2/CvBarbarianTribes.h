@@ -143,7 +143,7 @@ public:
 	static void BeginTurn();
 	static void DoCities();
 	static void DoCityProduction(CvCity* pCity);
-	static void DoCaptured(Tribe& kTribe);
+	static void DoCaptured(int iKing);
 	static void DoSurrenders();
 	static void FinishOrder();
 	static bool IsSurrendering(int iCityID, PlayerTypes eNewOwner);

@@ -453,8 +453,19 @@ static bool EnsureHome(CvBarbarianTribes::Tribe& kTribe)
 /// Called every turn
 void CvBarbarianTribes::BeginTurn()
 {
+	std::vector<int> viKings;	// scripts that run for one tribe may beat the king of another
 	for(size_t i = m_vTribes.size(); i-- > 0;)
 	{
+		viKings.push_back(m_vTribes[i].iKing);
+	}
+	for(size_t j = 0; j < viKings.size(); j++)
+	{
+		const int iKing = viKings[j];
+		size_t i = 0;
+		while(i < m_vTribes.size() && m_vTribes[i].iKing != iKing)
+			i++;
+		if(i == m_vTribes.size())
+			continue;
 		CvUnit* pKing = GET_PLAYER(BARBARIAN_PLAYER).getUnit(m_vTribes[i].iUnitID);
 		// Older saves may still contain tribes whose last city was destroyed.
 		if(pKing == NULL || !EnsureHome(m_vTribes[i]))
@@ -462,9 +473,11 @@ void CvBarbarianTribes::BeginTurn()
 			Dissolve(i);
 			continue;
 		}
-		UpdateKingStrength(*pKing, *m_vpKingInfos[m_vTribes[i].iKing]);
-		DoCaptured(m_vTribes[i]);
-		HealTroops(m_vTribes[i]);
+		UpdateKingStrength(*pKing, *m_vpKingInfos[iKing]);
+		DoCaptured(iKing);
+		const Tribe* pTribe = FindTribe(iKing);
+		if(pTribe != NULL)
+			HealTroops(*pTribe);
 	}
 }
 
@@ -777,6 +790,7 @@ void CvBarbarianTribes::DoCityProduction(CvCity* pCity)
 /// A reward for a raid: a unit joins the tribe in its city at once
 void CvBarbarianTribes::AddFreeUnit(const Tribe& kTribe)
 {
+	const int iKing = kTribe.iKing;	// a script may beat him when the unit appears
 	const std::vector<CvCity*> vpBases = GetBases(kTribe);
 	const UnitTypes eUnit = vpBases.empty() ? NO_UNIT : ChooseUnit(*vpBases[0], &kTribe);
 	if(eUnit == NO_UNIT)
@@ -791,7 +805,8 @@ void CvBarbarianTribes::AddFreeUnit(const Tribe& kTribe)
 		pUnit->kill(false);
 		return;
 	}
-	pUnit->SetBarbarianTribe(kTribe.iKing);
+	if(FindTribe(iKing) != NULL)
+		pUnit->SetBarbarianTribe(iKing);
 	pUnit->finishMoves();
 	pUnit->SetTurnProcessed(true);
 }
@@ -799,28 +814,38 @@ void CvBarbarianTribes::AddFreeUnit(const Tribe& kTribe)
 //	--------------------------------------------------------------------------------
 /// Burn the cities that a tribe has just taken, and hold those that cannot be burned, such as the capitals that civilizations founded,
 /// or all of them if the king keeps his cities.
-/// This waits until the fight is over
-void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
+/// This waits until the fight is over. New units and burning cities run scripts, and if one of them beats the king, his tribe is gone.
+/// So the tribe is looked up again after each of them, and callers have to do the same
+void CvBarbarianTribes::DoCaptured(int iKing)
 {
 	CvPlayerAI& kBarbarians = GET_PLAYER(BARBARIAN_PLAYER);
-	while(!kTribe.viCaptured.empty())
+	while(true)
 	{
-		CvCity* pCity = kBarbarians.getCity(kTribe.viCaptured.front());
-		kTribe.viCaptured.erase(kTribe.viCaptured.begin());
-		if(pCity == NULL)
+		Tribe* pTribe = FindTribe(iKing);
+		if(pTribe == NULL || pTribe->viCaptured.empty())
+			return;
+		const int iCityID = pTribe->viCaptured.front();
+		pTribe->viCaptured.erase(pTribe->viCaptured.begin());
+		if(kBarbarians.getCity(iCityID) == NULL)
 			continue;
 
-		for(int i = 0; i < GC.getBARBARIAN_TRIBE_CITY_UNITS(); i++)
+		for(int i = 0; i < GC.getBARBARIAN_TRIBE_CITY_UNITS() && pTribe != NULL; i++)
 		{
-			AddFreeUnit(kTribe);
+			AddFreeUnit(*pTribe);
+			pTribe = FindTribe(iKing);
 		}
+		if(pTribe == NULL)
+			return;
+		CvCity* pCity = kBarbarians.getCity(iCityID);
+		if(pCity == NULL)
+			continue;
 		const CvPlot& kPlot = *pCity->plot();
-		const CvUnitEntry& kKing = *GC.getUnitInfo(m_vpKingInfos[kTribe.iKing]->GetUnitType());
+		const CvUnitEntry& kKing = *GC.getUnitInfo(m_vpKingInfos[iKing]->GetUnitType());
 		const bool bKeep = KeepsCities();
 		if(!bKeep && kBarbarians.canRaze(pCity))
 		{
 			Notify(kPlot, pCity->getPreviousOwner(), "TXT_KEY_NOTIFICATION_BARBARIAN_CITY_BURNED", "TXT_KEY_NOTIFICATION_SUMMARY_BARBARIAN_CITY_BURNED", kKing, *pCity);
-			kTribe.iBurned++;
+			pTribe->iBurned++;
 			kBarbarians.disband(pCity);
 		}
 		else
@@ -836,7 +861,9 @@ void CvBarbarianTribes::DoCaptured(Tribe& kTribe)
 			// In resistance it would train nobody
 			pCity->ChangeResistanceTurns(-pCity->GetResistanceTurns());
 			AddCityBuildings(*pCity);
-			kTribe.viHeld.push_back(pCity->GetID());
+			pTribe = FindTribe(iKing);
+			if(pTribe != NULL && kBarbarians.getCity(iCityID) != NULL)
+				pTribe->viHeld.push_back(iCityID);
 		}
 	}
 }
@@ -1160,6 +1187,7 @@ void CvBarbarianTribes::DoPillaged(CvUnit& kUnit, ImprovementTypes eImprovement)
 		return;
 
 	pTribe->iPillageTurn = iTurn;
+	const int iKing = pTribe->iKing;
 	if(bPlunder)
 	{
 		if(!AddPlunderedImprovement(*pTribe, eImprovement))
@@ -1168,6 +1196,9 @@ void CvBarbarianTribes::DoPillaged(CvUnit& kUnit, ImprovementTypes eImprovement)
 	}
 	for(int i = 0; bRoom && i < GC.getBARBARIAN_TRIBE_PILLAGE_UNITS(); i++)
 	{
+		pTribe = FindTribe(iKing);
+		if(pTribe == NULL)
+			return;
 		AddFreeUnit(*pTribe);
 	}
 }
@@ -1489,7 +1520,8 @@ void CvBarbarianTribes::DoSurrenders()
 		const CvBarbarianKingEntry& kKing = *m_vpKingInfos[kSurrender.iKing];
 		CvUnitEntry* pkUnit = GC.getUnitInfo(kKing.GetUnitType());
 		const DomainTypes eDomain = (DomainTypes)pkUnit->GetDomainType();
-		CvPlot* pRoom = FindPlaceForKing(kVictor, *GC.getMap().plot(kSurrender.iX, kSurrender.iY), eDomain);
+		const CvPlot* pPlace = GC.getMap().plot(kSurrender.iX, kSurrender.iY);
+		CvPlot* pRoom = (pPlace != NULL) ? FindPlaceForKing(kVictor, *pPlace, eDomain) : NULL;
 		if(pRoom == NULL)
 			continue;
 

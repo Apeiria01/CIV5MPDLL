@@ -2698,7 +2698,10 @@ static bool DoOrders(Progress& kProgress, int iKing)
 		Tribe* pTribe = CvBarbarianTribes::FindTribe(iKing);
 		if(pTribe == NULL)
 			return true;
-		CvBarbarianTribes::DoCaptured(*pTribe);
+		CvBarbarianTribes::DoCaptured(iKing);
+		pTribe = CvBarbarianTribes::FindTribe(iKing);
+		if(pTribe == NULL)
+			return true;
 		CvUnit* pUnit = FindUnit(iUnitID);
 		if(pUnit == NULL || pUnit->TurnProcessed() || !pUnit->canMove() || kProgress.iStep >= 8)
 			return true;
@@ -2765,7 +2768,10 @@ void CvBarbarianTribeAI::DoTurn()
 			if(kProgress.iStage == STAGE_PLANS)
 			{
 				s_kKnownWays = KnownWays();
-				CvBarbarianTribes::DoCaptured(*pTribe);
+				CvBarbarianTribes::DoCaptured(iKing);
+				pTribe = FindLedTribe(iKing);
+				if(pTribe == NULL)
+					break;
 				MakePlans(*pTribe);
 			}
 			for(; kProgress.iStage > STAGE_PLANS && kProgress.iUnit < kProgress.viUnits.size(); kProgress.iUnit++, kProgress.iStep = 0)
