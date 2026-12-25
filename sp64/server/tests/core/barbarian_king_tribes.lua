@@ -2157,7 +2157,11 @@ function test.ships()
     equal(bonus(live(warrior), city), AGAINST_CITIES + more, "bonus of a land unit against a city")
     equal(bonus(live(galley), city), share + more, "bonus of a ship against a city")
     local sea = king():GetDomainType() == DomainTypes.DOMAIN_SEA
-    equal(bonus(king(), city), (sea and share or AGAINST_CITIES) + more, "bonus of the king against a city")
+    -- A king cannot leave his tribe, so compare his attack on the city with one on open ground
+    local field = ring(HOME, 5, sea)[1]
+    local function gain(unit) return math.floor((unit:GetMaxAttackStrength(unit:GetPlot(), city:Plot(), nil) - unit:GetMaxAttackStrength(unit:GetPlot(), field, nil)) / unit:GetBaseCombatStrength() + 0.5) - unit:CityAttackModifier() end
+    equal(gain(live(warrior)), AGAINST_CITIES, "gain of a land unit against a city")
+    equal(gain(king()), sea and share or AGAINST_CITIES, "gain of the king against a city")
     local function shot(unit) return unit:GetMaxRangedCombatStrength(nil, city, true, true) end
     local unit, whose = live(frigate), live(frigate):GetBarbarianTribe()
     local with = shot(unit); unit:SetBarbarianTribe(-1); local without = shot(unit); unit:SetBarbarianTribe(whose)
