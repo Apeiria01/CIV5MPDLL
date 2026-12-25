@@ -303,7 +303,7 @@ function test.rollo()
         if q:GetOwner() == RIVAL and q:IsImprovementPillaged() then q:SetImprovementPillaged(false) end
     end
     sea:SetImprovementType(-1)
-    r:SetBaseCombatStrength(6)                          -- at full strength the first attack takes a new city
+    r:SetBaseCombatStrength(9)                          -- at full strength the first attack takes a new city, and with less he falls
     local left, gone, rounds = farms, 0, 0
     while left > 0 and rounds < 4 do
         rounds = rounds + 1
@@ -311,6 +311,7 @@ function test.rollo()
         r:SetDamage(120); r:SetMoves(r:MaxMoves()); r:SetMadeAttack(false)
         local gold = hero:GetGold()
         go(r, p)
+        assert(not (r:IsDead() or r:IsDelayedDeath()), "he fell in attack " .. rounds)
         equal(p:GetPlotCity():GetOwner(), RIVAL, "owner of the city after the attack")
         local now, pillaged = improved(p)
         equal(pillaged - gone, math.min(2, left), "farms pillaged in attack " .. rounds)
@@ -548,7 +549,7 @@ function test.upgrades()
         local new = assert(old:UpgradeTo(id[kind], true), who .. " cannot be upgraded")
         equal(new:MaxMoves(), math.max(moves, (GameInfo.Units[kind].Moves + (who == "FRITIGERN" and 1 or 0)) * MOVE), "Moves of the upgraded " .. who)
         equal(name(new), (kind:gsub("^UNIT_", "")), "new kind of " .. who)
-        assert(has(new, "BARBARIAN_KING") and has(new, "KING_" .. who), who .. " lost a promotion")
+        assert(has(new, ship and "BARBARIAN_SEA_KING" or "BARBARIAN_KING") and new:GetExtraCombatPercent() == (ship and 25 or who == "MODU" and 80 or 50) and has(new, "KING_" .. who), who .. " lost a promotion")
         if who == "VERCINGETORIX" then
             local foe = put(BARB, "INFANTRY", at(c, 0))
             equal(new:GetBaseCombatStrength(), 30 + 9, "strength of the upgraded Vercingetorix against 90")
