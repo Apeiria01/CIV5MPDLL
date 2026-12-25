@@ -171,6 +171,9 @@ local function open(x, y, distance, exactly, sea)
     return best
 end
 
+-- Kings at sea have a crown of their own
+local function crowned(king) return king:IsHasPromotion(id[king:GetDomainType() == DomainTypes.DOMAIN_SEA and "PROMOTION_BARBARIAN_SEA_KING" or "PROMOTION_BARBARIAN_KING"]) end
+
 local function observe(city)
     local king = kings(BARB)[1]
     assert(king, "a barbarian city without a king")
@@ -183,7 +186,7 @@ local function observe(city)
     return {turn = Game.GetGameTurn(), x = city:GetX(), y = city:GetY(), name = city:GetNameKey(), pop = city:GetPopulation(), free = free,
         strength = king:GetBaseCombatStrength(), expected = (Teams[barb:GetTeam()]:IsHasTech(id[NEXT.PrereqTech]) and NEXT or LINE).Combat,
         moves = king:MaxMoves() / GameDefines.MOVE_DENOMINATOR, others = others,
-        crown = king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king:IsHasPromotion(TRAIT),
+        crown = crowned(king), trait = king:IsHasPromotion(TRAIT),
         upgrade = king:GetUpgradeUnitType() >= 0, ride = Teams[barb:GetTeam()]:IsHasTech(id.TECH_HORSEBACK_RIDING),
         inside = king:GetX() == city:GetX() and king:GetY() == city:GetY(), camp = plot:GetImprovementType() == id.IMPROVEMENT_BARBARIAN_CAMP}
 end
@@ -294,7 +297,7 @@ GameEvents.PlayerDoTurn.Add(function(who)
                     if not seen and unit:GetUnitType() == id[row.UnitType] and unit:GetX() == city:GetX() and unit:GetY() == city:GetY() then
                         T.everyone[#T.everyone + 1] = {turn = turn, kind = row.Type, name = city:GetNameKey(), wanted = row.CityName, x = city:GetX(), y = city:GetY(), home = true,
                             coast = city:IsCoastal(GameDefines.MIN_WATER_SIZE_FOR_OCEAN), sea = GameInfo.Units[row.UnitType].Domain == "DOMAIN_SEA",
-                            crown = unit:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = unit:IsHasPromotion(id["PROMOTION_KING_" .. row.Type:gsub("^BARBARIAN_KING_", "")])}
+                            crown = crowned(unit), trait = unit:IsHasPromotion(id["PROMOTION_KING_" .. row.Type:gsub("^BARBARIAN_KING_", "")])}
                     end
                 end
             end
@@ -319,7 +322,7 @@ GameEvents.PlayerDoTurn.Add(function(who)
         T.after = {barbKings = #kings(BARB), barbCities = barb:GetNumCities(), heroKings = #kings(0), cityOwner = now and now:GetOwner() or -1, complaints = complaints,
             razeable = now and now:GetOwner() == 0 and hero:CanRaze(now),
             strength = king and king:GetBaseCombatStrength(), damage = king and king:GetDamage(),
-            crown = king and king:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = king and king:IsHasPromotion(TRAIT)}
+            crown = king and crowned(king), trait = king and king:IsHasPromotion(TRAIT)}
         if king and (T.scenario == "battle" or T.scenario == "siege") then
             assert(king:IsHasPromotion(id.PROMOTION_COVER_1), "surrender lost a learned promotion")
             if TRAIT == id.PROMOTION_KING_THEODORIC then
@@ -333,7 +336,7 @@ GameEvents.PlayerDoTurn.Add(function(who)
             king:SetBaseCombatStrength(NEXT.Combat + 15)
             local veteran = king:Upgrade(true)
             T.after.upgraded = {kind = GameInfo.Units[veteran:GetUnitType()].Type, strength = veteran:GetBaseCombatStrength(),
-                crown = veteran:IsHasPromotion(id.PROMOTION_BARBARIAN_KING), trait = veteran:IsHasPromotion(TRAIT)}
+                crown = crowned(veteran), trait = veteran:IsHasPromotion(TRAIT)}
             if TRAIT == id.PROMOTION_KING_THEODORIC then
                 local nextUnit = assert(veteran:UpgradeTo(id.UNIT_MUSKETMAN, true), "second upgrade failed")
                 assert(nextUnit:GetBaseCombatStrength() == NEXT.Combat + 15, "second upgrade lost base strength")
