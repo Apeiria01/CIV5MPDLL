@@ -591,6 +591,9 @@ public:
 	void SetBaseCombatStrength(int iCombat);
 	int GetBaseCombatStrength(bool bIgnoreEmbarked = false) const;
 	int GetOwnBaseCombatStrength() const;
+	// What SetBaseCombatStrength and SetBaseRangedCombatStrength have set, without what kills and promotions add
+	int GetRawBaseCombatStrength() const { return m_iBaseCombat; }
+	int GetRawBaseRangedCombatStrength() const { return m_iBaseRangedCombat; }
 	int GetBaseCombatStrengthConsideringDamage() const;
 
 	int GetCombatStrengthChangeFromKilledUnits() const;

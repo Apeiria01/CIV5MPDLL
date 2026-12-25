@@ -1604,8 +1604,9 @@ bool CvBarbarianTribes::GetTurncoat(const CvUnit& kUnit, Turncoat& kTurncoat)
 	kTurncoat.iY = kUnit.getY();
 	kTurncoat.iLevel = kUnit.getLevel();
 	kTurncoat.iExperienceTimes100 = kUnit.getExperienceTimes100();
-	kTurncoat.iCombat = kUnit.GetOwnBaseCombatStrength();
-	kTurncoat.iRangedCombat = kUnit.GetBaseRangedCombatStrength();
+	// Without the bonuses for kills and those of promotions, which it gets again on its own
+	kTurncoat.iCombat = kUnit.GetRawBaseCombatStrength();
+	kTurncoat.iRangedCombat = kUnit.GetRawBaseRangedCombatStrength();
 	kTurncoat.iCombatFromKills = kUnit.GetCombatStrengthChangeFromKilledUnits();
 	kTurncoat.iRangedCombatFromKills = kUnit.GetRangedCombatStrengthChangeFromKilledUnits();
 	kTurncoat.iTotalKills = kUnit.GetTotalKills();
@@ -1718,8 +1719,7 @@ void CvBarbarianTribes::AddTurncoat(const Turncoat& kTurncoat)
 	pUnit->setLevel(kTurncoat.iLevel);
 	pUnit->setExperienceTimes100(kTurncoat.iExperienceTimes100);
 	pUnit->SetBaseCombatStrength(kTurncoat.iCombat);
-	if(kTurncoat.iRangedCombat > 0)
-		pUnit->SetBaseRangedCombatStrength(kTurncoat.iRangedCombat);
+	pUnit->SetBaseRangedCombatStrength(kTurncoat.iRangedCombat);
 	pUnit->SetCombatStrengthChangeFromKilledUnits(kTurncoat.iCombatFromKills);
 	pUnit->SetRangedCombatStrengthChangeFromKilledUnits(kTurncoat.iRangedCombatFromKills);
 	pUnit->SetTotalKills(kTurncoat.iTotalKills);
