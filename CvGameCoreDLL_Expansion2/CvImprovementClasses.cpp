@@ -142,6 +142,9 @@ CvImprovementEntry::CvImprovementEntry(void):
 	m_bRiverSideMakesValid(false),
 	m_bNoFreshWater(false),
 	m_bIsFreshWater(false),
+	m_bNoFeature(false),
+	m_bNoRemove(false),
+	m_iNumWaterPlotMakesValid(0),
 #if defined(MOD_API_EXTENSIONS)
 	m_bAddsFreshWater(false),
 #endif
@@ -187,28 +190,12 @@ CvImprovementEntry::CvImprovementEntry(void):
 	m_bFeatureNeeded(false),
 	m_pbFeaturesNeeded(NULL),
 	m_pbImprovementMakesValid(NULL),
-#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	m_ppiAdjacentImprovementYieldChanges(NULL),
-#endif
 
 	m_iAdjacentTerrainYieldChangesCount(0),
 	m_iAdjacentResourceYieldChangesCount(0),
 	m_iAdjacentFeatureYieldChangesCount(0),
-	m_ppiAdjacentTerrainYieldChanges(NULL),
-	m_ppiAdjacentResourceYieldChanges(NULL),
-	m_ppiAdjacentFeatureYieldChanges(NULL),
-#if defined(MOD_ROG_CORE)
-	m_ppiFeatureYieldChanges(NULL),
-#endif
 
-	m_ppiTechYieldChanges(NULL),
-	m_ppiTechNoFreshWaterYieldChanges(NULL),
-	m_ppiTechFreshWaterYieldChanges(NULL),
-	m_ppiRouteYieldChanges(NULL),
 
-#if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	m_ppiTradeRouteYieldChanges(NULL),
-#endif
 
 	m_paImprovementResource(NULL)
 {
@@ -240,30 +227,7 @@ CvImprovementEntry::~CvImprovementEntry(void)
 	SAFE_DELETE_ARRAY(m_iCreateFeatureOnlyList);
 #endif
 
-#if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	if (m_ppiAdjacentImprovementYieldChanges != nullptr) {
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentImprovementYieldChanges);
-	}
-#endif
 
-	if (m_ppiAdjacentResourceYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentResourceYieldChanges);
-	}
-	if (m_ppiAdjacentTerrainYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentTerrainYieldChanges);
-	}
-	if (m_ppiAdjacentFeatureYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiAdjacentFeatureYieldChanges);
-	}
-#if defined(MOD_ROG_CORE)
-	if (m_ppiFeatureYieldChanges != nullptr)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChanges);
-	}
-#endif
 
 
 	if(m_paImprovementResource != NULL)
@@ -271,32 +235,10 @@ CvImprovementEntry::~CvImprovementEntry(void)
 		SAFE_DELETE_ARRAY(m_paImprovementResource); // XXX make sure this isn't leaking memory...
 	}
 
-	if(m_ppiTechYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
-	}
 
-	if(m_ppiTechNoFreshWaterYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechNoFreshWaterYieldChanges);
-	}
 
-	if(m_ppiTechFreshWaterYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechFreshWaterYieldChanges);
-	}
 
-	if(m_ppiRouteYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiRouteYieldChanges);
-	}
 
-#if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	if(m_ppiTradeRouteYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChanges);
-	}
-#endif
 
 }
 
@@ -348,6 +290,9 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 	m_bRiverSideMakesValid = kResults.GetBool("RiverSideMakesValid");
 	m_bNoFreshWater = kResults.GetBool("NoFreshWater");
 	m_bIsFreshWater = kResults.GetBool("IsFreshWater");
+	m_bNoFeature = kResults.GetBool("NoFeature");
+	m_bNoRemove = kResults.GetBool("NoRemove");
+	m_iNumWaterPlotMakesValid = kResults.GetInt("NumWaterPlotMakesValid");
 #if defined(MOD_API_EXTENSIONS)
 	if (MOD_API_EXTENSIONS) {
 		m_bAddsFreshWater = kResults.GetBool("AddsFreshWater");
@@ -521,6 +466,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 	const char* szRequiredAdjacentImprovement = kResults.GetText("RequiredAdjacentImprovement");
 	m_iRequiredAdjacentImprovement = (ImprovementTypes)GC.getInfoTypeForString(szRequiredAdjacentImprovement, true);
 	m_bRequiredAdjacentCity = kResults.GetBool("RequiredAdjacentCity");
+	m_bRemoveWhenSetNoFuture = kResults.GetBool("RemoveWhenSetNoFuture");
 
 	const char* szCivilizationType = kResults.GetText("CivilizationType");
 	m_eRequiredCivilization = (CivilizationTypes)GC.getInfoTypeForString(szCivilizationType, true);
@@ -678,7 +624,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 				const int yield = pResults->GetInt(2);
 
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][yield_idx] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, yield_idx, yield);
 			}
 			pResults->Reset();
 
@@ -700,7 +646,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 				const int yield = pResults->GetInt(2);
 
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][yield_idx] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, yield_idx, yield);
 			}
 			pResults->Reset();
 
@@ -717,7 +663,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 				const int improvement_idx = pResults->GetInt(0);
 				CvAssert(improvement_idx > -1);
 				const int yield = pResults->GetInt(1);
-				m_ppiAdjacentImprovementYieldChanges[improvement_idx][YIELD_CULTURE] += yield;
+				m_ppiAdjacentImprovementYieldChanges.Add(improvement_idx, YIELD_CULTURE, yield);
 			}
 			pResults->Reset();
 		}
@@ -789,7 +735,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentResourceYieldChanges[resource_idx][yield_idx] = yield;
+			m_ppiAdjacentResourceYieldChanges.Set(resource_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -828,7 +774,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentTerrainYieldChanges[terrain_idx][yield_idx] += yield;
+			m_ppiAdjacentTerrainYieldChanges.Add(terrain_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -849,7 +795,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int terrain_idx = TERRAIN_MOUNTAIN;
 
-			m_ppiAdjacentTerrainYieldChanges[terrain_idx][yield_idx] += yield;
+			m_ppiAdjacentTerrainYieldChanges.Add(terrain_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -900,7 +846,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiAdjacentFeatureYieldChanges[feature_idx][yield_idx] = yield;
+			m_ppiAdjacentFeatureYieldChanges.Set(feature_idx, yield_idx, yield);
 		}
 		pResults->Reset();
 
@@ -943,12 +889,42 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChanges[feature_idx][yield_idx] = yield;
+			m_ppiFeatureYieldChanges.Set(feature_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
 	}
 #endif
+	//TerrainYieldChanges
+	{
+		const int iNumTerrains = kUtility.MaxRows("Terrains");
+		CvAssertMsg(iNumTerrains > 0, "Num Terrain Infos <= 0");
+		kUtility.Initialize2DArray(m_ppiTerrainYieldChanges, iNumTerrains, iNumYields);
+
+		std::string strKey = "Terrain - TerrainYieldChanges";
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select Yields.ID as YieldID, Terrains.ID as TerrainID, Yield from Improvement_TerrainYieldChanges inner join Yields on YieldType = Yields.Type inner join Terrains on TerrainType = Terrains.Type where ImprovementType = ?");
+		}
+
+		pResults->Bind(1, szImprovementType, lenImprovementType, false);
+
+		while (pResults->Step())
+		{
+			const int yield_idx = pResults->GetInt(0);
+			CvAssert(yield_idx > -1);
+
+			const int terrain_idx = pResults->GetInt(1);
+			CvAssert(terrain_idx > -1);
+
+			const int yield = pResults->GetInt(2);
+
+			m_ppiTerrainYieldChanges.Set(terrain_idx, yield_idx, yield);
+		}
+
+		pResults->Reset();
+	}
 
 	//TechYieldChanges
 	{
@@ -973,7 +949,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 	}
 
@@ -1000,7 +976,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechNoFreshWaterYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechNoFreshWaterYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1030,7 +1006,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechFreshWaterYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechFreshWaterYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1061,7 +1037,7 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiRouteYieldChanges[route_idx][yield_idx] = yield;
+			m_ppiRouteYieldChanges.Set(route_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
@@ -1093,13 +1069,14 @@ bool CvImprovementEntry::CacheResults(Database::Results& kResults, CvDatabaseUti
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChanges[domain_idx][yield_idx] = yield;
+			m_ppiTradeRouteYieldChanges.Set(domain_idx, yield_idx, yield);
 		}
 
 		pResults->Reset();
 
 	}
 #endif
+
 
 	return true;
 }
@@ -1359,13 +1336,11 @@ bool CvImprovementEntry::IsHillsMakesValid() const
 	return m_bHillsMakesValid;
 }
 
-#if defined(MOD_GLOBAL_ALPINE_PASSES)
 /// Requires mountains to be constructed
 bool CvImprovementEntry::IsMountainsMakesValid() const
 {
 	return m_bMountainsMakesValid;
 }
-#endif
 
 #if defined(MOD_GLOBAL_PASSABLE_FORTS)
 /// Permits the tile to be passed by ships
@@ -1417,6 +1392,21 @@ bool CvImprovementEntry::IsNoFreshWater() const
 bool CvImprovementEntry::IsFreshWater() const
 {
 	return m_bIsFreshWater;
+}
+
+bool CvImprovementEntry::IsNoFeature() const
+{
+	return m_bNoFeature;
+}
+
+bool CvImprovementEntry::IsNoRemove() const
+{
+	return m_bNoRemove;
+}
+
+int CvImprovementEntry::GetNumWaterPlotMakesValid() const
+{
+	return m_iNumWaterPlotMakesValid;
 }
 
 #if defined(MOD_API_EXTENSIONS)
@@ -1551,6 +1541,11 @@ bool CvImprovementEntry::IsRequiredAdjacentCity() const
 	return m_bRequiredAdjacentCity;
 }
 
+bool CvImprovementEntry::IsRemoveWhenSetNoFuture() const
+{
+	return m_bRemoveWhenSetNoFuture;
+}
+
 /// Does this improvement need to be built next to a luxury resource?
 bool CvImprovementEntry::IsAdjacentLuxury() const
 {
@@ -1628,7 +1623,7 @@ int CvImprovementEntry::GetPrereqNatureYield(int i) const
 	return m_piPrereqNatureYield ? m_piPrereqNatureYield[i] : -1;
 }
 
-int* CvImprovementEntry::GetPrereqNatureYieldArray()
+const int* CvImprovementEntry::GetPrereqNatureYieldArray()
 {
 	return m_piPrereqNatureYield;
 }
@@ -1641,7 +1636,7 @@ int CvImprovementEntry::GetYieldChange(int i) const
 	return m_piYieldChange ? m_piYieldChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetYieldChangeArray()
+const int* CvImprovementEntry::GetYieldChangeArray()
 {
 	return m_piYieldChange;
 }
@@ -1662,7 +1657,7 @@ int CvImprovementEntry::GetRiverSideYieldChange(int i) const
 	return m_piRiverSideYieldChange ? m_piRiverSideYieldChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetRiverSideYieldChangeArray()
+const int* CvImprovementEntry::GetRiverSideYieldChangeArray()
 {
 	return m_piRiverSideYieldChange;
 }
@@ -1675,7 +1670,7 @@ int CvImprovementEntry::GetCoastalLandYieldChange(int i) const
 	return m_piCoastalLandYieldChange ? m_piCoastalLandYieldChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetCoastalLandYieldChangeArray()
+const int* CvImprovementEntry::GetCoastalLandYieldChangeArray()
 {
 	return m_piCoastalLandYieldChange;
 }
@@ -1688,7 +1683,7 @@ int CvImprovementEntry::GetHillsYieldChange(int i) const
 	return m_piHillsYieldChange ? m_piHillsYieldChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetHillsYieldChangeArray()
+const int* CvImprovementEntry::GetHillsYieldChangeArray()
 {
 	return m_piHillsYieldChange;
 }
@@ -1701,7 +1696,7 @@ int CvImprovementEntry::GetFreshWaterYieldChange(int i) const
 	return m_piFreshWaterChange ? m_piFreshWaterChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetFreshWaterYieldChangeArray() // For Moose - CvWidgetData XXX
+const int* CvImprovementEntry::GetFreshWaterYieldChangeArray() // For Moose - CvWidgetData XXX
 {
 	return m_piFreshWaterChange;
 }
@@ -1714,7 +1709,7 @@ int CvImprovementEntry::GetAdjacentCityYieldChange(int i) const
 	return m_piAdjacentCityYieldChange ? m_piAdjacentCityYieldChange[i] : 0;
 }
 
-int* CvImprovementEntry::GetAdjacentCityYieldChangeArray()
+const int* CvImprovementEntry::GetAdjacentCityYieldChangeArray()
 {
 	return m_piAdjacentCityYieldChange;
 }
@@ -1764,6 +1759,11 @@ int CvImprovementEntry::GetAdjacentImprovementYieldChanges(int i, int j) const
 	CvAssertMsg(i > -1, "Index out of bounds");
 	CvAssertMsg(j < NUM_YIELD_TYPES, "Index out of bounds");
 	CvAssertMsg(j > -1, "Index out of bounds");
+#if defined(SP_OUT_OF_PROCESS)
+	// An info the host has not cached yet must not be indexed through a NULL table.
+	if(m_ppiAdjacentImprovementYieldChanges == NULL)
+		return 0;
+#endif
 	return m_ppiAdjacentImprovementYieldChanges[i][j];
 }
 #endif
@@ -1822,7 +1822,6 @@ int CvImprovementEntry::GetAdjacentFeatureYieldChanges(int i, int j) const
 #if defined(MOD_ROG_CORE)
 int CvImprovementEntry::GetFeatureYieldChanges(int i, int j) const
 {
-	if (!MOD_ROG_CORE) return 0;
 	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
 	CvAssertMsg(j < NUM_YIELD_TYPES, "Index out of bounds");
@@ -1830,6 +1829,15 @@ int CvImprovementEntry::GetFeatureYieldChanges(int i, int j) const
 	return m_ppiFeatureYieldChanges[i][j];
 }
 #endif
+
+int CvImprovementEntry::GetTerrainYieldChanges(int i, int j) const
+{
+	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	CvAssertMsg(j < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(j > -1, "Index out of bounds");
+	return m_ppiTerrainYieldChanges[i][j];
+}
 
 /// How much a tech improves the yield of this improvement
 int CvImprovementEntry::GetTechYieldChanges(int i, int j) const
@@ -1841,7 +1849,7 @@ int CvImprovementEntry::GetTechYieldChanges(int i, int j) const
 	return m_ppiTechYieldChanges[i][j];
 }
 
-int* CvImprovementEntry::GetTechYieldChangesArray(int i)
+const int* CvImprovementEntry::GetTechYieldChangesArray(int i)
 {
 	return m_ppiTechYieldChanges[i];
 }
@@ -1856,7 +1864,7 @@ int CvImprovementEntry::GetTechNoFreshWaterYieldChanges(int i, int j) const
 	return m_ppiTechNoFreshWaterYieldChanges[i][j];
 }
 
-int* CvImprovementEntry::GetTechNoFreshWaterYieldChangesArray(int i)
+const int* CvImprovementEntry::GetTechNoFreshWaterYieldChangesArray(int i)
 {
 	return m_ppiTechNoFreshWaterYieldChanges[i];
 }
@@ -1871,7 +1879,7 @@ int CvImprovementEntry::GetTechFreshWaterYieldChanges(int i, int j) const
 	return m_ppiTechFreshWaterYieldChanges[i][j];
 }
 
-int* CvImprovementEntry::GetTechFreshWaterYieldChangesArray(int i)
+const int* CvImprovementEntry::GetTechFreshWaterYieldChangesArray(int i)
 {
 	return m_ppiTechFreshWaterYieldChanges[i];
 }
@@ -1886,7 +1894,7 @@ int CvImprovementEntry::GetRouteYieldChanges(int i, int j) const
 	return m_ppiRouteYieldChanges[i][j];
 }
 
-int* CvImprovementEntry::GetRouteYieldChangesArray(int i)				// For Moose - CvWidgetData XXX
+const int* CvImprovementEntry::GetRouteYieldChangesArray(int i)				// For Moose - CvWidgetData XXX
 {
 	return m_ppiRouteYieldChanges[i];
 }
@@ -1902,7 +1910,7 @@ int CvImprovementEntry::GetTradeRouteYieldChanges(int i, int j) const
 	return m_ppiTradeRouteYieldChanges[i][j];
 }
 
-int* CvImprovementEntry::GetTradeRouteYieldChangesArray(int i)				// For Moose - CvWidgetData XXX
+const int* CvImprovementEntry::GetTradeRouteYieldChangesArray(int i)				// For Moose - CvWidgetData XXX
 {
 	return m_ppiTradeRouteYieldChanges[i];
 }

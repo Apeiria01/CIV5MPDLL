@@ -2,6 +2,15 @@
 <GameData>
 	<!-- Espionage.xml -->
 	<Language_en_US>
+	<Row Tag="TXT_KEY_CANNOT_PURCHASE_NO_CULTURE">
+		<Text>Not enough [ICON_CULTURE] Culture!</Text>
+	</Row>
+	<Row Tag="TXT_KEY_CULTURE_PURCHASE">
+		<Text>Culture Purchase</Text>
+	</Row>
+	<Row Tag="TXT_KEY_CULTURE_PURCHASE_UNIT">
+		<Text>Buy with Culture</Text>
+	</Row>
 		<Row Tag="TXT_KEY_UNIT_PLAGUE_CHANCE">
 			<Text>[COLOR_CYAN]Status Effect Chance ({1_Name})[ENDCOLOR]</Text>
 		</Row>
@@ -13,13 +22,19 @@
 			<Text>[COLOR_CYAN]Immune to {1_Num}[ENDCOLOR]</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_SPY_EVICTED_FPRBIDDEN_YOU">
-			<Text>Your spy {1_SpyRank}{2_SpyName}fled {3_CityName}，because this city no longer supports action。</Text>
+			<Text>Your spy {1_SpyRank}{2_SpyName}fled {3_CityName}, because this city no longer supports action.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED">
+			<Text>{1_SpyRank} {2_SpyName} failed to stage a coup in {3_CityName}, but escaped the crackdown and returned to your safe house. {4_Adjective} remains the ally of {3_CityName}.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SPY_YOU_STAGE_COUP_FAILURE_SURVIVED_S">
+			<Text>{1_CityName} - Coup Failed (Spy Survived)</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NO_ACTION_BUILDING_EMPIRE_RESOURCE">
-			<Text>[NEWLINE]Need domestic ownership{1_FeatureName:textkey}。</Text>
+			<Text>[NEWLINE]Need domestic ownership{1_FeatureName:textkey}.</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NO_ACTION_BUILDING_LOCAL_FEATURE">
-			<Text>[NEWLINE]Need to be near the city{1_FeatureName:textkey}。</Text>
+			<Text>[NEWLINE]Need to be near the city{1_FeatureName:textkey}.</Text>
 		</Row>
 		<Row Tag="TXT_KEY_AIR_PATROL_BOMBED_GROUND_TARGETS">
 			<Text>Your {@1_UnitName} met no resistance and attacked enemy air and ground air defense units!</Text>
@@ -28,7 +43,7 @@
 			<Text>Our {2_Unit} was knocked back by the enemy's {1_Unit}!</Text>
 		</Row>
 		<Row Tag="TXT_KEY_UNIT_MORALE_FALL_BACK_S">
-			<Text>{1_Unit}was repelled！</Text>
+			<Text>{1_Unit}was repelled!</Text>
 		</Row>
 		<Row Tag="TXT_KEY_UNIT_MORALE_FALL_BACK_THEM">
 			<Text>Our {1_Unit} forced the enemy's {2_Unit} to retreat!</Text>
@@ -42,6 +57,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_RESET_PLOT_COST">
 			<Text>Manifest Destiny!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_PRODMOD_UNIT_CLASS">
+			<Text>[NEWLINE][ICON_BULLET]Modifier for Unit Class: {1_Num}%</Text>
 		</Row>
 		<Row Tag="TXT_KEY_PRODMOD_YIELD_FEATURES">
 			<Text>[NEWLINE][ICON_BULLET]Modifier for Worked Features: {1_Num}%</Text>
@@ -122,7 +140,7 @@
 		</Row>
 
 		<Row Tag="TXT_KEY_PRODMOD_WONDER_IMPROVEMENT">
-			<Text>[NEWLINE][ICON_BULLET]Improved facilities provide spectacle construction bonus: {1_Num}%。</Text>
+			<Text>[NEWLINE][ICON_BULLET]Improved facilities provide spectacle construction bonus: {1_Num}%</Text>
 		</Row>
 	</Language_en_US>
 
@@ -315,6 +333,21 @@
 	</Language_en_US>
 
 	<Language_en_US>
+	<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE">
+      <Text>Penetration Damage: {1_Str} deals {3_Num} damage to {2_Str}.</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_DEATH">
+      <Text>Penetration Damage: {1_Str} killed {2_Str}.</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY">
+      <Text>Your {1_Str} penetrated and hit {2_Str}, dealing {3_Num} damage.</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY_DEATH">
+       <Text>Your {1_Str} penetrated and killed {2_Str}.</Text>
+</Row>
+<Row Tag="TXT_KEY_NOTIFICATION_PENETRATION_CITY_DAMAGE">
+       <Text>{1_Str}'s penetration attack dealt {3_Num} damage to {2_Str}.</Text>
+</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_WAR_CASUALTIES_MESSAGE">
 			<Text>Casualties in the battle has caused {2_loss} [ICON_CITIZEN] Citizen lost (urgently drawn into the reserves) in your city: [COLOR_NEGATIVE_TEXT]{@1_CityName}[ENDCOLOR]!</Text>
 		</Row>
@@ -408,6 +441,11 @@
 				[NEWLINE][ICON_BULLET]City Modifier for the Number of Cities(Policy): {1_Num}%
 			</Text>
 		</Row>
+		<Row Tag="TXT_KEY_PRODMOD_YIELD_POLICY_RELIGION_CITY_NUM">
+			<Text>
+				[NEWLINE][ICON_BULLET]City Modifier per City Following your Religion(Policy): {1_Num}%
+			</Text>
+		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_ATTACKING_CITY_LOST_MOVEMENT">
 			<Text>Your {@1_name} consumed all its [ICON_MOVES] Movements after attacking the enemy city!</Text>
 		</Row>
@@ -445,6 +483,36 @@
 		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_GLOBAL_WAR_CASUTIES_CHANGES">
 			<Text>Global war Casualties and Population losses after capture Cities change {1_NumModifier}%</Text>
 		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION">
+			<Text>City-States under international law protection: {1_List}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_INTERNATIONAL_LAW_PROTECTION_ENTRY">
+			<Text>{1_CivName}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY">
+			<Text>City-States in permanent alliance: {1_List}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_PERMANENT_ALLY_ENTRY">
+			<Text>{1_CivName}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WORLD_BANK">
+			<Text>World Bank: every {3_Turns} turns, +{1_Rate}% [ICON_GOLD] Gold interest, +{2_RouteRate}% per international trade route.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_WHO">
+			<Text>World Health Organization: citizens consume {1_Food}% less [ICON_FOOD] Food; cities without sanitation keep {2_Kept}% of their surplus.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_GOLD">
+			<Text>International Maritime Organization: ocean international trade routes earn +{1_Gold}% [ICON_GOLD] Gold.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_IMO_PLUNDER">
+			<Text>International Maritime Organization: City-States, Barbarians and below-average civilizations cannot plunder ocean international trade routes.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_NON_ALIGNED_MOVEMENT">
+			<Text>Non-Aligned Movement: ally influence threshold for all city-states +{1_Threshold}%; influence decay rate with all city-states +{2_Decay}% for all players.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_LEAGUE_OVERVIEW_EFFECT_SUMMARY_DIPLOMATIC_ISOLATION">
+			<Text>Diplomatic Isolation: {1_Civ}'s [ICON_INFLUENCE]Influence loss when denounced by a city-state is increased by an additional {2_Loss} percentage points; its [ICON_INFLUENCE]Influence threshold to become allied with a city-state is increased by {3_Threshold}%.</Text>
+		</Row>
 		<Row Tag="TXT_KEY_RESOLUTION_WAR_CONVENTION">
 			<Text>War Convention</Text>
 		</Row>
@@ -453,23 +521,56 @@
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_REPORT">
-			<Text>[COLOR_WARNING_TEXT]-Administrative Cost Report-[ENDCOLOR]</Text>
+			<Text>[COLOR_WARNING_TEXT]Administrative Cost Report[ENDCOLOR]</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_DISTANCE">
-			<Text>From Capital Distance: {1_score}</Text>
+			<Text>From distance to the capital: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_COASTAL_BONUS">
-			<Text>From Capital and City are both coastal: {1_score}</Text>
+			<Text>Both cities are coastal: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING">
 			<Text>From Building: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_GLOBAL_CHANGE_FROM_BUILDING">
+			<Text>Global change from Building: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_BUILDING_GLOBAL">
+			<Text>From Building (Global): {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FINDER_TECH">
+			<Text>Because of your {1_Source}, {2_Order} discovered {3_Feature} and received {4_Num} free technologies.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FINDER_POLICY">
+			<Text>Because of your {1_Source}, {2_Order} discovered {3_Feature} and received {4_Num} free policies.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_NW_FINDER">
+			<Text>Natural Wonder Discovery Reward</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SOURCE_TRAIT">
+			<Text>Leader Trait</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SOURCE_POLICY">
+			<Text>Policy</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_FIRST">
+			<Text>First</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NW_SUBSEQUENT">
+			<Text></Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RESOURCE">
 			<Text>From resource: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_TRAIT">
-			<Text>From Leader Trait: {1_score}</Text>
+			<Text>From leader traits: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_RELIGION">
+			<Text>From Religion: {1_score}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_FROM_LOCAL_HAPPINESS">
+			<Text>From Local Happiness: {1_score}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_SPY">
 			<Text>From Spy: {1_score}%</Text>
@@ -478,28 +579,28 @@
 			<Text>From Policy: {1_score}%</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE_MOD_FROM_TRAIT">
-			<Text>From Leader Trait: {1_score}%</Text>
+			<Text>From leader traits: {1_score}%</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_REDUCE_BY_ONE_GLOBAL">
-			<Text>City hall level change (civ trait or policy): -1</Text>
+			<Text>Administrative Cost level (trait or policy): -1</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_MAX_TRAIT">
-			<Text>Maximum town hall level: {1_level}</Text>
+			<Text>Maximum Administrative Cost level: {1_level}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_LEVEL_CHANGE_FROM_BUILDING">
-			<Text>City hall level change (from building): {1_level}</Text>
+			<Text>Administrative Cost level (buildings): {1_level}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_SCORE">
-			<Text>Administrative cost (total): {1_score}</Text>
+			<Text>Total Administrative Cost: {1_score}</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_CITYBANNER_CORRUPTION_ANNEX_PUPPET_LEVEL_PREVIEW">
-			<Text>If you annex this city, the estimated city hall level is: {1_level}</Text>
+			<Text>Estimated Administrative Cost after annexation: level {1_level}</Text>
 		</Row>
 		<Row Tag="TXT_KEY_FOUNDED_CITY_LEVEL_PREVIEW">
-			<Text>If you found a city city here, the Corruption score will be: {1_score} ({2_level})</Text>
+			<Text>Estimated Administrative Cost here: {1_score} (level {2_level})</Text>
 		</Row>
 		<Row Tag="TXT_KEY_TOURISM_FROM_CITY_RATE">
 			<Text>{1_Num}[ICON_TOURISM]Tourism from Buildings, Terrian ...:</Text>
@@ -518,6 +619,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_TOURISM_HELP_INFO">
 			<Text>[ICON_TOURISM] Tourism is generated by Great Works or Artifacts that are placed in certain Culture buildings, and is the primary yield you will use to spread your cultural influence to other civilizations.</Text>
+		</Row>	
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_NON_SPECIALIST_CITIZENS">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Non_Specialist_Citizens</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_ESPIONAGE_SPY">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Espionage Spy</Text>
@@ -549,8 +653,14 @@
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_UNIMPROVEMENT_FEATURES">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Unimprovement Feature</Text>
 		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_PER_ADJACENT_FEATURES">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from adjacent Feature</Text>
+		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_BUILDINGS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Buildings</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELIC">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Relics</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_SPECIALISTS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Specilists</Text>
@@ -566,6 +676,9 @@
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_OTHER_YIELD">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from other Yield</Text>
+		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_ALLY_CS_UA">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Allied CS UA</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_TRADE_ROUTE">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from City Connection</Text>
@@ -585,6 +698,9 @@
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_CRIME">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Crime</Text>
 		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_NUCLEAR_WINTER">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Nuclear Winter</Text>
+		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_SPIES">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from spy</Text>
 		</Row>
@@ -595,7 +711,7 @@
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from local Population</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_RELOGION_POPULATION">
-			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Religion Population</Text>
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from num of Religions</Text>
 		</Row>
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_TOTAL_POPULATION">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Total Population</Text>
@@ -612,18 +728,24 @@
 		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_PROJECTS">
 			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Projects</Text>
 		</Row>
+		<Row Tag="TXT_KEY_CITYVIEW_BASE_YIELD_TT_FROM_ERA">
+			<Text>[NEWLINE][ICON_BULLET]{1_Num}{2_IconString} from Eras</Text>
+		</Row>
+		<Row Tag="TXT_KEY_PRODMOD_YIELD_PER_ERA">
+			<Text>[NEWLINE][ICON_BULLET]Eras Modifier: {1_Num}%</Text>
+		</Row>
 
 		<Row Tag="TXT_KEY_VOLCAN_EVENT_TITLE">
-			<Text>Volcanic eruptions！</Text>
+			<Text>Volcanic eruptions!</Text>
 		</Row>
 		<Row Tag="TXT_KEY_VOLCANO_EVENT_1">
-			<Text>A small eruption of a volcano occurred。</Text>
+			<Text>A small eruption of a volcano occurred.</Text>
 		</Row>
 		<Row Tag="TXT_KEY_VOLCANO_EVENT_2">
-			<Text>A large eruption of a volcano occurred。</Text>
+			<Text>A large eruption of a volcano occurred.</Text>
 		</Row>
 		<Row Tag="TXT_KEY_VOLCANO_EVENT_3">
-			<Text>A supermassive eruption of a volcano occurred。</Text>
+			<Text>A supermassive eruption of a volcano occurred.</Text>
 		</Row>
 
 		<Row tag="TXT_KEY_NOTIFICATION_INSTANT_TOURISM_WHEN_CONQUER">
@@ -707,7 +829,7 @@
 			<Text>Nobel Prize in Medicine or Physiology</Text>
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_WIN_NOBEL_PRIZE_MESSAGE">
-			<Text>{1_civ}'s great scientist [COLOR_BLUE]{2_person_name}[ENDCOLOR] won the new {4_prizeType}, and you won +[COLOR_BLUE]{3_research}[ENDCOLOR][ICON_RESEARCH] scientific research! </Text>
+			<Text>{1_civ}'s great scientist [COLOR:33:190:247:255]{2_person_name}[ENDCOLOR] won the new {4_prizeType}, and you won +[COLOR:33:190:247:255]{3_research}[ENDCOLOR][ICON_RESEARCH] scientific research! </Text>
 		</Row>
 		<Row Tag="TXT_KEY_NOTIFICATION_WIN_NOBEL_PRIZE_SUMMARY">
 			<Text>Nobel Prize winner! </Text>
@@ -723,6 +845,10 @@
 		</Row>
 		<Row Tag="TXT_KEY_MULTIPLIER_YIELD">
 			<Text>[NEWLINE][ICON_BULLET]City Multiplier: {1_Num}%</Text>
+		</Row>
+
+		<Row Tag="TXT_KEY_NUCLERA_WINTER_YIELD">
+			<Text>[NEWLINE][ICON_BULLET]Nuclear Winter Multiplier: {1_Num}%</Text>
 		</Row>
 
 		<Row Tag="TXT_KEY_DIPLO_MARRIAGE">
@@ -757,7 +883,221 @@
 				treaty!
 			</Text>
 		</Row>
+		
+		<Row Tag="TXT_KEY_NUCLEAR_LEVEL_NONE">
+			<Text>Clear Skies</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NUCLEAR_LEVEL_NONE_HELP">
+			<Text>Existing nuclear smoke and radioactive dust on the planet have been completely cleared, global City outputs are no longer affected by the Nuclear Winter!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_NUCLEAR_WINTER_PROCESS_CHANGED">
+			<Text>The Nuclear Winter process has changed: {1_ProcessName}！</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_NUCLEAR_WINTER_GLOBAL_EFFECT">
+			<Text>Based on the current Nuclear Winter process, every 100 Nuclear Winter points will cause the following effects on global Cities:</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NUCLEAR_WINTER_DEBUFF_YIELD">
+			<Text>{1_IconString}{2_Description}[COLOR_NEGATIVE_TEXT]{3_Num}[ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_NUCLEAR_WINTER_DEBUFF_YIELD_MULTIPLIER">
+			<Text>{1_IconString}{2_Description}Total Output[COLOR_NEGATIVE_TEXT]{3_Num}%[ENDCOLOR]</Text>
+		</Row>
 
-	</Language_en_US>
+		<Row Tag="TXT_KEY_PRODMOD_WONDER_TRAIT">
+			<Text>[NEWLINE][ICON_BULLET]Trait Modifier for Wonders: {1_Num}%</Text>
+		</Row>
+
+		<Replace Tag="TXT_KEY_HOLY_CITY_REGAINED">
+			<Text>[ICON_RELIGION] Holy City Regained!</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_HOLY_CITY_REGAINED_TT">
+			<Text>{1_LeaderName} has regained the [ICON_RELIGION][COLOR_POSITIVE_TEXT]Holy City[ENDCOLOR] of {2_ReligionName}: {3_HolyCity}, and will become the leader of this religion again next Turn!</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_HOLY_CITY_OCCUPIED">
+			<Text>[ICON_RELIGION] Holy City Occupied!</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_HOLY_CITY_OCCUPIED_TT">
+			<Text>{1_LeaderName} has occupied the [ICON_RELIGION][COLOR_POSITIVE_TEXT]Holy City[ENDCOLOR] of {2_ReligionName}: {3_HolyCity}. After City's [ICON_RESISTANCE] Resistance, if the number of followers of {2_ReligionName} in this civilization exceeds half of the total followers of {2_ReligionName}, and more than 3/4 of the cities follow {2_ReligionName}, they will become the leader of {2_ReligionName} in the new Turn!</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_HOLY_CITY_OCCUPIED_ALTER">
+			<Text>New Religion leader!</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_HOLY_CITY_OCCUPIED_ALTER_TT">
+			<Text>{1_LeaderName} has claimed the [ICON_RELIGION][COLOR_POSITIVE_TEXT]Holy City[ENDCOLOR] of {2_ReligionName}: {3_HolyCity}, and become the Religion leader of {2_ReligionName}!</Text>
+		</Replace>
+		<Row Tag="TXT_KEY_DIPLO_CAPTURED_RELIGION">
+			<Text>[COLOR_NEGATIVE_TEXT]You are competing with them for Religious orthodoxy.[ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_BELIEF_CUTTING_NONUS">
+			<Text>Religion Beliefs bring {1_CityName} extra bonus: {2_BonusStr}.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_CONCERT_TOUR_GOLD">
+			<Text>Your Great Musician concert tour in {1_CityName} earns you +{2_Num}[ICON_GOLD]!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_MPDLL_ERROR_VERSION">
+			<Text>[COLOR_NEGATIVE_TEXT]An error occurred with the MPDLL. If you are using the latest versions, please contact the administrator.[COLOR_NEGATIVE_TEXT]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_POST_COMBAT_PROMOTION_NO_AVAILABLE">
+			<Text>[COLOR_NEGATIVE_TEXT]No new post-combat promotion available; all candidates have already been acquired.[ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_BELIEF_FIRST_CONVERSION_GOLDEN_AGE">
+			<Text>[COLOR_YELLOW]Due to your belief, a [ICON_GOLDEN_AGE] Golden Age has begun![ENDCOLOR]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_BELIEF_FIRST_CONVERSION_POPULATION">
+			<Text>[COLOR_YELLOW]Due to your belief, {1_CityName} has gained +1[ICON_CITIZEN] Population![ENDCOLOR]</Text>
+		</Row>
+		<Replace Tag="TXT_KEY_FRIENDS_CSTATE_TT">
+			<Text>{1_CityStateName:textkey} is your [COLOR_POSITIVE_TEXT]Friend[ENDCOLOR]. To become an Ally, your Influence must exceed the ally threshold of {2_Num}, and be the highest among all civilizations that meet this requirement.</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MERCANTILE_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Mercantile[ENDCOLOR] City-State will provide extra [ICON_HAPPINESS_1] Happiness in your empire, and manufactures special luxury resources which cannot be acquired any other way.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET]Total [ICON_HAPPINESS_1] Happiness from luxury resources increased by 5%
+				[NEWLINE][ICON_BULLET]Earn 1% treasury interest per turn (max interest = Era x 100 x Game Speed modifier)
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_RELIGIOUS_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Religious[ENDCOLOR] City-State will increase your [ICON_PEACE] Faith, allowing you to empower your religion with new beliefs and units.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET][ICON_PEACE] Faith purchase costs reduced by 5%
+				[NEWLINE][ICON_BULLET]Religion founded by ally gains +10% base pressure
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MILITARISTIC_NO_UU_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Militaristic[ENDCOLOR] City-State will provide you occasional gifts of advanced military units.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET]Allied land units gain +1 Experience per turn
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_CULTURED_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Cultured[ENDCOLOR] City-State will provide you gifts of [ICON_CULTURE] Culture, allowing you to obtain Social Policies more quickly.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET][ICON_CULTURE] Culture required for Social Policies reduced by 2%
+				[NEWLINE][ICON_BULLET]Threshold for receiving international immigrants reduced by 2%
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MILITARISTIC_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Militaristic[ENDCOLOR] City-State will provide you occasional gifts of advanced military units.[NEWLINE][NEWLINE]They know the secrets of the [COLOR_POSITIVE_TEXT]{@1_UniqueUnitName}[ENDCOLOR].  If you are their Ally and have researched {@2_PrereqTech}, they will provide that unit as their gift.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET]Allied land units gain +1 Experience per turn
+			</Text>
+		</Replace>
+		<Replace Tag="TXT_KEY_CITY_STATE_MARITIME_TT">
+			<Text>
+				A befriended [COLOR_POSITIVE_TEXT]Maritime[ENDCOLOR] City-State will provide extra [ICON_FOOD] Food to your [ICON_CAPITAL] Capital.
+				[NEWLINE]Ally Bonus:
+				[NEWLINE][ICON_BULLET]Provides [ICON_FOOD] Food to all cities
+				[NEWLINE][ICON_BULLET]Allied sea trade routes gain +1 [ICON_GOLD] Gold (increases with Era)
+			</Text>
+		</Replace>
+		<Row Tag="TXT_KEY_NOTIFICATION_PERMANENT_ALLY_ESTABLISHED">
+			<Text>{1_Civ} has formed a permanent alliance with {2_Civ}. This City-State will no longer issue quests and all existing quests have been cleared. Gold gifts and other influence-boosting methods will have no effect on this City-State.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_PERMANENT_ALLY_ESTABLISHED">
+			<Text>Permanent alliance with {2_Civ}</Text>
+		</Row>
+
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_OVERLORD">
+			<Text>{2_Civ} is now your vassal, paying tribute in Science, Culture, Faith and Gold.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_OVERLORD">
+			<Text>Vassal: {2_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_ESTABLISHED_VASSAL">
+			<Text>You have become a vassal of {1_Civ} and must pay them tribute.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_ESTABLISHED_VASSAL">
+			<Text>Vassal of {1_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_RELEASED_OVERLORD">
+			<Text>{2_Civ} is no longer your vassal.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_OVERLORD">
+			<Text>Vassal released: {2_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_RELEASED_VASSAL">
+			<Text>You have been released from vassalage under {1_Civ}.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_RELEASED_VASSAL">
+			<Text>Released from {1_Civ}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_DEAL_GOLD_TAX">
+			<Text>Your vassal {1_Civ} agreed to a deal with {2_Civ}, earning you {3_value}[ICON_GOLD] Gold in vassal tax.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GOLD_TAX">
+			<Text>Vassal deal tax +{2_value}[ICON_GOLD]</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_VASSAL_DEAL_GPT_TAX">
+			<Text>Your vassal {1_Civ} agreed to a deal with {2_Civ}, earning you {3_value}[ICON_GOLD] Gold per turn in vassal tax.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GPT_TAX">
+			<Text>Vassal deal tax +{2_value}[ICON_GOLD]/turn</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_BY_ENEMY">
+			<Text>Your {@1_UnitName} is shot down by an enemy {@2_EnUName} while performing an air-sweep!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_TO_ENEMY">
+			<Text>Your {@1_UnitName} did [COLOR_POSITIVE_TEXT]{3_Damage}[ENDCOLOR] Damage to the enemy {@2_EnUName} while performing an air-sweep!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_ENEMY_FIGHTER">
+			<Text>Your {@2_UnitName} destroyed an enemy {@1_EnUName} when it was performing an air-sweep against us!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_KILLED_ENEMY_AA">
+			<Text>Your {@1_UnitName} destroyed an enemy's {@2_EnUName} in this air-sweep!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_AA_KILLED_BY_ENEMY">
+			<Text>Your {@2_UnitName} is killed by an enemy {@1_EnUName} performing an air-sweep against us!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_AIRSWEEP_BY_ENEMY">
+			<Text>Your {@2_UnitName} suffered [COLOR_NEGATIVE_TEXT]{3_Damage}[ENDCOLOR] Damage by an enemy {@1_EnUName} performing an air-sweep against us!</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE">
+			<Text>A new technology has upgraded your {1_OldBuildings} to [COLOR_POSITIVE_TEXT]{@2_NewBuilding}[ENDCOLOR] across your empire.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_BUILDING_UPGRADE_SUMMARY">
+			<Text>Building upgraded: {1_OldBuildings} -&gt; {@2_NewBuilding}</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_UPGRADE_LIST_SEPARATOR">
+			<Text>, </Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE">
+			<Text>You have discovered Railroads! All roads in the world have been upgraded to railroads.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SP_AUTO_ROAD_UPGRADE_SUMMARY">
+			<Text>Railroads acquired</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE">
+			<Text>The arrival of new-era ideas has awakened a spirit of independence among the people of city-states. The cost of maintaining alliances has risen.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_SP_NOTIFICATION_CITY_STATE_INDEPENDENCE_WAVE_SUMMARY">
+			<Text>Wave of Independence</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED">
+			<Text>{1} has denounced you. Your international influence has fallen by {2_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED">
+			<Text>Denounced by a City-State</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>You had {1} denounce {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_ACTOR">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_THIRD">
+			<Text>{1} has denounced {2}. {2}'s influence with every city-state has fallen by {3_Num}%.</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_DENOUNCED_THIRD">
+			<Text>City-State Denouncement</Text>
+		</Row>
+		<Row Tag="TXT_KEY_NOTIFICATION_CITY_STATE_DENOUNCED_SPY">
+			<Text>[NEWLINE]Intelligence analysis indicates that {1} forced this denouncement.</Text>
+		</Row>
+</Language_en_US>
 
 </GameData>

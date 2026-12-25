@@ -508,6 +508,7 @@ void ReadTypeArrayDBLookup(FDataStream& kStream, std::vector<TType>& aArray, con
 	uint uiNumEntries;
 	kStream >> uiNumEntries;
 
+
 	if(aArray.size() < uiNumEntries)
 		aArray.resize(uiNumEntries);
 
@@ -524,6 +525,10 @@ int Read(FDataStream& kStream, bool* bValid = NULL);
 
 /// Helper function to read a single resource type ID as a hash and convert it to an ID
 int ReadHashed(FDataStream& kStream, bool* bValid = NULL);
+
+/// Helper function to convert a type ID hash that was already read from the stream
+/// (the 80 plot arrays read all their hashes in one block)
+int ReadHashedValue(uint uiHash, bool* bValid = NULL);
 
 /// Helper function to read a single type ID as a string and convert it to an ID using the database (not InfoTables)
 int ReadDBLookup(FDataStream& kStream, const char* szTable, bool* bValid = NULL);
@@ -569,7 +574,7 @@ void WriteHashedDataArray(FDataStream& kStream, TData* paArray, uint uiArraySize
 template<typename TType, typename TData>
 void WriteDataArray(FDataStream& kStream, const std::vector<TData>& aArray)
 {
-	kStream << aArray.size();
+	kStream << static_cast<unsigned int>(aArray.size());
 
 	for(uint iI = 0; iI < aArray.size(); iI++)
 	{
@@ -585,7 +590,7 @@ void WriteDataArray(FDataStream& kStream, const std::vector<TData>& aArray)
 template<typename TType, typename TData>
 void WriteHashedDataArray(FDataStream& kStream, const std::vector<TData>& aArray)
 {
-	kStream << aArray.size();
+	kStream << static_cast<unsigned int>(aArray.size());
 
 	for(uint iI = 0; iI < aArray.size(); iI++)
 	{
@@ -643,7 +648,7 @@ void WriteHashedDataArray(FDataStream& kStream, TData** ppaArray, uint uiSubArra
 template<typename TType>
 void WriteTypeArray(FDataStream& kStream, const std::vector<TType>& aiArray)
 {
-	kStream << aiArray.size();
+	kStream << static_cast<unsigned int>(aiArray.size());   // Custom (x64): 32-bit count
 
 	for(uint iI = 0; iI < aiArray.size(); iI++)
 	{
@@ -655,7 +660,7 @@ void WriteTypeArray(FDataStream& kStream, const std::vector<TType>& aiArray)
 template<typename TType>
 void WriteHashedTypeArray(FDataStream& kStream, const std::vector<TType>& aiArray)
 {
-	kStream << aiArray.size();
+	kStream << static_cast<unsigned int>(aiArray.size());   // Custom (x64): 32-bit count
 
 	for(uint iI = 0; iI < aiArray.size(); iI++)
 	{

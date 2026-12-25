@@ -864,13 +864,15 @@ void CvDllGameContext::SetGameDatabase(Database::Connection* pGameDatabase)
 //------------------------------------------------------------------------------
 bool CvDllGameContext::SetDLLIFace(ICvEngineUtility1* pDll)
 {
-	//Since we're using QueryInterface to allocate a new instance, we need to explicitly clean up the old reference.
-	ICvEngineUtility4* pOldDll = GC.getDLLIFace();
-	if(pOldDll != NULL)
-	{
-		delete pOldDll;
-	}
-
+	// The EXE calls this again when a new game or a load starts a new game context (vpproxy.log shows
+	// "SetDLLIFace(<the same engine object>)" at boot and again at ~27 s of a new game), and the call re-queries the
+	// SAME engine object. Releasing the previous reference here (ICvUnknown::operator delete -> Destroy) made the
+	// 64-bit proxy forget that engine object's handle (EngineForget) while its own QueryInterface is answered
+	// locally, without taking a reference on the engine side; the DLL was then left holding a dead handle, so every
+	// later gDLL->... call failed ("ICvEngineUtility1::GetScriptSystem(): bad handle"), CvLuaArgsHandle's pointer
+	// stayed uninitialised and the server crashed in CvGame::InitPlayers (2026-11-29). The engine owns this object
+	// for the whole session, so the previous reference is kept: one wrapper per context start is not worth a
+	// dangling engine interface. (In-process this leaks one reference to the engine's singleton - harmless.)
 	ICvEngineUtility4* pDllInterface = (pDll != NULL)? pDll->QueryInterface<ICvEngineUtility4>() : NULL;
 	GC.setDLLIFace(pDllInterface);	//GameCore will claim ownership.
 

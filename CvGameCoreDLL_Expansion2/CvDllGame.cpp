@@ -17,6 +17,7 @@
 #include "CvDllCity.h"
 
 #include "CvGameTextMgr.h"
+#include "CvGameCoreUtils.h"
 
 CvDllGame::CvDllGame(CvGame* pGame)
 	: m_pGame(pGame)
@@ -503,7 +504,9 @@ void CvDllGame::Read(FDataStream& kStream)
 //------------------------------------------------------------------------------
 void CvDllGame::Write(FDataStream& kStream) const
 {
-	m_pGame->Write(kStream);
+	CvBufferedWriteStream kBuffered(kStream);
+	m_pGame->Write(kBuffered);
+	kBuffered.Flush();
 }
 //------------------------------------------------------------------------------
 void CvDllGame::ReadSupportingClassData(FDataStream& kStream)
@@ -513,12 +516,16 @@ void CvDllGame::ReadSupportingClassData(FDataStream& kStream)
 //------------------------------------------------------------------------------
 void CvDllGame::WriteSupportingClassData(FDataStream& kStream) const
 {
-	m_pGame->WriteSupportingClassData(kStream);
+	CvBufferedWriteStream kBuffered(kStream);
+	m_pGame->WriteSupportingClassData(kBuffered);
+	kBuffered.Flush();
 }
 //------------------------------------------------------------------------------
 void CvDllGame::WriteReplay(FDataStream& kStream) const
 {
-	m_pGame->writeReplay(kStream);
+	CvBufferedWriteStream kBuffered(kStream);
+	m_pGame->writeReplay(kBuffered);
+	kBuffered.Flush();
 }
 //------------------------------------------------------------------------------
 bool CvDllGame::CanMoveUnitTo(ICvUnit1* pUnit, ICvPlot1* pPlot) const

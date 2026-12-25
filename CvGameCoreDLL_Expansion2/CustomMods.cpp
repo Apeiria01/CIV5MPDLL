@@ -15,6 +15,11 @@ CustomMods::CustomMods() :
 // I would rather have all of this shit here (where it need never be read more than once) to make the calling of events cleaner in the main code
 int CustomMods::eventHook(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		// No script system (the engine call failed; before 2026-11-29 this pushed onto a NULL/uninitialised handle
+		// and took the server down). Nothing can be raised: behave as a game with no listener.
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -41,6 +46,9 @@ int CustomMods::eventHook(const char* szName, const char* p, ...) {
 
 int CustomMods::eventTestAll(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -67,6 +75,9 @@ int CustomMods::eventTestAll(const char* szName, const char* p, ...) {
 
 int CustomMods::eventTestAny(const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -93,6 +104,9 @@ int CustomMods::eventTestAny(const char* szName, const char* p, ...) {
 
 int CustomMods::eventAccumulator(int &iValue, const char* szName, const char* p, ...) {
 	CvLuaArgsHandle args;
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 
 	va_list vl;
 	va_start(vl, p);
@@ -118,6 +132,9 @@ int CustomMods::eventAccumulator(int &iValue, const char* szName, const char* p,
 }
 
 int CustomMods::eventHook(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult;
@@ -130,6 +147,9 @@ int CustomMods::eventHook(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventTestAll(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult = false;
@@ -146,6 +166,9 @@ int CustomMods::eventTestAll(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventTestAny(const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		bool bResult = false;
@@ -162,6 +185,9 @@ int CustomMods::eventTestAny(const char* szName, CvLuaArgsHandle &args) {
 }
 
 int CustomMods::eventAccumulator(int &iValue, const char* szName, CvLuaArgsHandle &args) {
+	if (!args.get()) {
+		return GAMEEVENTRETURN_NONE;
+	}
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if (pkScriptSystem) {
 		if (LuaSupport::CallAccumulator(pkScriptSystem, szName, args.get(), iValue)) {
@@ -278,6 +304,7 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(GLOBAL_STACKING_RULES);
 		MOD_OPT_CACHE(GLOBAL_BREAK_CIVILIAN_1UPT);
 		MOD_OPT_CACHE(GLOBAL_BREAK_CIVILIAN_RESTRICTIONS);
+		MOD_OPT_CACHE(GLOBAL_BREAK_CIVILIAN_EXPANSION_BLOCK);
 		MOD_OPT_CACHE(GLOBAL_LOCAL_GENERALS);
 		MOD_OPT_CACHE(GLOBAL_SEPARATE_GREAT_ADMIRAL);
 		MOD_OPT_CACHE(GLOBAL_PROMOTION_CLASSES);
@@ -322,7 +349,8 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(GLOBAL_CANNOT_EMBARK);
 		MOD_OPT_CACHE(GLOBAL_SEPARATE_GP_COUNTERS);
 		MOD_OPT_CACHE(GLOBAL_TRULY_FREE_GP);
-		
+		MOD_OPT_CACHE(GLOBAL_SUZERAIN);
+
 		MOD_OPT_CACHE(DIPLOMACY_BY_NUMBERS);
 		MOD_OPT_CACHE(DIPLOMACY_TECH_BONUSES);
 		MOD_OPT_CACHE(DIPLOMACY_AUTO_DENOUNCE);
@@ -354,6 +382,7 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(PROMOTIONS_CROSS_OCEANS);
 		MOD_OPT_CACHE(PROMOTIONS_CROSS_ICE);
 		MOD_OPT_CACHE(PROMOTIONS_HALF_MOVE);
+		MOD_OPT_CACHE(PROMOTION_INSTANT_MOVES);
 		MOD_OPT_CACHE(PROMOTIONS_DEEP_WATER_EMBARKATION);
 		MOD_OPT_CACHE(PROMOTIONS_FLAGSHIP);
 		MOD_OPT_CACHE(PROMOTIONS_UNIT_NAMING);
@@ -399,7 +428,8 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(AI_GREAT_PEOPLE_CHOICES);
 		MOD_OPT_CACHE(AI_MP_DIPLOMACY);
 		MOD_OPT_CACHE(AI_SMART_V3);
-		
+		MOD_OPT_CACHE(GLOBAL_AI_PERF_LOGGING);
+
 		MOD_OPT_CACHE(EVENTS_TERRAFORMING);
 		MOD_OPT_CACHE(EVENTS_TILE_IMPROVEMENTS);
 		MOD_OPT_CACHE(EVENTS_TILE_REVEALED);
@@ -460,9 +490,12 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(EVENTS_BATTLES_DAMAGE);
 		MOD_OPT_CACHE(EVENTS_BATTLES_CUSTOM_DAMAGE);
 		MOD_OPT_CACHE(EVENTS_TRADE_ROUTE_MOVE);
+		MOD_OPT_CACHE(EVENTS_VANILLA_CAN_DECLARE_WAR);
+		MOD_OPT_CACHE(EVENTS_VANILLA_FOUNDER_BENEFITS);
 
 
 		MOD_OPT_CACHE(API_RELIGION_EXTENSIONS);
+	MOD_OPT_CACHE(API_AREA_EFFECT_PROMOTIONS);
 		MOD_OPT_CACHE(API_PLAYER_LOGS);
 		MOD_OPT_CACHE(API_ESPIONAGE);
 		MOD_OPT_CACHE(API_TRADEROUTES);
@@ -479,6 +512,8 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(API_PROMOTION_TO_PROMOTION_MODIFIERS);
 		MOD_OPT_CACHE(API_UNIT_CANNOT_BE_RANGED_ATTACKED);
 		MOD_OPT_CACHE(API_TRADE_ROUTE_YIELD_RATE);
+
+		MOD_OPT_CACHE(BIN_HOOKS);
 
 		MOD_OPT_CACHE(CONFIG_GAME_IN_XML);
 		MOD_OPT_CACHE(CONFIG_AI_IN_XML);
@@ -518,6 +553,7 @@ int CustomMods::getOption(string sOption, int defValue) {
 
 		MOD_OPT_CACHE(TRAIN_ALL_CORE);
 		MOD_OPT_CACHE(ROG_CORE);
+		MOD_OPT_CACHE(HAN_MOD_OPTIONS);
 		MOD_OPT_CACHE(DISEASE_BREAK);
 		MOD_OPT_CACHE(IMPROVEMENT_FUNCTION);
 		MOD_OPT_CACHE(BUILDING_IMPROVEMENT_RESOURCES);
@@ -560,11 +596,13 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(TRAIT_RELIGION_FOLLOWER_EFFECTS);
 
 		MOD_OPT_CACHE(PROMOTION_NEW_EFFECT_FOR_SP);
+		MOD_OPT_CACHE(PROMOTION_AURA_PROMOTION);
 		MOD_OPT_CACHE(POLICY_FREE_PROMOTION_FOR_PROMOTION);
 		MOD_OPT_CACHE(PROMOTION_FEATURE_INVISIBLE);
 		MOD_OPT_CACHE(GLOBAL_TRIGGER_NEW_GOLDEN_AGE_IN_GA);
 		MOD_OPT_CACHE(POLICY_NEW_EFFECT_FOR_SP);
 		MOD_OPT_CACHE(GLOBAL_UNIT_MOVES_AFTER_DISEMBARK);
+		MOD_OPT_CACHE(GLOBAL_INCREASE_SS_PART_PURCHASE_COST);
 		MOD_OPT_CACHE(GLOBAL_RANGE_ATTACK_KILL_POPULATION_OF_HEAVY);
 		MOD_OPT_CACHE(GLOBAL_CAPTURE_UNIT_CANNOT_MAX_OUT);
 		MOD_OPT_CACHE(GLOBAL_BUILDING_INSTANT_YIELD);
@@ -575,18 +613,23 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(TRAIT_WOOD_AS_ROAD_SP);
 		MOD_OPT_CACHE(TROOPS_AND_CROPS_FOR_SP);
 		MOD_OPT_CACHE(INTERNATIONAL_IMMIGRATION_FOR_SP);
+		MOD_OPT_CACHE(NUCLEAR_WINTER_FOR_SP);
 
 		MOD_OPT_CACHE(UNIT_COST_DONOT_INCTEASE_WITH_TURN);
+		MOD_OPT_CACHE(NO_FASTER_REPAIR_OUTSIDE);
+		MOD_OPT_CACHE(GLOBAL_MAX_PLOT_BUILD);
+		MOD_OPT_CACHE(CITY_NO_DECAY);
 		MOD_OPT_CACHE(CHANGE_RESOURCE_LINK_AFTER_ALTER_PLOT);
 
 		MOD_OPT_CACHE(GLOBAL_CITY_SCALES);
 		MOD_OPT_CACHE(EVENTS_CITY_SCALES);
 
+		MOD_OPT_CACHE(EVENTS_INTERNATIONAL_IMMIGRATION);
+
 		MOD_OPT_CACHE(SPECIALIST_RESOURCES);
 
 		MOD_OPT_CACHE(POLICIY_PUBLIC_OPTION);
 
-		MOD_OPT_CACHE(TRAITS_GOLDEN_AGE_YIELD_MODIFIER);
 		MOD_OPT_CACHE(BUGFIX_CITY_NEGATIVE_YIELD_MODIFIED);
 
 		MOD_OPT_CACHE(BATTLE_CAPTURE_NEW_RULE);
@@ -596,6 +639,15 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(RESOURCE_EXTRA_BUFF);
 
 		MOD_OPT_CACHE(SP_SMART_AI);
+		MOD_OPT_CACHE(SP_FASTER_AI);
+		MOD_OPT_CACHE(SP_UNIQUE_CITYSTATE);
+		MOD_OPT_CACHE(SP_CITYSTATE_BASIC);
+		MOD_OPT_CACHE(SP_SPECIALIST_AI_BY_TYPE);
+		MOD_OPT_CACHE(SP_CITIZEN_REALLOC_PLANNED);
+	MOD_OPT_CACHE(SP_NEW_AI_CITIZEN_VALUE);
+	MOD_OPT_CACHE(SP_CITIZEN_REALLOC_AUDIT);
+		MOD_OPT_CACHE(SP_BUILDING_CLASS_COUNT_ALL_TYPES);
+		MOD_OPT_CACHE(LUXURY_ERA_DECAY);
 
 		MOD_OPT_CACHE(TRAITS_SPREAD_RELIGION_AFTER_KILLING);
 		MOD_OPT_CACHE(TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY);
@@ -608,7 +660,10 @@ int CustomMods::getOption(string sOption, int defValue) {
 		MOD_OPT_CACHE(GLOBAL_CORRUPTION);
 		MOD_OPT_CACHE(GLOBAL_CORRUPTION_POLICY_COST_MIN_ZERO);
 		MOD_OPT_CACHE(GLOBAL_UNIT_BARBARIAN_CAN_TRAIN);
+		MOD_OPT_CACHE(GLOBAL_SP_BARBARIAN_ENHANCE);
 		MOD_OPT_CACHE(GLOBAL_UNIQUE_PROJECT_CAPTURE);
+		MOD_OPT_CACHE(GLOBAL_HOLY_CITY_FOUNDER_CHANGE);
+		MOD_OPT_CACHE(GLOBAL_OPTIONAL_UC);
 		MOD_OPT_CACHE(DISABLE_AI_DO_TURN_DIPLOMACY_TO_HUMAN);
 		
 		m_bInit = true;

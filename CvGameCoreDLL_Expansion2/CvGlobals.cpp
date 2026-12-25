@@ -11,11 +11,14 @@
 
 #include "CvCorruption.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
+#include <tlhelp32.h>	// module names in the crash report
 #include "CvGlobals.h"
 #include "CvRandom.h"
 #include "ICvDLLUserInterface.h"
 #include "CvMap.h"
 #include "CvPlayerAI.h"
+#include "CvCityStateUAClasses.h"
 #include "CvTeam.h"
 #include "CvInfos.h"
 #include "ICvDLLUtility.h"
@@ -348,6 +351,7 @@ CvGlobals::CvGlobals() :
 	m_iMINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE(-150),
 	m_iMINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR(-200),
 	m_iMINOR_FRIENDSHIP_DROP_DISHONOR_PLEDGE_TO_PROTECT(-2000),
+	m_iECONOMIC_AID_ROUND_LENGTH(20),
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS(-1500),
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_FAILURE(0),
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_WORKER_SUCCESS(-5000),
@@ -372,6 +376,9 @@ CvGlobals::CvGlobals() :
 	m_iFRIENDSHIP_THRESHOLD_FRIENDS(30),
 	m_iFRIENDSHIP_ALLIES_ON_DEATH(0),
 	m_iFRIENDSHIP_THRESHOLD_ALLIES(60),
+	m_iDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER(10),
+	m_iDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER(-10),
+	m_iDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER(3),
 	m_iFRIENDSHIP_THRESHOLD_MAX(120),
 	m_iFRIENDSHIP_THRESHOLD_CAN_BULLY(-30),
 	m_iFRIENDSHIP_THRESHOLD_CAN_PLEDGE_TO_PROTECT(0),
@@ -1318,11 +1325,12 @@ CvGlobals::CvGlobals() :
 	m_iBASE_GOLDEN_AGE_UNITS(1),
 	m_iGOLDEN_AGE_UNITS_MULTIPLIER(1),
 	m_iGOLDEN_AGE_LENGTH(10),
-#if defined(MOD_GLOBAL_TRIGGER_NEW_GOLDEN_AGE_IN_GA)
 	m_iGOLDEN_AGE_POINT_MULTIPLE_IN_GA(50),
-#endif
 #if defined(MOD_GLOBAL_UNIT_MOVES_AFTER_DISEMBARK)
 	m_iUNIT_MOVES_AFTER_DISEMBARK(60),
+#endif
+#if defined(MOD_GLOBAL_MAX_PLOT_BUILD)
+	m_iNUM_OUTSIZE_PLOT_MAX_BUILD(0),
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_iTROOP_RATE_TIMES100_LOW(50),
@@ -1333,12 +1341,27 @@ CvGlobals::CvGlobals() :
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	m_iIMMIGRATION_BASE_RATE(30),
 #endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	m_iCS_CULTURED_POLICY_COST_MODIFIER(-2),
+	m_iCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER(-2),
+	m_iCS_MILITARISTIC_LAND_XP_PER_TURN(1),
+	m_iCS_MARITIME_SEA_TRADE_GOLD_PER_ERA(1),
+	m_iCS_RELIGIOUS_FAITH_COST_MODIFIER(-5),
+	m_iCS_RELIGIOUS_PRESSURE_MODIFIER(10),
+	m_iCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER(5),
+	m_iCS_MERCANTILE_TREASURY_INTEREST_RATE(1),
+	m_iCS_TREASURY_INTEREST_CAP_MULTIPLIER(100),
+#endif
 
 	m_iMAX_POPULATION_INCREASE_NOTIOFACATION(5),
 	m_iMAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE(0),
 
 #if defined(MOD_ROG_CORE)
 	m_iORIGINAL_CAPITAL_MODMAX(8),
+	m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT(20),
+	m_iSP_AID_POINT_DENOUNCE_COOLDOWN(20),
+	m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN(0),
+	m_iSP_AID_POINT_DENOUNCE_TARGET_LIMIT(3),
 #endif
 	m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER(100),
 	m_iMIN_UNIT_GOLDEN_AGE_TURNS(3),
@@ -1522,6 +1545,7 @@ CvGlobals::CvGlobals() :
 	m_iMINOR_CIV_TECH_PERCENT(40),
 	m_iMINOR_POLICY_RESOURCE_MULTIPLIER(200),
 	m_iMINOR_POLICY_RESOURCE_HAPPINESS_MULTIPLIER(150),
+	m_iMINOR_GOLD_GIFT_HUGE(5000),
 	m_iMINOR_GOLD_GIFT_LARGE(1000),
 	m_iMINOR_GOLD_GIFT_MEDIUM(500),
 	m_iMINOR_GOLD_GIFT_SMALL(250),
@@ -1532,6 +1556,7 @@ CvGlobals::CvGlobals() :
 	m_iMINOR_FRIENDSHIP_ANCHOR_DEFAULT(0),
 	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED(10),
 	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_WARY_OF(-20),
+	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID(20),
 	m_iMINOR_UNIT_GIFT_TRAVEL_TURNS(3),
 	m_iPLOT_UNIT_LIMIT(1),
 	m_iZONE_OF_CONTROL_ENABLED(1),
@@ -1605,6 +1630,8 @@ CvGlobals::CvGlobals() :
 	m_iGREAT_GENERALS_THRESHOLD_INCREASE(50),
 	m_iGREAT_GENERALS_THRESHOLD_INCREASE_TEAM(50),
 	m_iGREAT_GENERALS_THRESHOLD(200),
+	m_iSPY_POINTS_THRESHOLD_BASE(100),
+	m_iSPY_POINTS_THRESHOLD_INCREASE(50),
 	m_iUNIT_DEATH_XP_GREAT_GENERAL_LOSS(50),
 	m_iMIN_EXPERIENCE_PER_COMBAT(1),
 	m_iMAX_EXPERIENCE_PER_COMBAT(10),
@@ -1827,6 +1854,7 @@ CvGlobals::CvGlobals() :
 	m_iPROMOTION_ALLWATER_EMBARKATION(146),
 	m_iPROMOTION_OCEAN_IMPASSABLE_UNTIL_ASTRONOMY(115),
 	m_iPROMOTION_OCEAN_IMPASSABLE(116),
+	m_iPROMOTION_NEW_UNIT_CAPTURED(NO_PROMOTION),
 	m_iCOMBAT_CAPTURE_HEALTH(50),
 	m_iCOMBAT_CAPTURE_MIN_CHANCE(10),
 	m_iCOMBAT_CAPTURE_MAX_CHANCE(80),
@@ -1858,12 +1886,29 @@ CvGlobals::CvGlobals() :
 	m_iESPIONAGE_TURNS_BETWEEN_CITY_STATE_ELECTIONS(0),
 	m_iESPIONAGE_INFLUENCE_GAINED_FOR_RIGGED_ELECTION(0),
 	m_iESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION(0),
+	m_iESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS(0),
+	m_iESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK(0),
 	m_iESPIONAGE_SURVEILLANCE_SIGHT_RANGE(0),
 	m_iESPIONAGE_COUP_OTHER_PLAYERS_INFLUENCE_DROP(10),
 	m_iINTERNAL_TRADE_ROUTE_FOOD_BONUS_BASE_FROM_ORIGIN(0),
 	m_iINTERNAL_TRADE_ROUTE_FOOD_BONUS_MOD_FROM_ORIGIN(0),
 	m_iINTERNAL_TRADE_ROUTE_PRODUCTION_BONUS_BASE_FROM_ORIGIN(0),
 	m_iINTERNAL_TRADE_ROUTE_PRODUCTION_BONUS_MOD_FROM_ORIGIN(0),
+
+	// Local unhappiness from a city's foreign-religion followers (0 = mechanic off)
+	GD_INT_INIT(RELIGIOUS_UNREST_PERCENT, 0),
+
+	// Local unhappiness from the non-specialist / specialist class divide (0 = mechanic off)
+	GD_INT_INIT(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA, 0),
+
+	// Local unhappiness from citizens with no job to work (0 = mechanic off)
+	GD_INT_INIT(UNEMPLOYMENT_UNREST_PERCENT, 0),
+
+	// Local unhappiness from international immigrants (0 = mechanic off)
+	GD_INT_INIT(ETHNIC_CONFLICT_UNREST_PERCENT, 0),
+
+	// Base turns an immigrant fuels the ethnic-conflict unrest (scaled by game speed)
+	GD_INT_INIT(ETHNIC_CONFLICT_UNREST_TURNS, 15),
 
 #if defined(MOD_PROMOTIONS_DEEP_WATER_EMBARKATION)
 	GD_INT_INIT(PROMOTION_DEEPWATER_EMBARKATION, -1),
@@ -1913,15 +1958,11 @@ CvGlobals::CvGlobals() :
 	GD_INT_INIT(CITY_STARTING_RINGS, 1),
 #endif
 
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 	GD_INT_INIT(TOURISM_START_TECH, 0), // TECH_AGRICULTURE
 	GD_INT_INIT(TOURISM_START_ERA, 0), // ERA_ANCIENT
 	GD_INT_INIT(PUPPET_TOURISM_MODIFIER, -25),
-#endif
-
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
+	GD_INT_INIT(WONDER_GOLDEN_AGE_PURCHASE_MODIFIER, 200),
 	GD_INT_INIT(PUPPET_GOLDEN_AGE_MODIFIER, -50),
-#endif
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	GD_INT_INIT(PUPPET_GREAT_GENERAL_POINTS_MODIFIER, -50),
@@ -1951,36 +1992,88 @@ CvGlobals::CvGlobals() :
 #endif
 
 #if defined(MOD_GLOBAL_CS_GIFTS)
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP, 12),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_CULTURE, 8),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FAITH, 8),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_GOLD, 30),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FOOD, 8),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_UNIT, 30),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_XP_PER_ERA, 5),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_XP_RANDOM, 10),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_PLAYER_MULTIPLIER, 2),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_PLAYER_DIVISOR, 1),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_CULTURE, 4),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FAITH, 4),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_GOLD, 20),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FOOD, 4),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP, 20),
 	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_MULTIPLIER, 1),
 	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_DIVISOR, 2),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_MULTIPLIER, 3),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_DIVISOR, 2),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_MULTIPLIER, 2),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_DIVISOR, 1),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_MULTIPLIER, 1),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_DIVISOR, 2),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_MULTIPLIER, 0),
-	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_DIVISOR, 1),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_MULTIPLIER, 5),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_DIVISOR, 4),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_MULTIPLIER, 3),
+	GD_INT_INIT(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_DIVISOR, 4),
 #endif
 
 #if defined(MOD_GLOBAL_STACKING_RULES)
 	GD_INT_INIT(CITY_UNIT_LIMIT, 1),
+	GD_INT_INIT(BARBARIAN_RAGING_COMBAT_MODIFIER, 25),
+	GD_INT_INIT(BARBARIAN_CITY_START_TURN, 10),
+	GD_INT_INIT(BARBARIAN_CITY_CHANCE_PERCENT, 1),
+	GD_INT_INIT(BARBARIAN_CITY_POPULATION, 3),
+	GD_INT_INIT(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER, 200),
+	GD_INT_INIT(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER_PER_ERA, 0),
+	GD_INT_INIT(BARBARIAN_KING_LEASH, 3),
+	GD_INT_INIT(BARBARIAN_KING_CITY_HEAL, 10),
+	GD_INT_INIT(BARBARIAN_KING_TROOP_HEAL, 10),
+	GD_INT_INIT(BARBARIAN_KING_HEALTH_PERCENT, 75),
+	GD_INT_INIT(BARBARIAN_KING_RETREAT_PERCENT, 50),
+	GD_INT_INIT(BARBARIAN_KING_GAINS_EXPERIENCE, 0),
+	GD_INT_INIT(BARBARIAN_EMPIRE_RULES, 0),
+	GD_INT_INIT(BARBARIAN_TRIBE_MAX_UNITS, 20),
+	GD_INT_INIT(BARBARIAN_TRIBE_SHIP_PERCENT_LAND, 25),
+	GD_INT_INIT(BARBARIAN_TRIBE_SHIP_PERCENT_SEA, 75),
+	GD_INT_INIT(BARBARIAN_TRIBE_GUARDS, 2),
+	GD_INT_INIT(BARBARIAN_TRIBE_GUARD_RANGE, 5),
+	GD_INT_INIT(BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER, 200),
+	GD_INT_INIT(BARBARIAN_TRIBE_CITY_ATTACK_SHIP_PERCENT, 100),
+	GD_INT_INIT(BARBARIAN_TRIBE_BURN_STRENGTH, 20),
+	GD_INT_INIT(BARBARIAN_TRIBE_BURN_HIT_POINTS, 20),
+	GD_INT_INIT(BARBARIAN_TRIBE_BURN_MAX_LEVEL, 5),
+	GD_INT_INIT(BARBARIAN_TRIBE_RAGING_KEEPS_CITIES, 0),
+	GD_INT_INIT(BARBARIAN_TRIBE_HELD_GUARDS, 1),
+	GD_INT_INIT(BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE, 0),
+	GD_INT_INIT(BARBARIAN_TRIBE_TURNCOAT_HEALTH_PERCENT, 50),
+	GD_INT_INIT(BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT, 0),
+	GD_INT_INIT(BARBARIAN_TRIBE_CAPITAL_MODIFIER, 50),
+	GD_INT_INIT(BARBARIAN_TRIBE_CITY_UNITS, 1),
+	GD_INT_INIT(BARBARIAN_TRIBE_PILLAGE_UNITS, 1),
+	GD_INT_INIT(BARBARIAN_TRIBE_RAGING_PLUNDER, 0),
+	GD_INT_INIT(BARBARIAN_TRIBE_PLUNDER_HEAL, 50),
+	GD_INT_INIT(BARBARIAN_TRIBE_PLUNDER_TROOP_HEAL, 25),
+	GD_INT_INIT(BARBARIAN_TRIBE_PLUNDER_HEAL_RANGE, 2),
+	GD_INT_INIT(BARBARIAN_TRIBE_PLUNDER_SAME_IMPROVEMENT, 1),
+	GD_INT_INIT(BARBARIAN_TRIBE_MEETING_DISTANCE, 4),
+	GD_INT_INIT(BARBARIAN_TRIBE_MEETING_TURNS, 3),
+	GD_INT_INIT(BARBARIAN_TRIBE_RETREAT_PERCENT, 35),
+	GD_INT_INIT(BARBARIAN_TRIBE_RETURN_PERCENT, 70),
+	GD_INT_INIT(BARBARIAN_TRIBE_PAUSE_TURNS, 5),
+	GD_INT_INIT(BARBARIAN_RAID_RANGE, 12),
+	GD_INT_INIT(BARBARIAN_RAID_MIN_UNITS, 5),
+	GD_INT_INIT(BARBARIAN_RAID_DEFENSE_RANGE, 3),
+	GD_INT_INIT(BARBARIAN_RAID_TURNS, 10),
+	GD_INT_INIT(BARBARIAN_RAID_LOSS_PERCENT, 50),
+	GD_INT_INIT(BARBARIAN_INVASION_RANGE, 20),
+	GD_INT_INIT(BARBARIAN_INVASION_FAR_RANGE, 40),
+	GD_INT_INIT(BARBARIAN_INVASION_MIN_UNITS, 8),
+	GD_INT_INIT(BARBARIAN_INVASION_SIEGE_TURNS, 8),
+	GD_INT_INIT(BARBARIAN_INVASION_COMMIT_TURNS, 20),
+	GD_INT_INIT(BARBARIAN_INVASION_RETREAT_UNITS, 3),
+	GD_INT_INIT(BARBARIAN_INVASION_REINFORCEMENTS, 3),
+	GD_INT_INIT(BARBARIAN_INVASION_TRIBES_PER_CITY, 2),
+	GD_INT_INIT(BARBARIAN_INVASION_MINOR_PERCENT, 150),
+	GD_INT_INIT(BARBARIAN_SIEGES, 0),
+	GD_INT_INIT(BARBARIAN_SIEGE_BY_SEA, 0),
+	GD_INT_INIT(BARBARIAN_SIEGE_RANGE, 20),
+	GD_INT_INIT(BARBARIAN_SIEGE_STRENGTH_PERCENT, 150),
+	GD_INT_INIT(BARBARIAN_SIEGE_RETREAT_PERCENT, 75),
+	GD_INT_INIT(BARBARIAN_SIEGE_MAX_TURNS, 30),
+	GD_INT_INIT(BARBARIAN_SIEGE_KING_PERCENT, 200),
+	GD_INT_INIT(BARBARIAN_SIEGE_EMPIRE_PERCENT, 100),
+	GD_INT_INIT(BARBARIAN_SIEGE_THREAT_RANGE, 8),
+	GD_INT_INIT(BARBARIAN_SIEGE_THREAT_PERCENT, 150),
 #endif
-
-#if defined(MOD_EVENTS_CITY_BOMBARD)
 	GD_INT_INIT(MAX_CITY_ATTACK_RANGE, 2),
-#endif
-
 #if defined(MOD_UI_CITY_EXPANSION)
 	GD_INT_INIT(PLOT_INFLUENCE_COST_VISIBLE_DIVISOR, 5),
 #endif
@@ -1993,6 +2086,9 @@ CvGlobals::CvGlobals() :
 	m_pPolicies(NULL),
 	m_pTechs(NULL),
 	m_pBuildings(NULL),
+	m_pCityStateUAEffects(NULL),
+	m_pCityStateUASpecialCityTypes(NULL),
+	m_pCityStateUAs(NULL),
 	m_pEmphases(NULL),
 	m_pTraits(NULL),
 	m_pReligions(NULL),
@@ -2023,13 +2119,322 @@ CvGlobals::~CvGlobals()
 /************************************************************************************************/
 
 #pragma comment (lib, "dbghelp.lib")
-void CreateMiniDump(EXCEPTION_POINTERS *pep)
+//autogenerated
+#include "../commit_id.inc"
+
+/************************************************************************************************/
+/* Crash output consolidation.                                                                  */
+/*                                                                                              */
+/* All crash output goes to one folder so that a single zip carries crashes.log and the dump.    */
+/* crashes.log says what faulted, where and with how much memory left; the dump alone does not,  */
+/* and a multi-gigabyte file is rarely something a reporter can send.                           */
+/*                                                                                              */
+/* Everything below runs inside the exception filter, so it stays free of allocations and of    */
+/* anything that can fault again: fixed buffers, C file I/O, cached flags.                      */
+/************************************************************************************************/
+
+static char s_szCrashLogDir[MAX_PATH] = "";
+static int s_iMiniDumpMode = -1;   // -1 not read yet; 0 off; 1 modules and thread stacks; 2 the whole process memory
+static bool s_bCrashOptOutsRead = false;
+
+// How much of the process a crash dump holds (2026-12-11). MiniDumpWithFullMemory wrote the whole address space: in the
+// 64-bit server, which holds several GB of tiles, decals and the inflated save body, one such dump reached 8 GB in the
+// player's Documents folder on C: (run 20261210-110708). The thread stacks identify a crash just as well, so the small
+// dump is the default now and the whole-memory one has to be asked for.
+static const int kDumpOff = 0, kDumpSmall = 1, kDumpFull = 2;
+
+static int MiniDumpMode();
+static int ClampDumpMode(int iValue);
+static bool IsMiniDumpDisabledByUser();
+
+static const char* GetCrashLogDir()
 {
+	if(s_szCrashLogDir[0] == '\0')
+	{
+		_snprintf_s(s_szCrashLogDir, _countof(s_szCrashLogDir), _TRUNCATE, "crashlogs");
+	}
+	return s_szCrashLogDir;
+}
+
+static const char* ExceptionCodeName(DWORD dwCode)
+{
+	switch(dwCode)
+	{
+	case EXCEPTION_ACCESS_VIOLATION:      return "ACCESS_VIOLATION";
+	case EXCEPTION_ARRAY_BOUNDS_EXCEEDED: return "ARRAY_BOUNDS_EXCEEDED";
+	case EXCEPTION_BREAKPOINT:            return "BREAKPOINT";
+	case EXCEPTION_DATATYPE_MISALIGNMENT: return "DATATYPE_MISALIGNMENT";
+	case EXCEPTION_FLT_DIVIDE_BY_ZERO:    return "FLT_DIVIDE_BY_ZERO";
+	case EXCEPTION_ILLEGAL_INSTRUCTION:   return "ILLEGAL_INSTRUCTION";
+	case EXCEPTION_IN_PAGE_ERROR:         return "IN_PAGE_ERROR";
+	case EXCEPTION_INT_DIVIDE_BY_ZERO:    return "INT_DIVIDE_BY_ZERO";
+	case EXCEPTION_PRIV_INSTRUCTION:      return "PRIV_INSTRUCTION";
+	case EXCEPTION_STACK_OVERFLOW:        return "STACK_OVERFLOW";
+	default:                              return "OTHER";
+	}
+}
+
+// Name the module that owns the faulting address, and the offset inside it.
+static void GetModuleAndOffset(DWORD_PTR dwAddress, char* szOut, size_t cchOut)
+{
+	if(szOut == NULL || cchOut == 0)
+	{
+		return;
+	}
+	szOut[0] = '\0';
+
+	HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+	if(hSnapshot == INVALID_HANDLE_VALUE)
+	{
+		return;
+	}
+
+	MODULEENTRY32 kModule;
+	kModule.dwSize = sizeof(kModule);
+
+	if(Module32First(hSnapshot, &kModule))
+	{
+		do
+		{
+			const DWORD_PTR dwBase = (DWORD_PTR)kModule.modBaseAddr;
+			if(dwAddress >= dwBase && dwAddress < dwBase + kModule.modBaseSize)
+			{
+				_snprintf_s(szOut, cchOut, _TRUNCATE, "%s+0x%IX", kModule.szModule, dwAddress - dwBase);
+				break;
+			}
+		}
+		while(Module32Next(hSnapshot, &kModule));
+	}
+
+	CloseHandle(hSnapshot);
+}
+
+static void AppendToCrashesLog(const EXCEPTION_POINTERS* pep)
+{
+	const char* szDir = GetCrashLogDir();
+	CreateDirectoryA(szDir, NULL);
+
+	char szPath[MAX_PATH];
+	if(_snprintf_s(szPath, _countof(szPath), _TRUNCATE, "%s\\crashes.log", szDir) < 0)
+	{
+		return;
+	}
+
+	FILE* pLog = NULL;
+	if(fopen_s(&pLog, szPath, "a") != 0 || pLog == NULL)
+	{
+		return;
+	}
+
+	SYSTEMTIME kTime;
+	GetLocalTime(&kTime);
+
+	fprintf(pLog, "\n[%04u-%02u-%02u %02u:%02u:%02u] crash\n",
+		kTime.wYear, kTime.wMonth, kTime.wDay, kTime.wHour, kTime.wMinute, kTime.wSecond);
+	fprintf(pLog, "Version: %s\n", CURRENT_GAMECORE_VERSION);
+
+	if(pep != NULL && pep->ExceptionRecord != NULL)
+	{
+		const EXCEPTION_RECORD* pRecord = pep->ExceptionRecord;
+
+		char szModule[MAX_PATH];
+		GetModuleAndOffset((DWORD_PTR)pRecord->ExceptionAddress, szModule, _countof(szModule));
+
+		fprintf(pLog, "Exception: 0x%08X (%s) at 0x%08IX", pRecord->ExceptionCode, ExceptionCodeName(pRecord->ExceptionCode), (DWORD_PTR)pRecord->ExceptionAddress);
+		if(szModule[0] != '\0')
+		{
+			fprintf(pLog, " (%s)", szModule);
+		}
+		fprintf(pLog, "\n");
+
+		if(pRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && pRecord->NumberParameters >= 2)
+		{
+			const char* szOperation = "reading";
+			if(pRecord->ExceptionInformation[0] == 1)
+			{
+				szOperation = "writing";
+			}
+			else if(pRecord->ExceptionInformation[0] == 8)
+			{
+				szOperation = "executing";
+			}
+
+			fprintf(pLog, "Access violation: %s address 0x%08IX\n", szOperation, pRecord->ExceptionInformation[1]);
+		}
+	}
+	else
+	{
+		fprintf(pLog, "Exception: no exception record\n");
+	}
+
+	MEMORYSTATUSEX kMemory;
+	kMemory.dwLength = sizeof(kMemory);
+	if(GlobalMemoryStatusEx(&kMemory))
+	{
+		fprintf(pLog, "Memory: %I64u MB free of %I64u MB physical, %I64u MB free of %I64u MB virtual\n",
+			kMemory.ullAvailPhys / (1024ULL * 1024ULL), kMemory.ullTotalPhys / (1024ULL * 1024ULL),
+			kMemory.ullAvailVirtual / (1024ULL * 1024ULL), kMemory.ullTotalVirtual / (1024ULL * 1024ULL));
+	}
+
+	fflush(pLog);
+	fclose(pLog);
+}
+
+// Appended after the dump attempt: writes the readable part first, so a dump that faults again
+// cannot take the whole report with it.
+static void AppendMinidumpResult(const char* szDumpPath, bool bWritten, DWORD dwError)
+{
+	char szPath[MAX_PATH];
+	if(_snprintf_s(szPath, _countof(szPath), _TRUNCATE, "%s\\crashes.log", GetCrashLogDir()) < 0)
+	{
+		return;
+	}
+
+	FILE* pLog = NULL;
+	if(fopen_s(&pLog, szPath, "a") != 0 || pLog == NULL)
+	{
+		return;
+	}
+
+	if(bWritten && szDumpPath != NULL && szDumpPath[0] != '\0')
+	{
+		// Say which kind it is: a "small" one holds no buffers, so a report must not promise them (2026-12-11).
+		fprintf(pLog, "Minidump: %s (%s)\n", szDumpPath,
+			MiniDumpMode() == kDumpFull ? "the whole process memory" : "modules and thread stacks");
+	}
+	else if(IsMiniDumpDisabledByUser())
+	{
+		fprintf(pLog, "Minidump: disabled by the user\n");
+	}
+	else
+	{
+		fprintf(pLog, "Minidump: not written (error %u)\n", dwError);
+	}
+
+	fflush(pLog);
+	fclose(pLog);
+}
+
+// Read the opt-outs once here: the exception filter must not touch files or the environment.
+static void ReadCrashOptOuts()
+{
+	if(s_bCrashOptOutsRead)
+	{
+		return;
+	}
+	s_bCrashOptOutsRead = true;
+
+	// The value is a level, not a switch: 0 none, 1 the small dump, 2 the whole process memory (the old behaviour).
+	// "Off" is sticky: once a source says 0, a later source cannot turn dumps back on.
+	int iMode = kDumpSmall;
+
+	// 1) Marker file in the crash folder (applies to the whole installation).
+	CreateDirectoryA(GetCrashLogDir(), NULL);
+
+	char szMarker[MAX_PATH];
+	if(_snprintf_s(szMarker, _countof(szMarker), _TRUNCATE, "%s\\nodumps.please", GetCrashLogDir()) >= 0 &&
+		GetFileAttributesA(szMarker) != INVALID_FILE_ATTRIBUTES)
+	{
+		iMode = kDumpOff;
+	}
+
+	// 2) Environment variable, for scripted and automated runs.
+	const char* szEnv = getenv("CIV5MPDLL_CRASH_MINIDUMPS");
+	if(szEnv != NULL && szEnv[0] != '\0')
+	{
+		const int iWant = ClampDumpMode(atoi(szEnv));
+		if(iWant == kDumpOff || iMode != kDumpOff)
+		{
+			iMode = iWant;
+		}
+	}
+
+	// 3) The user's config.ini, so one installation can differ per profile.
+	const char* szCacheFolder = (gDLL != NULL) ? gDLL->GetCacheFolderPath() : NULL;
+	if(szCacheFolder != NULL && szCacheFolder[0] != '\0')
+	{
+		const int iWideLength = MultiByteToWideChar(CP_UTF8, 0, szCacheFolder, -1, NULL, 0);
+		if(iWideLength > 1)
+		{
+			std::wstring strGameFolder(iWideLength - 1, L'\0');
+			MultiByteToWideChar(CP_UTF8, 0, szCacheFolder, -1, &strGameFolder[0], iWideLength);
+
+			// The path is "...\My Games\Sid Meier's Civilization 5\cache\" — the EXE appends a
+			// separator. Drop the trailing separators, then the "cache" component itself;
+			// config.ini sits next to that folder, not inside it.
+			while(!strGameFolder.empty() && (strGameFolder[strGameFolder.size() - 1] == L'\\' || strGameFolder[strGameFolder.size() - 1] == L'/'))
+			{
+				strGameFolder.erase(strGameFolder.size() - 1);
+			}
+			const std::wstring::size_type uiSlash = strGameFolder.find_last_of(L"\\/");
+			if(uiSlash != std::wstring::npos)
+			{
+				strGameFolder.erase(uiSlash);
+				strGameFolder += L"\\config.ini";
+
+				if(GetFileAttributesW(strGameFolder.c_str()) != INVALID_FILE_ATTRIBUTES)
+				{
+					const int iWant = ClampDumpMode(
+						GetPrivateProfileIntW(L"CIV5MPDLL", L"CrashMiniDumps", kDumpSmall, strGameFolder.c_str()));
+					if(iWant == kDumpOff || iMode != kDumpOff)
+					{
+						iMode = iWant;
+					}
+				}
+			}
+		}
+	}
+
+	s_iMiniDumpMode = iMode;
+}
+
+// The mode in force. The opt-outs are read once, at init, so the filter only reads an int.
+static int MiniDumpMode()
+{
+	return s_iMiniDumpMode < 0 ? kDumpSmall : s_iMiniDumpMode;
+}
+
+// 0 off, 1 modules and thread stacks, 2 the whole process memory; above 2 counts as 2.
+static int ClampDumpMode(int iValue)
+{
+	if(iValue <= kDumpOff)
+	{
+		return kDumpOff;
+	}
+	return iValue == kDumpSmall ? kDumpSmall : kDumpFull;
+}
+
+static bool IsMiniDumpDisabledByUser()
+{
+	return MiniDumpMode() == kDumpOff;
+}
+
+bool CreateMiniDump(EXCEPTION_POINTERS *pep, char* szDumpPath, size_t cchDumpPath)
+{
+	if(szDumpPath == NULL || cchDumpPath == 0)
+	{
+		return false;
+	}
+	szDumpPath[0] = '\0';
+
+	// One folder per installation, and a name that cannot overwrite an earlier dump.
+	CreateDirectoryA(GetCrashLogDir(), NULL);
+
+	SYSTEMTIME kTime;
+	GetLocalTime(&kTime);
+
+	if(_snprintf_s(szDumpPath, cchDumpPath, _TRUNCATE, "%s\\CvMiniDump_%04u%02u%02u_%02u%02u%02u.dmp",
+		GetCrashLogDir(), kTime.wYear, kTime.wMonth, kTime.wDay, kTime.wHour, kTime.wMinute, kTime.wSecond) < 0)
+	{
+		szDumpPath[0] = '\0';
+		return false;
+	}
+
 	/* Open a file to store the minidump. */
-	HANDLE hFile = CreateFile(_T("CvMiniDump.dmp"), GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE hFile = CreateFileA(szDumpPath, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if((hFile == NULL) || (hFile == INVALID_HANDLE_VALUE)) {
 		_tprintf(_T("CreateFile failed. Error: %u \n"), GetLastError());
-		return;
+		return false;
 	}
 
 	/* Create the minidump. */
@@ -2038,16 +2443,68 @@ void CreateMiniDump(EXCEPTION_POINTERS *pep)
 	mdei.ExceptionPointers  = pep;
 	mdei.ClientPointers     = FALSE;
 
-	MINIDUMP_TYPE mdt       = MiniDumpNormal;
+	// We write the dump on the crashing thread itself, so MiniDumpWriteDump pushes
+	// a few extra frames onto the faulting stack.  To still be able to unwind the
+	// REAL load-game (deserialization) call chain afterwards we must:
+	//   1) keep every thread's whole stack, not just the top of it
+	//      (MiniDumpWithProcessThreadData: MiniDumpNormal alone keeps only a slice,
+	//      and the faulting stack already has dbghelp's own frames above the real
+	//      call chain),
+	//   2) record every thread's register context (MiniDumpWithThreadInfo),
+	//   3) keep the original crashing CONTEXT (this is already captured into the
+	//      exception stream because mdei.ExceptionPointers = pep points at it).
+	// The whole address space (MiniDumpWithFullMemory) is only for the mode that asks
+	// for it: on the 64-bit server it made an 8 GB file (2026-12-11).
+	MINIDUMP_TYPE mdt = (MINIDUMP_TYPE)(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData |
+		MiniDumpWithUnloadedModules);
+	if(MiniDumpMode() == kDumpFull)
+	{
+		mdt = (MINIDUMP_TYPE)(mdt | MiniDumpWithFullMemory);
+	}
 
-	MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, mdt, (pep != NULL) ? &mdei : NULL, NULL, NULL);
+	MINIDUMP_USER_STREAM userStream;
+	userStream.Type = CommentStreamA;
+	userStream.BufferSize = sizeof(CURRENT_GAMECORE_VERSION);
+	userStream.Buffer = (PVOID)CURRENT_GAMECORE_VERSION;
+
+	MINIDUMP_USER_STREAM_INFORMATION userStreams;
+    userStreams.UserStreamCount = 1;
+    userStreams.UserStreamArray = &userStream;
+
+	BOOL bDumpWritten = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, mdt, (pep != NULL) ? &mdei : NULL, &userStreams, NULL);
 
 	CloseHandle(hFile);
+
+	// A failed dump must not leave a zero-byte file behind that looks like a usable report.
+	if(bDumpWritten != TRUE)
+	{
+		DeleteFileA(szDumpPath);
+		szDumpPath[0] = '\0';
+	}
+
+	return bDumpWritten == TRUE;
 }
 
 LONG WINAPI CustomFilter(EXCEPTION_POINTERS *ExceptionInfo)
 {
-	CreateMiniDump(ExceptionInfo);
+	// Write the readable report first. The dump is the step most likely to fault
+	// again (dbghelp walks a stack that is already damaged), and it must not take the only
+	// readable artefact with it.
+	AppendToCrashesLog(ExceptionInfo);
+
+	char szDumpPath[MAX_PATH];
+	szDumpPath[0] = '\0';
+
+	if(!IsMiniDumpDisabledByUser())
+	{
+		const bool bDumpWritten = CreateMiniDump(ExceptionInfo, szDumpPath, _countof(szDumpPath));
+		AppendMinidumpResult(szDumpPath, bDumpWritten, bDumpWritten ? 0 : GetLastError());
+	}
+	else
+	{
+		AppendMinidumpResult(NULL, false, 0);
+	}
+
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 #endif
@@ -2059,8 +2516,10 @@ void CvGlobals::init()
 {
 #if defined(MOD_DEBUG_MINIDUMP)
 	/* Enable our custom exception that will write the minidump for us. */
+	ReadCrashOptOuts();
 	SetUnhandledExceptionFilter(CustomFilter);
-	CUSTOMLOG("MiniDump exception handler installed");
+	CUSTOMLOG("MiniDump exception handler installed (%s)",
+		MiniDumpMode() == kDumpFull ? "the whole process memory" : (MiniDumpMode() == kDumpSmall ? "modules and thread stacks" : "off"));
 #endif
 
 	//
@@ -2271,6 +2730,9 @@ void CvGlobals::init()
 	m_pPolicies = FNEW(CvPolicyXMLEntries, c_eCiv5GameplayDLL, 0);
 	m_pTechs = FNEW(CvTechXMLEntries, c_eCiv5GameplayDLL, 0);
 	m_pBuildings = FNEW(CvBuildingXMLEntries, c_eCiv5GameplayDLL, 0);
+	m_pCityStateUAEffects = FNEW(CvCityStateUAEffectXMLEntries, c_eCiv5GameplayDLL, 0);
+	m_pCityStateUASpecialCityTypes = FNEW(CvCityStateUASpecialCityTypeXMLEntries, c_eCiv5GameplayDLL, 0);
+	m_pCityStateUAs = FNEW(CvCityStateUAXMLEntries, c_eCiv5GameplayDLL, 0);
 	m_pUnits = FNEW(CvUnitXMLEntries, c_eCiv5GameplayDLL, 0);
 	m_pProjects = FNEW(CvProjectXMLEntries, c_eCiv5GameplayDLL, 0);
 	m_pPromotions = FNEW(CvPromotionXMLEntries, c_eCiv5GameplayDLL, 0);
@@ -2297,6 +2759,10 @@ void CvGlobals::init()
 	m_pCorruptionInfo = FNEW(CvCorruptionLevelXMLEntries, c_eCiv5GameplayDLL, 0);
 #endif
 
+#ifdef MOD_NUCLEAR_WINTER_FOR_SP
+	m_pNuclearWinterInfo= FNEW(CvNuclearWinterLevelXMLEntries, c_eCiv5GameplayDLL, 0);
+#endif
+
 #ifdef MOD_PROMOTION_COLLECTIONS
 	m_pPromotionCollections = FNEW(CvPromotionCollectionEntries, c_eCiv5GameplayDLL, 0);
 #endif
@@ -2309,13 +2775,28 @@ void CvGlobals::init()
 
 	m_pLuaEvaluatorManager = FNEW(lua::EvaluatorManager, c_eCiv5GameplayDLL, 0);
 
-	auto_ptr<ICvDLLDatabaseUtility1> pkLoader(getDatabaseLoadUtility());
+	m_pIndependentPromotion = FNEW(CvIndependentPromotionInfo, c_eCiv5GameplayDLL, 0);
+	m_pUnitPurchaseCollections = FNEW(CvUnitPurchaseCollections, c_eCiv5GameplayDLL, 0);
 
-	Database::Connection* pDB = GetGameDatabase();
-	pDB->Execute(m_kGlobalDefinesLookup, "SELECT Value from Defines where Name = ? LIMIT 1");
+	// The 32-bit engine caches the gameplay database here, before it reads the pregame ini:
+	// every info array is filled when CvPreGame::loadFromIni runs (setWorldSize ->
+	// CvBaseInfo::CacheResult -> CvWorldInfo::CacheResults, which resizes
+	// m_viHandicapExtraAIStartingUnit to GC.getNumHandicapInfos()). The x64 host injects its
+	// database in SetGameDatabase, which runs before Init, so the caching belongs here too; only
+	// a boot without a database skips it (the host then caches in its own phase).
+	if(GetGameDatabase() != NULL)
+	{
+		auto_ptr<ICvDLLDatabaseUtility1> pkLoader(getDatabaseLoadUtility());
 
-	pkLoader->PerformDatabasePostProcessing();
-	pkLoader->CacheGameDatabaseData();
+#if !defined(SP_OUT_OF_PROCESS)
+		// SP_OUT_OF_PROCESS: SetGameDatabase prepares m_kGlobalDefinesLookup itself.
+		Database::Connection* pDB = GetGameDatabase();
+		pDB->Execute(m_kGlobalDefinesLookup, "SELECT Value from Defines where Name = ? LIMIT 1");
+#endif
+
+		pkLoader->PerformDatabasePostProcessing();
+		pkLoader->CacheGameDatabaseData();
+	}
 
 	CvPlayerAI::initStatics();
 	CvTeam::initStatics();
@@ -2364,6 +2845,9 @@ void CvGlobals::uninit()
 	SAFE_DELETE(m_pAIGrandStrategies);
 	SAFE_DELETE(m_pPolicies);
 	SAFE_DELETE(m_pBuildings);
+	SAFE_DELETE(m_pCityStateUAEffects);
+	SAFE_DELETE(m_pCityStateUASpecialCityTypes);
+	SAFE_DELETE(m_pCityStateUAs);
 	SAFE_DELETE(m_pUnits);
 	SAFE_DELETE(m_pProjects);
 	SAFE_DELETE(m_pPromotions);
@@ -2383,6 +2867,7 @@ void CvGlobals::uninit()
 
 	SAFE_DELETE(m_pImprovements); // player uses the improvement count in deallocating.
 	SAFE_DELETE(m_pTechs);        // improvements uses tech to deallocate. arrghh!
+	Lazy2DArray::FreeZeroTables(); // every database entry is gone now
 
 	SAFE_DELETE(m_map);
 	SAFE_DELETE(m_game);
@@ -2415,6 +2900,10 @@ void CvGlobals::uninit()
 	SAFE_DELETE(m_pCorruptionInfo);
 #endif
 
+#ifdef MOD_NUCLEAR_WINTER_FOR_SP
+	SAFE_DELETE(m_pNuclearWinterInfo);
+#endif
+
 #ifdef MOD_PROMOTION_COLLECTIONS
 	SAFE_DELETE(m_pPromotionCollections);
 #endif
@@ -2425,6 +2914,9 @@ void CvGlobals::uninit()
 
 	SAFE_DELETE(m_pLuaFormulaEntries);
 	SAFE_DELETE(m_pLuaEvaluatorManager);
+
+	SAFE_DELETE(m_pIndependentPromotion);
+	SAFE_DELETE(m_pUnitPurchaseCollections);
 
 	// already deleted outside of the dll, set to null for safety
 	m_pathFinder=NULL;
@@ -2620,6 +3112,16 @@ void CvGlobals::setAILogging(bool bEnable)
 
 bool CvGlobals::getAIPerfLogging()
 {
+	// Lazy-init from CustomModOptions on first call (after DB is loaded)
+	static bool bCustomModChecked = false;
+	if (!bCustomModChecked)
+	{
+		bCustomModChecked = true;
+		if (gCustomMods.isGLOBAL_AI_PERF_LOGGING())
+		{
+			m_bAIPerfLogging = true;
+		}
+	}
 	return m_bAIPerfLogging;
 }
 
@@ -2893,6 +3395,50 @@ CvGreatPersonInfo* CvGlobals::getGreatPersonInfo(GreatPersonTypes eGreatPersonNu
 		return NULL;
 	}
 }
+
+/// Drops the great person lookup tables; they rebuild lazily on the next query
+void CvGlobals::ClearGreatPersonLookups()
+{
+	m_specialistToGreatPersonCache.clear();
+	m_unitClassToGreatPersonCache.clear();
+}
+
+/// Rebuilds the great person lookup tables from the loaded rows; the first row for a key wins
+void CvGlobals::CacheGreatPersonLookups()
+{
+	ClearGreatPersonLookups();
+
+	for (int iI = 0; iI < getNumGreatPersonInfos(); ++iI)
+	{
+		CvGreatPersonInfo* pGreatPersonInfo = getGreatPersonInfo((GreatPersonTypes)iI);
+		if (pGreatPersonInfo == NULL)
+		{
+			continue;
+		}
+
+		const SpecialistTypes eSpecialist = (SpecialistTypes)pGreatPersonInfo->GetSpecialistType();
+		if (m_specialistToGreatPersonCache.find(eSpecialist) == m_specialistToGreatPersonCache.end())
+		{
+			m_specialistToGreatPersonCache[eSpecialist] = (GreatPersonTypes)iI;
+		}
+
+		const UnitClassTypes eUnitClass = (UnitClassTypes)pGreatPersonInfo->GetUnitClassType();
+		if (m_unitClassToGreatPersonCache.find(eUnitClass) == m_unitClassToGreatPersonCache.end())
+		{
+			m_unitClassToGreatPersonCache[eUnitClass] = (GreatPersonTypes)iI;
+		}
+	}
+}
+
+std::map<SpecialistTypes, GreatPersonTypes>& CvGlobals::getSpecialistToGreatPersonCache()
+{
+	return m_specialistToGreatPersonCache;
+}
+
+std::map<UnitClassTypes, GreatPersonTypes>& CvGlobals::getUnitClassToGreatPersonCache()
+{
+	return m_unitClassToGreatPersonCache;
+}
 #endif
 
 int CvGlobals::getNumTerrainInfos()
@@ -3061,7 +3607,7 @@ CvMinorCivInfo* CvGlobals::getMinorCivInfo(MinorCivTypes eMinorCivNum)
 #if defined(MOD_EVENTS_QUESTS)
 int CvGlobals::getNumQuestInfos()
 {
-	return MOD_EVENTS_QUESTS ? m_paQuestInfo.size() : NUM_MINOR_CIV_QUEST_TYPES;
+	return MOD_EVENTS_QUESTS ? (int)m_paQuestInfo.size() : 0;
 }
 
 std::vector<CvQuestInfo*>& CvGlobals::getQuestInfo()
@@ -3069,7 +3615,7 @@ std::vector<CvQuestInfo*>& CvGlobals::getQuestInfo()
 	return m_paQuestInfo;
 }
 
-CvQuestInfo* CvGlobals::getQuestInfo(/*MinorCivQuestTypes*/ int eQuestNum)
+CvQuestInfo* CvGlobals::getQuestInfo(/*QuestTypes*/ int eQuestNum)
 {
 	if (MOD_EVENTS_QUESTS) {
 		CvAssert(eQuestNum > -1);
@@ -3441,6 +3987,44 @@ CvCorruptionLevel* CvGlobals::getCapitalCityCorruptionLevel() const
 	return m_pCapitalCityCorruptionLevel;
 }
 
+#endif
+
+#ifdef MOD_NUCLEAR_WINTER_FOR_SP
+int CvGlobals::getNumNuclearWinterLevel()
+{
+	return m_pNuclearWinterInfo->GetEntries().size();
+}
+
+std::vector<CvNuclearWinterLevel*>& CvGlobals::getNuclearWinterLevelInfo()
+{
+	return m_pNuclearWinterInfo->GetEntries();
+}
+
+CvNuclearWinterLevel* CvGlobals::getNuclearWinterLevelInfo(NuclearWinterLevelTypes eLevel)
+{
+	return m_pNuclearWinterInfo->GetEntry(eLevel);
+}
+void CvGlobals::initGlobalNuclearWinterLevels()
+{
+	m_vOrderedNuclearWinterLevels.clear();
+	auto& nuclearWinterLevels = getNuclearWinterLevelInfo();
+	for (auto* level : nuclearWinterLevels)
+	{
+		if (level == nullptr)
+		{
+			continue;
+		}
+		m_vOrderedNuclearWinterLevels.push_back(level);
+	}
+
+	std::sort(m_vOrderedNuclearWinterLevels.begin(), m_vOrderedNuclearWinterLevels.end(), [](CvNuclearWinterLevel* a, CvNuclearWinterLevel* b) {
+		return a->GetTriggerThreshold() < b->GetTriggerThreshold();
+	});
+}
+std::vector<CvNuclearWinterLevel*>& CvGlobals::getOrderedNuclearWinterLevels()
+{
+	return m_vOrderedNuclearWinterLevels;
+}
 #endif
 
 #ifdef MOD_PROMOTION_COLLECTIONS
@@ -3902,6 +4486,10 @@ std::vector<CvMilitaryAIStrategyXMLEntry*>& CvGlobals::getMilitaryAIStrategyInfo
 CvMilitaryAIStrategyXMLEntry* CvGlobals::getMilitaryAIStrategyInfo(MilitaryAIStrategyTypes eAIStrategyNum)
 {
 	FAssert(eAIStrategyNum < GC.getNumMilitaryAIStrategyInfos());
+	if(eAIStrategyNum < 0 || eAIStrategyNum >= GC.getNumMilitaryAIStrategyInfos())
+	{
+		return NULL;
+	}
 	return m_pMilitaryAIStrategies->GetMilitaryAIStrategyEntries()[eAIStrategyNum];
 }
 
@@ -3924,6 +4512,10 @@ CvAIGrandStrategyXMLEntry* CvGlobals::getAIGrandStrategyInfo(AIGrandStrategyType
 {
 	CvAssert(eAIGrandStrategyNum > -1);
 	CvAssert(eAIGrandStrategyNum < GC.getNumAIGrandStrategyInfos());
+	if(eAIGrandStrategyNum < 0 || eAIGrandStrategyNum >= GC.getNumAIGrandStrategyInfos())
+	{
+		return NULL;
+	}
 	return m_pAIGrandStrategies->GetAIGrandStrategyEntries()[eAIGrandStrategyNum];
 }
 
@@ -3946,6 +4538,10 @@ CvAICityStrategyEntry* CvGlobals::getAICityStrategyInfo(AICityStrategyTypes eAIC
 {
 	CvAssert(eAICityStrategyNum > -1);
 	CvAssert(eAICityStrategyNum < GC.getNumAICityStrategyInfos());
+	if(eAICityStrategyNum < 0 || eAICityStrategyNum >= GC.getNumAICityStrategyInfos())
+	{
+		return NULL;
+	}
 	return m_pAICityStrategies->GetAICityStrategyEntries()[eAICityStrategyNum];
 }
 
@@ -3968,6 +4564,10 @@ CvPolicyEntry* CvGlobals::getPolicyInfo(PolicyTypes ePolicyNum)
 {
 	CvAssert(ePolicyNum > -1);
 	CvAssert(ePolicyNum < GC.getNumPolicyInfos());
+	if(ePolicyNum < 0 || ePolicyNum >= GC.getNumPolicyInfos())
+	{
+		return NULL;
+	}
 	return m_pPolicies->GetPolicyEntries()[ePolicyNum];
 }
 
@@ -3990,6 +4590,10 @@ CvPolicyBranchEntry* CvGlobals::getPolicyBranchInfo(PolicyBranchTypes ePolicyBra
 {
 	CvAssert(ePolicyBranchNum > -1);
 	CvAssert(ePolicyBranchNum < GC.getNumPolicyBranchInfos());
+	if(ePolicyBranchNum < 0 || ePolicyBranchNum >= GC.getNumPolicyBranchInfos())
+	{
+		return NULL;
+	}
 	return m_pPolicies->GetPolicyBranchEntries()[ePolicyBranchNum];
 }
 
@@ -4007,6 +4611,10 @@ CvEmphasisEntry* CvGlobals::getEmphasisInfo(EmphasizeTypes eEmphasisNum)
 {
 	CvAssert(eEmphasisNum > -1);
 	CvAssert(eEmphasisNum < GC.getNumEmphasisInfos());
+	if(eEmphasisNum < 0 || eEmphasisNum >= GC.getNumEmphasisInfos())
+	{
+		return NULL;
+	}
 	return m_pEmphases->GetEmphasisEntries()[eEmphasisNum];
 }
 
@@ -4029,6 +4637,10 @@ CvTraitEntry* CvGlobals::getTraitInfo(TraitTypes eTraitNum)
 {
 	CvAssert(eTraitNum > -1);
 	CvAssert(eTraitNum < GC.getNumTraitInfos());
+	if(eTraitNum < 0 || eTraitNum >= GC.getNumTraitInfos())
+	{
+		return NULL;
+	}
 	return m_pTraits->GetTraitEntries()[eTraitNum];
 }
 
@@ -4036,6 +4648,24 @@ CvTraitXMLEntries* CvGlobals::GetGameTraits() const
 {
 	return m_pTraits;
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+CvCityStateUAEffectXMLEntries* CvGlobals::GetGameCityStateUAEffects() const
+{
+	return m_pCityStateUAEffects;
+}
+CvCityStateUASpecialCityTypeXMLEntries* CvGlobals::GetGameCityStateUASpecialCityTypes() const
+{
+	return m_pCityStateUASpecialCityTypes;
+}
+CvCityStateUAXMLEntries* CvGlobals::GetGameCityStateUAs() const
+{
+	return m_pCityStateUAs;
+}
+CvCityStateUAEffectEntry* CvGlobals::getCityStateUAEffectEntry(int index) const
+{
+	return m_pCityStateUAEffects->GetEntry(index);
+}
+#endif
 
 int CvGlobals::getNumReligionInfos()
 {
@@ -4051,6 +4681,10 @@ CvReligionEntry* CvGlobals::getReligionInfo(ReligionTypes eReligionNum)
 {
 	CvAssert(eReligionNum > -1);
 	CvAssert(eReligionNum < GC.getNumReligionInfos());
+	if(eReligionNum < 0 || eReligionNum >= GC.getNumReligionInfos())
+	{
+		return NULL;
+	}
 	return m_pReligions->GetReligionEntries()[eReligionNum];
 }
 
@@ -4073,6 +4707,10 @@ CvBeliefEntry* CvGlobals::getBeliefInfo(BeliefTypes eBeliefNum)
 {
 	CvAssert(eBeliefNum > -1);
 	CvAssert(eBeliefNum < GC.getNumBeliefInfos());
+	if(eBeliefNum < 0 || eBeliefNum >= GC.getNumBeliefInfos())
+	{
+		return NULL;
+	}
 	return m_pBeliefs->GetBeliefEntries()[eBeliefNum];
 }
 
@@ -4095,6 +4733,10 @@ _Ret_maybenull_ CvLeagueSpecialSessionEntry* CvGlobals::getLeagueSpecialSessionI
 {
 	CvAssert(eLeagueSpecialSessionNum > -1);
 	CvAssert(eLeagueSpecialSessionNum < GC.getNumLeagueSpecialSessionInfos());
+	if(eLeagueSpecialSessionNum < 0 || eLeagueSpecialSessionNum >= GC.getNumLeagueSpecialSessionInfos())
+	{
+		return NULL;
+	}
 	return m_pLeagueSpecialSessions->GetLeagueSpecialSessionEntries()[eLeagueSpecialSessionNum];
 }
 
@@ -4117,6 +4759,10 @@ CvLeagueNameEntry* CvGlobals::getLeagueNameInfo(LeagueNameTypes eLeagueNameNum)
 {
 	CvAssert(eLeagueNameNum > -1);
 	CvAssert(eLeagueNameNum < GC.getNumLeagueNameInfos());
+	if(eLeagueNameNum < 0 || eLeagueNameNum >= GC.getNumLeagueNameInfos())
+	{
+		return NULL;
+	}
 	return m_pLeagueNames->GetLeagueNameEntries()[eLeagueNameNum];
 }
 
@@ -4139,6 +4785,10 @@ CvLeagueProjectEntry* CvGlobals::getLeagueProjectInfo(LeagueProjectTypes eLeague
 {
 	CvAssert(eLeagueProjectNum > -1);
 	CvAssert(eLeagueProjectNum < GC.getNumLeagueProjectInfos());
+	if(eLeagueProjectNum < 0 || eLeagueProjectNum >= GC.getNumLeagueProjectInfos())
+	{
+		return NULL;
+	}
 	return m_pLeagueProjects->GetLeagueProjectEntries()[eLeagueProjectNum];
 }
 
@@ -4161,6 +4811,10 @@ CvLeagueProjectRewardEntry* CvGlobals::getLeagueProjectRewardInfo(LeagueProjectR
 {
 	CvAssert(eLeagueProjectRewardNum > -1);
 	CvAssert(eLeagueProjectRewardNum < GC.getNumLeagueProjectRewardInfos());
+	if(eLeagueProjectRewardNum < 0 || eLeagueProjectRewardNum >= GC.getNumLeagueProjectRewardInfos())
+	{
+		return NULL;
+	}
 	return m_pLeagueProjectRewards->GetLeagueProjectRewardEntries()[eLeagueProjectRewardNum];
 }
 
@@ -4183,6 +4837,10 @@ CvResolutionEntry* CvGlobals::getResolutionInfo(ResolutionTypes eResolutionNum)
 {
 	CvAssert(eResolutionNum > -1);
 	CvAssert(eResolutionNum < GC.getNumResolutionInfos());
+	if(eResolutionNum < 0 || eResolutionNum >= GC.getNumResolutionInfos())
+	{
+		return NULL;
+	}
 	return m_pResolutions->GetResolutionEntries()[eResolutionNum];
 }
 
@@ -4205,6 +4863,10 @@ CvTechEntry* CvGlobals::getTechInfo(TechTypes eTechNum)
 {
 	CvAssert(eTechNum > -1);
 	CvAssert(eTechNum < GC.getNumTechInfos());
+	if(eTechNum < 0 || eTechNum >= GC.getNumTechInfos())
+	{
+		return NULL;
+	}
 	return m_pTechs->GetTechEntries()[eTechNum];
 }
 
@@ -4227,6 +4889,10 @@ CvEraInfo* CvGlobals::getEraInfo(EraTypes eEraNum)
 {
 	CvAssert(eEraNum > -1);
 	CvAssert(eEraNum < GC.getNumEraInfos());
+	if(eEraNum < 0 || eEraNum >= GC.getNumEraInfos())
+	{
+		return NULL;
+	}
 	return m_aEraInfo[eEraNum];
 }
 
@@ -4244,6 +4910,10 @@ CvHurryInfo* CvGlobals::getHurryInfo(HurryTypes eHurryNum)
 {
 	CvAssert(eHurryNum > -1);
 	CvAssert(eHurryNum < GC.getNumHurryInfos());
+	if(eHurryNum < 0 || eHurryNum >= GC.getNumHurryInfos())
+	{
+		return NULL;
+	}
 	return m_paHurryInfo[eHurryNum];
 }
 
@@ -4261,6 +4931,10 @@ CvVictoryInfo* CvGlobals::getVictoryInfo(VictoryTypes eVictoryNum)
 {
 	CvAssert(eVictoryNum > -1);
 	CvAssert(eVictoryNum < GC.getNumVictoryInfos());
+	if(eVictoryNum < 0 || eVictoryNum >= GC.getNumVictoryInfos())
+	{
+		return NULL;
+	}
 	return m_paVictoryInfo[eVictoryNum];
 }
 
@@ -4278,6 +4952,10 @@ CvSmallAwardInfo* CvGlobals::getSmallAwardInfo(SmallAwardTypes eSmallAwardNum)
 {
 	CvAssert(eSmallAwardNum > -1);
 	CvAssert(eSmallAwardNum < GC.getNumSmallAwardInfos());
+	if(eSmallAwardNum < 0 || eSmallAwardNum >= GC.getNumSmallAwardInfos())
+	{
+		return NULL;
+	}
 	return m_paSmallAwardInfo[eSmallAwardNum];
 }
 
@@ -4296,6 +4974,10 @@ CvDomainInfo* CvGlobals::getUnitDomainInfo(DomainTypes eDomainNum)
 {
 	CvAssert(eDomainNum > -1);
 	CvAssert(eDomainNum < GC.getNumUnitDomainInfos());
+	if(eDomainNum < 0 || eDomainNum >= GC.getNumUnitDomainInfos())
+	{
+		return NULL;
+	}
 	return m_paUnitDomainInfo[eDomainNum];
 }
 
@@ -4386,6 +5068,16 @@ CvLuaFormula* CvGlobals::GetLuaFormulaEntry(LuaFormulaTypes eFormula)
 lua::EvaluatorManager* CvGlobals::GetLuaEvaluatorManager()
 {
 	return m_pLuaEvaluatorManager;
+}
+
+CvIndependentPromotionInfo* CvGlobals::GetIndependentPromotion()
+{
+	return m_pIndependentPromotion;
+}
+
+CvUnitPurchaseCollections* CvGlobals::GetUnitPurchaseCollections()
+{
+	return m_pUnitPurchaseCollections;
 }
 
 CvString*& CvGlobals::getFootstepAudioTags()
@@ -4829,6 +5521,14 @@ void CvGlobals::cacheGlobals()
 	m_iMINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE = getDefineINT("MINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE");
 	m_iMINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR = getDefineINT("MINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR");
 	m_iMINOR_FRIENDSHIP_DROP_DISHONOR_PLEDGE_TO_PROTECT = getDefineINT("MINOR_FRIENDSHIP_DROP_DISHONOR_PLEDGE_TO_PROTECT");
+	// Economic Aid: keep the constructor default (20) if the define is missing (e.g. a DLL-only setup)
+	{
+		int iEconomicAidRoundLength = 0;
+		if (getDefineValue("ECONOMIC_AID_ROUND_LENGTH", iEconomicAidRoundLength, /*bReportErrors*/ false))
+		{
+			m_iECONOMIC_AID_ROUND_LENGTH = iEconomicAidRoundLength;
+		}
+	}
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS = getDefineINT("MINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS");
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_GOLD_FAILURE = getDefineINT("MINOR_FRIENDSHIP_DROP_BULLY_GOLD_FAILURE");
 	m_iMINOR_FRIENDSHIP_DROP_BULLY_WORKER_SUCCESS = getDefineINT("MINOR_FRIENDSHIP_DROP_BULLY_WORKER_SUCCESS");
@@ -4853,6 +5553,9 @@ void CvGlobals::cacheGlobals()
 	m_iFRIENDSHIP_THRESHOLD_FRIENDS = getDefineINT("FRIENDSHIP_THRESHOLD_FRIENDS");
 	m_iFRIENDSHIP_ALLIES_ON_DEATH = getDefineINT("FRIENDSHIP_ALLIES_ON_DEATH");
 	m_iFRIENDSHIP_THRESHOLD_ALLIES = getDefineINT("FRIENDSHIP_THRESHOLD_ALLIES");
+	m_iDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER = getDefineINT("DIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER");
+	m_iDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER = getDefineINT("DIPLOMATIC_OVEREXTENSION_RISE_MODIFIER");
+	m_iDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER = getDefineINT("DIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER");
 	m_iFRIENDSHIP_THRESHOLD_MAX = getDefineINT("FRIENDSHIP_THRESHOLD_MAX");
 	m_iFRIENDSHIP_THRESHOLD_CAN_BULLY = getDefineINT("FRIENDSHIP_THRESHOLD_CAN_BULLY");
 	m_iFRIENDSHIP_THRESHOLD_CAN_PLEDGE_TO_PROTECT = getDefineINT("FRIENDSHIP_THRESHOLD_CAN_PLEDGE_TO_PROTECT");
@@ -5120,6 +5823,7 @@ void CvGlobals::cacheGlobals()
 	m_iOPINION_WEIGHT_ROBBED_BY = getDefineINT("OPINION_WEIGHT_ROBBED_BY");
 	m_iOPINION_WEIGHT_INTRIGUE_SHARED_BY = getDefineINT("OPINION_WEIGHT_INTRIGUE_SHARED_BY");
 	m_iOPINION_WEIGHT_CAPTURED_CAPITAL = getDefineINT("OPINION_WEIGHT_CAPTURED_CAPITAL");
+	m_iOPINION_WEIGHT_CAPTURED_RELIGION = getDefineINT("OPINION_WEIGHT_CAPTURED_RELIGION");
 	m_iOPINION_WEIGHT_WE_LIKED_THEIR_PROPOSAL = getDefineINT("OPINION_WEIGHT_WE_LIKED_THEIR_PROPOSAL");
 	m_iOPINION_WEIGHT_WE_LIKED_THEIR_PROPOSAL_NUM_TURNS = getDefineINT("OPINION_WEIGHT_WE_LIKED_THEIR_PROPOSAL_NUM_TURNS");
 	m_iOPINION_WEIGHT_WE_DISLIKED_THEIR_PROPOSAL = getDefineINT("OPINION_WEIGHT_WE_DISLIKED_THEIR_PROPOSAL");
@@ -5808,11 +6512,12 @@ void CvGlobals::cacheGlobals()
 	m_iBASE_GOLDEN_AGE_UNITS = getDefineINT("BASE_GOLDEN_AGE_UNITS");
 	m_iGOLDEN_AGE_UNITS_MULTIPLIER = getDefineINT("GOLDEN_AGE_UNITS_MULTIPLIER");
 	m_iGOLDEN_AGE_LENGTH = getDefineINT("GOLDEN_AGE_LENGTH");
-#if defined(MOD_GLOBAL_TRIGGER_NEW_GOLDEN_AGE_IN_GA)
 	m_iGOLDEN_AGE_POINT_MULTIPLE_IN_GA = getDefineINT("GOLDEN_AGE_POINT_MULTIPLE_IN_GA");
-#endif
 #if defined(MOD_GLOBAL_UNIT_MOVES_AFTER_DISEMBARK)
 	m_iUNIT_MOVES_AFTER_DISEMBARK = getDefineINT("UNIT_MOVES_AFTER_DISEMBARK");
+#endif
+#if defined(MOD_GLOBAL_MAX_PLOT_BUILD)
+	m_iNUM_OUTSIZE_PLOT_MAX_BUILD = getDefineINT("NUM_OUTSIZE_PLOT_MAX_BUILD");
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_iTROOP_RATE_TIMES100_LOW = getDefineINT("TROOP_RATE_TIMES100_LOW");
@@ -5823,12 +6528,27 @@ void CvGlobals::cacheGlobals()
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	m_iIMMIGRATION_BASE_RATE = getDefineINT("IMMIGRATION_BASE_RATE");
 #endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	m_iCS_CULTURED_POLICY_COST_MODIFIER = getDefineINT("CS_CULTURED_POLICY_COST_MODIFIER");
+	m_iCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER = getDefineINT("CS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER");
+	m_iCS_MILITARISTIC_LAND_XP_PER_TURN = getDefineINT("CS_MILITARISTIC_LAND_XP_PER_TURN");
+	m_iCS_MARITIME_SEA_TRADE_GOLD_PER_ERA = getDefineINT("CS_MARITIME_SEA_TRADE_GOLD_PER_ERA");
+	m_iCS_RELIGIOUS_FAITH_COST_MODIFIER = getDefineINT("CS_RELIGIOUS_FAITH_COST_MODIFIER");
+	m_iCS_RELIGIOUS_PRESSURE_MODIFIER = getDefineINT("CS_RELIGIOUS_PRESSURE_MODIFIER");
+	m_iCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER = getDefineINT("CS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER");
+	m_iCS_MERCANTILE_TREASURY_INTEREST_RATE = getDefineINT("CS_MERCANTILE_TREASURY_INTEREST_RATE");
+	m_iCS_TREASURY_INTEREST_CAP_MULTIPLIER = getDefineINT("CS_TREASURY_INTEREST_CAP_MULTIPLIER");
+#endif
 	m_iMAX_POPULATION_INCREASE_NOTIOFACATION = getDefineINT("MAX_POPULATION_INCREASE_NOTIOFACATION");
 	m_iMAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE = getDefineINT("MAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE");
 
 #if defined(MOD_ROG_CORE)
 	m_iORIGINAL_CAPITAL_MODMAX = getDefineINT("ORIGINAL_CAPITAL_MODMAX");
 #endif
+	m_iTRADE_AGREEMENT_ROUTE_GOLD_PERCENT = getDefineINT("TRADE_AGREEMENT_ROUTE_GOLD_PERCENT");
+	m_iSP_AID_POINT_DENOUNCE_COOLDOWN = getDefineINT("SP_AID_POINT_DENOUNCE_COOLDOWN");
+	m_iSP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN = getDefineINT("SP_AID_POINT_DENOUNCE_MAX_POOLS_PER_TURN");
+	m_iSP_AID_POINT_DENOUNCE_TARGET_LIMIT = getDefineINT("SP_AID_POINT_DENOUNCE_TARGET_LIMIT");
 	m_iGOLDEN_AGE_GREAT_PEOPLE_MODIFIER = getDefineINT("GOLDEN_AGE_GREAT_PEOPLE_MODIFIER");
 	m_iMIN_UNIT_GOLDEN_AGE_TURNS = getDefineINT("MIN_UNIT_GOLDEN_AGE_TURNS");
 	m_iGOLDEN_AGE_CULTURE_MODIFIER = getDefineINT("GOLDEN_AGE_CULTURE_MODIFIER");
@@ -6012,6 +6732,7 @@ void CvGlobals::cacheGlobals()
 	m_iMINOR_CIV_TECH_PERCENT = getDefineINT("MINOR_CIV_TECH_PERCENT");
 	m_iMINOR_POLICY_RESOURCE_MULTIPLIER = getDefineINT("MINOR_POLICY_RESOURCE_MULTIPLIER");
 	m_iMINOR_POLICY_RESOURCE_HAPPINESS_MULTIPLIER = getDefineINT("MINOR_POLICY_RESOURCE_HAPPINESS_MULTIPLIER");
+	m_iMINOR_GOLD_GIFT_HUGE = getDefineINT("MINOR_GOLD_GIFT_HUGE");
 	m_iMINOR_GOLD_GIFT_LARGE = getDefineINT("MINOR_GOLD_GIFT_LARGE");
 	m_iMINOR_GOLD_GIFT_MEDIUM = getDefineINT("MINOR_GOLD_GIFT_MEDIUM");
 	m_iMINOR_GOLD_GIFT_SMALL = getDefineINT("MINOR_GOLD_GIFT_SMALL");
@@ -6022,6 +6743,7 @@ void CvGlobals::cacheGlobals()
 	m_iMINOR_FRIENDSHIP_ANCHOR_DEFAULT = getDefineINT("MINOR_FRIENDSHIP_ANCHOR_DEFAULT");
 	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED = getDefineINT("MINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED");
 	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_WARY_OF = getDefineINT("MINOR_FRIENDSHIP_ANCHOR_MOD_WARY_OF");
+	m_iMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID = getDefineINT("MINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID");
 	m_iMINOR_UNIT_GIFT_TRAVEL_TURNS = getDefineINT("MINOR_UNIT_GIFT_TRAVEL_TURNS");
 	m_iPLOT_UNIT_LIMIT = getDefineINT("PLOT_UNIT_LIMIT");
 	m_iZONE_OF_CONTROL_ENABLED = getDefineINT("ZONE_OF_CONTROL_ENABLED");
@@ -6090,6 +6812,8 @@ void CvGlobals::cacheGlobals()
 	m_iGREAT_GENERALS_THRESHOLD_INCREASE = getDefineINT("GREAT_GENERALS_THRESHOLD_INCREASE");
 	m_iGREAT_GENERALS_THRESHOLD_INCREASE_TEAM = getDefineINT("GREAT_GENERALS_THRESHOLD_INCREASE_TEAM");
 	m_iGREAT_GENERALS_THRESHOLD = getDefineINT("GREAT_GENERALS_THRESHOLD");
+	m_iSPY_POINTS_THRESHOLD_BASE = getDefineINT("SPY_POINTS_THRESHOLD_BASE");
+	m_iSPY_POINTS_THRESHOLD_INCREASE = getDefineINT("SPY_POINTS_THRESHOLD_INCREASE");
 	m_iUNIT_DEATH_XP_GREAT_GENERAL_LOSS = getDefineINT("UNIT_DEATH_XP_GREAT_GENERAL_LOSS");
 	m_iMIN_EXPERIENCE_PER_COMBAT = getDefineINT("MIN_EXPERIENCE_PER_COMBAT");
 	m_iMAX_EXPERIENCE_PER_COMBAT = getDefineINT("MAX_EXPERIENCE_PER_COMBAT");
@@ -6300,6 +7024,7 @@ void CvGlobals::cacheGlobals()
 	m_iPROMOTION_ALLWATER_EMBARKATION = getDefineINT("PROMOTION_ALLWATER_EMBARKATION");
 	m_iPROMOTION_OCEAN_IMPASSABLE_UNTIL_ASTRONOMY = getDefineINT("PROMOTION_OCEAN_IMPASSABLE_UNTIL_ASTRONOMY");
 	m_iPROMOTION_OCEAN_IMPASSABLE = getDefineINT("PROMOTION_OCEAN_IMPASSABLE");
+	m_iPROMOTION_NEW_UNIT_CAPTURED = getDefineINT("PROMOTION_NEW_UNIT_CAPTURED");
 	m_iAI_HANDICAP = getDefineINT("AI_HANDICAP");
 	m_iBARBARIAN_CAMP_IMPROVEMENT = getDefineINT("BARBARIAN_CAMP_IMPROVEMENT");
 	m_iWALLS_BUILDINGCLASS = getDefineINT("WALLS_BUILDINGCLASS");
@@ -6331,6 +7056,8 @@ void CvGlobals::cacheGlobals()
 	m_iESPIONAGE_TURNS_BETWEEN_CITY_STATE_ELECTIONS = GC.getDefineINT("ESPIONAGE_TURNS_BETWEEN_CITY_STATE_ELECTIONS");
 	m_iESPIONAGE_INFLUENCE_GAINED_FOR_RIGGED_ELECTION = GC.getDefineINT("ESPIONAGE_INFLUENCE_GAINED_FOR_RIGGED_ELECTION");
 	m_iESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION = GC.getDefineINT("ESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION");
+	m_iESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS = GC.getDefineINT("ESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS");
+	m_iESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK = GC.getDefineINT("ESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK");
 	m_iESPIONAGE_SURVEILLANCE_SIGHT_RANGE = GC.getDefineINT("ESPIONAGE_SURVEILLANCE_SIGHT_RANGE");
 	m_iESPIONAGE_COUP_OTHER_PLAYERS_INFLUENCE_DROP = GC.getDefineINT("ESPIONAGE_COUP_OTHER_PLAYERS_INFLUENCE_DROP");
 	m_iPROMOTION_GOODY_HUT_PICKER = getDefineINT("PROMOTION_GOODY_HUT_PICKER");
@@ -6416,20 +7143,17 @@ void CvGlobals::cacheGlobals()
 	}
 #endif
 
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
-	if (MOD_API_UNIFIED_YIELDS_TOURISM) {
+	{
 		GD_INT_CACHE(TOURISM_START_TECH);
 		GD_INT_CACHE(TOURISM_START_ERA);
 		GD_INT_CACHE(PUPPET_TOURISM_MODIFIER);
 	}
-#endif
-
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
-	if (MOD_API_UNIFIED_YIELDS_GOLDEN_AGE) {
+	{
+		GD_INT_CACHE(WONDER_GOLDEN_AGE_PURCHASE_MODIFIER);
+	}
+	{
 		GD_INT_CACHE(PUPPET_GOLDEN_AGE_MODIFIER);
 	}
-#endif
-
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 	if (MOD_API_UNIFIED_YIELDS_MORE) {
@@ -6471,26 +7195,17 @@ void CvGlobals::cacheGlobals()
 
 #if defined(MOD_GLOBAL_CS_GIFTS)
 	if (MOD_GLOBAL_CS_GIFTS) {
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_CULTURE);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_FAITH);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_GOLD);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_FOOD);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_UNIT);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_XP_PER_ERA);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_XP_RANDOM);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_PLAYER_MULTIPLIER);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_PLAYER_DIVISOR);
+		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_MULTIPLIER);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_DIVISOR);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_MULTIPLIER);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_DIVISOR);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_MULTIPLIER);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_DIVISOR);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_MULTIPLIER);
 		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_DIVISOR);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_MULTIPLIER);
-		GD_INT_CACHE(MINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_DIVISOR);
 	}
 #endif
 
@@ -6499,13 +7214,7 @@ void CvGlobals::cacheGlobals()
 		GD_INT_CACHE(CITY_UNIT_LIMIT);
 	}
 #endif
-
-#if defined(MOD_EVENTS_CITY_BOMBARD)
-	if (MOD_EVENTS_CITY_BOMBARD) {
-		GD_INT_CACHE(MAX_CITY_ATTACK_RANGE);
-	}
-#endif
-
+	GD_INT_CACHE(MAX_CITY_ATTACK_RANGE);
 #if defined(MOD_UI_CITY_EXPANSION)
 	if (MOD_UI_CITY_EXPANSION) {
 		GD_INT_CACHE(PLOT_INFLUENCE_COST_VISIBLE_DIVISOR);
@@ -6525,6 +7234,84 @@ void CvGlobals::cacheGlobals()
 	GD_INT_CACHE(CORRUPTION_SCORE_PER_DISTANCE);
 	GD_INT_CACHE(CORRUPTION_SCORE_COASTAL_BONUS);
 #endif
+
+	GD_INT_CACHE(RELIGIOUS_UNREST_PERCENT);
+	GD_INT_CACHE(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA);
+	GD_INT_CACHE(UNEMPLOYMENT_UNREST_PERCENT);
+	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_PERCENT);
+	GD_INT_CACHE(ETHNIC_CONFLICT_UNREST_TURNS);
+	// Not GD_INT_CACHE: that reads 0 from a database without the row, and the bonus of the original game would be gone.
+	if(!getDefineValue("BARBARIAN_RAGING_COMBAT_MODIFIER", m_iBARBARIAN_RAGING_COMBAT_MODIFIER, false))
+		m_iBARBARIAN_RAGING_COMBAT_MODIFIER = 25;
+	GD_INT_CACHE(BARBARIAN_CITY_START_TURN);
+	GD_INT_CACHE(BARBARIAN_CITY_CHANCE_PERCENT);
+	GD_INT_CACHE(BARBARIAN_CITY_POPULATION);
+	GD_INT_CACHE(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER);
+	GD_INT_CACHE(BARBARIAN_CITY_UNIT_PRODUCTION_MODIFIER_PER_ERA);
+	GD_INT_CACHE(BARBARIAN_KING_LEASH);
+	GD_INT_CACHE(BARBARIAN_KING_CITY_HEAL);
+	GD_INT_CACHE(BARBARIAN_KING_TROOP_HEAL);
+	GD_INT_CACHE(BARBARIAN_KING_HEALTH_PERCENT);
+	GD_INT_CACHE(BARBARIAN_KING_RETREAT_PERCENT);
+	GD_INT_CACHE(BARBARIAN_KING_GAINS_EXPERIENCE);
+	GD_INT_CACHE(BARBARIAN_EMPIRE_RULES);
+	GD_INT_CACHE(BARBARIAN_TRIBE_MAX_UNITS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_SHIP_PERCENT_LAND);
+	GD_INT_CACHE(BARBARIAN_TRIBE_SHIP_PERCENT_SEA);
+	GD_INT_CACHE(BARBARIAN_TRIBE_GUARDS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_GUARD_RANGE);
+	GD_INT_CACHE(BARBARIAN_TRIBE_CITY_ATTACK_MODIFIER);
+	GD_INT_CACHE(BARBARIAN_TRIBE_CITY_ATTACK_SHIP_PERCENT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_BURN_STRENGTH);
+	GD_INT_CACHE(BARBARIAN_TRIBE_BURN_HIT_POINTS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_BURN_MAX_LEVEL);
+	GD_INT_CACHE(BARBARIAN_TRIBE_RAGING_KEEPS_CITIES);
+	GD_INT_CACHE(BARBARIAN_TRIBE_HELD_GUARDS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_RAGING_TURNCOAT_CHANCE);
+	GD_INT_CACHE(BARBARIAN_TRIBE_TURNCOAT_HEALTH_PERCENT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_CAPITAL_MODIFIER);
+	GD_INT_CACHE(BARBARIAN_TRIBE_CITY_UNITS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PILLAGE_UNITS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_RAGING_PLUNDER);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PLUNDER_HEAL);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PLUNDER_TROOP_HEAL);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PLUNDER_HEAL_RANGE);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PLUNDER_SAME_IMPROVEMENT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_MEETING_DISTANCE);
+	GD_INT_CACHE(BARBARIAN_TRIBE_MEETING_TURNS);
+	GD_INT_CACHE(BARBARIAN_TRIBE_RETREAT_PERCENT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_RETURN_PERCENT);
+	GD_INT_CACHE(BARBARIAN_TRIBE_PAUSE_TURNS);
+	GD_INT_CACHE(BARBARIAN_RAID_RANGE);
+	GD_INT_CACHE(BARBARIAN_RAID_MIN_UNITS);
+	GD_INT_CACHE(BARBARIAN_RAID_DEFENSE_RANGE);
+	GD_INT_CACHE(BARBARIAN_RAID_TURNS);
+	GD_INT_CACHE(BARBARIAN_RAID_LOSS_PERCENT);
+	GD_INT_CACHE(BARBARIAN_INVASION_RANGE);
+	GD_INT_CACHE(BARBARIAN_INVASION_FAR_RANGE);
+	GD_INT_CACHE(BARBARIAN_INVASION_MIN_UNITS);
+	GD_INT_CACHE(BARBARIAN_INVASION_SIEGE_TURNS);
+	GD_INT_CACHE(BARBARIAN_INVASION_COMMIT_TURNS);
+	GD_INT_CACHE(BARBARIAN_INVASION_RETREAT_UNITS);
+	GD_INT_CACHE(BARBARIAN_INVASION_REINFORCEMENTS);
+	GD_INT_CACHE(BARBARIAN_INVASION_TRIBES_PER_CITY);
+	GD_INT_CACHE(BARBARIAN_INVASION_MINOR_PERCENT);
+	GD_INT_CACHE(BARBARIAN_SIEGES);
+	GD_INT_CACHE(BARBARIAN_SIEGE_BY_SEA);
+	GD_INT_CACHE(BARBARIAN_SIEGE_RANGE);
+	GD_INT_CACHE(BARBARIAN_SIEGE_STRENGTH_PERCENT);
+	GD_INT_CACHE(BARBARIAN_SIEGE_RETREAT_PERCENT);
+	GD_INT_CACHE(BARBARIAN_SIEGE_MAX_TURNS);
+	GD_INT_CACHE(BARBARIAN_SIEGE_KING_PERCENT);
+	GD_INT_CACHE(BARBARIAN_SIEGE_EMPIRE_PERCENT);
+	GD_INT_CACHE(BARBARIAN_SIEGE_THREAT_RANGE);
+	GD_INT_CACHE(BARBARIAN_SIEGE_THREAT_PERCENT);
+
+	// Great person rows are loaded after this and the previous generation may still be in the
+	// tables, so only drop them here; they rebuild lazily from the freshly loaded rows on the
+	// first query (see CvGreatPersonInfo.cpp).
+	ClearGreatPersonLookups();
 }
 
 
@@ -6632,6 +7419,7 @@ void CvGlobals::deleteInfoArrays()
 	deleteInfoArray(m_paLeaderHeadInfo);
 	deleteInfoArray(m_paCivilizationInfo);
 	deleteInfoArray(m_paMinorCivInfo);
+	deleteInfoArray(CvBarbarianTribes::GetKingInfos());
 #if defined(MOD_EVENTS_QUESTS)
 	deleteInfoArray(m_paQuestInfo);
 #endif
@@ -6707,7 +7495,14 @@ int CvGlobals::getInfoTypeForString(const char* szType, bool hideAssert) const
 		return -1;
 
 
-	InfosMap::const_iterator it = m_infosMap.find(szType);
+	// find() takes a std::string key, so find(szType) builds a temporary std::string on every call: a heap
+	// allocation and its free for every key longer than the STL inline buffer ("UNITCOMBAT_RECON" from
+	// CvUnit::visibilityRange, on every call). The key is copied into a buffer of this thread instead, which
+	// keeps its capacity, so once it has grown to the longest key no allocation happens. Per thread, so two
+	// threads never share it; the same key, the same find, the same result.
+	static thread_local std::string s_strInfoKey;
+	s_strInfoKey.assign(szType);
+	InfosMap::const_iterator it = m_infosMap.find(s_strInfoKey);
 	if(it!=m_infosMap.end())
 	{
 		return it->second;
@@ -6801,6 +7596,9 @@ int CvGlobals::getNumPlayerOptionInfos() const
 //------------------------------------------------------------------------------
 void CvGlobals::SetGameDatabase(Database::Connection* pGameDatabase)
 {
+	// Cached option defaults belong to the previous database connection.
+	CvPreGame::ClearGameOptionDefaultCache();
+
 	if(m_pGameDatabase != pGameDatabase)
 	{
 		if(m_pGameDatabase)
@@ -6808,6 +7606,12 @@ void CvGlobals::SetGameDatabase(Database::Connection* pGameDatabase)
 
 		m_pGameDatabase = pGameDatabase;
 	}
+#if defined(SP_OUT_OF_PROCESS)
+	// The host injects the loaded database through this hook after boot; the Defines lookup the
+	// 32-bit build prepares in CvGlobals::init is prepared here instead (boot has no database yet).
+	if(m_pGameDatabase)
+		m_pGameDatabase->Execute(m_kGlobalDefinesLookup, "SELECT Value from Defines where Name = ? LIMIT 1");
+#endif
 }
 //------------------------------------------------------------------------------
 

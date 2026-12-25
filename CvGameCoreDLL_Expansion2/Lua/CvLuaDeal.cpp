@@ -74,6 +74,7 @@ void CvLuaDeal::PushMethods(lua_State* L, int t)
 	Method(AddResourceTrade);
 	Method(AddCityTrade);
 	Method(AddUnitTrade);
+	Method(AddTechTrade);
 	Method(AddAllowEmbassy);
 	Method(AddOpenBorders);
 	Method(AddDefensivePact);
@@ -90,17 +91,20 @@ void CvLuaDeal::PushMethods(lua_State* L, int t)
 	Method(AddVoteCommitment);
 	Method(AddDiplomaticMarriage);
 	Method(AddDualEmpireTreaty);
+	Method(AddNonAggressionPact);
 
 	Method(RemoveByType);
 	Method(RemoveResourceTrade);
 	Method(RemoveCityTrade);
 	Method(RemoveUnitTrade);
+	Method(RemoveTechTrade);
 	Method(RemoveThirdPartyPeace);
 	Method(RemoveThirdPartyWar);
 	Method(RemoveThirdPartyEmbargo);
 	Method(RemoveVoteCommitment);
 	Method(RemoveDiplomaticMarriage);
 	Method(RemoveDualEmpireTreaty);
+	Method(RemoveNonAggressionPact);
 
 	Method(ChangeGoldTrade);
 	Method(ChangeGoldPerTurnTrade);

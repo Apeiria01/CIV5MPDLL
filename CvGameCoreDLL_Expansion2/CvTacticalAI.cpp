@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "FFastVector.h"
 #include "CvGameCoreUtils.h"
 #include "CvAStar.h"
@@ -372,6 +373,12 @@ void CvTacticalAI::CommandeerUnits()
 #else
 		if(pLoopUnit->TurnProcessed() || pLoopUnit->isDelayedDeath() || pLoopUnit->AI_getUnitAIType() == UNITAI_UNKNOWN ||  pLoopUnit->AI_getUnitAIType() == UNITAI_EXPLORE || !pLoopUnit->canMove() || pLoopUnit->isHuman())
 #endif
+		{
+			continue;
+		}
+
+		// Barbarian tribes get their orders in CvBarbarianTribeAI
+		else if(CvBarbarianTribes::IsCommanded(pLoopUnit.pointer()))
 		{
 			continue;
 		}
@@ -1611,6 +1618,59 @@ void CvTacticalAI::FindTacticalTargets()
 
 	// Sort remaining targets by aux data (if used for that target type)
 	std::stable_sort(m_AllTargets.begin(), m_AllTargets.end());
+
+	// Target list changed, so the per-zone index cache is stale
+	m_ZoneTargetIndexCache.clear();
+	m_ZoneTargetIndexCacheValid.clear();
+}
+
+// Classification of the dominance zone move names. Comparing this integer once
+// per move is much cheaper than comparing the move type string against seven
+// literals for every move/zone pair.
+enum TacticalMoveNameKind
+{
+	TACTICAL_NAME_KIND_OTHER = 0,
+	TACTICAL_NAME_KIND_CLOSE_ON_TARGET,
+	TACTICAL_NAME_KIND_POSTURE_WITHDRAW,
+	TACTICAL_NAME_KIND_POSTURE_HEDGEHOG,
+	TACTICAL_NAME_KIND_POSTURE_SHORE_BOMBARDMENT,
+	TACTICAL_NAME_KIND_EMERGENCY_PURCHASES,
+	TACTICAL_NAME_KIND_DEFENSIVE_AIRLIFT,
+	TACTICAL_NAME_KIND_OFFENSIVE_POSTURE_MOVES
+};
+
+static TacticalMoveNameKind GetTacticalMoveNameKind(const CvString& strMoveName)
+{
+	if(strMoveName == "TACTICAL_CLOSE_ON_TARGET")
+	{
+		return TACTICAL_NAME_KIND_CLOSE_ON_TARGET;
+	}
+	if(strMoveName == "TACTICAL_POSTURE_WITHDRAW")
+	{
+		return TACTICAL_NAME_KIND_POSTURE_WITHDRAW;
+	}
+	if(strMoveName == "TACTICAL_POSTURE_HEDGEHOG")
+	{
+		return TACTICAL_NAME_KIND_POSTURE_HEDGEHOG;
+	}
+	if(strMoveName == "TACTICAL_POSTURE_SHORE_BOMBARDMENT")
+	{
+		return TACTICAL_NAME_KIND_POSTURE_SHORE_BOMBARDMENT;
+	}
+	if(strMoveName == "TACTICAL_EMERGENCY_PURCHASES")
+	{
+		return TACTICAL_NAME_KIND_EMERGENCY_PURCHASES;
+	}
+	if(strMoveName == "TACTICAL_DEFENSIVE_AIRLIFT")
+	{
+		return TACTICAL_NAME_KIND_DEFENSIVE_AIRLIFT;
+	}
+	if(strMoveName == "TACTICAL_OFFENSIVE_POSTURE_MOVES")
+	{
+		return TACTICAL_NAME_KIND_OFFENSIVE_POSTURE_MOVES;
+	}
+
+	return TACTICAL_NAME_KIND_OTHER;
 }
 
 void CvTacticalAI::ProcessDominanceZones()
@@ -1631,6 +1691,18 @@ void CvTacticalAI::ProcessDominanceZones()
 		EstablishTacticalPriorities();
 		UpdatePostures();
 
+		// Neither the zone count nor the zone postures change while the moves below
+		// are assigned, so gather both once instead of re-reading the map and walking
+		// the posture table for every move/zone pair. m_pMap is the same
+		// GC.getGame().GetTacticalAnalysisMap() object the zone list comes from.
+		const int iNumZones = m_pMap->GetNumZones();
+		std::vector<AITacticalPosture> vZonePosture;
+		vZonePosture.reserve(iNumZones);
+		for(int iZone = 0; iZone < iNumZones; iZone++)
+		{
+			vZonePosture.push_back(FindPosture(m_pMap->GetZone(iZone)));
+		}
+
 		// Proceed in priority order
 		for(it = m_MovePriorityList.begin(); it != m_MovePriorityList.end(); it++)
 		{
@@ -1641,41 +1713,45 @@ void CvTacticalAI::ProcessDominanceZones()
 				CvTacticalMoveXMLEntry* pkTacticalMoveInfo = GC.getTacticalMoveInfo(move.m_eMoveType);
 				if(pkTacticalMoveInfo && pkTacticalMoveInfo->IsDominanceZoneMove())
 				{
-					for(int iI = 0; iI < m_pMap->GetNumZones(); iI++)
+					// Classify the move name once; the zone loop below used to rebuild
+					// the string and compare it with seven literals per zone.
+					const CvString strMoveName = (CvString)pkTacticalMoveInfo->GetType();
+					const TacticalMoveNameKind eMoveName = GetTacticalMoveNameKind(strMoveName);
+
+					for(int iI = 0; iI < iNumZones; iI++)
 					{
 						m_iCurrentZoneIndex = iI;
 						pZone = m_pMap->GetZone(iI);
-						AITacticalPosture ePosture = FindPosture(pZone);
-						CvString strMoveName = (CvString)pkTacticalMoveInfo->GetType();
+						AITacticalPosture ePosture = vZonePosture[iI];
 						CvTacticalMove moveToPassOn = move;
 
 						// Is this move of the right type for this zone?
 						bool bMatch = false;
-						if(strMoveName == "TACTICAL_CLOSE_ON_TARGET")    // This one okay for all zones
+						if(eMoveName == TACTICAL_NAME_KIND_CLOSE_ON_TARGET)    // This one okay for all zones
 						{
 							bMatch = true;
 						}
-						else if(ePosture == AI_TACTICAL_POSTURE_WITHDRAW && strMoveName == "TACTICAL_POSTURE_WITHDRAW")
+						else if(ePosture == AI_TACTICAL_POSTURE_WITHDRAW && eMoveName == TACTICAL_NAME_KIND_POSTURE_WITHDRAW)
 						{
 							bMatch = true;
 						}
-						else if(ePosture == AI_TACTICAL_POSTURE_HEDGEHOG && strMoveName == "TACTICAL_POSTURE_HEDGEHOG")
+						else if(ePosture == AI_TACTICAL_POSTURE_HEDGEHOG && eMoveName == TACTICAL_NAME_KIND_POSTURE_HEDGEHOG)
 						{
 							bMatch = true;
 						}
-						else if(ePosture == AI_TACTICAL_POSTURE_SHORE_BOMBARDMENT && strMoveName == "TACTICAL_POSTURE_SHORE_BOMBARDMENT")
+						else if(ePosture == AI_TACTICAL_POSTURE_SHORE_BOMBARDMENT && eMoveName == TACTICAL_NAME_KIND_POSTURE_SHORE_BOMBARDMENT)
 						{
 							bMatch = true;
 						}
-						else if(pZone->GetDominanceFlag() != TACTICAL_DOMINANCE_FRIENDLY && pZone->GetTerritoryType() == TACTICAL_TERRITORY_FRIENDLY && strMoveName == "TACTICAL_EMERGENCY_PURCHASES")
+						else if(pZone->GetDominanceFlag() != TACTICAL_DOMINANCE_FRIENDLY && pZone->GetTerritoryType() == TACTICAL_TERRITORY_FRIENDLY && eMoveName == TACTICAL_NAME_KIND_EMERGENCY_PURCHASES)
 						{
 							bMatch = true;
 						}
-						else if(pZone->GetDominanceFlag() != TACTICAL_DOMINANCE_FRIENDLY && pZone->GetTerritoryType() == TACTICAL_TERRITORY_FRIENDLY && strMoveName == "TACTICAL_DEFENSIVE_AIRLIFT")
+						else if(pZone->GetDominanceFlag() != TACTICAL_DOMINANCE_FRIENDLY && pZone->GetTerritoryType() == TACTICAL_TERRITORY_FRIENDLY && eMoveName == TACTICAL_NAME_KIND_DEFENSIVE_AIRLIFT)
 						{
 							bMatch = true;
 						}
-						else if (strMoveName == "TACTICAL_OFFENSIVE_POSTURE_MOVES")
+						else if (eMoveName == TACTICAL_NAME_KIND_OFFENSIVE_POSTURE_MOVES)
 						{
 							// If this is an offensive posture move, map us to the detailed move type.  Why?  Well we want these offensive moves
 							// processed in order of zone priority. This allows us to set them all to the same priority but then break them out
@@ -3031,7 +3107,7 @@ void CvTacticalAI::PlotCampDefenseMoves()
 	while(pTarget != NULL)
 	{
 		CvPlot* pPlot = GC.getMap().plot(pTarget->GetTargetX(), pTarget->GetTargetY());
-		if(FindUnitsWithinStrikingDistance(pPlot, 1, 0, true /* bNoRangedUnits */, false /*bNavalOnly*/, false /*bMustMoveThrough*/))
+		if(FindUnitsWithinStrikingDistance(pPlot, 1, 0, true /* bNoRangedUnits */, false /*bNavalOnly*/, false /*bMustMoveThrough*/, false, false, false, true /*bIsDefenseCamp*/))
 		{
 			ExecuteMoveToPlot(pPlot);
 
@@ -4058,7 +4134,7 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 				if(pPlot != NULL)
 				{
 					// Has to be somewhere we can move and be empty of other units
-					if(pEscort->canEnterTerrain(*pPlot) && pEscort->canEnterTerritory(pPlot->getTeam()))
+					if(pEscort->canEnterTerrain(*pPlot) && pEscort->canEnterTerritory(pPlot->getTeam(), false /*bIgnoreRightOfPassage*/, false /*bIsCity*/, false /*bIsDeclareWarMove*/, pPlot->getOwner()))
 					{
 						if(pPlot->getNumUnits() == 0)
 						{
@@ -4151,7 +4227,7 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 					pEscort = m_pPlayer->getUnit(pThisArmy->GetNextUnitID());
 
 					// See if escort can move to the same location in one turn
-					if(TurnsToReachTarget(pEscort, pCivilianMove) <= 1)
+					if(TurnsToReachTarget(pEscort, pCivilianMove, false /*bReusePaths*/, false /*bIgnoreUnits*/, false /*bIgnoreStacking*/, 1) <= 1)
 					{
 						ExecuteMoveToPlot(pCivilian, pCivilianMove, bSaveMoves);
 						ExecuteMoveToPlot(pEscort, pCivilianMove);
@@ -4199,7 +4275,7 @@ void CvTacticalAI::PlotSingleHexOperationMoves(CvAIEscortedOperation* pOperation
 								bSaveMoves = (pEscortMove == pOperation->GetTargetPlot());
 
 								// See if civilian can move to the same location in one turn
-								if(TurnsToReachTarget(pCivilian, pEscortMove) <= 1)
+								if(TurnsToReachTarget(pCivilian, pEscortMove, false /*bReusePaths*/, false /*bIgnoreUnits*/, false /*bIgnoreStacking*/, 1) <= 1)
 								{
 									ExecuteMoveToPlot(pEscort, pEscortMove);
 									ExecuteMoveToPlot(pCivilian, pEscortMove, bSaveMoves);
@@ -4490,7 +4566,7 @@ void CvTacticalAI::PlotNavalEscortOperationMoves(CvAINavalEscortedOperation* pOp
 		if(iUnitID != -1)
 		{
 			pEscort = m_pPlayer->getUnit(iUnitID);
-			if(pEscort->getDomainType() != DOMAIN_LAND)
+			if(pEscort != NULL && pEscort->getDomainType() != DOMAIN_LAND)
 			{
 				pEscort = NULL;   // Second unit wasn't the escort
 			}
@@ -5167,6 +5243,10 @@ void CvTacticalAI::ExecuteFormationMoves(CvArmyAI* pArmy, CvPlot *pClosestCurren
 	for(it = m_OperationUnits.begin(); it != m_OperationUnits.end(); it++)
 	{
 		CvUnit *pOpUnit = m_pPlayer->getUnit(it->GetUnitID());
+		if (pOpUnit == NULL)
+		{
+			continue;
+		}
 		if (pOpUnit->IsCanAttackRanged())
 		{
 			iRangedUnits++;
@@ -5381,8 +5461,18 @@ bool CvTacticalAI::ScoreDeploymentPlots(CvPlot* pTarget, CvArmyAI* pArmy, int iN
 					if(bValid)
 					{
 						// Skip this plot if friendly unit that isn't in this army
-						CvUnit* pFriendlyUnit;
-						pFriendlyUnit = pCell->GetFriendlyMilitaryUnit();
+						// x64: the cell caches CvUnit* from Build; a unit deleted later this turn leaves
+						// it dangling (getArmyID then reads freed memory). Walk the plot's live list.
+						CvUnit* pFriendlyUnit = NULL;
+						for(int iUnitLoop = 0; iUnitLoop < pPlot->getNumUnits(); iUnitLoop++)
+						{
+							CvUnit* pLoopUnit = pPlot->getUnitByIndex(iUnitLoop);
+							if(pLoopUnit != NULL && pLoopUnit->getOwner() == m_pPlayer->GetID() && pLoopUnit->IsCombatUnit())
+							{
+								pFriendlyUnit = pLoopUnit;
+								break;
+							}
+						}
 						if(pFriendlyUnit != NULL)
 						{
 							if(pFriendlyUnit->getArmyID() != pArmy->GetID())
@@ -5515,8 +5605,18 @@ bool CvTacticalAI::ScoreFormationPlots(CvArmyAI* pArmy, CvPlot* pForwardTarget, 
 					if(bValid)
 					{
 						// Skip this plot if friendly unit that isn't in this army
-						CvUnit* pFriendlyUnit;
-						pFriendlyUnit = pCell->GetFriendlyMilitaryUnit();
+						// x64: the cell caches CvUnit* from Build; a unit deleted later this turn leaves
+						// it dangling (getArmyID then reads freed memory). Walk the plot's live list.
+						CvUnit* pFriendlyUnit = NULL;
+						for(int iUnitLoop = 0; iUnitLoop < pPlot->getNumUnits(); iUnitLoop++)
+						{
+							CvUnit* pLoopUnit = pPlot->getUnitByIndex(iUnitLoop);
+							if(pLoopUnit != NULL && pLoopUnit->getOwner() == m_pPlayer->GetID() && pLoopUnit->IsCombatUnit())
+							{
+								pFriendlyUnit = pLoopUnit;
+								break;
+							}
+						}
 						if(pFriendlyUnit != NULL)
 						{
 							if(pFriendlyUnit->getArmyID() != pArmy->GetID())
@@ -6057,44 +6157,57 @@ void CvTacticalAI::ExtractTargetsForZone(CvTacticalDominanceZone* pZone /* Pass 
 	TacticalList::iterator it;
 
 	m_ZoneTargets.clear();
-	for(it = m_AllTargets.begin(); it != m_AllTargets.end(); ++it)
+	if(pZone == NULL)
 	{
-		bool bValid = false;
+		m_ZoneTargets = m_AllTargets;
+		return;
+	}
 
-		if(pZone == NULL)
+	DomainTypes eDomain = DOMAIN_LAND;
+	if(pZone->IsWater())
+	{
+		eDomain = DOMAIN_SEA;
+	}
+
+	const int iZoneID = pZone->GetDominanceZoneID();
+	if(iZoneID >= (int)m_ZoneTargetIndexCache.size())
+	{
+		m_ZoneTargetIndexCache.resize(iZoneID + 1);
+		m_ZoneTargetIndexCacheValid.resize(iZoneID + 1, 0);
+	}
+
+	std::vector<int>& zoneIndices = m_ZoneTargetIndexCache[iZoneID];
+
+	// Cache miss: collect the indices of the targets that belong to this zone once
+	if(!m_ZoneTargetIndexCacheValid[iZoneID])
+	{
+		CvCity* pCity = pZone->GetClosestCity();
+		int iIndex = 0;
+		for(it = m_AllTargets.begin(); it != m_AllTargets.end(); ++it, ++iIndex)
 		{
-			bValid = true;
-		}
-		else
-		{
-			DomainTypes eDomain = DOMAIN_LAND;
-			if(pZone->IsWater())
+			if(!it->IsTargetValidInThisDomain(eDomain))
 			{
-				eDomain = DOMAIN_SEA;
+				continue;
 			}
-			bValid = it->IsTargetValidInThisDomain(eDomain);
-		}
-		if(bValid)
-		{
-			if(pZone == NULL || it->GetDominanceZone() == pZone->GetDominanceZoneID())
+
+			if(it->GetDominanceZone() == iZoneID)
 			{
-				m_ZoneTargets.push_back(*it);
+				zoneIndices.push_back(iIndex);
 			}
 
 			// Not obviously in this zone, but if within 2 of city we want them anyway
-			else
+			else if(pCity != NULL && plotDistance(pCity->getX(), pCity->getY(), it->GetTargetX(), it->GetTargetY()) <= 2)
 			{
-				CvCity* pCity;
-				pCity = pZone->GetClosestCity();
-				if(pCity)
-				{
-					if(plotDistance(pCity->getX(), pCity->getY(), it->GetTargetX(), it->GetTargetY()) <= 2)
-					{
-						m_ZoneTargets.push_back(*it);
-					}
-				}
+				zoneIndices.push_back(iIndex);
 			}
 		}
+		m_ZoneTargetIndexCacheValid[iZoneID] = 1;
+	}
+
+	// Copy the targets by value (these are still copies of m_AllTargets entries)
+	for(size_t i = 0; i < zoneIndices.size(); ++i)
+	{
+		m_ZoneTargets.push_back(m_AllTargets[zoneIndices[i]]);
 	}
 }
 
@@ -6359,7 +6472,7 @@ void CvTacticalAI::ExecuteAttack(CvTacticalTarget* pTarget, CvPlot* pTargetPlot,
 
 								for (it = plotList.begin(); it != plotList.end(); it++)
 								{
-									if (TurnsToReachTarget(pUnit, *it, false /*bReusePaths*/, false /*bIgnoreUnits*/, true /*bIgnoreStacking*/) == 0)
+									if (TurnsToReachTarget(pUnit, *it, false /*bReusePaths*/, false /*bIgnoreUnits*/, true /*bIgnoreStacking*/, 0) == 0)
 									{
 										// Move up there
 										pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), (*it)->getX(), (*it)->getY());
@@ -6647,7 +6760,7 @@ void CvTacticalAI::ExecuteAttack(CvTacticalTarget* pTarget, CvPlot* pTargetPlot,
 								std::vector<CvPlot *>::iterator it;
 								for (it = plotList.begin(); it != plotList.end(); it++)
 								{
-									if (TurnsToReachTarget(pUnit, *it, false /*bReusePaths*/, false /*bIgnoreUnits*/, true /*bIgnoreStacking*/) == 0)
+									if (TurnsToReachTarget(pUnit, *it, false /*bReusePaths*/, false /*bIgnoreUnits*/, true /*bIgnoreStacking*/, 0) == 0)
 									{
 										// Move up there
 										pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), (*it)->getX(), (*it)->getY());
@@ -8407,17 +8520,16 @@ void CvTacticalAI::ExecuteCloseOnTarget(CvTacticalTarget& kTarget, CvTacticalDom
 
 					if(pUnit->IsCanAttackRanged())
 					{
-#if defined(MOD_AI_SMART_V3)
-						if (MOD_AI_SMART_V3)
+						if(MOD_AI_SMART_V3 && pUnit->GetRange() <= 1)
 						{
-							if (pUnit->GetRange() > 1)
-								unit.SetPosition((MultiunitPositionTypes)m_CachedInfoTypes[eMUPOSITION_BOMBARD]);
-							else
-								unit.SetPosition((MultiunitPositionTypes)m_CachedInfoTypes[eMUPOSITION_FRONT_LINE]);
-						} else
-#endif
-						unit.SetPosition((MultiunitPositionTypes)m_CachedInfoTypes[eMUPOSITION_BOMBARD]);
-						iRangedUnits++;
+							unit.SetPosition((MultiunitPositionTypes)m_CachedInfoTypes[eMUPOSITION_FRONT_LINE]);
+							iMeleeUnits++;
+						}
+						else
+						{
+							unit.SetPosition((MultiunitPositionTypes)m_CachedInfoTypes[eMUPOSITION_BOMBARD]);
+							iRangedUnits++;
+						}
 						m_OperationUnits.push_back(unit);
 
 					}
@@ -8798,7 +8910,7 @@ void CvTacticalAI::ExecuteEscortEmbarkedMoves()
 
 				// Can this unit get to the embarked unit in one move?
 				CvPlot *pTarget = pLoopUnit->plot();
-				if (TurnsToReachTarget(pUnit, pTarget) <= 1)
+				if (TurnsToReachTarget(pUnit, pTarget, false /*bReusePaths*/, false /*bIgnoreUnits*/, false /*bIgnoreStacking*/, 1) <= 1)
 				{
 					int iDanger = m_pPlayer->GetPlotDanger(*pTarget);
 					if (iDanger > iHighestDanger)
@@ -9004,7 +9116,7 @@ bool CvTacticalAI::FindUnitsForThisMove(TacticalAIMoveTypes eMove, CvPlot* pTarg
 					if(iNumTurnsAway == -1 || iLeastTurns <= iNumTurnsAway)
 					{
 						// If unit was suitable, and close enough, add it to the proper list
-						int iMoves = TurnsToReachTarget(pLoopUnit, pTarget);
+						int iMoves = TurnsToReachTarget(pLoopUnit, pTarget, false, false, false, iNumTurnsAway < 0 ? MAX_INT : iNumTurnsAway);
 						if(iMoves != MAX_INT && (iNumTurnsAway == -1 ||
 						                         (iNumTurnsAway == 0 && pLoopUnit->plot() == pTarget) || iMoves <= iNumTurnsAway))
 						{
@@ -9033,7 +9145,7 @@ bool CvTacticalAI::FindUnitsForThisMove(TacticalAIMoveTypes eMove, CvPlot* pTarg
 }
 
 /// Fills m_CurrentMoveUnits with all units within X turns of a target (returns TRUE if 1 or more found)
-bool CvTacticalAI::FindUnitsWithinStrikingDistance(CvPlot* pTarget, int iNumTurnsAway, int iPreferredDamageLevel, bool bNoRangedUnits, bool bNavalOnly, bool bMustMoveThrough, bool bIncludeBlockedUnits, bool bWillPillage, bool bTargetUndefended)
+bool CvTacticalAI::FindUnitsWithinStrikingDistance(CvPlot* pTarget, int iNumTurnsAway, int iPreferredDamageLevel, bool bNoRangedUnits, bool bNavalOnly, bool bMustMoveThrough, bool bIncludeBlockedUnits, bool bWillPillage, bool bTargetUndefended, bool bIsDefenseCamp)
 {
 	list<int>::iterator it;
 	UnitHandle pLoopUnit;
@@ -9077,16 +9189,19 @@ bool CvTacticalAI::FindUnitsWithinStrikingDistance(CvPlot* pTarget, int iNumTurn
 				
 #if defined(MOD_AI_SMART_V3)
 				//Don't pull melee units out of camps to attack.
-				if(MOD_AI_SMART_V3 && pLoopUnit->isBarbarian() && !pLoopUnit->isRanged() && (pLoopUnit->plot()->getImprovementType() == GC.getBARBARIAN_CAMP_IMPROVEMENT()))
+				//QY: don't skip when Barbarians defanse camp
+				if(!bIsDefenseCamp)
 				{
-					continue;
-				}
-
-				//AMS: To effectively skip all ranged units...
-				//QY: don't skip unit can do melee attack
-				if (MOD_AI_SMART_V3 && bNoRangedUnits && pLoopUnit->IsCanAttackRanged() && pLoopUnit->isOnlyDefensive())
-				{
-					continue;
+					if(MOD_AI_SMART_V3 && pLoopUnit->isBarbarian() && !pLoopUnit->isRanged() && (pLoopUnit->plot()->getImprovementType() == GC.getBARBARIAN_CAMP_IMPROVEMENT()))
+					{
+						continue;
+					}
+					//AMS: To effectively skip all ranged units...
+					//QY: only skip unit cannot do melee attack
+					if (MOD_AI_SMART_V3 && bNoRangedUnits && pLoopUnit->isOnlyDefensive() /*&& pLoopUnit->IsCanAttackRanged()*/)
+					{
+						continue;
+					}
 				}
 #endif
 
@@ -9369,7 +9484,7 @@ bool CvTacticalAI::FindClosestUnit(CvPlot* pTarget, int iNumTurnsAway, bool bMus
 
 			if(bValidUnit)
 			{
-				int iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, bIgnoreUnits, (iNumTurnsAway==0));
+				int iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, bIgnoreUnits, (iNumTurnsAway==0), iNumTurnsAway);
 				if(iTurns <= iNumTurnsAway)
 				{
 					CvTacticalUnit unit;
@@ -9433,7 +9548,13 @@ bool CvTacticalAI::FindClosestOperationUnit(CvPlot* pTarget, bool bSafeForRanged
 
 			if(bValidUnit)
 			{
-				int iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, false /*bIgnoreUnits*/);
+				int iTurns = 0;
+				int iDistance = plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pTarget->getX(), pTarget->getY());
+				if(MOD_SP_FASTER_AI && iDistance > m_iRecruitRange)
+				{
+					iTurns = iDistance / pLoopUnit->maxMoves();
+				}
+				else iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, false /*bIgnoreUnits*/);
 
 				if(iTurns != MAX_INT)
 				{
@@ -9441,7 +9562,7 @@ bool CvTacticalAI::FindClosestOperationUnit(CvPlot* pTarget, bool bSafeForRanged
 					unit.SetID(pLoopUnit->GetID());
 					unit.SetAttackStrength(1000-iTurns);
 					unit.SetHealthPercent(10,10);
-					unit.SetMovesToTarget(plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pTarget->getX(), pTarget->getY()));
+					unit.SetMovesToTarget(iDistance);
 					m_CurrentMoveUnits.push_back(unit);
 					rtnValue = true;
 				}
@@ -9484,7 +9605,13 @@ bool CvTacticalAI::FindClosestNavalOperationUnit(CvPlot* pTarget, bool bEscorted
 
 			if(bValidUnit)
 			{
-				int iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, true /*bIgnoreUnits*/);
+				int iTurns = 0;
+				int iDistance = plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pTarget->getX(), pTarget->getY());
+				if(MOD_SP_FASTER_AI && iDistance > m_iRecruitRange)
+				{
+					iTurns = iDistance / pLoopUnit->maxMoves();
+				}
+				else iTurns = TurnsToReachTarget(pLoopUnit, pTarget, false /*bReusePaths*/, false /*bIgnoreUnits*/);
 
 				if(iTurns != MAX_INT)
 				{
@@ -9492,7 +9619,7 @@ bool CvTacticalAI::FindClosestNavalOperationUnit(CvPlot* pTarget, bool bEscorted
 					unit.SetID(pLoopUnit->GetID());
 					unit.SetAttackStrength(1000-iTurns);
 					unit.SetHealthPercent(10,10);
-					unit.SetMovesToTarget(plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pTarget->getX(), pTarget->getY()));
+					unit.SetMovesToTarget(iDistance);
 					m_CurrentMoveUnits.push_back(unit);
 					rtnValue = true;
 				}
@@ -9895,6 +10022,15 @@ bool CvTacticalAI::MoveToUsingSafeEmbark(UnitHandle pUnit, CvPlot* pTargetPlot, 
 	if (pUnit->getDomainType() != DOMAIN_LAND)
 	{
 		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pTargetPlot->getX(), pTargetPlot->getY());
+		return true;
+	}
+
+	// A siege over land does not take a short cut over water
+	const CvArmyAI* pArmy = (pUnit->getArmyID() != FFreeList::INVALID_INDEX) ? m_pPlayer->getArmyAI(pUnit->getArmyID()) : NULL;
+	const CvAIOperation* pOperation = (pArmy != NULL) ? m_pPlayer->getAIOperation(pArmy->GetOperationID()) : NULL;
+	if(pOperation != NULL && pOperation->IsSiegeOnFoot() && !pUnit->isEmbarked() && pUnit->GeneratePath(pTargetPlot, CvUnit::MOVEFLAG_STAY_ON_LAND))
+	{
+		pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pTargetPlot->getX(), pTargetPlot->getY(), CvUnit::MOVEFLAG_STAY_ON_LAND);
 		return true;
 	}
 
@@ -10781,6 +10917,14 @@ void CvTacticalAI::PerformChosenMoves(int iFallbackMoveRange)
 	for(unsigned int iI = 0; iI < m_ChosenBlocks.size(); iI++)
 	{
 		CvUnit* pUnit = m_pPlayer->getUnit(m_ChosenBlocks[iI].GetUnitID());
+		if(pUnit == NULL)
+		{
+			// The unit is gone for good; drop its id so a later unit that reuses it is not treated
+			// as already processed for the rest of the turn.
+			UnitProcessed(m_ChosenBlocks[iI].GetUnitID());
+			continue;
+		}
+
 		if(!pUnit->isDelayedDeath())
 		{
 			if (pUnit->getMoves() > 0)

@@ -57,7 +57,7 @@ public:
 	template<typename ReturnType,
 		typename... Args, size_t... Is,
 		typename later_std::enable_if<later_std::is_same<void, ReturnType>::value, int>::type = 0>
-	ReturnType Transmit(int i, index_sequence<Is...> seq, string& name, Args&... args)
+	ReturnType Transmit(int i, vp_index_sequence<Is...> seq, string& name, Args&... args)
 	{
 		int unused[] = { (i == Is ?
 			CallAdapterUnAssignableStatic<Is, ReturnType, typelist<>, typelist<Args..., void>>::Transmit(name, args...)
@@ -68,7 +68,7 @@ public:
 	template<typename ReturnType,
 		typename... Args, size_t... Is,
 		typename later_std::enable_if<!later_std::is_same<void, ReturnType>::value, int>::type = 0>
-	ReturnType Transmit(int i, index_sequence<Is...> seq, string& name, Args&... args)
+	ReturnType Transmit(int i, vp_index_sequence<Is...> seq, string& name, Args&... args)
 	{
 		ReturnType ret{};
 		int unused[] = { (i == Is ?
@@ -91,7 +91,7 @@ public:
 			throw NoSuchMethodException(name);
 		}
 		int argNum = (*methods)[name].second;
-		return Transmit<ReturnType>(argNum, make_index_sequence<sizeof...(Args) + 1>{}, name, args...);
+		return Transmit<ReturnType>(argNum, vp_make_index_sequence<sizeof...(Args) + 1>{}, name, args...);
 	}
 
 	StaticFunctionReflector();
@@ -138,7 +138,7 @@ public:
 
 	template<typename ReturnType, typename ClassType, typename... Args, size_t... Is,
 		typename later_std::enable_if<later_std::is_same<void, ReturnType>::value, int>::type = 0>
-	ReturnType Transmit(int i, index_sequence<Is...> seq, ClassType& object, string& name, Args&... args)
+	ReturnType Transmit(int i, vp_index_sequence<Is...> seq, ClassType& object, string& name, Args&... args)
 	{
 		int unused[] = { (i == Is ?
 			CallAdapterUnAssignable<Is, ReturnType, ClassType, typelist<>, typelist<Args..., void>>::Transmit(object, name, args...)
@@ -148,7 +148,7 @@ public:
 
 	template<typename ReturnType, typename ClassType, typename... Args, size_t... Is,
 		typename later_std::enable_if<!later_std::is_same<void, ReturnType>::value, int>::type = 0>
-	ReturnType Transmit(int i, index_sequence<Is...> seq, ClassType& object, string& name, Args&... args)
+	ReturnType Transmit(int i, vp_index_sequence<Is...> seq, ClassType& object, string& name, Args&... args)
 	{
 		ReturnType ret{};
 		int unused[] = { (i == Is ?
@@ -174,14 +174,14 @@ public:
 		if (argNum > sizeof...(Args)) {
 			throw "Arguments miss match";
 		}
-		return Transmit<ReturnType>(argNum, make_index_sequence<sizeof...(Args) + 1>{}, object, name, args...);
+		return Transmit<ReturnType>(argNum, vp_make_index_sequence<sizeof...(Args) + 1>{}, object, name, args...);
 	}
 	/***
 	Make sure the argument list of the function you want to call is compatible with 32-bit integer,
 	e.g. int, bool, float, object pointers, object references (if you pass its pointer instead).
 	***/
 	template<typename ReturnType, typename ClassType, size_t... Is>
-	ReturnType ExecuteFunctionWrapsWithIntegerArray(ClassType& object, std::string name, int* idx, index_sequence<Is...> seq) {
+	ReturnType ExecuteFunctionWrapsWithIntegerArray(ClassType& object, std::string name, int* idx, vp_index_sequence<Is...> seq) {
 		return ExecuteFunctionWraps<ReturnType>(object, name, idx[Is]...);
 	}
 

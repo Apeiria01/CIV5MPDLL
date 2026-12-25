@@ -18,6 +18,17 @@ class CvPlayer;
 #define NOTIFICATION_PLAYER_KICKED (NotificationTypes)0xABD3C7BA 
 #define NOTIFICATION_LEAGUE_PROJECT_COMPLETE ((NotificationTypes)0x0611623D)
 #define NOTIFICATION_LEAGUE_PROJECT_PROGRESS ((NotificationTypes)0x66774058)
+// Super Power V11: city-state alliance threshold ramp (hash of the DB Notifications row)
+#define NOTIFICATION_SP_INDEPENDENCE_WAVE ((NotificationTypes)0x8897FF69)
+// Super Power V11: city-state denouncement notifications (hash of the DB Notifications row).
+// EARLY = Ancient/Classical/Medieval, MID = Renaissance/Industrial/Electric,
+// LATE = after the Electric era. OTHERS = the reader is not the denounced target, SELF = the target.
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_OTHERS ((NotificationTypes)0x625E2094)
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_EARLY_SELF   ((NotificationTypes)0x14807D9B)
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_OTHERS   ((NotificationTypes)0xCCB6FAB5)
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_MID_SELF     ((NotificationTypes)0xA7585778)
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_OTHERS  ((NotificationTypes)0x8380496D)
+#define NOTIFICATION_SP_CITY_STATE_DENOUNCE_LATE_SELF    ((NotificationTypes)0x8577C17E)
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  CLASS:      CvNotifications

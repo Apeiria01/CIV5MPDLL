@@ -24,6 +24,8 @@ private:
 class CvGlobals;
 
 namespace lua {
+    void PopulateEvaluatorGlobals(lua_State* l);
+
     template <typename T>
     struct Result {
         bool ok = true;
@@ -276,6 +278,7 @@ namespace lua {
             outEvaluator->m_pLuaFormula = pFormula;
             outEvaluator->m_pL = l;
             lua_setglobal(l, outEvaluator->m_strGlobalName.c_str());
+            PopulateEvaluatorGlobals(l);
             outEvaluator->LogMsg("%s: init successfully. formula=%s", pFormula->GetType(), pFormula->GetFormula().c_str());
             return true;
         }
@@ -283,12 +286,18 @@ namespace lua {
 
     class EvaluatorManager {
     public:
+        ~EvaluatorManager()
+        {
+            for (auto& pair : m_data) delete pair.second;
+            m_data.clear();
+        }
+
         Evaluator* GetEvaluator(const char* type);
         Evaluator* GetEvaluator(LuaFormulaTypes eType);
 
         bool Init(CvGlobals* gc);
     private:
-        CvGlobals* m_pGlobal = nullptr; // weak pointer
-        std::tr1::unordered_map<LuaFormulaTypes, Evaluator> m_data;
+        CvGlobals* m_pGlobal = nullptr;
+        std::tr1::unordered_map<LuaFormulaTypes, Evaluator*> m_data;
     };
 }

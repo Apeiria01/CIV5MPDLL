@@ -216,6 +216,7 @@ void CvCitySpecializationXMLEntries::DeleteArray()
 CvCitySpecializationAI::CvCitySpecializationAI():
 	m_bSpecializationsDirty(false),
 	m_bInterruptWonders(false),
+	m_bChooseNewWonder(true),
 	m_eNextSpecializationDesired(NO_CITY_SPECIALIZATION),
 	m_eNextWonderDesired(NO_BUILDING),
 	m_iWonderCityID(-1),
@@ -247,8 +248,9 @@ void CvCitySpecializationAI::Uninit()
 /// Reset AIStrategy status array to all false
 void CvCitySpecializationAI::Reset()
 {
-	m_bSpecializationsDirty = false;
+	m_bSpecializationsDirty = true;   // the first eligible turn must evaluate once (the old comparison was always true, i.e. every turn)
 	m_bInterruptWonders = false;
+	m_bChooseNewWonder = true;
 	m_eNextSpecializationDesired = NO_CITY_SPECIALIZATION;
 	m_eNextWonderDesired = NO_BUILDING;
 	m_iWonderCityID = -1;
@@ -344,10 +346,43 @@ void CvCitySpecializationAI::DoTurn()
 		return;
 	}
 
-	// See if need to update assignments
-	if(m_bSpecializationsDirty || (m_iLastTurnEvaluated + GC.getAI_CITY_SPECIALIZATION_REEVALUATION_INTERVAL() > GC.getGame().getGameTurn()))
+	// Event-driven wonder refresh (VP equivalent). Old code re-chose the wonder every turn
+	// because the reevaluation comparison was inverted; now only on the events that can
+	// change the answer (wonder poached or finished, city founded, tech completed, fresh load).
+	if(m_bChooseNewWonder)
 	{
 		m_eNextWonderDesired = m_pPlayer->GetWonderProductionAI()->ChooseWonder(false /*bUseAsyncRandom*/, true /*bAdjustForOtherPlayers*/, m_iNextWonderWeight);
+		m_bChooseNewWonder = false;
+		// the wonder city is assigned during specialization evaluation, so follow the new target now
+		m_bSpecializationsDirty = true;
+	}
+	// Cheap self-heal for the case the event flags miss: we have no wonder city queued
+	// (m_iWonderCityID == -1) and no city can construct the desired wonder any more
+	// (built by us, poached, or the city was lost). Re-pick on the next turn instead of
+	// waiting for an event that may never come. Puppets count here, same as
+	// CvWonderProductionAI::HaveCityToBuild(), so a puppet-only target cannot ping-pong.
+	else if(m_iWonderCityID == -1 && m_eNextWonderDesired != NO_BUILDING)
+	{
+		bool bAnyCityCanBuildWonder = false;
+		CvCity* pLoopCity = NULL;
+		int iWonderCityLoop = 0;
+		for(pLoopCity = m_pPlayer->firstCity(&iWonderCityLoop); pLoopCity != NULL; pLoopCity = m_pPlayer->nextCity(&iWonderCityLoop))
+		{
+			if(pLoopCity->canConstruct(m_eNextWonderDesired))
+			{
+				bAnyCityCanBuildWonder = true;
+				break;
+			}
+		}
+		if(!bAnyCityCanBuildWonder)
+		{
+			m_bChooseNewWonder = true;
+		}
+	}
+
+	// See if need to update assignments
+	if(m_bSpecializationsDirty || (m_iLastTurnEvaluated + GC.getAI_CITY_SPECIALIZATION_REEVALUATION_INTERVAL() <= GC.getGame().getGameTurn()))
+	{
 		WeightSpecializations();
 		AssignSpecializations();
 		m_bSpecializationsDirty = false;
@@ -385,6 +420,12 @@ void CvCitySpecializationAI::SetSpecializationsDirty(CitySpecializationUpdateTyp
 		case SPECIALIZATION_UPDATE_NOW_AT_WAR:
 		case SPECIALIZATION_UPDATE_MY_CITY_CAPTURED:
 			m_bInterruptWonders = true;
+			break;
+		case SPECIALIZATION_UPDATE_WONDER_BUILT_BY_RIVAL:
+		case SPECIALIZATION_UPDATE_CITY_FOUNDED:
+		case SPECIALIZATION_UPDATE_RESEARCH_COMPLETE:
+			// wonder poached / city founded / new tech unlocked a wonder: re-pick the desired wonder
+			m_bChooseNewWonder = true;
 			break;
 		default:
 			// Don't set it to false for these other cases!
@@ -1336,10 +1377,13 @@ int CvCitySpecializationAI::PlotValueForScience(CvPlot* pPlot)
 /// Multiply city value for a yield based on buildings present
 int CvCitySpecializationAI::AdjustValueBasedOnBuildings(CvCity* pCity, YieldTypes eYield, int iInitialValue)
 {
-	int iRtnValue;
+	// The multipliers below are applied one after another, so the intermediate value can pass
+	// INT_MAX in a large late-game city; it used to wrap negative and the caller then zeroed the
+	// city's weight for that yield. Keep the chain in 64 bits and saturate on the way out.
+	long long iRtnValue;
 
 	// Everything looks at yield modifier
-	iRtnValue = iInitialValue * (100 + pCity->getYieldRateModifier(eYield)) / 100;
+	iRtnValue = (long long)iInitialValue * (100 + pCity->getYieldRateModifier(eYield)) / 100;
 
 	// ... and yield per pop
 	int iYieldPerPop = pCity->GetYieldPerPopTimes100(eYield);
@@ -1348,9 +1392,9 @@ int CvCitySpecializationAI::AdjustValueBasedOnBuildings(CvCity* pCity, YieldType
 		iRtnValue = iRtnValue * (100 + iYieldPerPop) / 100;
 	}
 
-	// ... and yield per pop
+	// ... and yield per religion
 	int iYieldPerReligion = pCity->GetYieldPerReligionTimes100(eYield);
-	if(iYieldPerPop > 0)
+	if(iYieldPerReligion > 0)
 	{
 		iRtnValue = iRtnValue * (100 + (iYieldPerReligion * pCity->GetCityReligions()->GetNumReligionsWithFollowers())) / 100;
 	}
@@ -1374,7 +1418,11 @@ int CvCitySpecializationAI::AdjustValueBasedOnBuildings(CvCity* pCity, YieldType
 		{
 			iMaxFoodKeptPercent = 99;
 		}
-		iRtnValue *= 100 / (100 - iMaxFoodKeptPercent);
+		// Multiply and divide separately: "100 / (100 - kept)" divides in integers first, so the
+		// multiplier is rounded down instead of scaled (a city keeping 40% gets 1 instead of 1.67,
+		// one keeping 60% gets 2 instead of 2.5).
+		iRtnValue *= 100;
+		iRtnValue /= (100 - iMaxFoodKeptPercent);
 	}
 	break;
 
@@ -1422,9 +1470,7 @@ int CvCitySpecializationAI::AdjustValueBasedOnBuildings(CvCity* pCity, YieldType
 #endif
 	}
 
-
-
-	return iRtnValue;
+	return (int)min(iRtnValue, (long long)INT_MAX);
 }
 
 /// Should this player worry about assigning cities to build spaceship parts?

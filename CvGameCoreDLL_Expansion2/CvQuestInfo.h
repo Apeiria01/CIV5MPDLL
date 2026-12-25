@@ -19,9 +19,20 @@ public:
 	bool isGlobal() const;
 	bool isRevokeOnBully() const;
 	bool isContest() const;
+	bool isOnlyBeforeFirstGlobal() const;
+	CvString getDisabledOnOption() const;
 	int getMinPlayers() const;
 	int getDuration() const;
 	int getFriendship() const;
+	int getRewardGold() const;
+	int getRewardCulture() const;
+	int getRewardSpy() const;
+	int getRewardLeagueVotes() const;
+	int getRewardAidPoints() const;
+	int getRewardFaith() const;
+	int getRewardFreeTech() const;
+	int getRewardPopulation() const;
+	int getRewardUnitXP() const;
 	int getBiasFriendly() const;
 	int getBiasNeutral() const;
 	int getBiasHostile() const;
@@ -37,6 +48,8 @@ public:
 	CvString getFinishMessage() const;
 	CvString getCancelSummary() const;
 	CvString getCancelMessage() const;
+	CvString getMetric() const;
+	CvString getRequiredTrait() const;
 
 	// Other
 	virtual bool CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility);
@@ -47,9 +60,19 @@ protected:
 	bool m_bGlobal;
 	bool m_bRevokeOnBully;
 	bool m_bContest;
+	bool m_bOnlyBeforeFirstGlobal;
 	int m_iMinPlayers;
 	int m_iDuration;
 	int m_iFriendship;
+	int m_iRewardGold;
+	int m_iRewardCulture;
+	int m_iRewardSpy;
+	int m_iRewardLeagueVotes;
+	int m_iRewardAidPoints;
+	int m_iRewardFaith;
+	int m_iRewardFreeTech;
+	int m_iRewardPopulation;
+	int m_iRewardUnitXP;
 	int m_iBiasFriendly;
 	int m_iBiasNeutral;
 	int m_iBiasHostile;
@@ -66,6 +89,8 @@ protected:
 	CvString m_strFinishMessage;
 	CvString m_strCancelSummary;
 	CvString m_strCancelMessage;
+	CvString m_strMetric;
+	CvString m_strRequiredTrait;
 
 private:
 	CvQuestInfo(const CvQuestInfo&);

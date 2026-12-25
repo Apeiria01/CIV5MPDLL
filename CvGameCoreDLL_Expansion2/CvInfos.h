@@ -27,6 +27,38 @@
 class CvDatabaseUtility;
 
 //------------------------------------------------------------------------------
+// A [rows][columns] int table of a database entry, filled by CacheResults and read like int**
+// (table[i][j]). Most of these tables stay all zero, so CvDatabaseUtility::Initialize2DArray points
+// a table at a zero table shared by every table of its shape; the first non-zero Set gives it its
+// own copy (laid out as by Initialize2DArray), which the destructor frees.
+// Defined in CvDatabaseUtility.cpp.
+//------------------------------------------------------------------------------
+class Lazy2DArray
+{
+public:
+	Lazy2DArray() : m_ppArray(NULL), m_ppOwnArray(NULL), m_iCount1(0), m_iCount2(0) {}
+	~Lazy2DArray();
+
+	void Init(size_t iCount1, size_t iCount2);
+	void Set(int i, int j, int iValue);
+	void Add(int i, int j, int iValue);
+	operator const int* const*() const { return m_ppArray; }
+
+	//! Frees the shared zero tables; call once no table is read any more
+	static void FreeZeroTables();
+
+private:
+	// Not copyable: each table frees its own copy (declared, never defined)
+	Lazy2DArray(const Lazy2DArray&);
+	Lazy2DArray& operator=(const Lazy2DArray&);
+
+	const int* const* m_ppArray;
+	int** m_ppOwnArray; // NULL while m_ppArray is the shared zero table
+	size_t m_iCount1;
+	size_t m_iCount2;
+};
+
+//------------------------------------------------------------------------------
 // CvBaseInfo: New basic info adapter for game data.
 //------------------------------------------------------------------------------
 class CvBaseInfo
@@ -875,6 +907,7 @@ public:
 	int getAIUnhappinessPercent() const;
 	int getAIGrowthPercent() const;
 	int getAITrainPercent() const;
+	int getAIFirstProphetPercent() const;
 	int getAIWorldTrainPercent() const;
 	int getAIConstructPercent() const;
 	int getAIWorldConstructPercent() const;
@@ -886,12 +919,15 @@ public:
 	int getAIUnitUpgradePercent() const;
 	int getAIInflationPercent() const;
 	int getAIPerEraModifier() const;
+	int GetBarbarianTribeMaxUnitsChange() const;
+	int GetBarbarianTribeCityAttackChange() const;
 	int getAIAdvancedStartPercent() const;
 	int getAIFreeXP() const;
 	int getAIFreeXPPercent() const;
 	int getNumGoodies() const;
 	int getStrategicResourceMod() const;
 	int getStrategicResourceModPerEra() const;
+	int getAIAutoBuildingUpgrade() const;
 
 	// Arrays
 	int getGoodies(int i) const;
@@ -947,6 +983,7 @@ protected:
 	int m_iAIUnhappinessPercent;
 	int m_iAIGrowthPercent;
 	int m_iAITrainPercent;
+	int m_iAIFirstProphetPercent;
 	int m_iAIWorldTrainPercent;
 	int m_iAIConstructPercent;
 	int m_iAIWorldConstructPercent;
@@ -958,12 +995,15 @@ protected:
 	int m_iAIUnitUpgradePercent;
 	int m_iAIInflationPercent;
 	int m_iAIPerEraModifier;
+	int m_iBarbarianTribeMaxUnitsChange;
+	int m_iBarbarianTribeCityAttackChange;
 	int m_iAIAdvancedStartPercent;
 	int m_iAIFreeXP;
 	int m_iAIFreeXPPercent;
 	int m_iNumGoodies;
 	int m_iStrategicResourceMod;
 	int m_iStrategicResourceModPerEra;
+	int m_iAIAutoBuildingUpgrade;
 
 	CvString m_strHandicapName;
 
@@ -989,6 +1029,7 @@ public:
 
 	int GetDealDuration() const;
 	int getGrowthPercent() const;
+	int getSetterExtraPercent() const;
 	int getTrainPercent() const;
 	int getConstructPercent() const;
 	int getCreatePercent() const;
@@ -1021,6 +1062,7 @@ public:
 #endif
 	int getLeaguePercent() const;
 	int getNumTurnIncrements() const;
+	int getFreePromotion() const;
 
 	GameTurnInfo& getGameTurnInfo(int iIndex) const;
 	void allocateGameTurnInfos(const int iSize);
@@ -1030,6 +1072,7 @@ public:
 protected:
 	int m_iDealDuration;
 	int m_iGrowthPercent;
+	int m_iSetterExtraPercent;
 	int m_iTrainPercent;
 	int m_iConstructPercent;
 	int m_iCreatePercent;
@@ -1063,6 +1106,7 @@ protected:
 	int m_iLeaguePercent;
 
 	int m_iNumTurnIncrements;
+	int m_iFreePromotion;
 
 	CvString m_strGameSpeedName;
 	GameTurnInfo* m_pGameTurnInfo;
@@ -1158,6 +1202,12 @@ public:
 	bool IsWater() const;
 	bool IsCanBeEmbarked() const;
 
+	int getTerrainChange() const { return m_iTerrainChange; }
+
+	bool IsOutsideBorders() const { return m_bOutsideBorders; }
+	int GetCooldownPromotion() const { return m_iCooldownPromotion; }
+	int GetGarrisonUnitClass() const { return m_iGarrisonUnitClass; }
+
 	// Arrays
 	int getFeatureTech(int i) const;
 	int getFeatureTime(int i) const;
@@ -1170,6 +1220,10 @@ public:
 	int getFeatureObsoleteTech(int i) const;
 	bool isFeatureRemoveOnly(int i) const;
 #endif
+	bool isResourceRemove(int i) const;
+
+	bool isTerrainMakesValid(int i) const;
+	bool isAdjacentTerrainRequired(int i) const;
 
 	virtual bool CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility);
 
@@ -1193,6 +1247,12 @@ protected:
 	bool m_bWater;
 	bool m_bCanBeEmbarked;
 
+	int m_iTerrainChange;
+
+	bool m_bOutsideBorders = false;
+	int m_iCooldownPromotion = NO_PROMOTION;
+	int m_iGarrisonUnitClass = NO_UNITCLASS;
+
 	// Arrays
 	int* m_paiFeatureTech;
 	int* m_paiFeatureTime;
@@ -1204,6 +1264,9 @@ protected:
 	int* m_paiFeatureObsoleteTech;
 	bool* m_pabFeatureRemoveOnly;
 #endif
+	bool* m_pabResourceRemove;
+	bool* m_pabTerrainMakesValid;
+	bool* m_pabAdjacentTerrainRequired;
 
 private:
 	CvBuildInfo(const CvBuildInfo&);
@@ -1378,6 +1441,7 @@ public:
 	int getHappiness() const;
 	int getWonderProductionMod() const;
 	EraTypes getWonderProductionModObsoleteEra() const;
+	EraTypes getHappinessDecayEra() const;
 	int getMinAreaSize() const;
 	int getMinLatitude() const;
 	int getMaxLatitude() const;
@@ -1494,6 +1558,7 @@ protected:
 	CivilizationTypes m_eRequiredCivilization;
 	ResourceUsageTypes m_eResourceUsage;
 	EraTypes m_eWonderProductionModObsoleteEra;
+	EraTypes m_eHappinessDecayEra;
 
 	CvString m_strIconString;
 	CvString m_strArtDefineTag;
@@ -1572,15 +1637,14 @@ public:
 	bool isNukeImmune() const;
 	bool IsRough() const;
 
+#if defined(MOD_VOLCANO_BREAK)
+	bool IsVolcano() const;
+#endif
 #if defined(MOD_MORE_NATURAL_WONDER)
 	bool IsPseudoNaturalWonder() const;
-#endif
-	bool IsNaturalWonder(bool orPseudoNatural = false) const;
-
-#if defined(MOD_MORE_NATURAL_WONDER)
-	bool IsVolcano() const;
 	int getPromotionIfOwned() const;
 #endif
+	bool IsNaturalWonder(bool orPseudoNatural = false) const;
 
 	const char* getArtDefineTag() const;
 	void setArtDefineTag(const char* szTag);
@@ -1644,12 +1708,14 @@ protected:
 	bool m_bVisibleAlways;
 	bool m_bNukeImmune;
 	bool m_bRough;
-	bool m_bNaturalWonder;
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 	bool m_bVolcano;
+#endif
+#if defined(MOD_MORE_NATURAL_WONDER)
 	bool m_bPseudoNaturalWonder;
 	int m_iPromotionIfOwned;
 #endif
+	bool m_bNaturalWonder;
 	// Set each time the game is started
 	bool m_bClearable;
 
@@ -1666,7 +1732,7 @@ protected:
 #if defined(MOD_API_UNIFIED_YIELDS)
 	int* m_piCoastalLandYieldChange;
 	int* m_piFreshWaterChange;
-	int** m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
 #endif
 	int* m_pi3DAudioScriptFootstepIndex;
 	bool* m_pbTerrain;
@@ -1703,6 +1769,8 @@ public:
 	int getGoldenAgeYieldThreshold() const;
 	int getGoldenAgeYieldMod() const;
 	int getAIWeightPercent() const;
+	int GetDefaultValue() const;
+	int GetValueChangeWhenUnhappyMod() const;
 	int getGreakWorkYieldMod() const;
 
 	LuaFormulaTypes GetExcessHappinessModifierFormula() const;
@@ -1725,6 +1793,8 @@ protected:
 	int m_iGoldenAgeYieldThreshold;
 	int m_iGoldenAgeYieldMod;
 	int m_iAIWeightPercent;
+	int m_iDefaultValue;
+	int m_iValueChangeWhenUnhappyMod;
 
 #ifdef MOD_BALANCE_CORE
 	int m_iGreakWorkYieldMod;
@@ -1808,7 +1878,7 @@ protected:
 #if defined(MOD_API_UNIFIED_YIELDS)
 	int* m_piCoastalLandYieldChange;
 	int* m_piFreshWaterChange;
-	int** m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
 #endif
 	int* m_pi3DAudioScriptFootstepIndex;
 
@@ -1950,6 +2020,8 @@ public:
 	int getTradeRouteDistanceMod() const;
 #endif
 	int GetEstimatedNumCities() const;
+	int GetExtraCityDistance() const;
+	int GetHandicapExtraAIStartingUnit(int i) const;
 
 	static CvWorldInfo CreateCustomWorldSize(const CvWorldInfo& kTemplate, int iWidth, int iHeight);
 	static CvWorldInfo CreateCustomWorldSize(const CvWorldInfo& kTemplate, int iWidth, int iHeight, int iPlayers, int iMinorCivs);
@@ -1991,6 +2063,8 @@ protected:
 	int m_iTradeRouteDistanceMod;
 #endif
 	int m_iEstimatedNumCities;
+	int m_iExtraCityDistance;
+	std::vector<int> m_viHandicapExtraAIStartingUnit;
 };
 
 FDataStream& operator<<(FDataStream&, const CvWorldInfo&);
@@ -2252,6 +2326,9 @@ public:
 	int getDiplpEmphasisLatePolicies() const;
 	int getTradeRouteFoodBonusTimes100() const;
 	int getTradeRouteProductionBonusTimes100() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int getMinorCivAlliesThresholdExtra() const;
+#endif
 	int getLeaguePercent() const;
 	int getWarmongerPercent() const;
 
@@ -2313,6 +2390,9 @@ protected:
 	int m_iDiplpEmphasisLatePolicies;
 	int m_iTradeRouteFoodBonusTimes100;
 	int m_iTradeRouteProductionBonusTimes100;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iMinorCivAlliesThresholdExtra;
+#endif
 	int m_iLeaguePercent;
 	int m_iWarmongerPercent;
 
@@ -2496,6 +2576,7 @@ struct PolicyResourceInfo
 	// optional conditions
 	bool bMustCoastal = false;
 	CityScaleTypes eCityScale = NO_CITY_SCALE;
+	bool bLargerScaleValid = false;
 };
 
 inline FDataStream& operator<<(FDataStream& os, const PolicyResourceInfo& kResourceInfo)
@@ -2505,6 +2586,7 @@ inline FDataStream& operator<<(FDataStream& os, const PolicyResourceInfo& kResou
 	os << kResourceInfo.iQuantity;
 	os << kResourceInfo.bMustCoastal;
 	os << (int)kResourceInfo.eCityScale;
+	os << kResourceInfo.bLargerScaleValid;
 	return os;
 }
 
@@ -2515,8 +2597,18 @@ inline FDataStream& operator>>(FDataStream& is, PolicyResourceInfo& kResourceInf
 	is >> kResourceInfo.iQuantity;
 	is >> kResourceInfo.bMustCoastal;
 	is >> (int&)kResourceInfo.eCityScale;
+	is >> kResourceInfo.bLargerScaleValid;
 	return is;
 }
+
+// One row of Policy_FreeBuildingClass / ...Capital / ...CityStates. The owning policy is the
+// CvPolicyEntry that cached the row, so it is not stored here.
+struct PolicyFreeBuildingClassInfo
+{
+	BuildingClassTypes eBuildingClass = NO_BUILDINGCLASS;
+	int iCount = 1;
+	bool bRemovedWhenBlocked = true;
+};
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  class : CvDomainInfo

@@ -1,0 +1,240 @@
+name: Build
+
+permissions:
+  contents: read
+  pull-requests: write
+
+on:
+  push:
+    branches: [ master, SP64bit ]
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [ master, SP64bit ]
+  workflow_dispatch:
+    inputs:
+      build_debug:
+        description: 'Also build the Debug x64 game core'
+        required: false
+        default: 'false'
+      build_43Civ:
+        description: 'Build 43Civ DLL'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect-changes:
+    if: github.event.pull_request.draft == false
+    name: Detect File Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      dll-source: ${{ steps.filter.outputs.dll-source }}
+      workflow: ${{ steps.filter.outputs.workflow }}
+      dependencies: ${{ steps.filter.outputs.dependencies }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Filter Changed Paths
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          token: ''
+          filters: |
+            dll-source:
+              - 'CvGameCoreDLL_Expansion2/**'
+              - 'CvGameCoreDLLUtil/**'
+              - 'CvGameDatabase/**'
+              - 'CvLocalization/**'
+              - 'CvWorldBuilderMap/**'
+              - 'FirePlace/**'
+              - 'ThirdPartyLibs/**'
+              - '(1) CIV5MPDLL/**'
+              - '*.cpp'
+              - '*.h'
+              - 'sp64/**'
+              - 'exe-tables/**'
+              - 'third_party/**'
+            workflow:
+              - '.github/workflows/**'
+            dependencies:
+              - '*.sln'
+              - '*.vcxproj'
+              - '*.cmd'
+              - 'deps/**'
+
+      - name: Changes Summary
+        run: |
+          echo "### 🔍 File Changes Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- DLL Source: ${{ steps.filter.outputs.dll-source == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Workflow: ${{ steps.filter.outputs.workflow == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Dependencies: ${{ steps.filter.outputs.dependencies == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
+
+  build:
+    name: Build 32-bit + SP64 (x64)
+    needs: detect-changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.dll-source == 'true' || needs.detect-changes.outputs.workflow == 'true' || needs.detect-changes.outputs.dependencies == 'true' }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      SP64_NO_PAUSE: '1'
+      PYTHONIOENCODING: utf-8
+      LLVM_VERSION: '19.1.7'
+      LLVM_DIR: 'C:\LLVM19'
+    steps:
+      # release.ps1 edits the .civ5proj with LF anchors: keep the repository's LF line endings.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The SP64 toolchain is pinned to clang-cl 19.1.7 (sp64/tools/x64-dll/build.py); the runner's own
+      # LLVM is a different version, so install 19.1.7 beside it and point SP64_LLVM_BIN at it.
+      - name: Cache LLVM
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\LLVM19
+          key: ${{ runner.os }}-llvm-${{ env.LLVM_VERSION }}-win64
+
+      - name: Install LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.exe"
+          curl.exe -L --fail --retry 3 --retry-delay 5 -o llvm.exe $url
+          Start-Process -FilePath .\llvm.exe -ArgumentList '/S', "/D=$env:LLVM_DIR" -Wait
+          Remove-Item llvm.exe
+
+      - name: Check LLVM
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:LLVM_DIR 'bin'
+          foreach ($t in 'clang-cl.exe','lld-link.exe','llvm-mt.exe','llvm-lib.exe','llvm-readobj.exe','llvm-nm.exe') {
+            if (-not (Test-Path (Join-Path $bin $t))) { Write-Error "missing $bin\$t"; exit 1 }
+          }
+          & (Join-Path $bin 'clang-cl.exe') --version
+          "SP64_LLVM_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # tools\build32_clang.py (the 32-bit DLL) reads VP64_LLVM_BIN
+          "VP64_LLVM_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Modify Civ number
+        if: ${{ inputs.build_43Civ == 'true' }}
+        shell: cmd
+        run: |
+          set CivNumDefineFile=CvGameCoreDLLUtil\include\CustomModsGlobal.h
+          powershell -Command "(gc %CivNumDefineFile%) | ForEach-Object { $_ -replace '^\s*//\s*#define MOD_GLOBAL_MAX_MAJOR_CIVS \(43\)', '#define MOD_GLOBAL_MAX_MAJOR_CIVS (43)' } | Out-File %CivNumDefineFile% -Encoding UTF8"
+          echo "Modify CustomModsGlobal.h ..."
+          type %CivNumDefineFile%
+
+      # build_sp64.cmd: stubs from deps\, server.exe, the 32-bit proxy, shell_composite, the x64 game core
+      # (build_x64.cmd release), purity.tsv and the plugin kit in BuildTemp\vp64-kit.
+      - name: Build SP64 kit (release)
+        shell: cmd
+        run: call build_sp64.cmd
+
+      # release.ps1 -SkipX64: takes the x64 core and the kit built above, builds the 32-bit DLL
+      # (tools\build32_clang.py, clang-cl -m32 + vendored VC9 headers + open FireWorks stubs) as
+      # DLL\CvGameCore_Expansion2_x86.openfires.dll, copies the kit into (1) CIV5MPDLL\DLL, checks both
+      # DLLs' ABI (32-bit: MSVCR90 only) and packs the mod with tools\civ5-mod-builder.exe.
+      - name: Build 32-bit DLL and pack mod
+        shell: pwsh
+        run: |
+          # Workaround: civ5-mod-builder's mkdir call is missing await, so the modinfo write races the
+          # directory creation and fails with ENOENT. Pre-create the mod output folder (name/version
+          # read from the project file) to bypass the race.
+          $proj = Get-Content "(1) CIV5MPDLL/(1) CIV5MPDLL.civ5proj" -Raw
+          $modName = [regex]::Match($proj, '<Name>(.*?)</Name>').Groups[1].Value
+          $modVer  = [regex]::Match($proj, '<ModVersion>(.*?)</ModVersion>').Groups[1].Value
+          New-Item -ItemType Directory -Force -Path (Join-Path "$env:GITHUB_WORKSPACE\mod_output" "$modName (v $modVer)") | Out-Null
+          ./release.ps1 -SkipX64 -Pack -Stamp -Jobs $env:NUMBER_OF_PROCESSORS -Out32 "$env:GITHUB_WORKSPACE\BuildOutput\x86-release" -ModsDir "$env:GITHUB_WORKSPACE\mod_output"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package mod zip
+        id: package_mod
+        shell: pwsh
+        run: |
+          $modFolder = Get-ChildItem "./mod_output" -Directory | Select-Object -First 1
+          if (-not $modFolder) { Write-Error "No mod folder found in mod_output"; exit 1 }
+          foreach ($f in 'CvGameCore_Expansion2.dll','CvGameCore_Expansion2_x86.openfires.dll','sp64proxy.ini','SP64/server.exe','SP64/CvGameCore_Expansion2_x64.dll') {
+            if (-not (Test-Path (Join-Path $modFolder.FullName "DLL/$f"))) { Write-Error "packed mod is missing DLL/$f"; exit 1 }
+          }
+          Get-Content (Join-Path $modFolder.FullName 'DLL/sp64proxy.ini')
+          $zipPath = Join-Path (Get-Location) "$($modFolder.Name).zip"
+          Compress-Archive -Path $modFolder.FullName -DestinationPath $zipPath -CompressionLevel Optimal
+          Write-Output "Packed $zipPath"
+          # Spaces are risky in GitHub artifact names, so expose a space-free variant.
+          "ARTIFACT_NAME=$($modFolder.Name -replace '[ ()]', '-')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build x64 game core (debug)
+        if: ${{ inputs.build_debug == 'true' }}
+        shell: cmd
+        run: |
+          set "SP64_TOOLCHAIN=%GITHUB_WORKSPACE%\sp64"
+          set "SP64_PROTOBUF_LIB=%GITHUB_WORKSPACE%\BuildTemp\vp64build-rel\stubs\libprotobuf-lite-x64.lib"
+          call build_x64.cmd deps-debug || exit /b 1
+          call build_x64.cmd debug
+
+      - name: Check kit
+        shell: pwsh
+        run: |
+          $kit = 'BuildTemp/vp64-kit'
+          $need = 'CvGameCore_Expansion2.dll','sp64helper.exe','shell_composite.dll','shell_composite.ini','shell_composite.sha256','sp64proxy.ini',
+                  'SP64/server.exe','SP64/CvGameCore_Expansion2_x64.dll','SP64/CvGameDatabase_x64.dll','SP64/CvLocalization_x64.dll','SP64/lua51_x64.dll','SP64/purity.tsv'
+          $missing = $need | Where-Object { -not (Test-Path (Join-Path $kit $_)) }
+          if ($missing) { $missing | ForEach-Object { Write-Host "::error::kit is missing $_" }; exit 1 }
+          Get-ChildItem $kit -Recurse -File | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.FullName.Substring((Resolve-Path $kit).Path.Length + 1) }
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          "KIT_NAME=SP64-kit-$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload mod zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package_mod.outputs.ARTIFACT_NAME }}
+          path: '*.zip'
+          if-no-files-found: error
+
+      - name: Upload 32-bit game core (release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MPDLL_x86_Release
+          path: |
+            BuildOutput/x86-release/CvGameCore_Expansion2.dll
+            BuildOutput/x86-release/CvGameCore_Expansion2.pdb
+          if-no-files-found: error
+
+      - name: Upload SP64 kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KIT_NAME }}
+          path: BuildTemp/vp64-kit
+          if-no-files-found: error
+
+      - name: Upload x64 game core (release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MPDLL_x64_Release
+          path: BuildOutput/VS2022_Releasex64
+          if-no-files-found: error
+
+      - name: Upload x64 game core (debug)
+        if: ${{ inputs.build_debug == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MPDLL_x64_Debug
+          path: BuildOutput/VS2022_Debugx64
+          if-no-files-found: error

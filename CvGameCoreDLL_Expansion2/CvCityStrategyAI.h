@@ -183,6 +183,11 @@ public:
 	double GetYieldAverage(YieldTypes eYieldType);
 	double GetDeficientYieldValue(YieldTypes eYieldType);
 
+	// Yield average cache support: one pass over the player plot list per turn instead of
+	// one pass per queried yield type
+	void ComputeYieldAverages();
+	void InvalidateYieldAverages();
+
 	// City AI methods
 	void ChooseProduction(bool bUseAsyncRandom, BuildingTypes eIgnoreBldg = NO_BUILDING, UnitTypes eIgnoreUnit = NO_UNIT);
 	void DoTurn();
@@ -234,6 +239,12 @@ private:
 	unsigned short m_asBestYieldAverageTimes100[NUM_YIELD_TYPES];
 	short m_asYieldDeltaTimes100[NUM_YIELD_TYPES];
 	YieldTypes m_eFocusYield;
+
+	// Yield average cache, NOT serialized: rebuilt by ComputeYieldAverages() at the start of
+	// every turn (and on demand after an invalidating change)
+	int m_aiYieldAverageSum[NUM_YIELD_TYPES];
+	int m_iYieldAveragePlots;
+	int m_iYieldAverageTurn;      // -1 = needs recompute
 };
 
 namespace CityStrategyAIHelpers

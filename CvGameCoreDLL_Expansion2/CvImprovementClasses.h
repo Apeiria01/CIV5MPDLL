@@ -112,9 +112,7 @@ public:
 #endif
 
 	bool IsHillsMakesValid() const;
-#if defined(MOD_GLOBAL_ALPINE_PASSES)
 	bool IsMountainsMakesValid() const;
-#endif
 #if defined(MOD_GLOBAL_PASSABLE_FORTS)
 	bool IsMakesPassable() const;
 #endif
@@ -129,6 +127,9 @@ public:
 	bool IsRiverSideMakesValid() const;
 	bool IsNoFreshWater() const;
 	bool IsFreshWater() const;
+	bool IsNoFeature() const;
+	bool IsNoRemove() const;
+	int GetNumWaterPlotMakesValid() const;
 #if defined(MOD_API_EXTENSIONS)
 	bool IsAddsFreshWater() const;
 #endif
@@ -159,6 +160,7 @@ public:
 
 	ImprovementTypes GetRequiredAdjacentImprovement() const;
 	bool IsRequiredAdjacentCity() const;
+	bool IsRemoveWhenSetNoFuture() const;
 
 	CivilizationTypes GetRequiredCivilization() const;
 
@@ -175,22 +177,22 @@ public:
 	int GetResourceQuantityRequirement(int i) const;
 
 	int GetPrereqNatureYield(int i) const;
-	int* GetPrereqNatureYieldArray();
+	const int* GetPrereqNatureYieldArray();
 	int GetYieldChange(int i) const;
-	int* GetYieldChangeArray();
+	const int* GetYieldChangeArray();
 	int GetYieldChangePerEra(int i) const;
 	int GetRiverSideYieldChange(int i) const;
-	int* GetRiverSideYieldChangeArray();
+	const int* GetRiverSideYieldChangeArray();
 	int GetCoastalLandYieldChange(int i) const;
-	int* GetCoastalLandYieldChangeArray();
+	const int* GetCoastalLandYieldChangeArray();
 	int GetHillsYieldChange(int i) const;
-	int* GetHillsYieldChangeArray();
+	const int* GetHillsYieldChangeArray();
 	int GetNoFreshWaterYieldChange(int i) const;
-	int* GetNoFreshWaterYieldChangeArray();				// For Moose - CvWidgetData XXX
+	const int* GetNoFreshWaterYieldChangeArray();				// For Moose - CvWidgetData XXX
 	int GetFreshWaterYieldChange(int i) const;
-	int* GetFreshWaterYieldChangeArray();				// For Moose - CvWidgetData XXX
+	const int* GetFreshWaterYieldChangeArray();				// For Moose - CvWidgetData XXX
 	int GetAdjacentCityYieldChange(int i) const;
-	int* GetAdjacentCityYieldChangeArray();
+	const int* GetAdjacentCityYieldChangeArray();
 
 	bool GetTerrainMakesValid(int i) const;
 	bool GetFeatureMakesValid(int i) const;
@@ -219,18 +221,19 @@ public:
 #if defined(MOD_ROG_CORE)
 	int GetFeatureYieldChanges(int i, int j) const;
 #endif
+	int GetTerrainYieldChanges(int i, int j) const;
 	int GetTechYieldChanges(int i, int j) const;
-	int* GetTechYieldChangesArray(int i);
+	const int* GetTechYieldChangesArray(int i);
 	int GetTechNoFreshWaterYieldChanges(int i, int j) const;
-	int* GetTechNoFreshWaterYieldChangesArray(int i);
+	const int* GetTechNoFreshWaterYieldChangesArray(int i);
 	int GetTechFreshWaterYieldChanges(int i, int j) const;
-	int* GetTechFreshWaterYieldChangesArray(int i);
+	const int* GetTechFreshWaterYieldChangesArray(int i);
 	int GetRouteYieldChanges(int i, int j) const;
-	int* GetRouteYieldChangesArray(int i);				// For Moose - CvWidgetData XXX
+	const int* GetRouteYieldChangesArray(int i);				// For Moose - CvWidgetData XXX
 
 #if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
 	int GetTradeRouteYieldChanges(int i, int j) const;
-	int* GetTradeRouteYieldChangesArray(int i);				// For Moose - CvWidgetData XXX
+	const int* GetTradeRouteYieldChangesArray(int i);				// For Moose - CvWidgetData XXX
 #endif
 
 	int  GetImprovementResourceYield(int i, int j) const;
@@ -337,9 +340,7 @@ protected:
 #endif
 
 	bool m_bHillsMakesValid;
-#if defined(MOD_GLOBAL_ALPINE_PASSES)
 	bool m_bMountainsMakesValid;
-#endif
 #if defined(MOD_GLOBAL_PASSABLE_FORTS)
 	bool m_bMakesPassable;
 #endif
@@ -354,6 +355,9 @@ protected:
 	bool m_bRiverSideMakesValid;
 	bool m_bNoFreshWater;
 	bool m_bIsFreshWater;
+	bool m_bNoFeature;
+	bool m_bNoRemove;
+	int m_iNumWaterPlotMakesValid;
 #if defined(MOD_API_EXTENSIONS)
 	bool m_bAddsFreshWater;
 #endif
@@ -384,6 +388,7 @@ protected:
 
 	ImprovementTypes m_iRequiredAdjacentImprovement = NO_IMPROVEMENT;
 	bool m_bRequiredAdjacentCity = false;
+	bool m_bRemoveWhenSetNoFuture = false;
 
 	CvString m_strArtDefineTag;
 	ImprovementUsageTypes m_eImprovementUsageType;
@@ -411,26 +416,27 @@ protected:
 	bool* m_pbImprovementMakesValid;
 
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
-	int** m_ppiAdjacentImprovementYieldChanges;
+	Lazy2DArray m_ppiAdjacentImprovementYieldChanges;
 #endif
 
 	int m_iAdjacentTerrainYieldChangesCount;
 	int m_iAdjacentResourceYieldChangesCount;
 	int m_iAdjacentFeatureYieldChangesCount;
-	int** m_ppiAdjacentTerrainYieldChanges;
-	int** m_ppiAdjacentResourceYieldChanges;
-	int** m_ppiAdjacentFeatureYieldChanges;
+	Lazy2DArray m_ppiAdjacentTerrainYieldChanges;
+	Lazy2DArray m_ppiAdjacentResourceYieldChanges;
+	Lazy2DArray m_ppiAdjacentFeatureYieldChanges;
 #if defined(MOD_ROG_CORE)
-	int** m_ppiFeatureYieldChanges;
+	Lazy2DArray m_ppiFeatureYieldChanges;
 #endif
+	Lazy2DArray m_ppiTerrainYieldChanges;
 
-	int** m_ppiTechYieldChanges;
-	int** m_ppiTechNoFreshWaterYieldChanges;
-	int** m_ppiTechFreshWaterYieldChanges;
-	int** m_ppiRouteYieldChanges;
+	Lazy2DArray m_ppiTechYieldChanges;
+	Lazy2DArray m_ppiTechNoFreshWaterYieldChanges;
+	Lazy2DArray m_ppiTechFreshWaterYieldChanges;
+	Lazy2DArray m_ppiRouteYieldChanges;
 
 #if defined(MOD_IMPROVEMENT_TRADE_ROUTE_BONUSES)
-	int** m_ppiTradeRouteYieldChanges;
+	Lazy2DArray m_ppiTradeRouteYieldChanges;
 #endif
 
 #ifdef MOD_IMPROVEMENTS_UPGRADE

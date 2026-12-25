@@ -14,6 +14,7 @@
 #include "CvLuaUnit.h"
 #include "NetworkMessageUtil.h"
 #include <CvGameCoreUtils.h>
+#include "../CvModEvents.h"
 
 //Utility macro for registering methods
 #define Method(Name)			\
@@ -182,6 +183,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 
 	Method(GetPurchaseUnitTooltip);
 	Method(GetFaithPurchaseUnitTooltip);
+	Method(GetCulturePurchaseUnitTooltip);
 	Method(GetPurchaseBuildingTooltip);
 	Method(GetFaithPurchaseBuildingTooltip);
 
@@ -250,6 +252,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetNumTimesAttackedThisTurn);
 	Method(GetUnitPurchaseCost);
 	Method(GetUnitFaithPurchaseCost);
+	Method(GetUnitCulturePurchaseCost);
 	Method(GetBuildingPurchaseCost);
 	Method(GetBuildingFaithPurchaseCost);
 	Method(GetProjectPurchaseCost);
@@ -312,6 +315,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(IsHasBuilding);
 #if defined(MOD_API_LUA_EXTENSIONS)
 	Method(GetNumBuildingClass);
+	Method(GetNumBuildingClassActive);
 	Method(IsHasBuildingClass);
 	Method(SetNumRealBuildingClass);
 #endif
@@ -355,11 +359,12 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 
 
 #if defined(MOD_ROG_CORE)
-	if (MOD_ROG_CORE)
-	{
-		Method(GetForcedDamageValue);
-		Method(GetChangeDamageValue);
-	}
+	Method(GetForcedDamageValue);
+	Method(GetChangeDamageValue);
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	Method(GetCSUADamageReductionPercent);
 #endif
 
 	Method(GetHighestPopulation);
@@ -372,6 +377,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetTotalGreatPeopleRateModifier);
 	Method(ChangeBaseGreatPeopleRate);
 	Method(GetGreatPeopleRateModifier);
+	Method(GetGoldenAgeGreatPersonRateModifierFromSpecialist);
 
 	Method(GetJONSCultureStored);
 	Method(SetJONSCultureStored);
@@ -431,6 +437,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(IsReligionInCity);
 	Method(IsHolyCityForReligion);
 	Method(IsHolyCityAnyReligion);
+	Method(GetReligionFoundedHere);
 
 	Method(GetNumFollowers);
 	Method(GetReligiousMajority);
@@ -511,6 +518,21 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetHappinessFromBuildings);
 	Method(GetHappiness);
 	Method(GetLocalHappiness);
+	Method(GetLocalHappinessCap);
+	Method(GetLocalHappinessSources);
+	Method(GetReligiousUnrest);
+	Method(GetReligiousUnrestTimes100);
+	Method(GetNumMinorityReligionFollowers);
+	Method(GetNumMinorityReligions);
+	Method(GetClassDivideUnrest);
+	Method(GetClassDivideUnrestTimes100);
+	Method(GetClassDivideUnrestPercent);
+	Method(GetUnemploymentUnrest);
+	Method(GetUnemploymentUnrestTimes100);
+	Method(GetEthnicConflictUnrest);
+	Method(GetEthnicConflictUnrestTimes100);
+	Method(GetNumRecentInternationalImmigrants);
+	Method(GetNumSpecialists);
 
 	Method(IsNeverLost);
 	Method(SetNeverLost);
@@ -539,6 +561,8 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(GetBaseYieldRate);
 	Method(GetYieldRateInfoTool);
 	Method(GetBaseYieldRateFromProjects);
+	Method(GetYieldPerEra);
+	Method(GetTradeRouteFromTheCityYieldsPerEra);
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	Method(GetBaseYieldRateFromGreatWorks);
 #endif
@@ -548,6 +572,12 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(ChangeBaseYieldRateFromTerrain);
 
 	Method(GetBaseYieldRateFromBuildings);
+	Method(GetBaseYieldRateFromRelic);
+	Method(GetModCityEventQueue);
+	Method(IsModCityEventChoiceValid);
+	Method(ChooseModCityEventChoice);
+	Method(PreviewModCityEventChoice);
+	Method(CheckModCityEvents);
 	Method(ChangeBaseYieldRateFromBuildings);
 
 	Method(GetBaseYieldRateFromSpecialists);
@@ -560,6 +590,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(ChangeBaseYieldRateFromReligion);
 
 	Method(GetYieldPerPopTimes100);
+	Method(GetExtraBaseYieldRateTimes100);
 
 	Method(GetBaseYieldRateModifier);
 	Method(GetYieldRate);
@@ -595,6 +626,19 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(ChangeUnitProduction);
 
 	Method(IsCanAddSpecialistToBuilding);
+	Method(GetMaxSpecialistCount);
+	// MP: ChangeMaxSpecialistCount writes the slot inventory, which is part of CvCity's sync data -
+	// a direct Lua call only moves the calling client and desyncs the others. The inventory follows
+	// the buildings by itself (see CvCity::ChangeMaxSpecialistCountFromBuilding), so a mod should
+	// not push raw slot deltas from Lua; a slot source that is not a building has to reach every
+	// client through the usual SendAndExecuteLuaFunction path instead.
+	Method(ChangeMaxSpecialistCount);
+	Method(IsCanAddSpecialist);
+	Method(GetNumSpecialistsInBuildings);
+	// MP: DoRemoveSpecialist takes a Citizen out of the city-wide pool, which is part of
+	// CvCityCitizens' sync data - a direct Lua call only moves the calling client and desyncs the
+	// others. Route it through SendAndExecuteLuaFunction instead.
+	Method(DoRemoveSpecialist);
 	Method(GetSpecialistUpgradeThreshold);
 	Method(GetNumSpecialistsAllowedByBuilding);
 	Method(GetSpecialistCount);
@@ -611,7 +655,16 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	Method(GetGreatPersonPointFromReligion);
 #endif
-
+	Method(GetGreatPersonPointsFromPolicies);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	Method(GetGreatPersonPointsFromUA);
+	Method(GetGreatPersonPointsFromUA_Building);
+	Method(GetGreatPersonPointsFromUA_GreatWork);
+#endif
+#if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
+	Method(HasEnableCrops);
+	Method(HasEnableArmee);
+#endif
 	Method(GetFocusType);
 	Method(SetFocusType);
 
@@ -629,7 +682,7 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(SetDamage);
 	Method(ChangeDamage);
 	Method(GetMaxHitPoints);
-#if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_EVENTS_CITY_BOMBARD)
+#if defined(MOD_EVENTS_CITY_BOMBARD)
 	Method(GetBombardRange);
 #endif
 	Method(CanRangeStrike);
@@ -769,7 +822,16 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	Method(IsCanDoImmigration);
+	// MP: SetCanDoImmigration and the ChangeTotalImmigrants* setters mutate local state only - a
+	// direct Lua call desyncs the other clients. The flag is reset each turn by CvCity::doTurn and
+	// cleared by CvPlayer::DoImmigration; mods must not call them.
 	Method(SetCanDoImmigration);
+	Method(CanImmigrantIn);
+	Method(CanImmigrantOut);
+	Method(GetTotalImmigrantsReceived);
+	Method(ChangeTotalImmigrantsReceived);
+	Method(GetTotalImmigrantsEmigrated);
+	Method(ChangeTotalImmigrantsEmigrated);
 #endif
 #ifdef MOD_GLOBAL_CITY_SCALES
 	Method(GetScale);
@@ -784,20 +846,31 @@ void CvLuaCity::PushMethods(lua_State* L, int t)
 	Method(CalculateCorruptionScoreFromDistance);
 	Method(CalculateCorruptionScoreFromCoastalBonus);
 	Method(CalculateCorruptionScoreModifierFromSpy);
+	Method(CalculateCorruptionScoreFromReligion);
 	Method(CalculateCorruptionScoreModifierFromTrait);
 	Method(GetCorruptionScoreChangeFromBuilding);
 	Method(GetCorruptionLevelChangeFromBuilding);
 	Method(CalculateCorruptionScoreFromResource);
 	Method(CalculateCorruptionScoreFromTrait);
 	Method(GetCorruptionScoreModifierFromPolicy);
+	Method(GetCorruptionScoreGlobalChangeFromBuilding);
+	Method(GetCorruptionScoreFromLocalHappiness);
+	
 	Method(DecideCorruptionLevelForNormalCity);
 	Method(GetMaxCorruptionLevel);
 	Method(IsCorruptionLevelReduceByOne);
+	Method(GetReligionDamageModifier);
+	Method(GetReligionTradeRouteHolyCityYield);
+	Method(GetReligionTradeRouteHolyCityDestYield);
+	Method(GetReligionTradeRouteSameReligionModifier);
 #endif
 	Method(GetHurryModifier);
 	Method(GetHurryModifierLocal);
 	Method(GetUnitMaxExperienceLocal);
 	Method(IsSecondCapital);
+	Method(IsAllowSpaceshipLaunch);
+	Method(GetFoodConsumptionPerPopTimes100);
+	Method(GetDefendedAgainstSpreadUntilTurn);
 }
 //------------------------------------------------------------------------------
 void CvLuaCity::HandleMissingInstance(lua_State* L)
@@ -1498,6 +1571,46 @@ int CvLuaCity::lGetFaithPurchaseUnitTooltip(lua_State* L)
 	lua_pushstring(L, toolTip.c_str());
 	return 1;
 }
+
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetCulturePurchaseUnitTooltip(lua_State* L)
+{
+	CvString toolTip;
+	CvCity* pkCity = GetInstance(L);
+	const UnitTypes eUnit = (UnitTypes)lua_tointeger(L, 2);
+	pkCity->canTrain(eUnit, false, false, false, false, &toolTip);
+
+	if (!pkCity->CanPlaceUnitHere(eUnit))
+	{
+		Localization::String localizedText = Localization::Lookup("TXT_KEY_CANNOT_PURCHASE_UNIT_HERE");
+
+		const char* const localized = localizedText.toUTF8();
+		if (localized)
+		{
+			if (!toolTip.IsEmpty())
+				toolTip += "[NEWLINE]";
+
+			toolTip += localized;
+		}
+	}
+
+	if (pkCity->GetCulturePurchaseCost(eUnit) > GET_PLAYER(pkCity->getOwner()).getJONSCulture())
+	{
+		Localization::String localizedText = Localization::Lookup("TXT_KEY_CANNOT_PURCHASE_NO_CULTURE");
+
+		const char* const localized = localizedText.toUTF8();
+		if (localized)
+		{
+			if (!toolTip.IsEmpty())
+				toolTip += "[NEWLINE]";
+
+			toolTip += localized;
+		}
+	}
+
+	lua_pushstring(L, toolTip.c_str());
+	return 1;
+}
 //------------------------------------------------------------------------------
 int CvLuaCity::lGetPurchaseBuildingTooltip(lua_State* L)
 {
@@ -1942,6 +2055,12 @@ int CvLuaCity::lGetUnitFaithPurchaseCost(lua_State* L)
 	return BasicLuaMethod<int, UnitTypes>(L, &CvCity::GetFaithPurchaseCost);
 }
 //------------------------------------------------------------------------------
+// int GetCulturePurchaseCost(UnitTypes eUnit);
+int CvLuaCity::lGetUnitCulturePurchaseCost(lua_State* L)
+{
+	return BasicLuaMethod<int, UnitTypes>(L, &CvCity::GetCulturePurchaseCost);
+}
+//------------------------------------------------------------------------------
 //int GetPurchaseCost(BuildingTypes eBuilding);
 int CvLuaCity::lGetBuildingPurchaseCost(lua_State* L)
 {
@@ -2345,12 +2464,23 @@ int CvLuaCity::lGetNumBuildingClass(lua_State* L)
 	{
 		lua_pushinteger(L, 0);
 		return 1;
-
 	}
+	lua_pushinteger(L, pkCity->GetNumBuildingClass(eBuildingClassType));
 
-	CvPlayerAI& pkPlayer = GET_PLAYER(pkCity->getOwner());
-	BuildingTypes eBuilding = pkPlayer.GetCivBuilding(eBuildingClassType);
-	lua_pushinteger(L, eBuilding == NO_BUILDING? 0 : pkCity->GetCityBuildings()->GetNumBuilding(eBuilding));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int getNumBuildingClassActive(BuildingClassTypes eBuildingClassType);
+int CvLuaCity::lGetNumBuildingClassActive(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const BuildingClassTypes eBuildingClassType = (BuildingClassTypes)lua_tointeger(L, 2);
+	if (eBuildingClassType == NO_BUILDINGCLASS)
+	{
+		lua_pushinteger(L, 0);
+		return 1;
+	}
+	lua_pushinteger(L, pkCity->GetNumBuildingClassActive(eBuildingClassType));
 
 	return 1;
 }
@@ -2365,10 +2495,7 @@ int CvLuaCity::lIsHasBuildingClass(lua_State* L)
 		lua_pushboolean(L, false);
 		return 1;
 	}
-
-	CvPlayerAI& pkPlayer = GET_PLAYER(pkCity->getOwner());
-	BuildingTypes eBuilding = pkPlayer.GetCivBuilding(eBuildingClassType);
-	lua_pushboolean(L, eBuilding == NO_BUILDING ? false : pkCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0);
+	lua_pushboolean(L, pkCity->GetNumBuildingClass(eBuildingClassType) > 0);
 
 	return 1;
 }
@@ -2544,7 +2671,7 @@ int CvLuaCity::lCanBuyPlot(lua_State* L)
 {
 	CvCity* pkCity = GetInstance(L);
 	CvPlot* pPlot = pkCity->GetNextBuyablePlot();
-	lua_pushboolean(L, pkCity->CanBuyPlot(pPlot->getX(), pPlot->getY()));
+	lua_pushboolean(L, pPlot != NULL && pkCity->CanBuyPlot(pPlot->getX(), pPlot->getY()));
 	return 1;
 }
 
@@ -2677,10 +2804,12 @@ int CvLuaCity::lChangePopulation(lua_State* L)
 }
 
 //------------------------------------------------------------------------------
-//int getRealPopulation();
+//long long getRealPopulation();
 int CvLuaCity::lGetRealPopulation(lua_State* L)
 {
-	return BasicLuaMethod(L, &CvCity::getRealPopulation);
+	// as a Lua number (a double, exact to 2^53): lua_pushinteger would cut it to 32 bits
+	lua_pushnumber(L, static_cast<lua_Number>(GetInstance(L)->getRealPopulation()));
+	return 1;
 }
 //------------------------------------------------------------------------------
 //int getHighestPopulation();
@@ -2755,6 +2884,15 @@ int CvLuaCity::lChangeBaseGreatPeopleRate(lua_State* L)
 int CvLuaCity::lGetGreatPeopleRateModifier(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::getGreatPeopleRateModifier);
+}
+//------------------------------------------------------------------------------
+//int GetGoldenAgeGreatPersonRateModifierFromSpecialist(SpecialistTypes eSpecialist);
+int CvLuaCity::lGetGoldenAgeGreatPersonRateModifierFromSpecialist(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = (SpecialistTypes)lua_tointeger(L, 2);
+	lua_pushinteger(L, pkCity->GetGoldenAgeGreatPersonRateModifierFromSpecialist(eSpecialist));
+	return 1;
 }
 //------------------------------------------------------------------------------
 //int GetJONSCultureStored() const;
@@ -3064,14 +3202,16 @@ int CvLuaCity::lGetFaithPerTurnFromPolicies(lua_State* L)
 //int GetFaithPerTurnFromTraits() const;
 int CvLuaCity::lGetFaithPerTurnFromTraits(lua_State* L)
 {
-#if defined(MOD_API_UNIFIED_YIELDS)
+
 	CvCity* pkCity = GetInstance(L);
-	const int iBonus = pkCity->GetYieldPerTurnFromUnimprovedFeatures(YIELD_FAITH);
+#if defined(MOD_API_UNIFIED_YIELDS)
+	int iBonus = pkCity->GetYieldPerTurnFromUnimprovedFeatures(YIELD_FAITH);
+#else
+	int iBonus = pkCity->GetFaithPerTurnFromTraits();
+#endif
+	iBonus += pkCity->GetYieldPerTurnFromAdjacentFeatures(YIELD_FAITH);
 	lua_pushinteger(L, iBonus);
 	return 1;
-#else
-	return BasicLuaMethod(L, &CvCity::GetFaithPerTurnFromTraits);
-#endif
 }
 //------------------------------------------------------------------------------
 //int GetFaithPerTurnFromReligion() const;
@@ -3120,6 +3260,15 @@ int CvLuaCity::lIsHolyCityAnyReligion(lua_State* L)
 	lua_pushboolean(L, bResult);
 	return 1;
 }
+//------------------------------------------------------------------------------
+//ReligionTypes GetReligionFoundedHere() const;
+int CvLuaCity::lGetReligionFoundedHere(lua_State* L)
+{
+    CvCity* pkCity = GetInstance(L);
+    const int iResult = (int)pkCity->GetCityReligions()->GetReligionFoundedHere();
+    lua_pushinteger(L, iResult);
+    return 1;
+} 
 //------------------------------------------------------------------------------
 //int GetNumFollowers(ReligionTypes eReligion) const;
 int CvLuaCity::lGetNumFollowers(lua_State* L)
@@ -3564,7 +3713,18 @@ int CvLuaCity::lChangeRazingTurns(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::ChangeRazingTurns);
 }
-
+//int HasEnableCrops();
+int CvLuaCity::lHasEnableCrops(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::HasEnableCrops);
+}
+//------------------------------------------------------------------------------
+//int HasEnableCrops();
+int CvLuaCity::lHasEnableArmee(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::HasEnableArmee);
+}
+//------------------------------------------------------------------------------
 //int IsOccupied();
 int CvLuaCity::lIsOccupied(lua_State* L)
 {
@@ -3598,6 +3758,92 @@ int CvLuaCity::lGetHappinessFromBuildings(lua_State* L)
 int CvLuaCity::lGetLocalHappiness(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::GetLocalHappiness);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetLocalHappinessCap(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetLocalHappinessCap);
+}
+//------------------------------------------------------------------------------
+// Per-source local happiness as a 1-based Lua array, in CvCity::LocalHappinessSource order.
+int CvLuaCity::lGetLocalHappinessSources(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	int aiSources[CvCity::LH_SOURCE_COUNT];
+	pkCity->GetLocalHappinessSources(aiSources);
+
+	lua_createtable(L, CvCity::LH_SOURCE_COUNT, 0);
+	for(int iSource = 0; iSource < CvCity::LH_SOURCE_COUNT; iSource++)
+	{
+		lua_pushinteger(L, aiSources[iSource]);
+		lua_rawseti(L, -2, iSource + 1);
+	}
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetReligiousUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetReligiousUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetReligiousUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetReligiousUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumMinorityReligionFollowers(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumMinorityReligionFollowers);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumMinorityReligions(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumMinorityReligions);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetClassDivideUnrestPercent(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetClassDivideUnrestPercent);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetUnemploymentUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetUnemploymentUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetUnemploymentUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetUnemploymentUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetEthnicConflictUnrest(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetEthnicConflictUnrest);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetEthnicConflictUnrestTimes100(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetEthnicConflictUnrestTimes100);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumRecentInternationalImmigrants(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumRecentInternationalImmigrants);
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetNumSpecialists(lua_State* L)
+{
+	return BasicLuaMethod(L, &CvCity::GetNumSpecialists);
 }
 
 
@@ -3789,6 +4035,27 @@ int CvLuaCity::lGetBaseYieldRateFromProjects(lua_State* L)
 	return BasicLuaMethod(L, &CvCity::GetBaseYieldRateFromProjects);
 }
 
+
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetYieldPerEra(lua_State* L) {
+    CvCity* pkCity = GetInstance(L);
+	const YieldTypes eIndex = (YieldTypes)lua_tointeger(L, 2);
+    CvPlayerAI& kPlayer = GET_PLAYER(pkCity->getOwner());
+    int totalYield = (pkCity->GetYieldPerEra(eIndex)) *  (kPlayer.GetCurrentEra() + 1) * 100;
+    lua_pushinteger(L, totalYield);
+    return 1;
+}
+
+// int GetTradeRouteFromTheCityYieldsPerEra(YieldTypes eYield);
+int CvLuaCity::lGetTradeRouteFromTheCityYieldsPerEra(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const YieldTypes eIndex = (YieldTypes) lua_tointeger(L, 2);
+	const int iResult = pkCity->GetTradeRouteFromTheCityYieldsPerEra(eIndex);
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 //------------------------------------------------------------------------------
 int CvLuaCity::lGetBaseYieldRateFromGreatWorks(lua_State* L)
@@ -3823,6 +4090,63 @@ int CvLuaCity::lGetBaseYieldRateFromBuildings(lua_State* L)
 		iResult += pkCity->GetBaseYieldRateFromBuildingsPolicies(eIndex);
 
 	lua_pushinteger(L, iResult);
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetBaseYieldRateFromRelic(YieldTypes eIndex);
+int CvLuaCity::lGetBaseYieldRateFromRelic(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const YieldTypes eIndex = (YieldTypes)lua_tointeger(L, 2);
+
+	lua_pushinteger(L, pkCity->GetBaseYieldRateFromRelic(eIndex));
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetModCityEventQueue(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const std::vector<std::string> vQueue = ModEvents::GetCityQueue(*pkCity);
+	lua_newtable(L);
+	for (size_t i = 0; i < vQueue.size(); ++i)
+	{
+		lua_pushstring(L, vQueue[i].c_str());
+		lua_rawseti(L, -2, (int)i + 1);
+	}
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lIsModCityEventChoiceValid(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::IsCityChoiceValid(*pkCity, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lChooseModCityEventChoice(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushboolean(L, ModEvents::ChooseCityChoice(*pkCity, szType, iChoice) ? 1 : 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lPreviewModCityEventChoice(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const char* szType = luaL_checkstring(L, 2);
+	const int iChoice = luaL_checkint(L, 3);
+	lua_pushinteger(L, ModEvents::PreviewCityChoice(*pkCity, szType, iChoice));
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lCheckModCityEvents(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	lua_pushboolean(L, ModEvents::CheckCity(*pkCity) ? 1 : 0);
 	return 1;
 }
 //------------------------------------------------------------------------------
@@ -3865,6 +4189,20 @@ int CvLuaCity::lChangeBaseYieldRateFromReligion(lua_State* L)
 int CvLuaCity::lGetYieldPerPopTimes100(lua_State* L)
 {
 	return BasicLuaMethod(L, &CvCity::GetYieldPerPopTimes100);
+}
+
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetExtraBaseYieldRateTimes100(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const YieldTypes eIndex = (YieldTypes)lua_tointeger(L, 2);
+	int iResult = 0;
+	iResult += pkCity->GetYieldPerPopTimes100(eIndex) * pkCity->getPopulation();
+	iResult += GET_PLAYER(pkCity->getOwner()).GetYieldPerPopChange(eIndex) * pkCity->getPopulation();
+	iResult += pkCity->GetYieldPerPopInEmpireTimes100(eIndex) * GET_PLAYER(pkCity->getOwner()).getTotalPopulation() / 100;
+	iResult += pkCity->GetYieldPerReligionTimes100(eIndex) * pkCity->GetCityReligions()->GetNumReligionsWithFollowers();
+	lua_pushinteger(L, iResult);
+	return 1;
 }
 
 //------------------------------------------------------------------------------
@@ -4190,6 +4528,53 @@ int CvLuaCity::lIsCanAddSpecialistToBuilding(lua_State* L)
 	return 1;
 }
 //------------------------------------------------------------------------------
+//int GetMaxSpecialistCount(SpecialistTypes eIndex);
+int CvLuaCity::lGetMaxSpecialistCount(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eIndex = toValue<SpecialistTypes>(L, 2);
+	lua_pushinteger(L, pkCity->GetMaxSpecialistCount(eIndex));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//void ChangeMaxSpecialistCount(SpecialistTypes eIndex, int iChange);
+int CvLuaCity::lChangeMaxSpecialistCount(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eIndex = toValue<SpecialistTypes>(L, 2);
+	const int iChange = lua_tointeger(L, 3);
+	pkCity->ChangeMaxSpecialistCount(eIndex, iChange);
+	return 0;
+}
+//------------------------------------------------------------------------------
+//bool IsCanAddSpecialist(SpecialistTypes eSpecialist);
+int CvLuaCity::lIsCanAddSpecialist(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = toValue<SpecialistTypes>(L, 2);
+	lua_pushboolean(L, pkCity->GetCityCitizens()->IsCanAddSpecialist(eSpecialist));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//int GetNumSpecialistsInBuildings(SpecialistTypes eSpecialist);
+int CvLuaCity::lGetNumSpecialistsInBuildings(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = toValue<SpecialistTypes>(L, 2);
+	lua_pushinteger(L, pkCity->GetCityCitizens()->GetNumSpecialistsInBuildings(eSpecialist));
+	return 1;
+}
+//------------------------------------------------------------------------------
+//bool DoRemoveSpecialist(SpecialistTypes eSpecialist, bool bForced);
+int CvLuaCity::lDoRemoveSpecialist(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = toValue<SpecialistTypes>(L, 2);
+	const bool bForced = lua_toboolean(L, 3) != 0;
+	lua_pushboolean(L, pkCity->GetCityCitizens()->DoRemoveSpecialist(eSpecialist, bForced));
+	return 1;
+}
+//------------------------------------------------------------------------------
 //int GetSpecialistUpgradeThreshold();
 int CvLuaCity::lGetSpecialistUpgradeThreshold(lua_State* L)
 {
@@ -4388,6 +4773,64 @@ int CvLuaCity::lGetGreatPersonPointFromReligion(lua_State* L)
 }
 #endif
 //------------------------------------------------------------------------------
+int CvLuaCity::lGetGreatPersonPointsFromPolicies(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = (SpecialistTypes)lua_tointeger(L, 2);
+	if(eSpecialist != NO_SPECIALIST)
+	{
+		lua_pushinteger(L, pkCity->GetGreatPersonPointsFromPolicies(eSpecialist));
+		return 1;
+	}
+
+	lua_pushinteger(L, 0);
+	return 1;
+}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetGreatPersonPointsFromUA(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = (SpecialistTypes)lua_tointeger(L, 2);
+	if(eSpecialist != NO_SPECIALIST)
+	{
+		lua_pushinteger(L, pkCity->GetGreatPersonPointsFromUA(eSpecialist));
+		return 1;
+	}
+
+	lua_pushinteger(L, 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetGreatPersonPointsFromUA_GreatWork(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = (SpecialistTypes)lua_tointeger(L, 2);
+	if(eSpecialist != NO_SPECIALIST)
+	{
+		lua_pushinteger(L, pkCity->GetGreatPersonPointsFromUA_GreatWork(eSpecialist));
+		return 1;
+	}
+
+	lua_pushinteger(L, 0);
+	return 1;
+}
+//------------------------------------------------------------------------------
+int CvLuaCity::lGetGreatPersonPointsFromUA_Building(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	const SpecialistTypes eSpecialist = (SpecialistTypes)lua_tointeger(L, 2);
+	if(eSpecialist != NO_SPECIALIST)
+	{
+		lua_pushinteger(L, pkCity->GetGreatPersonPointsFromUA_Building(eSpecialist));
+		return 1;
+	}
+
+	lua_pushinteger(L, 0);
+	return 1;
+}
+#endif
+//------------------------------------------------------------------------------
 //int GetFocusType();
 int CvLuaCity::lGetFocusType(lua_State* L)
 {
@@ -4468,7 +4911,8 @@ int CvLuaCity::lGetStrengthValue(lua_State* L)
 {
 	CvCity* pkCity = GetInstance(L);
 	bool bForRangeStrike = luaL_optbool(L, 2, false);
-	const int iResult = pkCity->getStrengthValue(bForRangeStrike);
+	int iIgnoreBuildingDefensePercent = luaL_optint(L, 3, 0);
+	const int iResult = pkCity->getStrengthValue(bForRangeStrike, iIgnoreBuildingDefensePercent);
 
 	lua_pushinteger(L, iResult);
 	return 1;
@@ -4506,7 +4950,7 @@ int CvLuaCity::lGetMaxHitPoints(lua_State* L)
 	lua_pushinteger(L, iResult);
 	return 1;
 }
-#if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_EVENTS_CITY_BOMBARD)
+#if defined(MOD_EVENTS_CITY_BOMBARD)
 //int, bool GetBombardRange();
 int CvLuaCity::lGetBombardRange(lua_State* L)
 {
@@ -4758,10 +5202,12 @@ int CvLuaCity::lSetBuildingGreatWork(lua_State* L)
 	const BuildingClassTypes iIndex = toValue<BuildingClassTypes>(L, 2);
 	const int iSlot = lua_tointeger(L, 3);
 	const int iGreatWorkIndex = lua_tointeger(L, 4);
-	if(iIndex != NO_BUILDING)
+	bool bResult = false;
+	if(iIndex != NO_BUILDINGCLASS)
 	{
-		pkCity->GetCityBuildings()->SetBuildingGreatWork(iIndex, iSlot, iGreatWorkIndex);
+		bResult = pkCity->GetCityBuildings()->SetBuildingGreatWork(iIndex, iSlot, iGreatWorkIndex);
 	}
+	lua_pushboolean(L, bResult ? 1 : 0);
 	return 1;
 }
 //------------------------------------------------------------------------------
@@ -4918,7 +5364,7 @@ int CvLuaCity::lHasDiplomat(lua_State* L)
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
 	const PlayerTypes iPlayer = toValue<PlayerTypes>(L, 2);
-	if(iPlayer != NO_PLAYER && pkCity->isCapital())
+	if(iPlayer != NO_PLAYER && iPlayer < MAX_MAJOR_CIVS && pkCity->isCapital())   // Custom (x64): the array stops at MAX_MAJOR_CIVS
 	{
 		int iSpyIndex = pkCity->GetCityEspionage()->m_aiSpyAssignment[iPlayer];
 		bResult = (iSpyIndex != -1 && GET_PLAYER(iPlayer).GetEspionage()->IsDiplomat(iSpyIndex));
@@ -4932,7 +5378,7 @@ int CvLuaCity::lHasSpy(lua_State* L)
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
 	const PlayerTypes iPlayer = toValue<PlayerTypes>(L, 2);
-	if(iPlayer != NO_PLAYER)
+	if(iPlayer != NO_PLAYER && iPlayer < MAX_MAJOR_CIVS)   // Custom (x64): the array stops at MAX_MAJOR_CIVS
 	{
 		int iSpyIndex = pkCity->GetCityEspionage()->m_aiSpyAssignment[iPlayer];
 		bResult = (iSpyIndex != -1 && !GET_PLAYER(iPlayer).GetEspionage()->IsDiplomat(iSpyIndex));
@@ -4945,7 +5391,9 @@ int CvLuaCity::lHasCounterSpy(lua_State* L)
 {
 	bool bResult = false;
 	CvCity* pkCity = GetInstance(L);
-	bResult = (pkCity->GetCityEspionage()->m_aiSpyAssignment[pkCity->getOwner()] != -1);
+	const PlayerTypes eCounterOwner = pkCity->getOwner();   // Custom (x64): city-states are past the array
+	bResult = (eCounterOwner >= 0 && eCounterOwner < MAX_MAJOR_CIVS &&
+	           pkCity->GetCityEspionage()->m_aiSpyAssignment[eCounterOwner] != -1);
 	lua_pushboolean(L, bResult);
 	return 1;
 }
@@ -4953,7 +5401,9 @@ int CvLuaCity::lHasCounterSpy(lua_State* L)
 int CvLuaCity::lGetCounterSpy(lua_State* L)
 {
 	CvCity* pkCity = GetInstance(L);
-	lua_pushinteger(L, pkCity->GetCityEspionage()->m_aiSpyAssignment[pkCity->getOwner()]);
+	const PlayerTypes eCounterOwner = pkCity->getOwner();   // Custom (x64): city-states are past the array
+	lua_pushinteger(L, (eCounterOwner >= 0 && eCounterOwner < MAX_MAJOR_CIVS)
+	                     ? pkCity->GetCityEspionage()->m_aiSpyAssignment[eCounterOwner] : -1);
 	return 1;
 }
 #endif
@@ -5105,6 +5555,18 @@ int CvLuaCity::lGetChangeDamageValue(lua_State* L)
 }
 #endif
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//int GetCSUADamageReductionPercent() const;
+int CvLuaCity::lGetCSUADamageReductionPercent(lua_State* L)
+{
+	CvCity* pCity = GetInstance(L);
+
+	const int iResult = pCity->GetCSUADamageReductionPercent();
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+#endif
+
 
 
 #if defined(MOD_API_LUA_EXTENSIONS)
@@ -5215,7 +5677,14 @@ int CvLuaCity::lIsSecondaryReligionActive(lua_State* L)
 
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 LUAAPIIMPL(City, IsCanDoImmigration)
+// MP: raw setters, see the registration note above.
 LUAAPIIMPL(City, SetCanDoImmigration)
+LUAAPIIMPL(City, CanImmigrantIn)
+LUAAPIIMPL(City, CanImmigrantOut)
+LUAAPIIMPL(City, GetTotalImmigrantsReceived)
+LUAAPIIMPL(City, ChangeTotalImmigrantsReceived)
+LUAAPIIMPL(City, GetTotalImmigrantsEmigrated)
+LUAAPIIMPL(City, ChangeTotalImmigrantsEmigrated)
 #endif
 
 #ifdef MOD_GLOBAL_CITY_SCALES
@@ -5229,6 +5698,7 @@ LUAAPIIMPL(City, GetCorruptionLevel);
 LUAAPIIMPL(City, UpdateCorruption);
 LUAAPIIMPL(City, CalculateTotalCorruptionScore);
 LUAAPIIMPL(City, CalculateCorruptionScoreFromDistance);
+LUAAPIIMPL(City, CalculateCorruptionScoreFromReligion);
 LUAAPIIMPL(City, CalculateCorruptionScoreFromCoastalBonus);
 LUAAPIIMPL(City, CalculateCorruptionScoreModifierFromSpy);
 LUAAPIIMPL(City, CalculateCorruptionScoreModifierFromTrait);
@@ -5237,8 +5707,12 @@ LUAAPIIMPL(City, GetCorruptionLevelChangeFromBuilding);
 LUAAPIIMPL(City, CalculateCorruptionScoreFromResource);
 LUAAPIIMPL(City, CalculateCorruptionScoreFromTrait);
 LUAAPIIMPL(City, GetCorruptionScoreModifierFromPolicy);
+LUAAPIIMPL(City, GetCorruptionScoreGlobalChangeFromBuilding);
+LUAAPIIMPL(City, GetCorruptionScoreFromLocalHappiness);
+
 LUAAPIIMPL(City, GetMaxCorruptionLevel);
 LUAAPIIMPL(City, IsCorruptionLevelReduceByOne);
+LUAAPIIMPL(City, GetReligionDamageModifier);
 
 int CvLuaCity::lDecideCorruptionLevelForNormalCity(lua_State* L)
 {
@@ -5256,3 +5730,69 @@ LUAAPIIMPL(City, GetUnitMaxExperienceLocal);
 #endif
 
 LUAAPIIMPL(City, IsSecondCapital);
+
+LUAAPIIMPL(City, IsAllowSpaceshipLaunch);
+
+int CvLuaCity::lGetFoodConsumptionPerPopTimes100(lua_State* L)
+{
+	CvCity* pCity = GetInstance(L);
+
+	int iResult = GC.getFOOD_CONSUMPTION_PER_POPULATION() * 100;
+	
+	TerrainTypes eTerrain = pCity->plot()->getTerrainType();
+	if(eTerrain == NO_TERRAIN)
+	{
+		lua_pushinteger(L, iResult);
+		return 1;
+	}
+	
+	int iConsumptionModifier = 100;
+	ReligionTypes eMajority = pCity->GetCityReligions()->GetReligiousMajority();
+	if(eMajority != NO_RELIGION)
+	{
+		iConsumptionModifier += GC.getGame().GetGameReligions()->GetReligion(eMajority, pCity->getOwner())->m_Beliefs.GetTerrainCityFoodConsumption(eTerrain);
+	}	
+	BeliefTypes eSecondaryPantheon = pCity->GetCityReligions()->GetSecondaryReligionPantheonBelief();
+	if(eSecondaryPantheon != NO_BELIEF)
+	{
+		iConsumptionModifier += GC.GetGameBeliefs()->GetEntry(eSecondaryPantheon)->GetTerrainCityFoodConsumption(eTerrain);
+	}
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	// Keep this UI helper in sync with CvCity::foodConsumption() (WHO resolution)
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+		iConsumptionModifier += GC.getGame().GetGameLeagues()->GetWHOFoodConsumptionModifier();
+#endif
+	iResult = iResult * iConsumptionModifier;
+	iResult /= 100;
+	lua_pushinteger(L, iResult);
+	return 1;
+}
+
+int CvLuaCity::lGetReligionTradeRouteHolyCityYield(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	CvCity* pkDestCity = GetInstance(L, 2);
+	const YieldTypes eYield = (YieldTypes)lua_tointeger(L, 3);
+	lua_pushinteger(L, pkCity->GetReligionTradeRouteHolyCityYield(pkDestCity, eYield));
+	return 1;
+}
+
+int CvLuaCity::lGetReligionTradeRouteHolyCityDestYield(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	CvCity* pkDestCity = GetInstance(L, 2);
+	const YieldTypes eYield = (YieldTypes)lua_tointeger(L, 3);
+	lua_pushinteger(L, pkCity->GetReligionTradeRouteHolyCityDestYield(pkDestCity, eYield));
+	return 1;
+}
+
+int CvLuaCity::lGetReligionTradeRouteSameReligionModifier(lua_State* L)
+{
+	CvCity* pkCity = GetInstance(L);
+	CvCity* pkDestCity = GetInstance(L, 2);
+	const YieldTypes eYield = (YieldTypes)lua_tointeger(L, 3);
+	lua_pushinteger(L, pkCity->GetReligionTradeRouteSameReligionModifier(pkDestCity, eYield));
+	return 1;
+}
+
+LUAAPIIMPL(City, GetDefendedAgainstSpreadUntilTurn);

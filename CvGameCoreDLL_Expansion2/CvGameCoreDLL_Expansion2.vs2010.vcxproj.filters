@@ -65,6 +65,12 @@
     <ClCompile Include="CvBarbarians.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CvBarbarianTribeAI.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CvBarbarianTribes.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CvBeliefClasses.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -274,6 +280,9 @@
     </ClCompile>
     <ClCompile Include="CvTradeClasses.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CvCityStateUAClasses.cpp">
+      <Filter>CvClasses</Filter>
     </ClCompile>
     <ClCompile Include="CvTraitClasses.cpp">
       <Filter>Source Files</Filter>
@@ -557,6 +566,9 @@
     <ClCompile Include="CvCorruption.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CvNuclearWinter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CvPromotionCollectionClasses.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -567,6 +579,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="CvSerialize.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CvIndependentPromotionInfo.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="CvUnitPurchaseCollections.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
@@ -599,6 +617,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CvBarbarians.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvBarbarianTribeAI.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvBarbarianTribes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CvBeliefClasses.h">
@@ -829,6 +853,9 @@
     <ClInclude Include="CvTradeClasses.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CvCityStateUAClasses.h">
+      <Filter>CvClasses</Filter>
+    </ClInclude>
     <ClInclude Include="CvTraitClasses.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1030,6 +1057,9 @@
     <ClInclude Include="CvDllWorldInfo.h">
       <Filter>Dll Interface</Filter>
     </ClInclude>
+    <ClInclude Include="Lua\CvLuaExtraScript.h">
+      <Filter>Lua</Filter>
+    </ClInclude>
     <ClInclude Include="Lua\CvLuaArea.h">
       <Filter>Lua</Filter>
     </ClInclude>
@@ -1061,6 +1091,9 @@
       <Filter>Lua</Filter>
     </ClInclude>
     <ClInclude Include="Lua\CvLuaPlayer.h">
+    <ClInclude Include="Lua\CvLuaMajorCivIndex.h">
+      <Filter>Lua</Filter>
+    </ClInclude>
       <Filter>Lua</Filter>
     </ClInclude>
     <ClInclude Include="Lua\CvLuaPlot.h">
@@ -1369,6 +1402,9 @@
     <ClInclude Include="CvCorruption.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CvNuclearWinter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="CvPromotionCollectionClasses.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1388,6 +1424,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CvMeta.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvIndependentPromotionInfo.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CvUnitPurchaseCollections.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

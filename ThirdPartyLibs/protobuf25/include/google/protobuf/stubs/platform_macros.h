@@ -43,6 +43,10 @@
 #elif defined(_M_IX86) || defined(__i386__)
 #define GOOGLE_PROTOBUF_ARCH_IA32 1
 #define GOOGLE_PROTOBUF_ARCH_32_BIT 1
+#elif defined(_M_ARM64)
+// SP64 ARM64 build (Windows on ARM): MSVC-compatible compilers only, see atomicops.h
+#define GOOGLE_PROTOBUF_ARCH_ARM64 1
+#define GOOGLE_PROTOBUF_ARCH_64_BIT 1
 #elif defined(__QNX__)
 #define GOOGLE_PROTOBUF_ARCH_ARM_QNX 1
 #define GOOGLE_PROTOBUF_ARCH_32_BIT 1

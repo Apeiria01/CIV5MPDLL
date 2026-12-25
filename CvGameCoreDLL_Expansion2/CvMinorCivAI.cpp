@@ -6,7 +6,10 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvCityStateUAClasses.h"
 #include "CvMinorCivAI.h"
+#include "CvTraitEffects.h"
+#include "CvPlayerChronicle.h"
 #include "ICvDLLUserInterface.h"
 #include "CvGameCoreUtils.h"
 #include "CvInternalGameCoreUtils.h"
@@ -20,6 +23,20 @@
 // must be included after all other headers
 #include "LintFree.h"
 
+namespace
+{
+	// Quest notifications name a building whose id comes from the quest data, and the getter returns
+	// NULL for an id this build has no entry for.
+	const char* GetBuildingDescriptionKeySafe(BuildingTypes eBuilding)
+	{
+		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+		return (pkBuildingInfo != NULL) ? pkBuildingInfo->GetDescriptionKey() : "";
+	}
+}
+
+// Defined at the end of this file: "MINOR_CIV_QUEST_X" -> notification key suffix "X"
+static CvString QuestTypeSuffix(const char* szType);
+
 //======================================================================================================
 //					CvMinorCivQuest
 //======================================================================================================
@@ -29,7 +46,7 @@ CvMinorCivQuest::CvMinorCivQuest()
 {
 	m_eMinor = NO_PLAYER;
 	m_eAssignedPlayer = NO_PLAYER;
-	m_eType = NO_MINOR_CIV_QUEST_TYPE;
+	m_eType = NO_QUEST_TYPE;
 	m_iStartTurn = NO_TURN; /* -1 */
 	m_iData1 = NO_QUEST_DATA; /* -1 */
 	m_iData2 = NO_QUEST_DATA; /* -1 */
@@ -40,7 +57,7 @@ CvMinorCivQuest::CvMinorCivQuest()
 }
 
 // Constructor
-CvMinorCivQuest::CvMinorCivQuest(PlayerTypes eMinor, PlayerTypes eAssignedPlayer, MinorCivQuestTypes eType)
+CvMinorCivQuest::CvMinorCivQuest(PlayerTypes eMinor, PlayerTypes eAssignedPlayer, QuestTypes eType)
 {
 	m_eMinor = eMinor;
 	m_eAssignedPlayer = eAssignedPlayer;
@@ -83,7 +100,7 @@ PlayerTypes CvMinorCivQuest::GetPlayerAssignedTo() const
 }
 
 // Type of quest
-MinorCivQuestTypes CvMinorCivQuest::GetType() const
+QuestTypes CvMinorCivQuest::GetType() const
 {
 	return m_eType;
 }
@@ -112,42 +129,42 @@ int CvMinorCivQuest::GetEndTurn() const
 	// Did it never dawn on the pillocks at Firaxis that there's comes a time when
 	// copy/paste is shouting "PUT ME IN A (DATABASE) TABLE YOU FUCKWITS!!!"
 #endif
-	if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_INVEST)
+	else if(m_eType == g_QuestTypeIDs.INVEST)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
 
-	else if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		iLength = GC.getMINOR_QUEST_STANDARD_CONTEST_LENGTH();
 	}
@@ -222,61 +239,61 @@ int CvMinorCivQuest::GetInfluenceReward() const
 		iReward = m_pQuestInfo->getFriendship();
 	} else {
 #endif
-	switch(m_eType)
+	switch(GetQuestBehavior(m_eType))
 	{
-	case MINOR_CIV_QUEST_ROUTE:
+	case QB_ROUTE:
 		iReward = /*50*/ GC.getMINOR_QUEST_FRIENDSHIP_ROUTE();
 		break;
-	case MINOR_CIV_QUEST_KILL_CAMP:
+	case QB_KILL_CAMP:
 		iReward = /*50*/ GC.getMINOR_QUEST_FRIENDSHIP_KILL_CAMP();
 		break;
-	case MINOR_CIV_QUEST_CONNECT_RESOURCE:
+	case QB_CONNECT_RESOURCE:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_CONNECT_RESOURCE();
 		break;
-	case MINOR_CIV_QUEST_CONSTRUCT_WONDER:
+	case QB_CONSTRUCT_WONDER:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_CONSTRUCT_WONDER();
 		break;
-	case MINOR_CIV_QUEST_GREAT_PERSON:
+	case QB_GREAT_PERSON:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_GREAT_PERSON();
 		break;
-	case MINOR_CIV_QUEST_KILL_CITY_STATE:
+	case QB_KILL_CITY_STATE:
 		iReward = /*80*/ GC.getMINOR_QUEST_FRIENDSHIP_KILL_CITY_STATE();
 		break;
-	case MINOR_CIV_QUEST_FIND_PLAYER:
+	case QB_FIND_PLAYER:
 		iReward = /*35*/ GC.getMINOR_QUEST_FRIENDSHIP_FIND_PLAYER();
 		break;
-	case MINOR_CIV_QUEST_FIND_NATURAL_WONDER:
+	case QB_FIND_NATURAL_WONDER:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_FIND_NATURAL_WONDER();
 		break;
-	case MINOR_CIV_QUEST_GIVE_GOLD:
+	case QB_GIVE_GOLD:
 		iReward = /*20*/ GC.getMINOR_QUEST_FRIENDSHIP_GIVE_GOLD();
 		break;
-	case MINOR_CIV_QUEST_PLEDGE_TO_PROTECT:
+	case QB_PLEDGE_TO_PROTECT:
 		iReward = /*20*/ GC.getMINOR_QUEST_FRIENDSHIP_PLEDGE_TO_PROTECT();
 		break;
-	case MINOR_CIV_QUEST_CONTEST_CULTURE:
+	case QB_CONTEST_CULTURE:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_CONTEST_CULTURE();
 		break;
-	case MINOR_CIV_QUEST_CONTEST_FAITH:
+	case QB_CONTEST_FAITH:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_CONTEST_FAITH();
 		break;
-	case MINOR_CIV_QUEST_CONTEST_TECHS:
+	case QB_CONTEST_TECHS:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_CONTEST_TECHS();
 		break;
-	case MINOR_CIV_QUEST_INVEST:
+	case QB_INVEST:
 		// Reward is indirect; increased gains from gold gifts
 		iReward = /*0*/ GC.getMINOR_QUEST_FRIENDSHIP_INVEST();
 		break;
-	case MINOR_CIV_QUEST_BULLY_CITY_STATE:
+	case QB_BULLY_CITY_STATE:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_BULLY_CITY_STATE();
 		break;
-	case MINOR_CIV_QUEST_DENOUNCE_MAJOR:
+	case QB_DENOUNCE_MAJOR:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_DENOUNCE_MAJOR();
 		break;
-	case MINOR_CIV_QUEST_SPREAD_RELIGION:
+	case QB_SPREAD_RELIGION:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_SPREAD_RELIGION();
 		break;
-	case MINOR_CIV_QUEST_TRADE_ROUTE:
+	case QB_TRADE_ROUTE:
 		iReward = /*40*/ GC.getMINOR_QUEST_FRIENDSHIP_TRADE_ROUTE();
 		break;
 	default:
@@ -294,7 +311,7 @@ int CvMinorCivQuest::GetInfluenceReward() const
 // Otherwise, the results across different spans of contest will be calculated together here.
 int CvMinorCivQuest::GetContestValueForPlayer(PlayerTypes ePlayer)
 {
-	MinorCivQuestTypes eType = GetType();
+	QuestTypes eType = GetType();
 	int iValue = -1;
 	CvPlayer* pMinor = &GET_PLAYER(GetMinor());
 	if(!pMinor)
@@ -308,7 +325,10 @@ int CvMinorCivQuest::GetContestValueForPlayer(PlayerTypes ePlayer)
 		return iValue;
 
 #if defined(MOD_EVENTS_QUESTS)
-	if (UseEvents() && !IsInternal()) {
+	if (GetQuestMetric(m_eType) != QM_NONE) {
+		// Data-driven contest: score = current metric value - quest start value
+		iValue = QuestMetricCurrentValue(GetQuestMetric(m_eType), ePlayer, GetMinor()) - pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, m_eType);
+	} else if (UseEvents() && !IsInternal()) {
 		if (m_pQuestInfo->isContest()) {
 			int iAcc = 0;
 			if (GAMEEVENTINVOKE_VALUE(iAcc, GAMEEVENT_QuestContestValue, ePlayer, m_eMinor, m_eType) == GAMEEVENTRETURN_VALUE) {
@@ -317,23 +337,50 @@ int CvMinorCivQuest::GetContestValueForPlayer(PlayerTypes ePlayer)
 		}
 	} else {
 #endif
-	if(eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	if(eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		int iStartCulture = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
 		int iEndCulture = GET_PLAYER(ePlayer).GetJONSCultureEverGenerated();
 		iValue = iEndCulture - iStartCulture;
 	}
-	else if(eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		int iStartFaith = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
 		int iEndFaith = GET_PLAYER(ePlayer).GetFaithEverGenerated();
 		iValue = iEndFaith - iStartFaith;
 	}
-	else if(eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eType == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		int iStartTechs = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
 		int iEndTechs = GET_TEAM(GET_PLAYER(ePlayer).getTeam()).GetTeamTechs()->GetNumTechsKnown();
 		iValue = iEndTechs - iStartTechs;
+	}
+	else if(eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+		int iStartWonders = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
+		iValue = GET_PLAYER(ePlayer).GetNumWorldWondersBuilt() - iStartWonders;
+	}
+	else if(eType == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+		int iStartConverts = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
+		iValue = GET_PLAYER(ePlayer).GetNumFollowersConverted() - iStartConverts;
+	}
+	else if(eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+		int iStartGreatPeople = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
+		// Counts every class of great person (generals/admirals/writers/artists/musicians
+		// and prophets included); free great people count as well
+		iValue = GET_PLAYER(ePlayer).GetNumGreatPeopleBorn() - iStartGreatPeople;
+	}
+	else if(eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+		int iStartCities = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
+		iValue = GET_PLAYER(ePlayer).GetNumCitiesFounded() - iStartCities;
+	}
+	else if(eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+	{
+		int iStartCaptured = pMinor->GetMinorCivAI()->GetQuestData1(ePlayer, eType);
+		iValue = GET_PLAYER(ePlayer).GetNumCitiesCaptured() - iStartCaptured;
 	}
 #if defined(MOD_EVENTS_QUESTS)
 	}
@@ -344,7 +391,7 @@ int CvMinorCivQuest::GetContestValueForPlayer(PlayerTypes ePlayer)
 
 int CvMinorCivQuest::GetContestValueForLeader()
 {
-	MinorCivQuestTypes eType = GetType();
+	QuestTypes eType = GetType();
 	int iHighestValue = -1;
 
 #if defined(MOD_EVENTS_QUESTS)
@@ -354,9 +401,9 @@ int CvMinorCivQuest::GetContestValueForLeader()
 		bFindHighest = m_pQuestInfo->isContest();
 	} else {
 #endif
-	if(eType == MINOR_CIV_QUEST_CONTEST_CULTURE ||
-	        eType == MINOR_CIV_QUEST_CONTEST_FAITH ||
-	        eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	if(eType == g_QuestTypeIDs.CONTEST_CULTURE ||
+	        eType == g_QuestTypeIDs.CONTEST_FAITH ||
+	        eType == g_QuestTypeIDs.CONTEST_TECHS)
 #if defined(MOD_EVENTS_QUESTS)
 		{
 			bFindHighest = true;
@@ -385,7 +432,7 @@ int CvMinorCivQuest::GetContestValueForLeader()
 // Returns a list, since ties are allowed
 CivsList CvMinorCivQuest::GetContestLeaders()
 {
-	MinorCivQuestTypes eType = GetType();
+	QuestTypes eType = GetType();
 	CivsList veTiedForLead;
 	int iHighestValue = GetContestValueForLeader();
 
@@ -396,9 +443,14 @@ CivsList CvMinorCivQuest::GetContestLeaders()
 		bFindLeader = m_pQuestInfo->isContest();
 	} else {
 #endif
-	if(eType == MINOR_CIV_QUEST_CONTEST_CULTURE ||
-	        eType == MINOR_CIV_QUEST_CONTEST_FAITH ||
-	        eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	if(eType == g_QuestTypeIDs.CONTEST_CULTURE ||
+	        eType == g_QuestTypeIDs.CONTEST_FAITH ||
+	        eType == g_QuestTypeIDs.CONTEST_TECHS ||
+	        eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS ||
+	        eType == g_QuestTypeIDs.CONTEST_CONVERTS ||
+	        eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE ||
+	        eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED ||
+	        eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
 #if defined(MOD_EVENTS_QUESTS)
 		{
 			bFindLeader = true;
@@ -427,7 +479,7 @@ bool CvMinorCivQuest::IsContestLeader(PlayerTypes ePlayer)
 	if(ePlayer == NO_PLAYER)
 		ePlayer = GetPlayerAssignedTo();
 
-	MinorCivQuestTypes eType = GetType();
+	QuestTypes eType = GetType();
 	CvPlayer* pMinor = &GET_PLAYER(GetMinor());
 	if(!pMinor)
 	{
@@ -445,9 +497,9 @@ bool CvMinorCivQuest::IsContestLeader(PlayerTypes ePlayer)
 		bTestLeader = m_pQuestInfo->isContest();
 	} else {
 #endif
-	if(eType == MINOR_CIV_QUEST_CONTEST_CULTURE ||
-	        eType == MINOR_CIV_QUEST_CONTEST_FAITH ||
-	        eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	if(eType == g_QuestTypeIDs.CONTEST_CULTURE ||
+	        eType == g_QuestTypeIDs.CONTEST_FAITH ||
+	        eType == g_QuestTypeIDs.CONTEST_TECHS)
 #if defined(MOD_EVENTS_QUESTS)
 		{
 			bTestLeader = true;
@@ -489,7 +541,15 @@ bool CvMinorCivQuest::IsComplete()
 	}
 
 #if defined(MOD_EVENTS_QUESTS)
-    if (UseEvents() && !IsInternal()) {
+    if (GetQuestMetric(m_eType) != QM_NONE) {
+    	// Data-driven contest: the leader at the end turn completes it
+    	CvQuestInfo* pQuestInfo = GC.getQuestInfo(m_eType);
+    	if (pQuestInfo == NULL || !pQuestInfo->isContest())
+    		return false;
+    	if (GetEndTurn() != GC.getGame().getGameTurn())
+    		return false;
+    	return (GetContestValueForLeader() > 0 && IsContestLeader(GetPlayerAssignedTo()));
+    } else if (UseEvents() && !IsInternal()) {
         // Always for non-contests, only at the end for contests
         if (!m_pQuestInfo->isContest() || GetEndTurn() == GC.getGame().getGameTurn()) {
             if (GAMEEVENTINVOKE_TESTANY(GAMEEVENT_QuestIsCompleted, m_eAssignedPlayer, m_eMinor, m_eType, (GetEndTurn() == GC.getGame().getGameTurn())) == GAMEEVENTRETURN_TRUE) {
@@ -500,14 +560,14 @@ bool CvMinorCivQuest::IsComplete()
         return false;
     } else {
 #endif
-	if(m_eType == MINOR_CIV_QUEST_ROUTE)
+	if(m_eType == g_QuestTypeIDs.ROUTE)
 	{
 		if (pAssignedPlayer->IsCapitalConnectedToPlayer(m_eMinor))
 		{
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		int iX = m_iData1;
 		int iY = m_iData2;
@@ -526,7 +586,7 @@ bool CvMinorCivQuest::IsComplete()
 			}
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(m_eType == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		ResourceTypes eResource = (ResourceTypes) m_iData1;
 
@@ -536,7 +596,7 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		BuildingTypes eWonder = (BuildingTypes) m_iData1;
 
@@ -546,7 +606,7 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(m_eType == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		UnitTypes eUnit = (UnitTypes) m_iData1;
 
@@ -560,7 +620,7 @@ bool CvMinorCivQuest::IsComplete()
 			}
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		PlayerTypes eTargetCityState = (PlayerTypes) m_iData1;
 		CvPlayer* pTargetCityState = &GET_PLAYER(eTargetCityState);
@@ -577,7 +637,7 @@ bool CvMinorCivQuest::IsComplete()
 			}
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(m_eType == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		PlayerTypes ePlayerToFind = (PlayerTypes) m_iData1;
 
@@ -587,7 +647,7 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(m_eType == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		int iNumWondersFoundBefore = m_iData1;
 
@@ -597,7 +657,7 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		int iGoldGiftedBefore = m_iData2;
 
@@ -607,7 +667,7 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		// Has the player pledged?
 		if(pMinor->GetMinorCivAI()->IsProtectedByMajor(m_eAssignedPlayer))
@@ -615,33 +675,45 @@ bool CvMinorCivQuest::IsComplete()
 			return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		// Is it time to compare the score?
 		if(GetEndTurn() == GC.getGame().getGameTurn())
 			if(IsContestLeader(GetPlayerAssignedTo()))
 				return true;
 	}
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		// Is it time to compare the score?
 		if(GetEndTurn() == GC.getGame().getGameTurn())
 			if(IsContestLeader(GetPlayerAssignedTo()))
 				return true;
 	}
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		// Is it time to compare the score?
 		if(GetEndTurn() == GC.getGame().getGameTurn())
 			if(IsContestLeader(GetPlayerAssignedTo()))
 				return true;
 	}
-	else if(m_eType == MINOR_CIV_QUEST_INVEST)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS ||
+	        m_eType == g_QuestTypeIDs.CONTEST_CONVERTS ||
+	        m_eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE ||
+	        m_eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED ||
+	        m_eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+	{
+		// Is it time to compare the score? A contest nobody scored in is not won by anyone,
+		// which matters for the counted contests (founded/captured cities can all be zero).
+		if(GetEndTurn() == GC.getGame().getGameTurn())
+			if(GetContestValueForLeader() > 0 && IsContestLeader(GetPlayerAssignedTo()))
+				return true;
+	}
+	else if(m_eType == g_QuestTypeIDs.INVEST)
 	{
 		if(GetEndTurn() == GC.getGame().getGameTurn())
 			return true;
 	}
-	else if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		// Has the player bullied since the quest began?
 		PlayerTypes eTargetMinor = (PlayerTypes) m_iData1;
@@ -653,7 +725,7 @@ bool CvMinorCivQuest::IsComplete()
 				return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		// Has the player denounced that major yet?
 		PlayerTypes eTargetMajor = (PlayerTypes) m_iData1;
@@ -664,7 +736,7 @@ bool CvMinorCivQuest::IsComplete()
 				return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(m_eType == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		// Does the CS have the right majority religion?
 		ReligionTypes eReligion = (ReligionTypes) m_iData1;
@@ -674,10 +746,207 @@ bool CvMinorCivQuest::IsComplete()
 				return true;
 		}
 	}
-	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		if(GC.getGame().GetGameTrade()->IsPlayerConnectedToPlayer(m_eMinor,m_eAssignedPlayer))
 			return true;
+	}
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		CvCity* pTargetCity = pPlot ? pPlot->getPlotCity() : NULL;
+		if(pTargetCity && GC.getGame().GetGameTrade()->HasTradeRouteToCity(m_eAssignedPlayer, pTargetCity))
+			return true;
+	}
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_TECH)
+	{
+		TechTypes eTech = (TechTypes) m_iData1;
+
+		// Player researched the tech?
+		if(pAssignedPlayer->HasTech(eTech))
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
+	{
+		BuildingTypes eWonder = (BuildingTypes) m_iData1;
+
+		// Player built the national wonder?
+		if(pAssignedPlayer->countNumBuildings(eWonder) > 0)
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.SPREAD_BUILDING)
+	{
+		BuildingTypes eBuilding = (BuildingTypes) m_iData1;
+		int iTargetCities = m_iData2;
+		int iCount = 0;
+
+		int iCityLoop;
+		for(CvCity* pLoopCity = pAssignedPlayer->firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = pAssignedPlayer->nextCity(&iCityLoop))
+		{
+			if(pLoopCity->GetCityBuildings()->GetNumRealBuilding(eBuilding) > 0)
+				iCount++;
+		}
+
+		// Player spread the building to enough cities?
+		if(iCount >= iTargetCities)
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.FIND_CITY_STATE)
+	{
+		PlayerTypes eCityState = (PlayerTypes) m_iData1;
+
+		// Player found the target city-state's territory?
+		if(GET_TEAM(pAssignedPlayer->getTeam()).IsHasFoundPlayersTerritory(eCityState))
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.DISCONNECT_TRADE_ROUTE)
+	{
+		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+
+		// Player is no longer connected to the rival city-state?
+		if(!GC.getGame().GetGameTrade()->IsPlayerConnectedToPlayer(eTarget, m_eAssignedPlayer))
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.BECOME_ALLY)
+	{
+		// Player is now our ally?
+		if(pMinor->GetMinorCivAI()->IsAllies(m_eAssignedPlayer))
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+		CvPlayer* pTarget = &GET_PLAYER(eTarget);
+
+		if(pTarget)
+		{
+			// Player declared war on the target?
+			if(GET_TEAM(pAssignedPlayer->getTeam()).isAtWar(pTarget->getTeam()))
+			{
+				return true;
+			}
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.DONATE_GOLD)
+	{
+		int iTargetAmount = m_iData1;
+		int iGoldGiftedBefore = m_iData2;
+
+		// Has the player gifted enough gold since the quest began?
+		if(pMinor->GetMinorCivAI()->GetNumGoldGifted(m_eAssignedPlayer) - iGoldGiftedBefore >= iTargetAmount)
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.RIG_ELECTION)
+	{
+		// Player resolved an election rig here since the quest began? (success or failure both count)
+		int iRigTurn = pMinor->GetMinorCivAI()->GetTurnLastRiggedElectionByMajor(m_eAssignedPlayer);
+
+		if(iRigTurn >= 0 && iRigTurn >= GetStartTurn())
+		{
+			return true;
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+
+		// Does the player now own the target's original capital?
+		if(GET_PLAYER(eTarget).GetOriginalCapitalX() >= 0 && GET_PLAYER(eTarget).GetOriginalCapitalY() >= 0)
+		{
+			CvPlot* pPlot = GC.getMap().plot(GET_PLAYER(eTarget).GetOriginalCapitalX(), GET_PLAYER(eTarget).GetOriginalCapitalY());
+
+			if(pPlot != NULL)
+			{
+				CvCity* pCity = pPlot->getPlotCity();
+
+				// The player now owns the target's original capital...
+				if(pCity != NULL && pCity->getOriginalOwner() == eTarget && pCity->getOwner() == m_eAssignedPlayer)
+				{
+					return true;
+				}
+
+				// ...or the original capital has been razed - it was still standing when the
+				// quest was handed out, so an empty plot means somebody wiped it off the map
+				if(pCity == NULL)
+				{
+					return true;
+				}
+			}
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_PROTECT_CITY_STATE)
+	{
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+
+		if(pLeagues != NULL)
+		{
+			CvLeague* pLeague = pLeagues->GetActiveLeague();
+
+			// Is our city-state now under international law protection?
+			if(pLeague != NULL && pLeague->IsCityStateUnderInternationalProtection(m_eMinor))
+			{
+				return true;
+			}
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+
+		if(pLeagues != NULL)
+		{
+			CvLeague* pLeague = pLeagues->GetActiveLeague();
+
+			// Is the target civilization now under trade sanction?
+			if(pLeague != NULL && pLeague->IsPlayerEmbargoed(eTarget))
+			{
+				return true;
+			}
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_REPEAL_EMBARGO)
+	{
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+
+		if(pLeagues != NULL)
+		{
+			CvLeague* pLeague = pLeagues->GetActiveLeague();
+
+			// Was the city-state embargo active when the quest began and is it gone now?
+			if(m_iData1 == 1 && (pLeague == NULL || !pLeague->IsPlayerEmbargoed(m_eMinor)))
+			{
+				return true;
+			}
+		}
+	}
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		PlayerTypes eTarget = (PlayerTypes) m_iData1;
+
+		// A quest that was forced without a resolvable target has no target: it can never complete
+		if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+			return false;
+
+		// Has the player signed a research agreement with the target?
+		if(GET_TEAM(pAssignedPlayer->getTeam()).IsHasResearchAgreement(GET_PLAYER(eTarget).getTeam()))
+		{
+			return true;
+		}
 	}
 #if defined(MOD_EVENTS_QUESTS)
 	}
@@ -697,31 +966,31 @@ bool CvMinorCivQuest::IsRevoked()
 			// Drop through to send the event below
 		} else {
 #endif
-		if(m_eType == MINOR_CIV_QUEST_ROUTE)
+		if(m_eType == g_QuestTypeIDs.ROUTE)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+		if(m_eType == g_QuestTypeIDs.CONNECT_RESOURCE)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+		if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_GREAT_PERSON)
+		if(m_eType == g_QuestTypeIDs.GREAT_PERSON)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_FIND_PLAYER)
+		if(m_eType == g_QuestTypeIDs.FIND_PLAYER)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+		if(m_eType == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+		if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+		if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_INVEST)
+		if(m_eType == g_QuestTypeIDs.INVEST)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+		if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+		if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_SPREAD_RELIGION)
+		if(m_eType == g_QuestTypeIDs.SPREAD_RELIGION)
 			return true;
-		if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE)
+		if(m_eType == g_QuestTypeIDs.TRADE_ROUTE)
 			return true;
 #if defined(MOD_EVENTS_QUESTS)
 		}
@@ -772,12 +1041,12 @@ bool CvMinorCivQuest::IsExpired()
 	} else {
 #endif
 	// Build a Route
-	if(m_eType == MINOR_CIV_QUEST_ROUTE)
+	if(m_eType == g_QuestTypeIDs.ROUTE)
 	{
 	}
 
 	// City-state wanted us to clear a camp
-	if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+	if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		int iX = GetPrimaryData();
 		int iY = GetSecondaryData();
@@ -798,12 +1067,12 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Connect a resource
-	if(m_eType == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	if(m_eType == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 	}
 
 	// CONSTRUCT A WONDER
-	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
 		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eWonder);
@@ -827,12 +1096,12 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Spawn a Great Person
-	else if(m_eType == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(m_eType == g_QuestTypeIDs.GREAT_PERSON)
 	{
 	}
 
 	// KILL ANOTHER CITY STATE
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		PlayerTypes eTargetCityState = (PlayerTypes) GetPrimaryData();
 		CvPlayer* pTargetCityState = &GET_PLAYER(eTargetCityState);
@@ -852,7 +1121,7 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Find a Player
-	else if(m_eType == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(m_eType == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		PlayerTypes eTargetPlayer = (PlayerTypes) GetPrimaryData();
 		CvPlayer* pTargetPlayer = &GET_PLAYER(eTargetPlayer);
@@ -866,48 +1135,83 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Find a Natural Wonder
-	else if(m_eType == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(m_eType == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 	}
 
 	// Give Gold
-	else if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 	{
 	}
 
 	// Pledge to Protect
-	else if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 	}
 
 	// Contest Culture
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
 			return true;
 	}
 
 	// Contest Faith
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
 			return true;
 	}
 
 	// Contest Techs
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
+	{
+		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
+			return true;
+	}
+
+	// Contest World Wonders
+	else if(m_eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
+			return true;
+	}
+
+	// Contest Converts
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
+			return true;
+	}
+
+	// Contest Great People
+	else if(m_eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
+			return true;
+	}
+
+	// Contest Cities Founded
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
+			return true;
+	}
+
+	// Contest Cities Captured
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
 	{
 		if(GC.getGame().getGameTurn() == GetEndTurn() && !IsComplete())
 			return true;
 	}
 
 	// Invest
-	else if(m_eType == MINOR_CIV_QUEST_INVEST)
+	else if(m_eType == g_QuestTypeIDs.INVEST)
 	{
 	}
 
 	// Bully target City-State
-	else if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		PlayerTypes eTargetCityState = (PlayerTypes) GetPrimaryData();
 		CvPlayer* pTargetCityState = &GET_PLAYER(eTargetCityState);
@@ -921,7 +1225,7 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Denounce target Major
-	else if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		PlayerTypes eTargetPlayer = (PlayerTypes) GetPrimaryData();
 		CvPlayer* pTargetPlayer = &GET_PLAYER(eTargetPlayer);
@@ -935,14 +1239,96 @@ bool CvMinorCivQuest::IsExpired()
 	}
 
 	// Spread your religion to us
-	else if(m_eType == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(m_eType == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		//antonjs: consider: if holy city is lost
 	}
 	
 	// Trade Route
-	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE)
 	{
+	}
+
+	// Find a City-State
+	else if(m_eType == g_QuestTypeIDs.FIND_CITY_STATE)
+	{
+		PlayerTypes eCityState = (PlayerTypes) GetPrimaryData();
+		CvPlayer* pTargetCityState = &GET_PLAYER(eCityState);
+
+		if(pTargetCityState)
+		{
+			// Someone killed the City-State
+			if(!pTargetCityState->isAlive())
+				return true;
+		}
+	}
+
+	// Declare war on target
+	else if(m_eType == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		CvPlayer* pTarget = &GET_PLAYER(eTarget);
+
+		if(pTarget)
+		{
+			// Someone killed the target, or we are no longer at war with them
+			if(!pTarget->isAlive())
+				return true;
+
+			if(!GET_TEAM(GET_PLAYER(m_eMinor).getTeam()).isAtWar(pTarget->getTeam()))
+				return true;
+		}
+	}
+
+	// Capture the target's original capital
+	else if(m_eType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		CvPlayer* pTarget = &GET_PLAYER(eTarget);
+
+		if(pTarget)
+		{
+			// Someone killed the target, or we are no longer at war with them
+			if(!pTarget->isAlive())
+				return true;
+
+			if(!GET_TEAM(GET_PLAYER(m_eMinor).getTeam()).isAtWar(pTarget->getTeam()))
+				return true;
+		}
+	}
+
+	// League: sanction the target civilization
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		CvPlayer* pTarget = &GET_PLAYER(eTarget);
+
+		if(pTarget)
+		{
+			// Someone killed the target, or we are no longer at war with them
+			if(!pTarget->isAlive())
+				return true;
+
+			if(!GET_TEAM(GET_PLAYER(m_eMinor).getTeam()).isAtWar(pTarget->getTeam()))
+				return true;
+		}
+	}
+
+	// Sign a research agreement with the target
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		CvPlayer* pTarget = &GET_PLAYER(eTarget);
+
+		if(pTarget)
+		{
+			// Someone killed the target, or the player is now at war with them
+			if(!pTarget->isAlive())
+				return true;
+
+			if(GET_TEAM(GET_PLAYER(m_eAssignedPlayer).getTeam()).isAtWar(pTarget->getTeam()))
+				return true;
+		}
 	}
 #if defined(MOD_EVENTS_QUESTS)
 	}
@@ -953,6 +1339,13 @@ bool CvMinorCivQuest::IsExpired()
 
 bool CvMinorCivQuest::IsObsolete()
 {
+	if(m_eType == g_QuestTypeIDs.TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		if(!pPlot || !pPlot->getPlotCity())
+			return true;
+	}
+
 	return (IsRevoked() || IsExpired());
 }
 
@@ -970,7 +1363,7 @@ void CvMinorCivQuest::SetHandled(bool bValue)
 // Initializes data to track quest progress and sends notification to player.
 // NOTE: Some types initialize data using randomness here. So two otherwise equivalent quests may be initialized with different data.
 // NOTE: Should only be called once.
-void CvMinorCivQuest::DoStartQuest(int iStartTurn)
+bool CvMinorCivQuest::DoStartQuest(int iStartTurn, PlayerTypes eForcedTarget)
 {
 	m_iStartTurn = iStartTurn;
 
@@ -983,7 +1376,28 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 	int iNotificationY = -1;
 
 #if defined(MOD_EVENTS_QUESTS)
-	if (UseEvents() && !IsInternal()) {
+	if (GetQuestMetric(m_eType) != QM_NONE) {
+		// Data-driven contest: store the start score and build the start notification
+		CvQuestInfo* pQuestInfo = GC.getQuestInfo(m_eType);
+		m_iData1 = QuestMetricCurrentValue(GetQuestMetric(m_eType), m_eAssignedPlayer, m_eMinor);
+		m_iData2 = NO_QUEST_DATA;
+		if (!pQuestInfo->getStartMessage().IsEmpty() && !pQuestInfo->getStartSummary().IsEmpty()) {
+			strMessage = Localization::Lookup(pQuestInfo->getStartMessage().c_str());
+			strSummary = Localization::Lookup(pQuestInfo->getStartSummary().c_str());
+		} else {
+			const CvString sSuffix = QuestTypeSuffix(pQuestInfo->GetType());
+			int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+			int iTurnsDuration = GetEndTurn() - GetStartTurn();
+			CvString sMessageKey = "TXT_KEY_NOTIFICATION_QUEST_";
+			sMessageKey += sSuffix;
+			CvString sSummaryKey = "TXT_KEY_NOTIFICATION_SUMMARY_QUEST_";
+			sSummaryKey += sSuffix;
+			strMessage = Localization::Lookup(sMessageKey.c_str());
+			strMessage << iTurnsRemaining;
+			strMessage << iTurnsDuration;
+			strSummary = Localization::Lookup(sSummaryKey.c_str());
+		}
+	} else if (UseEvents() && !IsInternal()) {
 		// Tell the player the quest is starting
 		GAMEEVENTINVOKE_HOOK(GAMEEVENT_QuestStart, m_eAssignedPlayer, m_eMinor, m_eType, true, m_iStartTurn, NO_QUEST_DATA, NO_QUEST_DATA);
 
@@ -1010,22 +1424,27 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 				GAMEEVENTINVOKE_HOOK(GAMEEVENT_QuestSendNotification, m_eAssignedPlayer, m_eMinor, m_eType, GetStartTurn(), GetEndTurn(), m_iData1, m_iData2, true, false, "");
 			}
 
-			return;
+			// The quest script builds and sends the notification itself
+			return true;
 		}
 	} else {
 #endif
 	// Build a Route
-	if(m_eType == MINOR_CIV_QUEST_ROUTE)
+	if(m_eType == g_QuestTypeIDs.ROUTE)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_START_ROUTE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_START_ROUTE");
 	}
 	// Kill a Camp
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		CvPlot* pPlot = pMinor->GetMinorCivAI()->GetBestNearbyCampToKill();
 
 		FAssertMsg(pPlot != NULL, "MINOR CIV AI: Somehow we're starting a quest to kill a barb camp but we can't find one nearby. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Oh, and you're about to crash.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(pPlot == NULL)
+			return false;
 
 		m_iData1 = pPlot->getX();
 		m_iData2 = pPlot->getY();
@@ -1039,11 +1458,15 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		iNotificationY = pPlot->getY();
 	}
 	// Connect a Resource
-	else if(m_eType == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(m_eType == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		ResourceTypes eResource = pMinor->GetMinorCivAI()->GetNearbyResourceForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eResource != NO_RESOURCE, "MINOR CIV AI: For some reason we got NO_RESOURCE when starting a quest for a major to find a Resource. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eResource == NO_RESOURCE)
+			return false;
 
 		m_iData1 = eResource;
 
@@ -1055,15 +1478,19 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary << strResourceName;
 	}
 	// Construct a Wonder
-	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		BuildingTypes eWonder = pMinor->GetMinorCivAI()->GetBestWonderForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eWonder != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to find a Wonder. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eWonder == NO_BUILDING)
+			return false;
 
 		m_iData1 = eWonder;
 
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONSTRUCT_WONDER");
 		strMessage << strBuildingName;
@@ -1071,11 +1498,15 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary << strBuildingName;
 	}
 	// Great Person
-	else if(m_eType == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(m_eType == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		UnitTypes eUnit = pMinor->GetMinorCivAI()->GetBestGreatPersonForQuest(m_eAssignedPlayer);
 
 		FAssertMsg(eUnit != NO_UNIT, "MINOR CIV AI: For some reason we got NO_UNIT when starting a quest for a major to find a Great Person. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eUnit == NO_UNIT)
+			return false;
 
 		m_iData1 = eUnit;
 
@@ -1087,11 +1518,15 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary << strUnitName;
 	}
 	// Kill another City State
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		PlayerTypes eTargetCityState = pMinor->GetMinorCivAI()->GetBestCityStateTarget(m_eAssignedPlayer);
 
 		FAssertMsg(eTargetCityState != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to kill a City State. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTargetCityState == NO_PLAYER)
+			return false;
 
 		m_iData1 = eTargetCityState;
 
@@ -1103,11 +1538,15 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary << strTargetNameKey;
 	}
 	// Find another player's territory
-	else if(m_eType == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(m_eType == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		PlayerTypes ePlayerToFind = pMinor->GetMinorCivAI()->GetBestPlayerToFind(m_eAssignedPlayer);
 
 		FAssertMsg(ePlayerToFind != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to find a player. Please send Jon this with your last 5 autosaves and what changelist # you're playing. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(ePlayerToFind == NO_PLAYER)
+			return false;
 
 		m_iData1 = ePlayerToFind;
 
@@ -1119,7 +1558,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary << strCivKey;
 	}
 	// Find a Natural Wonder
-	else if(m_eType == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(m_eType == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		int iNumWondersAlreadyFound = GET_TEAM(pAssignedPlayer->getTeam()).GetNumNaturalWondersDiscovered();
 
@@ -1129,7 +1568,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_FIND_NATURAL_WONDER");
 	}
 	// Give a gift of gold
-	else if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		PlayerTypes eMostRecentBully = pMinor->GetMinorCivAI()->GetMostRecentBullyForQuest();
 		int iGoldAlreadyGiven = pMinor->GetMinorCivAI()->GetNumGoldGifted(m_eAssignedPlayer);
@@ -1154,7 +1593,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		}
 	}
 	// Pledge to protect them
-	else if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		PlayerTypes eMostRecentBully = pMinor->GetMinorCivAI()->GetMostRecentBullyForQuest();
 
@@ -1177,7 +1616,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		}
 	}
 	// Culture contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		int iStartingCulture = pAssignedPlayer->GetJONSCultureEverGenerated();
 
@@ -1192,7 +1631,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_CULTURE");
 	}
 	// Faith contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		int iStartingFaith = pAssignedPlayer->GetFaithEverGenerated();
 
@@ -1207,7 +1646,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_FAITH");
 	}
 	// Techs contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		int iStartingTechs = GET_TEAM(pAssignedPlayer->getTeam()).GetTeamTechs()->GetNumTechsKnown();
 
@@ -1222,7 +1661,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_TECHS");
 	}
 	// Invest
-	else if(m_eType == MINOR_CIV_QUEST_INVEST)
+	else if(m_eType == g_QuestTypeIDs.INVEST)
 	{
 		int iGoldAlreadyGiven = pMinor->GetMinorCivAI()->GetNumGoldGifted(m_eAssignedPlayer);
 
@@ -1237,7 +1676,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_INVEST");
 	}
 	// Bully target City-State
-	else if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		PlayerTypes eTargetMinor = pMinor->GetMinorCivAI()->GetBestCityStateTarget(m_eAssignedPlayer);
 		CvAssertMsg(eTargetMinor != NO_PLAYER, "MINOR CIV AI: eTargetMinor should not be NO_PLAYER when giving a Bully CS quest! Please send Anton your save file and version.");
@@ -1263,7 +1702,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		}
 	}
 	// Denounce target Major
-	else if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		PlayerTypes eMostRecentBully = pMinor->GetMinorCivAI()->GetMostRecentBullyForQuest();
 
@@ -1288,7 +1727,7 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		}
 	}
 	// Spread your religion to us
-	else if(m_eType == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(m_eType == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		ReligionTypes eReligion = GC.getGame().GetGameReligions()->GetReligionCreatedByPlayer(m_eAssignedPlayer);
 
@@ -1314,10 +1753,358 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 		}
 	}
 	// Connect a trade Route
-	else if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_START_TRADE_ROUTE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_START_TRADE_ROUTE");
+	}
+	// Establish a trade route to a specified city
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE_TO_CITY)
+	{
+		CvCity* pTargetCity = pMinor->GetMinorCivAI()->GetBestTradeRouteToCityTargetForQuest(m_eAssignedPlayer);
+		FAssertMsg(pTargetCity != NULL, "MINOR CIV AI: No valid target city for a trade route quest.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(pTargetCity == NULL)
+			return false;
+
+		if(pTargetCity)
+		{
+			m_iData1 = pTargetCity->getX();
+			m_iData2 = pTargetCity->getY();
+
+			strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_TRADE_ROUTE_TO_CITY");
+			strMessage << pTargetCity->getName();
+			strMessage << pMinor->getName();
+			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_TRADE_ROUTE_TO_CITY");
+			strSummary << pTargetCity->getName();
+			strSummary << pMinor->getName();
+		}
+	}
+	// Research a Tech
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_TECH)
+	{
+		TechTypes eTech = pMinor->GetMinorCivAI()->GetBestTechForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eTech != NO_TECH, "MINOR CIV AI: For some reason we got NO_TECH when starting a quest for a major to research a Tech. Bad things are probably going to happen.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTech == NO_TECH)
+			return false;
+
+		m_iData1 = eTech;
+
+		// The quest stores the tech id, so an id this build has no entry for must not be accepted
+		CvTechEntry* pkQuestTech = GC.getTechInfo(eTech);
+		if(pkQuestTech == NULL)
+		{
+			return false;
+		}
+
+		const char* strTechName = pkQuestTech->GetDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_RESEARCH_TECH");
+		strMessage << strTechName;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_RESEARCH_TECH");
+		strSummary << strTechName;
+	}
+	// Construct a National Wonder
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
+	{
+		BuildingTypes eWonder = pMinor->GetMinorCivAI()->GetBestNationalWonderForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eWonder != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to construct a National Wonder.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eWonder == NO_BUILDING)
+			return false;
+
+		m_iData1 = eWonder;
+
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONSTRUCT_NATIONAL_WONDER");
+		strMessage << strBuildingName;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONSTRUCT_NATIONAL_WONDER");
+		strSummary << strBuildingName;
+	}
+	// Spread a Building
+	else if(m_eType == g_QuestTypeIDs.SPREAD_BUILDING)
+	{
+		BuildingTypes eBuilding = pMinor->GetMinorCivAI()->GetBestBuildingForQuest(m_eAssignedPlayer);
+		int iTargetCities = MINOR_CIV_QUEST_SPREAD_BUILDING_CITIES;
+
+		FAssertMsg(eBuilding != NO_BUILDING, "MINOR CIV AI: For some reason we got NO_BUILDING when starting a quest for a major to spread a Building.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eBuilding == NO_BUILDING)
+			return false;
+
+		m_iData1 = eBuilding;
+		m_iData2 = iTargetCities;
+
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eBuilding);
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_SPREAD_BUILDING");
+		strMessage << strBuildingName;
+		strMessage << iTargetCities;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_SPREAD_BUILDING");
+		strSummary << strBuildingName;
+		strSummary << iTargetCities;
+	}
+	// Find a City-State
+	else if(m_eType == g_QuestTypeIDs.FIND_CITY_STATE)
+	{
+		PlayerTypes eCityState = pMinor->GetMinorCivAI()->GetBestCityStateToFind(m_eAssignedPlayer);
+
+		FAssertMsg(eCityState != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to find a City-State.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eCityState == NO_PLAYER)
+			return false;
+
+		m_iData1 = eCityState;
+
+		const char* strCivKey = GET_PLAYER(eCityState).getNameKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_FIND_CITY_STATE");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_FIND_CITY_STATE");
+		strSummary << strCivKey;
+	}
+	// Disconnect a Trade Route (to a rival city-state, not to us)
+	else if(m_eType == g_QuestTypeIDs.DISCONNECT_TRADE_ROUTE)
+	{
+		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestTradeRouteTargetForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to disconnect a trade route.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
+
+		m_iData1 = eTarget;
+
+		const char* strCivKey = GET_PLAYER(eTarget).getNameKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_DISCONNECT_TRADE_ROUTE");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_DISCONNECT_TRADE_ROUTE");
+		strSummary << strCivKey;
+	}
+	// Become our Ally
+	else if(m_eType == g_QuestTypeIDs.BECOME_ALLY)
+	{
+		PlayerTypes eCurrentAlly = pMinor->GetMinorCivAI()->GetAlly();
+		const char* strCivKey = "Nobody";
+		if(eCurrentAlly != NO_PLAYER)
+			strCivKey = GET_PLAYER(eCurrentAlly).getCivilizationShortDescriptionKey();
+
+		m_iData1 = eCurrentAlly;
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_BECOME_ALLY");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_BECOME_ALLY");
+		strSummary << strCivKey;
+	}
+	// Declare War on a Target
+	else if(m_eType == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		// SP extended quests: when the quest is triggered by us being attacked the aggressor is
+		// passed in, so the quest always points at the civ that actually declared war on us.
+		// The regular path (no forced target) falls back to a random civ we are at war with.
+		PlayerTypes eTarget = eForcedTarget;
+
+		if(eTarget == NO_PLAYER)
+		{
+			eTarget = pMinor->GetMinorCivAI()->GetBestWarTargetForQuest(m_eAssignedPlayer);
+		}
+
+		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to declare war.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
+
+		m_iData1 = eTarget;
+
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_DECLARE_WAR");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_DECLARE_WAR");
+		strSummary << strCivKey;
+	}
+	// Donate a large sum of gold
+	else if(m_eType == g_QuestTypeIDs.DONATE_GOLD)
+	{
+		int iTargetAmount = 5000;
+		int iGoldAlreadyGiven = pMinor->GetMinorCivAI()->GetNumGoldGifted(m_eAssignedPlayer);
+
+		m_iData1 = iTargetAmount;
+		m_iData2 = iGoldAlreadyGiven;
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_DONATE_GOLD");
+		strMessage << iTargetAmount;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_DONATE_GOLD");
+		strSummary << iTargetAmount;
+	}
+	// Rig an election in our capital
+	else if(m_eType == g_QuestTypeIDs.RIG_ELECTION)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_RIG_ELECTION");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_RIG_ELECTION");
+	}
+	// Capture a civilization's original capital
+	else if(m_eType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestOriginalCapitalTargetForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to capture an original capital.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
+
+		m_iData1 = eTarget;
+
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CAPTURE_ORIGINAL_CAPITAL");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CAPTURE_ORIGINAL_CAPITAL");
+		strSummary << strCivKey;
+	}
+	// League: declare our city-state under international protection
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_PROTECT_CITY_STATE)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_LEAGUE_PROTECT_CITY_STATE");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_LEAGUE_PROTECT_CITY_STATE");
+	}
+	// League: sanction a civilization
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		PlayerTypes eTarget = pMinor->GetMinorCivAI()->GetBestWarTargetForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to sanction a civilization.");
+		// Release builds do not stop at the assert above: drop the quest instead of
+		// reading the target through a NULL / NO_* handle below.
+		if(eTarget == NO_PLAYER)
+			return false;
+
+		m_iData1 = eTarget;
+
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_LEAGUE_SANCTION");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_LEAGUE_SANCTION");
+		strSummary << strCivKey;
+	}
+	// League: repeal the city-state embargo
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_REPEAL_EMBARGO)
+	{
+		m_iData1 = 1; // flag: the embargo was in effect when the quest began
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_LEAGUE_REPEAL_EMBARGO");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_LEAGUE_REPEAL_EMBARGO");
+	}
+	// Sign a research agreement with another civilization
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		PlayerTypes eTarget = eForcedTarget;
+		if(eTarget == NO_PLAYER)
+			eTarget = pMinor->GetMinorCivAI()->GetBestResearchAgreementTargetForQuest(m_eAssignedPlayer);
+
+		FAssertMsg(eTarget != NO_PLAYER, "MINOR CIV AI: For some reason we got NO_PLAYER when starting a quest for a major to sign a research agreement.");
+
+		// Release builds do not stop at the assert above, and a script can force this quest type
+		// when no valid target exists, so bail out instead of indexing with NO_PLAYER.
+		if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+			return false;
+
+		m_iData1 = eTarget;
+
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_RESEARCH_AGREEMENT");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_RESEARCH_AGREEMENT");
+		strSummary << strCivKey;
+
+		// Normal draws mirror the quest onto the target, so both sides are asked.
+		// The mirrored quest carries eForcedTarget and must not mirror again.
+		if(eForcedTarget == NO_PLAYER && eTarget != NO_PLAYER && eTarget != m_eAssignedPlayer)
+		{
+			CvMinorCivAI* pMinorAI = pMinor->GetMinorCivAI();
+			if(!pMinorAI->IsActiveQuestForPlayer(eTarget, g_QuestTypeIDs.RESEARCH_AGREEMENT))
+				pMinorAI->AddQuestForPlayer(eTarget, g_QuestTypeIDs.RESEARCH_AGREEMENT, iStartTurn, m_eAssignedPlayer);
+		}
+	}
+	// Contest: most world wonders completed
+	else if(m_eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+		m_iData1 = pAssignedPlayer->GetNumWorldWondersBuilt();
+
+		int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+		int iTurnsDuration = GetEndTurn() - GetStartTurn();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONTEST_WORLD_WONDERS");
+		strMessage << iTurnsRemaining;
+		strMessage << iTurnsDuration;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_WORLD_WONDERS");
+	}
+	// Contest: most converts gained by missionaries/prophets
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+		m_iData1 = pAssignedPlayer->GetNumFollowersConverted();
+
+		int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+		int iTurnsDuration = GetEndTurn() - GetStartTurn();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONTEST_CONVERTS");
+		strMessage << iTurnsRemaining;
+		strMessage << iTurnsDuration;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_CONVERTS");
+	}
+	// Contest: most great people born
+	else if(m_eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+		m_iData1 = pAssignedPlayer->GetNumGreatPeopleBorn();
+
+		int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+		int iTurnsDuration = GetEndTurn() - GetStartTurn();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONTEST_GREAT_PEOPLE");
+		strMessage << iTurnsRemaining;
+		strMessage << iTurnsDuration;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_GREAT_PEOPLE");
+	}
+	// Contest: most cities founded
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+		m_iData1 = pAssignedPlayer->GetNumCitiesFounded();
+
+		int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+		int iTurnsDuration = GetEndTurn() - GetStartTurn();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONTEST_CITIES_FOUNDED");
+		strMessage << iTurnsRemaining;
+		strMessage << iTurnsDuration;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_CITIES_FOUNDED");
+	}
+	// Contest: most cities captured
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+	{
+		m_iData1 = pAssignedPlayer->GetNumCitiesCaptured();
+
+		int iTurnsRemaining = GetEndTurn() - GC.getGame().getGameTurn();
+		int iTurnsDuration = GetEndTurn() - GetStartTurn();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_CONTEST_CITIES_CAPTURED");
+		strMessage << iTurnsRemaining;
+		strMessage << iTurnsDuration;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_CONTEST_CITIES_CAPTURED");
 	}
 
 	strMessage << pMinor->getNameKey();
@@ -1326,6 +2113,8 @@ void CvMinorCivQuest::DoStartQuest(int iStartTurn)
 #if defined(MOD_EVENTS_QUESTS)
 	}
 #endif
+
+	return true;
 }
 
 // Begins the quest, but with client-provided data rather than initializing data internally.
@@ -1370,7 +2159,7 @@ void CvMinorCivQuest::DoStartQuestUsingExistingData(CvMinorCivQuest* pExistingQu
 	} else {
 #endif
 	// Kill a Camp - This quest needs to have the data for the same camp as the existing quest
-	if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+	if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		m_iStartTurn = pExistingQuest->GetStartTurn();
 
@@ -1435,6 +2224,12 @@ bool CvMinorCivQuest::DoFinishQuest()
 
 	SetHandled(true); // We are handling the end of the quest, and this should only happen once
 
+	// The quest is over: drop the cached "holds a research-agreement quest" state
+	if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(m_eAssignedPlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
+
 	CvPlayer* pMinor = &GET_PLAYER(m_eMinor);
 
 	bool bWasFriends = pMinor->GetMinorCivAI()->IsFriends(m_eAssignedPlayer);
@@ -1443,6 +2238,136 @@ bool CvMinorCivQuest::DoFinishQuest()
 	int iOldInf = pMinor->GetMinorCivAI()->GetEffectiveFriendshipWithMajor(m_eAssignedPlayer);
 
 	pMinor->GetMinorCivAI()->ChangeFriendshipWithMajor(m_eAssignedPlayer, GetInfluenceReward(), /*bFromQuest*/ true);
+
+#if defined(MOD_EVENTS_QUESTS)
+	// Extra rewards defined in the Quests table (gold/culture scale with era and game speed)
+	if (UseEvents() && m_pQuestInfo)
+	{
+		CvPlayer* pRewardPlayer = &GET_PLAYER(m_eAssignedPlayer);
+		int iEraMult = (int) pRewardPlayer->GetCurrentEra() + 1;
+		int iSpeedMult = GC.getGame().getGameSpeedInfo().getGreatPeoplePercent();
+
+		int iRewardGold = m_pQuestInfo->getRewardGold();
+		if (iRewardGold > 0)
+		{
+			iRewardGold = iRewardGold * iEraMult * iSpeedMult / 100;
+			pRewardPlayer->GetTreasury()->ChangeGold(iRewardGold);
+		}
+
+		int iRewardCulture = m_pQuestInfo->getRewardCulture();
+		if (iRewardCulture > 0)
+		{
+			iRewardCulture = iRewardCulture * iEraMult * iSpeedMult / 100;
+			pRewardPlayer->changeJONSCulture(iRewardCulture);
+		}
+
+		int iRewardVotes = m_pQuestInfo->getRewardLeagueVotes();
+		if (iRewardVotes > 0)
+		{
+			pRewardPlayer->ChangeExtraLeagueVotes(iRewardVotes);
+		}
+
+		// Economic aid points are flat - the minor civ aid system has no era or speed scaling
+		int iRewardAidPoints = m_pQuestInfo->getRewardAidPoints();
+		if (iRewardAidPoints > 0)
+		{
+			pMinor->GetMinorCivAI()->ChangeEconomicAidPoints(m_eAssignedPlayer, iRewardAidPoints);
+		}
+
+		// Policy-driven aid points for quest completion / contest victory
+		const int iQuestAidPoints = m_pQuestInfo->isContest()
+			? GET_PLAYER(m_eAssignedPlayer).GetAidPointContestReward()
+			: GET_PLAYER(m_eAssignedPlayer).GetAidPointQuestReward();
+		if (iQuestAidPoints > 0)
+		{
+			pMinor->GetMinorCivAI()->ChangeEconomicAidPoints(m_eAssignedPlayer, iQuestAidPoints);
+		}
+
+		// Faith scales with era and game speed, like gold and culture
+		int iRewardFaith = m_pQuestInfo->getRewardFaith();
+		if (iRewardFaith > 0)
+		{
+			iRewardFaith = iRewardFaith * iEraMult * iSpeedMult / 100;
+			pRewardPlayer->ChangeFaith(iRewardFaith);
+		}
+
+		// Free technologies are granted through the standard free-tech mechanism
+		int iRewardFreeTech = m_pQuestInfo->getRewardFreeTech();
+		if (iRewardFreeTech > 0)
+		{
+			pRewardPlayer->SetNumFreeTechs(pRewardPlayer->GetNumFreeTechs() + iRewardFreeTech);
+		}
+
+		// +N population in every owned city
+		int iRewardPopulation = m_pQuestInfo->getRewardPopulation();
+		if (iRewardPopulation > 0)
+		{
+			int iCityLoop;
+			for (CvCity* pLoopCity = pRewardPlayer->firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = pRewardPlayer->nextCity(&iCityLoop))
+			{
+				pLoopCity->changePopulation(iRewardPopulation);
+			}
+		}
+
+		// One-time experience for every existing military unit
+		int iRewardUnitXP = m_pQuestInfo->getRewardUnitXP();
+		if (iRewardUnitXP > 0)
+		{
+			int iUnitLoop;
+			for (CvUnit* pLoopUnit = pRewardPlayer->firstUnit(&iUnitLoop); pLoopUnit != NULL; pLoopUnit = pRewardPlayer->nextUnit(&iUnitLoop))
+			{
+				if (pLoopUnit->IsCombatUnit())
+				{
+					// Experience is stored as hundredths (MOD_UNITS_XP_TIMES_100)
+					pLoopUnit->changeExperienceTimes100(iRewardUnitXP * 100);
+				}
+			}
+		}
+
+		if (m_eType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+		{
+			// The master spy is unique for the whole game: the first player to capture an
+			// original capital claims it, and every other pending quest of this type is dropped
+			if (!GC.getGame().IsMasterSpyQuestAwarded())
+			{
+				GC.getGame().SetMasterSpyQuestAwarded(true);
+
+				if (pRewardPlayer->GetEspionage() != NULL)
+				{
+					pRewardPlayer->GetEspionage()->CreateSpyWithRank(SPY_RANK_MASTER_SPY);
+				}
+
+				for (int iMinorLoop = 0; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+				{
+					CvPlayer* pLoopMinor = &GET_PLAYER((PlayerTypes) iMinorLoop);
+					if (pLoopMinor->isAlive() && pLoopMinor->isMinorCiv() && pLoopMinor->GetMinorCivAI() != NULL)
+					{
+						for (int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+						{
+							// Never touch the list the caller is iterating right now
+							if (iMinorLoop == m_eMinor && iMajorLoop == m_eAssignedPlayer)
+								continue;
+
+							pLoopMinor->GetMinorCivAI()->CancelQuestForPlayer((PlayerTypes) iMajorLoop, g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL);
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			// A free spy (generic table-driven reward)
+			int iRewardSpy = m_pQuestInfo->getRewardSpy();
+			if (iRewardSpy > 0 && pRewardPlayer->GetEspionage() != NULL)
+			{
+				for (int iSpy = 0; iSpy < iRewardSpy; iSpy++)
+				{
+					pRewardPlayer->GetEspionage()->CreateSpy();
+				}
+			}
+		}
+	}
+#endif
 	
 	bool bNowFriends = pMinor->GetMinorCivAI()->IsFriends(m_eAssignedPlayer);
 	bool bNowAllies = pMinor->GetMinorCivAI()->IsAllies(m_eAssignedPlayer);
@@ -1455,7 +2380,23 @@ bool CvMinorCivQuest::DoFinishQuest()
 	CivsList veNamesToShow;
 
 #if defined(MOD_EVENTS_QUESTS)
-	if (UseEvents() && !IsInternal()) {
+	if (GetQuestMetric(m_eType) != QM_NONE) {
+		CvQuestInfo* pQuestInfo = GC.getQuestInfo(m_eType);
+		if (pQuestInfo->isContest())
+			veNamesToShow = GetContestLeaders();
+		if (!pQuestInfo->getFinishMessage().IsEmpty() && !pQuestInfo->getFinishSummary().IsEmpty()) {
+			strMessage = Localization::Lookup(pQuestInfo->getFinishMessage().c_str());
+			strSummary = Localization::Lookup(pQuestInfo->getFinishSummary().c_str());
+		} else {
+			const CvString sSuffix = QuestTypeSuffix(pQuestInfo->GetType());
+			CvString sMessageKey = "TXT_KEY_NOTIFICATION_QUEST_COMPLETE_";
+			sMessageKey += sSuffix;
+			CvString sSummaryKey = "TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_";
+			sSummaryKey += sSuffix;
+			strMessage = Localization::Lookup(sMessageKey.c_str());
+			strSummary = Localization::Lookup(sSummaryKey.c_str());
+		}
+	} else if (UseEvents() && !IsInternal()) {
 		if (m_pQuestInfo->isContest()) {
 			veNamesToShow = GetContestLeaders();
 		}
@@ -1483,7 +2424,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	} else {
 #endif
 	// BUILD A ROUTE
-	if(m_eType == MINOR_CIV_QUEST_ROUTE)
+	if(m_eType == g_QuestTypeIDs.ROUTE)
 	{
 		// Route exists!
 		pMinor->GetMinorCivAI()->SetRouteConnectionEstablished(m_eAssignedPlayer, true);
@@ -1493,14 +2434,14 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// KILL A CAMP
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_KILL_CAMP");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_KILL_CAMP");
 	}
 
 	// CONNECT A RESOURCE
-	else if(m_eType == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(m_eType == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		ResourceTypes eResource = (ResourceTypes) GetPrimaryData();
 		const char* strResourceName = GC.getResourceInfo(eResource)->GetDescriptionKey();
@@ -1512,10 +2453,10 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// CONSTRUCT A WONDER
-	else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
-		const char* strBuildingName = GC.getBuildingInfo(eWonder)->GetDescriptionKey();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
 
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONSTRUCT_WONDER");
 		strMessage << strBuildingName;
@@ -1524,7 +2465,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// GREAT PERSON
-	else if(m_eType == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(m_eType == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		UnitTypes eUnit = (UnitTypes) GetPrimaryData();
 		const char* strUnitName = GC.getUnitInfo(eUnit)->GetDescriptionKey();
@@ -1536,7 +2477,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// KILL ANOTHER CITY STATE
-	else if(m_eType == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		PlayerTypes eTargetCityState = (PlayerTypes) GetPrimaryData();
 		const char* strTargetNameKey = GET_PLAYER(eTargetCityState).getNameKey();
@@ -1548,7 +2489,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// FIND ANOTHER PLAYER
-	else if(m_eType == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(m_eType == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		PlayerTypes ePlayerFound = (PlayerTypes) GetPrimaryData();
 		const char* strCivKey = GET_PLAYER(ePlayerFound).getCivilizationShortDescriptionKey();
@@ -1560,14 +2501,14 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// FIND NATURAL WONDER
-	else if(m_eType == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(m_eType == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_FIND_NATURAL_WONDER");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_FIND_NATURAL_WONDER");
 	}
 
 	// Give gold
-	else if(m_eType == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(m_eType == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		PlayerTypes eMostRecentBully = (PlayerTypes) GetPrimaryData();
 		const char* strCivKey = "Nobody";
@@ -1580,7 +2521,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Pledge to protect
-	else if(m_eType == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(m_eType == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		PlayerTypes eMostRecentBully = (PlayerTypes) GetPrimaryData();
 		const char* strCivKey = "Nobody";
@@ -1593,7 +2534,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Culture contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_CULTURE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_CULTURE");
@@ -1601,7 +2542,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Faith contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_FAITH");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_FAITH");
@@ -1609,7 +2550,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Techs contest
-	else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_TECHS");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_TECHS");
@@ -1617,14 +2558,14 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Invest
-	else if(m_eType == MINOR_CIV_QUEST_INVEST)
+	else if(m_eType == g_QuestTypeIDs.INVEST)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_INVEST");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_INVEST");
 	}
 
 	// Bully target City-State
-	else if(m_eType == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(m_eType == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		PlayerTypes eTargetMinor = (PlayerTypes) GetPrimaryData();
 		const char* strCivKey = "Nobody";
@@ -1638,7 +2579,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Denounce target Major
-	else if(m_eType == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(m_eType == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		PlayerTypes eTargetMajor = (PlayerTypes) GetPrimaryData();
 		const char* strCivKey = "Nobody";
@@ -1652,7 +2593,7 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Spread your religion to us
-	else if(m_eType == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(m_eType == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		ReligionTypes eReligion = (ReligionTypes) GetPrimaryData();
 		CvString strReligionKey = "Atheism";
@@ -1672,10 +2613,207 @@ bool CvMinorCivQuest::DoFinishQuest()
 	}
 
 	// Connect A Trade Route
-	if(m_eType == MINOR_CIV_QUEST_TRADE_ROUTE)
+	if(m_eType == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_TRADE_ROUTE");
 		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_TRADE_ROUTE");
+	}
+	else if(m_eType == g_QuestTypeIDs.TRADE_ROUTE_TO_CITY)
+	{
+		CvPlot* pPlot = GC.getMap().plot(m_iData1, m_iData2);
+		CvCity* pTargetCity = pPlot ? pPlot->getPlotCity() : NULL;
+		// getName() returns a CvString by value: keep it alive until the arguments are copied
+		CvString strCityName = pTargetCity ? pTargetCity->getName() : CvString("");
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
+		strMessage << strCityName.c_str();
+		strMessage << pMinor->getName();
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_TRADE_ROUTE_TO_CITY");
+		strSummary << strCityName.c_str();
+		strSummary << pMinor->getName();
+	}
+	// Research a Tech
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_TECH)
+	{
+		TechTypes eTech = (TechTypes) GetPrimaryData();
+		CvTechEntry* pkQuestTech = GC.getTechInfo(eTech);
+		const char* strTechName = (pkQuestTech != NULL) ? pkQuestTech->GetDescriptionKey() : "";
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_RESEARCH_TECH");
+		strMessage << strTechName;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_RESEARCH_TECH");
+		strSummary << strTechName;
+	}
+
+	// CONSTRUCT A NATIONAL WONDER
+	else if(m_eType == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
+	{
+		BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eWonder);
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONSTRUCT_NATIONAL_WONDER");
+		strMessage << strBuildingName;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONSTRUCT_NATIONAL_WONDER");
+		strSummary << strBuildingName;
+	}
+
+	// SPREAD A BUILDING
+	else if(m_eType == g_QuestTypeIDs.SPREAD_BUILDING)
+	{
+		BuildingTypes eBuilding = (BuildingTypes) GetPrimaryData();
+		const char* strBuildingName = GetBuildingDescriptionKeySafe(eBuilding);
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_SPREAD_BUILDING");
+		strMessage << strBuildingName;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_SPREAD_BUILDING");
+		strSummary << strBuildingName;
+	}
+
+	// FIND A CITY-STATE
+	else if(m_eType == g_QuestTypeIDs.FIND_CITY_STATE)
+	{
+		PlayerTypes eCityState = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eCityState).getNameKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_FIND_CITY_STATE");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_FIND_CITY_STATE");
+		strSummary << strCivKey;
+	}
+
+	// DISCONNECT A TRADE ROUTE
+	else if(m_eType == g_QuestTypeIDs.DISCONNECT_TRADE_ROUTE)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eTarget).getNameKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_DISCONNECT_TRADE_ROUTE");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_DISCONNECT_TRADE_ROUTE");
+		strSummary << strCivKey;
+	}
+
+	// BECOME OUR ALLY
+	else if(m_eType == g_QuestTypeIDs.BECOME_ALLY)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_BECOME_ALLY");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_BECOME_ALLY");
+	}
+
+	// DECLARE WAR ON A TARGET
+	else if(m_eType == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_DECLARE_WAR");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_DECLARE_WAR");
+		strSummary << strCivKey;
+	}
+
+	// DONATE A LARGE SUM OF GOLD
+	else if(m_eType == g_QuestTypeIDs.DONATE_GOLD)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_DONATE_GOLD");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_DONATE_GOLD");
+	}
+
+	// RIG AN ELECTION IN OUR CAPITAL
+	else if(m_eType == g_QuestTypeIDs.RIG_ELECTION)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_RIG_ELECTION");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_RIG_ELECTION");
+	}
+
+	// CAPTURE A CIVILIZATION'S ORIGINAL CAPITAL
+	else if(m_eType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CAPTURE_ORIGINAL_CAPITAL");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CAPTURE_ORIGINAL_CAPITAL");
+		strSummary << strCivKey;
+	}
+
+	// LEAGUE: PROTECT OUR CITY-STATE
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_PROTECT_CITY_STATE)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_LEAGUE_PROTECT_CITY_STATE");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_LEAGUE_PROTECT_CITY_STATE");
+	}
+
+	// LEAGUE: SANCTION A CIVILIZATION
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_LEAGUE_SANCTION");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_LEAGUE_SANCTION");
+		strSummary << strCivKey;
+	}
+
+	// LEAGUE: REPEAL THE CITY-STATE EMBARGO
+	else if(m_eType == g_QuestTypeIDs.LEAGUE_REPEAL_EMBARGO)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_LEAGUE_REPEAL_EMBARGO");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_LEAGUE_REPEAL_EMBARGO");
+	}
+
+	// SIGN A RESEARCH AGREEMENT
+	else if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		PlayerTypes eTarget = (PlayerTypes) GetPrimaryData();
+		const char* strCivKey = GET_PLAYER(eTarget).getCivilizationShortDescriptionKey();
+
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_RESEARCH_AGREEMENT");
+		strMessage << strCivKey;
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_RESEARCH_AGREEMENT");
+		strSummary << strCivKey;
+	}
+
+	// Contest: most world wonders completed
+	else if(m_eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_WORLD_WONDERS");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_WORLD_WONDERS");
+		veNamesToShow = GetContestLeaders();
+	}
+
+	// Contest: most converts gained by missionaries/prophets
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_CONVERTS");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_CONVERTS");
+		veNamesToShow = GetContestLeaders();
+	}
+
+	// Contest: most great people born
+	else if(m_eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_GREAT_PEOPLE");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_GREAT_PEOPLE");
+		veNamesToShow = GetContestLeaders();
+	}
+
+	// Contest: most cities founded
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_CITIES_FOUNDED");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_CITIES_FOUNDED");
+		veNamesToShow = GetContestLeaders();
+	}
+
+	// Contest: most cities captured
+	else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+	{
+		strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_COMPLETE_CONTEST_CITIES_CAPTURED");
+		strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_COMPLETE_CONTEST_CITIES_CAPTURED");
+		veNamesToShow = GetContestLeaders();
 	}
 #if defined(MOD_EVENTS_QUESTS)
 	}
@@ -1720,6 +2858,12 @@ bool CvMinorCivQuest::DoCancelQuest()
 
 	SetHandled(true); // We are handling the end of the quest, and this should only happen once
 
+	// The quest is over: drop the cached "holds a research-agreement quest" state
+	if(m_eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(m_eAssignedPlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
+
 	CvPlayer* pMinor = &GET_PLAYER(m_eMinor);
 
 	// Why is the quest cancelled?  Will affect which notification message we send
@@ -1738,7 +2882,23 @@ bool CvMinorCivQuest::DoCancelQuest()
 	else if(bExpired)
 	{
 #if defined(MOD_EVENTS_QUESTS)
-		if (UseEvents() && !IsInternal()) {
+		if (GetQuestMetric(m_eType) != QM_NONE) {
+			CvQuestInfo* pQuestInfo = GC.getQuestInfo(m_eType);
+			if (pQuestInfo->isContest())
+				veNamesToShow = GetContestLeaders();
+			if (!pQuestInfo->getCancelMessage().IsEmpty() && !pQuestInfo->getCancelSummary().IsEmpty()) {
+				strMessage = Localization::Lookup(pQuestInfo->getCancelMessage().c_str());
+				strSummary = Localization::Lookup(pQuestInfo->getCancelSummary().c_str());
+			} else {
+				const CvString sSuffix = QuestTypeSuffix(pQuestInfo->GetType());
+				CvString sMessageKey = "TXT_KEY_NTFN_QUEST_ENDED_";
+				sMessageKey += sSuffix;
+				strMessage = Localization::Lookup(sMessageKey.c_str());
+				CvString sSummaryKey = sMessageKey;
+				sSummaryKey += "_S";
+				strSummary = Localization::Lookup(sSummaryKey.c_str());
+			}
+		} else if (UseEvents() && !IsInternal()) {
 			if (m_pQuestInfo->isContest()) {
 				veNamesToShow = GetContestLeaders();
 			}
@@ -1761,13 +2921,13 @@ bool CvMinorCivQuest::DoCancelQuest()
 		} else {
 #endif
 		// City-state wanted us to clear a camp
-		if(m_eType == MINOR_CIV_QUEST_KILL_CAMP)
+		if(m_eType == g_QuestTypeIDs.KILL_CAMP)
 		{
 			strMessage = Localization::Lookup("TXT_KEY_NTFN_QUEST_ENDED_KILL_CAMP");
 			strSummary = Localization::Lookup("TXT_KEY_NTFN_QUEST_ENDED_KILL_CAMP_S");
 		}
 		// CONSTRUCT A WONDER
-		else if(m_eType == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+		else if(m_eType == g_QuestTypeIDs.CONSTRUCT_WONDER)
 		{
 			BuildingTypes eWonder = (BuildingTypes) GetPrimaryData();
 			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eWonder);
@@ -1784,7 +2944,7 @@ bool CvMinorCivQuest::DoCancelQuest()
 		}
 
 		// KILL ANOTHER CITY STATE
-		else if(m_eType == MINOR_CIV_QUEST_KILL_CITY_STATE)
+		else if(m_eType == g_QuestTypeIDs.KILL_CITY_STATE)
 		{
 			PlayerTypes eTargetCityState = (PlayerTypes) GetPrimaryData();
 
@@ -1797,7 +2957,7 @@ bool CvMinorCivQuest::DoCancelQuest()
 		}
 
 		// Contest Culture
-		else if(m_eType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+		else if(m_eType == g_QuestTypeIDs.CONTEST_CULTURE)
 		{
 			strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_CULTURE");
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_CULTURE");
@@ -1805,7 +2965,7 @@ bool CvMinorCivQuest::DoCancelQuest()
 		}
 
 		// Contest Faith
-		else if(m_eType == MINOR_CIV_QUEST_CONTEST_FAITH)
+		else if(m_eType == g_QuestTypeIDs.CONTEST_FAITH)
 		{
 			strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_FAITH");
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_FAITH");
@@ -1813,11 +2973,91 @@ bool CvMinorCivQuest::DoCancelQuest()
 		}
 
 		// Contest Techs
-		else if(m_eType == MINOR_CIV_QUEST_CONTEST_TECHS)
+		else if(m_eType == g_QuestTypeIDs.CONTEST_TECHS)
 		{
 			strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_TECHS");
 			strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_TECHS");
 			veNamesToShow = GetContestLeaders();
+		}
+
+		// Contest World Wonders
+		else if(m_eType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+		{
+			if(GetContestValueForLeader() > 0)
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_WORLD_WONDERS");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_WORLD_WONDERS");
+				veNamesToShow = GetContestLeaders();
+			}
+			else
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_NO_WINNER");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_NO_WINNER");
+			}
+		}
+
+		// Contest Converts
+		else if(m_eType == g_QuestTypeIDs.CONTEST_CONVERTS)
+		{
+			if(GetContestValueForLeader() > 0)
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_CONVERTS");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_CONVERTS");
+				veNamesToShow = GetContestLeaders();
+			}
+			else
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_NO_WINNER");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_NO_WINNER");
+			}
+		}
+
+		// Contest Great People
+		else if(m_eType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+		{
+			if(GetContestValueForLeader() > 0)
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_GREAT_PEOPLE");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_GREAT_PEOPLE");
+				veNamesToShow = GetContestLeaders();
+			}
+			else
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_NO_WINNER");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_NO_WINNER");
+			}
+		}
+
+		// Contest Cities Founded
+		else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+		{
+			if(GetContestValueForLeader() > 0)
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_CITIES_FOUNDED");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_CITIES_FOUNDED");
+				veNamesToShow = GetContestLeaders();
+			}
+			else
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_NO_WINNER");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_NO_WINNER");
+			}
+		}
+
+		// Contest Cities Captured
+		else if(m_eType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+		{
+			if(GetContestValueForLeader() > 0)
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_CITIES_CAPTURED");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_CITIES_CAPTURED");
+				veNamesToShow = GetContestLeaders();
+			}
+			else
+			{
+				strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_QUEST_ENDED_CONTEST_NO_WINNER");
+				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_QUEST_ENDED_CONTEST_NO_WINNER");
+			}
 		}
 
 		// General "Quest Expired" catch statement
@@ -1931,11 +3171,17 @@ void CvMinorCivAI::Reset()
 
 	m_iTurnsSinceThreatenedByBarbarians = -1;
 	m_iGlobalQuestCountdown = -1;
+	m_bHasGivenGlobalQuest = false;
 
 	m_eAlly = NO_PLAYER;
 	m_iTurnAllied = -1;
 	m_eMajorBoughtOutBy = NO_PLAYER;
 	m_bDisableNotifications = false;
+
+	m_iBullyScanAnchorPlot = -1;
+	m_vBullyScanPlots.clear();
+	m_iBullyRankingsTurn = -1;
+	m_vBullyMilitaryScoreByPlayer.clear();
 
 	int iI, iJ;
 
@@ -1952,7 +3198,7 @@ void CvMinorCivAI::Reset()
 
 		m_aiFriendshipWithMajorTimes100[iI] = 0;
 		m_aiAngerFreeIntrusionCounter[iI] = 0;
-		m_aiPlayerQuests[iI] = NO_MINOR_CIV_QUEST_TYPE;
+		m_aiPlayerQuests[iI] = NO_QUEST_TYPE;
 		m_aiQuestData1[iI] = -1;
 		m_aiQuestData2[iI] = -1;
 		m_aiQuestCountdown[iI] = -1;
@@ -1960,14 +3206,32 @@ void CvMinorCivAI::Reset()
 		m_aiNumUnitsGifted[iI] = 0;
 		m_aiNumGoldGifted[iI] = 0;
 		m_aiTurnLastBullied[iI] = -1;
+		m_aiTurnLastRiggedElection[iI] = -1;
+		m_aiTurnLastAidPointDenounce[iI] = -1;
+		m_aiTradeRouteQuestTargetTurn[iI] = -1;
+		m_abTradeRouteQuestTarget[iI] = false;
 		m_aiTurnLastPledged[iI] = -1;
 		m_aiTurnLastBrokePledge[iI] = -1;
 		m_abUnitSpawningDisabled[iI] = false;
 		m_abMajorIntruding[iI] = false;
 		m_abEverFriends[iI] = false;
 		m_abPledgeToProtect[iI] = false;
+		m_abEconomicAidFromMajor[iI] = false;
+		m_abEconomicAidAutoRenew[iI] = false;
+		m_aiTurnLastQuitEconomicAid[iI] = -1;
+		m_aiEconomicAidTerminationReason[iI] = (int)ECON_AID_TERM_NONE;
+		m_aiEconomicAidPoints[iI] = 0;
+		m_aePendingGiftUnit[iI] = NO_UNIT;
+		m_abFaithBeliefPurchasedByMajor[iI] = false;
+		m_aiFaithBeliefPurchaseCount[iI] = 0;
+		m_abFaithRefundUsedThisTurn[iI] = false;
+		m_abGoldGambleUsedThisTurn[iI] = false;
+		m_aiGoldGambleLastMultiplier[iI] = -1;
+		m_aiFaithPantheonPurchaseCount[iI] = 0;
 		m_aiMajorScratchPad[iI] = 0;
 	}
+
+	m_bEconomicAidOpenThisRound = true;
 
 	for(iI = 0; iI < REALLY_MAX_TEAMS; iI++)
 	{
@@ -2025,6 +3289,7 @@ void CvMinorCivAI::Read(FDataStream& kStream)
 	kStream >> m_iTurnsSinceThreatenedByBarbarians;
 
 	kStream >> m_iGlobalQuestCountdown;
+	MOD_SERIALIZE_READ(166, kStream, m_bHasGivenGlobalQuest, false);
 
 	kStream >> m_eAlly;
 
@@ -2053,6 +3318,13 @@ void CvMinorCivAI::Read(FDataStream& kStream)
 	kStream >> m_aiNumGoldGifted;
 
 	kStream >> m_aiTurnLastBullied;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// SP extended quests - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiTurnLastRiggedElection, int, MAX_MAJOR_CIVS, -1);
+	// SP: aid-point denounce cooldown, new in the 168 build
+	MOD_SERIALIZE_READ_ARRAY(168, kStream, m_aiTurnLastAidPointDenounce, int, MAX_MAJOR_CIVS, -1);
+#endif
 
 	kStream >> m_aiTurnLastPledged;
 	kStream >> m_aiTurnLastBrokePledge;
@@ -2092,6 +3364,34 @@ void CvMinorCivAI::Read(FDataStream& kStream)
 	CvAssertMsg(m_QuestsGiven.size() == MAX_MAJOR_CIVS, "Number of entries in minor's quest list does not match MAX_MAJOR_CIVS when read from memory!");
 
 	kStream >> m_bDisableNotifications;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11) - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abEconomicAidFromMajor, bool, MAX_MAJOR_CIVS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abEconomicAidAutoRenew, bool, MAX_MAJOR_CIVS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiTurnLastQuitEconomicAid, int, MAX_MAJOR_CIVS, -1);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiEconomicAidTerminationReason, int, MAX_MAJOR_CIVS, 0);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiEconomicAidPoints, int, MAX_MAJOR_CIVS, 0);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aePendingGiftUnit, UnitTypes, MAX_MAJOR_CIVS, NO_UNIT);
+	MOD_SERIALIZE_READ(164, kStream, m_bEconomicAidOpenThisRound, true);
+	// Wittenberg CS UA - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abFaithBeliefPurchasedByMajor, bool, MAX_MAJOR_CIVS, false);
+	// Wittenberg repeat purchases - part of the version 170 format; pre-170 saves had at most one
+	MOD_SERIALIZE_READ_ARRAY(170, kStream, m_aiFaithBeliefPurchaseCount, int, MAX_MAJOR_CIVS, 0);
+	if(uiDllSaveVersion < 170)
+	{
+		for(int iMajor = 0; iMajor < MAX_MAJOR_CIVS; iMajor++)
+		{
+			m_aiFaithBeliefPurchaseCount[iMajor] = m_abFaithBeliefPurchasedByMajor[iMajor] ? 1 : 0;
+		}
+	}
+	// Kathmandu CS UA - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abFaithRefundUsedThisTurn, bool, MAX_MAJOR_CIVS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abGoldGambleUsedThisTurn, bool, MAX_MAJOR_CIVS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiGoldGambleLastMultiplier, int, MAX_MAJOR_CIVS, -1);
+	// La Venta CS UA - version 164 gated for old save compatibility
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_aiFaithPantheonPurchaseCount, int, MAX_MAJOR_CIVS, 0);
+#endif
 }
 
 /// Serialization write
@@ -2109,6 +3409,7 @@ void CvMinorCivAI::Write(FDataStream& kStream) const
 	kStream << m_iTurnsSinceThreatenedByBarbarians;
 
 	kStream << m_iGlobalQuestCountdown; // Version 11
+	MOD_SERIALIZE_WRITE(kStream, m_bHasGivenGlobalQuest);
 
 	kStream << m_eAlly;
 	kStream << m_iTurnAllied;
@@ -2131,6 +3432,12 @@ void CvMinorCivAI::Write(FDataStream& kStream) const
 	kStream << m_aiNumUnitsGifted;
 	kStream << m_aiNumGoldGifted;
 	kStream << m_aiTurnLastBullied;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// SP extended quests
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiTurnLastRiggedElection, int, MAX_MAJOR_CIVS);
+	kStream << m_aiTurnLastAidPointDenounce;
+#endif
 	kStream << m_aiTurnLastPledged;
 	kStream << m_aiTurnLastBrokePledge;
 	kStream << m_abUnitSpawningDisabled;
@@ -2156,6 +3463,23 @@ void CvMinorCivAI::Write(FDataStream& kStream) const
 	}
 
 	kStream << m_bDisableNotifications;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11) - CONSTARRAY because Write() is const
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abEconomicAidFromMajor, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abEconomicAidAutoRenew, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiTurnLastQuitEconomicAid, int, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiEconomicAidTerminationReason, int, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiEconomicAidPoints, int, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aePendingGiftUnit, UnitTypes, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE(kStream, m_bEconomicAidOpenThisRound);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abFaithBeliefPurchasedByMajor, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiFaithBeliefPurchaseCount, int, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abFaithRefundUsedThisTurn, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abGoldGambleUsedThisTurn, bool, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiGoldGambleLastMultiplier, int, MAX_MAJOR_CIVS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_aiFaithPantheonPurchaseCount, int, MAX_MAJOR_CIVS);
+#endif
 }
 
 /// Pick the minor civ's personality and any special traits (ie. unique unit for Militaristic)
@@ -2330,6 +3654,17 @@ void CvMinorCivAI::DoTurn()
 	{
 		DoTurnStatus();
 
+		// Kathmandu CS UA: reset the first-donation faith refund flag for all majors each turn
+		for (int iI = 0; iI < MAX_MAJOR_CIVS; iI++)
+			m_abFaithRefundUsedThisTurn[iI] = false;
+
+		// Monaco CS UA: reset the first-donation wager flag for all majors each turn
+		for (int iI = 0; iI < MAX_MAJOR_CIVS; iI++)
+		{
+			m_abGoldGambleUsedThisTurn[iI] = false;
+			m_aiGoldGambleLastMultiplier[iI] = -1;
+		}
+
 #if defined(MOD_CONFIG_GAME_IN_XML)
 		m_pPlayer->GetDiplomacyAI()->DoCounters();
 #endif
@@ -2343,6 +3678,8 @@ void CvMinorCivAI::DoTurn()
 		DoTurnQuests();
 
 		DoUnitSpawnTurn();
+
+		DoBuildingPurchase();
 
 		DoIntrusion();
 	}
@@ -2369,7 +3706,7 @@ void CvMinorCivAI::DoChangeAliveStatus(bool bAlive)
 			// Calculate new influence levels (don't set here, since that could create a false temporary ally)
 			int iOldInfluence = GetBaseFriendshipWithMajor(e);
 			int iNewInfluence = iOldInfluence;
-			if (IsFriendshipAboveAlliesThreshold(iOldInfluence))
+			if (IsFriendshipAboveAlliesThresholdForPlayer(e, iOldInfluence))
 			{
 				iNewInfluence = GC.getFRIENDSHIP_ALLIES_ON_DEATH();
 			}
@@ -2394,7 +3731,29 @@ void CvMinorCivAI::DoChangeAliveStatus(bool bAlive)
 			SetFriendshipWithMajor(e, vNewInfluence.at(i));
 		}
 		SetDisableNotifications(false);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Economic Aid: stop all aid immediately on death without quit settlement; the city-state will not open this round
+		for (int i = 0; i < MAX_MAJOR_CIVS; ++i)
+		{
+			DoChangeEconomicAidFromMajor((PlayerTypes)i, false, ECON_AID_TERM_NONE);
+		}
+		m_bEconomicAidOpenThisRound = false;
+#endif
 	}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	else
+	{
+		// Re-founded city-state: reset all aid history; it reopens from the next global round
+		for (int i = 0; i < MAX_MAJOR_CIVS; ++i)
+		{
+			m_abEconomicAidFromMajor[i] = false;
+			m_aiTurnLastQuitEconomicAid[i] = -1;
+			m_aiEconomicAidTerminationReason[i] = (int)ECON_AID_TERM_NONE;
+		}
+		m_bEconomicAidOpenThisRound = false;
+	}
+#endif
 
 	// Apply or Remove any active bonuses
 	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
@@ -2476,10 +3835,10 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 			MinorCivPersonalityTypes eRealPersonality = GetPersonality();
 			MinorCivPersonalityTypes eFakePersonality = eRealPersonality;
 
-			int iFriendshipBoost = 0;
 			int iCultureGift = 0;
 			int iFoodGift = 0;
-			int iUnitGift = 0;
+			int iExtraGoldGift = 0;
+			int iFriendshipBoost = 0;
 
 			int iGift = 0;
 			char* szTxtKeySuffix = "UNKNOWN";
@@ -2494,8 +3853,9 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 #if defined(MOD_GLOBAL_CS_GIFTS)
 				// Gift depends on the type of city state met
 				if (MOD_GLOBAL_CS_GIFTS) {
+					// All CS types give an initial gold boost
 					bFirstMajorCiv = (GET_TEAM(GetPlayer()->getTeam()).getHasMetCivCount(true) == 0);
-					iFriendshipBoost = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP(); // All CS types give an initial friendship boost
+					iGoldGift = /*60*/ GC.getMINOR_CIV_CONTACT_GOLD_FIRST();
 
 					if (eTrait == MINOR_CIV_TRAIT_CULTURED) {
 						iCultureGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_CULTURE();
@@ -2504,14 +3864,14 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 						iFaithGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_FAITH();
 						szTxtKeySuffix = "FAITH";
 					} else if (eTrait == MINOR_CIV_TRAIT_MERCANTILE) {
-						iGoldGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_GOLD();
+						iExtraGoldGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_GOLD();
 						szTxtKeySuffix = "GOLD";
 					} else if (eTrait == MINOR_CIV_TRAIT_MARITIME) {
 						iFoodGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_FOOD();
 						szTxtKeySuffix = "FOOD";
 					} else if (eTrait == MINOR_CIV_TRAIT_MILITARISTIC) {
-						iUnitGift = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_UNIT();
-						szTxtKeySuffix = "UNIT";
+						iFriendshipBoost = GC.getMINOR_CIV_FIRST_CONTACT_BONUS_FRIENDSHIP();
+						szTxtKeySuffix = "FRIENDSHIP";
 					}
 				}
 #endif
@@ -2536,22 +3896,27 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 				{
 #if defined(MOD_GLOBAL_CS_GIFTS)
 					if (MOD_GLOBAL_CS_GIFTS) {
-						// Reduce gifts if we're not the first team to meet the CS
+						// Reduce gifts if we're not the first team to meet the CS(default is 1/2)
+						iGoldGift = /*30*/ GC.getMINOR_CIV_CONTACT_GOLD_OTHER();
 						int iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_MULTIPLIER();
 						int iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_SUBSEQUENT_TEAM_DIVISOR();
 
-						if (iBonusDivisor == 0) {
+						if (iBonusDivisor == 0)
+						{
+							iCultureGift = 0;
+							iFaithGift = 0;
+							iFoodGift = 0;
+							iExtraGoldGift = 0;
 							iFriendshipBoost = 0;
-						} else {
+						}
+						else
+						{
+							iCultureGift = iCultureGift * iBonusMultiplier / iBonusDivisor;
+							iFaithGift = iFaithGift * iBonusMultiplier / iBonusDivisor;
+							iFoodGift = iFoodGift * iBonusMultiplier / iBonusDivisor;
+							iExtraGoldGift = iExtraGoldGift * iBonusMultiplier / iBonusDivisor;
 							iFriendshipBoost = iFriendshipBoost * iBonusMultiplier / iBonusDivisor;
 						}
-
-						iCultureGift = iCultureGift / iBonusDivisor;
-						iFaithGift = iFaithGift / iBonusDivisor;
-
-						iGoldGift = 0;
-						iFoodGift = 0;
-						iUnitGift = 0;
 					} else {
 #endif
 						iGoldGift = /*30*/ GC.getMINOR_CIV_CONTACT_GOLD_OTHER();
@@ -2570,62 +3935,33 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 					}
 					
 		 			// Personality modifiers - friendly = x1.5, hostile = x0.5
-					if (eFakePersonality == MINOR_CIV_PERSONALITY_FRIENDLY) {
-						int iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_MULTIPLIER();
-						int iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_DIVISOR();
-
-						if (iBonusDivisor == 0) {
-							iFriendshipBoost = 0;
-							
-							iCultureGift = 0;
-							iFaithGift = 0;
-							iGoldGift = 0;
-							iFoodGift = 0;
-						} else {
-							iFriendshipBoost = iFriendshipBoost * iBonusMultiplier / iBonusDivisor;
-							
-							iCultureGift = iCultureGift * iBonusMultiplier / iBonusDivisor;
-							iFaithGift = iFaithGift * iBonusMultiplier / iBonusDivisor;
-							iGoldGift = iGoldGift * iBonusMultiplier / iBonusDivisor;
-							iFoodGift = iFoodGift * iBonusMultiplier / iBonusDivisor;
-						}
-
-						int iUnitMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_MULTIPLIER();
-						int iUnitDivisor = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_UNIT_DIVISOR();
-
-						if (iUnitDivisor == 0) {
-							iUnitGift = 0;
-						} else {
-							iUnitGift = iUnitGift * iUnitMultiplier / iUnitDivisor;
-						}
-					} else if (eFakePersonality == MINOR_CIV_PERSONALITY_HOSTILE) {
-						int iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_MULTIPLIER();
-						int iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_DIVISOR();
-
-						if (iBonusDivisor == 0) {
-							iFriendshipBoost = 0;
-							
-							iCultureGift = 0;
-							iFaithGift = 0;
-							iGoldGift = 0;
-							iFoodGift = 0;
-						} else {
-							iFriendshipBoost = iFriendshipBoost * iBonusMultiplier / iBonusDivisor;
-
-							iCultureGift = iCultureGift * iBonusMultiplier / iBonusDivisor;
-							iFaithGift = iFaithGift * iBonusMultiplier / iBonusDivisor;
-							iGoldGift = iGoldGift * iBonusMultiplier / iBonusDivisor;
-							iFoodGift = iFoodGift * iBonusMultiplier / iBonusDivisor;
-						}
-
-						int iUnitMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_MULTIPLIER();
-						int iUnitDivisor = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_UNIT_DIVISOR();
-
-						if (iUnitDivisor == 0) {
-							iUnitGift = 0;
-						} else {
-							iUnitGift = iUnitGift * iUnitMultiplier / iUnitDivisor;
-						}
+					int iBonusMultiplier = 1;
+					int iBonusDivisor = 1;
+					if (eFakePersonality == MINOR_CIV_PERSONALITY_FRIENDLY)
+					{
+						iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_MULTIPLIER();
+						iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_FRIENDLY_BONUS_DIVISOR();
+					}
+					else if(eFakePersonality == MINOR_CIV_PERSONALITY_HOSTILE)
+					{
+						iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_MULTIPLIER();
+						iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_HOSTILE_BONUS_DIVISOR();
+					}
+					if (iBonusDivisor == 0)
+					{
+						iCultureGift = 0;
+						iFaithGift = 0;
+						iFoodGift = 0;
+						iExtraGoldGift = 0;
+						iFriendshipBoost = 0;
+					}
+					else
+					{
+						iCultureGift = iCultureGift * iBonusMultiplier / iBonusDivisor;
+						iFaithGift = iFaithGift * iBonusMultiplier / iBonusDivisor;
+						iFoodGift = iFoodGift * iBonusMultiplier / iBonusDivisor;
+						iExtraGoldGift = iExtraGoldGift * iBonusMultiplier / iBonusDivisor;
+						iFriendshipBoost = iFriendshipBoost * iBonusMultiplier / iBonusDivisor;
 					}
 				}
 #endif
@@ -2633,10 +3969,9 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 
 #if defined(MOD_GLOBAL_CS_GIFTS)
 			if (MOD_GLOBAL_CS_GIFTS) {
-				CUSTOMLOG("CS Gift: Id %i, Trait %i, Personality %i: %sFriendship=%i, Gold=%i, Culture=%i, Faith=%i, Food=%i, Unit=%i", GetPlayer()->GetID(), eTrait, eRealPersonality, (bFirstMajorCiv ? "First " : ""), iFriendshipBoost, iGoldGift, iCultureGift, iFaithGift, iFoodGift, iUnitGift);
+				CUSTOMLOG("CS Gift: Id %i, Trait %i, Personality %i: %s, Gold=%i, Culture=%i, Faith=%i, Food=%i, ExtraGold=%i Friendship=%i", GetPlayer()->GetID(), eTrait, eRealPersonality, (bFirstMajorCiv ? "First " : ""), iGoldGift, iCultureGift, iFaithGift, iFoodGift, iExtraGoldGift, iFriendshipBoost);
 			}
 #endif
-
 	 		PlayerTypes ePlayer;
  			for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
 			{
@@ -2650,71 +3985,19 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 						ChangeFriendshipWithMajor(ePlayer, iFriendshipBoost, /*bFromQuest*/ false);
 
 						// Give the gifts to this team member
-						GET_PLAYER(ePlayer).GetTreasury()->ChangeGold(iGoldGift);
+						GET_PLAYER(ePlayer).GetTreasury()->ChangeGold(iGoldGift + iExtraGoldGift);
 						GET_PLAYER(ePlayer).changeJONSCulture(iCultureGift);
 						GET_PLAYER(ePlayer).ChangeFaith(iFaithGift);
 
-						iGift = iGoldGift + iCultureGift + iFaithGift;
+						iGift = iExtraGoldGift + iCultureGift + iFaithGift + iFriendshipBoost;
 
-						// Food and unit gifts only go to the player who actually met the CS
+						// Food gifts only go to the player who actually met the CS
 						if (eMeetingPlayer == ePlayer) {
-							int iBonusMultiplier = GC.getMINOR_CIV_FIRST_CONTACT_PLAYER_MULTIPLIER();
-							int iBonusDivisor = GC.getMINOR_CIV_FIRST_CONTACT_PLAYER_DIVISOR();
-
-							// Give the friendship boost again to this team member (ie the meeting player gets twice the friendship boost)
-							int iExtraFriendship = (iFriendshipBoost * iBonusMultiplier / iBonusDivisor) - iFriendshipBoost;
-							ChangeFriendshipWithMajor(ePlayer, iExtraFriendship, /*bFromQuest*/ false);
-							iFriendshipBoost = iFriendshipBoost + iExtraFriendship;  // Need this adjusting for the popup dialog
-
 							CvPlayer* pPlayer = &GET_PLAYER(ePlayer);
-							if (eTrait == MINOR_CIV_TRAIT_MILITARISTIC) {
-								if (iUnitGift > 0) {
-									if (GC.getGame().getJonRandNum(100, "Minor Civ AI: Decide if we give a unit to the meeting player") < iUnitGift) {
-										CvUnit* pUnit = DoSpawnUnit(ePlayer, true, true);
-										if (pUnit != NULL) {
-#if defined(MOD_UNITS_XP_TIMES_100)
-											pUnit->changeExperienceTimes100(100 * (pPlayer->GetCurrentEra() * GC.getMINOR_CIV_FIRST_CONTACT_XP_PER_ERA() + GC.getGame().getJonRandNum(GC.getMINOR_CIV_FIRST_CONTACT_XP_RANDOM(), "Minor Civ AI: Random XP for unit")));
-#else
-											pUnit->changeExperience(pPlayer->GetCurrentEra() * GC.getMINOR_CIV_FIRST_CONTACT_XP_PER_ERA() + GC.getGame().getJonRandNum(GC.getMINOR_CIV_FIRST_CONTACT_XP_RANDOM(), "Minor Civ AI: Random XP for unit"));
-#endif
-											iGift = pUnit->getUnitType();
-										}
-									}
-								}
-							} else if (eTrait == MINOR_CIV_TRAIT_MARITIME && pPlayer->getCapitalCity() != NULL) {
+							if (iFoodGift > 0 && pPlayer->getCapitalCity() != NULL)
+							{
 								iGift = iGift + iFoodGift;
-
-								if (iFoodGift > 0) {
-									CvCity* pMinorCapital = GetPlayer()->getCapitalCity();
-									CvPlot* pPlot = (pMinorCapital == NULL) ? GetPlayer()->getStartingPlot() : pMinorCapital->plot();
-
-									CvCity* pBestCity = NULL;
-
-									if (pPlayer->GetCurrentEra() < GC.getInfoTypeForString("ERA_MEDIEVAL") && pPlayer->getCapitalCity()->plot()->getArea() == pPlot->getArea()) {
-										// Pre-Medieval and on the same landmass, just add the food to the capital
-										pBestCity = pPlayer->getCapitalCity();
-									} else {
-										// Ripped from CvPlayer::receiveGoody()
-										int iDistance;
-										int iBestCityDistance = -1;
-
-										CvCity* pLoopCity;
-										int iLoop;
-										// Find the closest City to us
-										for (pLoopCity = pPlayer->firstCity(&iLoop); pLoopCity != NULL; pLoopCity = pPlayer->nextCity(&iLoop)) {
-											iDistance = plotDistance(pPlot->getX(), pPlot->getY(), pLoopCity->getX(), pLoopCity->getY());
-
-											if (iBestCityDistance == -1 || iDistance < iBestCityDistance) {
-												iBestCityDistance = iDistance;
-												pBestCity = pLoopCity;
-											}
-										}
-									}
-
-									if (pBestCity != NULL) {
-										pBestCity->changeFood(iFoodGift);
-									}
-								}
+								pPlayer->getCapitalCity()->changeFood(iFoodGift);
 							}
 						}
 					} else {
@@ -2763,14 +4046,14 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 							 *
 							 * Updated assignments of members of popupInfo
 							 *   Data1 is the player id (unchanged)
-							 *   Data2 is the gift "value" (Gold/Culture/Faith/Food amount, UnitId)
-							 *   Data3 is the friendship boost
+							 *   Data2 is the base gold gift value
+							 *   Data3 is the gift "value" (ExtraGold/Culture/Faith/Food/friendship amount) boost
 							 *   Option1 is first met (unchanged)
 							 *   Option2 is nil (unchanged)
 							 *   Text is suffix for the TXT_KEY_ to format with
 							 */
 							if (MOD_GLOBAL_CS_GIFTS) {
-								CvPopupInfo kPopupInfo(BUTTONPOPUP_CITY_STATE_GREETING, GetPlayer()->GetID(), iGift, iFriendshipBoost, 0, bFirstMajorCiv);
+								CvPopupInfo kPopupInfo(BUTTONPOPUP_CITY_STATE_GREETING, GetPlayer()->GetID(), iGoldGift, iGift, 0, bFirstMajorCiv);
 								strcpy_s(kPopupInfo.szText, szTxtKeySuffix);
 								GC.GetEngineUserInterface()->AddPopup(kPopupInfo);
 							} else {
@@ -2801,7 +4084,7 @@ void CvMinorCivAI::DoFirstContactWithMajor(TeamTypes eTeam, bool bSuppressMessag
 					if (MOD_GLOBAL_CS_GIFTS && MOD_EVENTS_MINORS_GIFTS)
 					{
 						// Send an event with the details
-						GAMEEVENTINVOKE_HOOK(GAMEEVENT_MinorGift, GetPlayer()->GetID(), ePlayer, iGift, iFriendshipBoost, 0, bFirstMajorCiv, false, szTxtKeySuffix);
+						GAMEEVENTINVOKE_HOOK(GAMEEVENT_MinorGift, GetPlayer()->GetID(), ePlayer, iGoldGift, iGift, 0, bFirstMajorCiv, false, szTxtKeySuffix);
 					}
 #endif
 				}
@@ -2952,6 +4235,72 @@ void CvMinorCivAI::DoTestEndSkirmishes(PlayerTypes eNewAlly)
 }
 #endif
 
+//------------------------------------------------------------------------------
+// City-state spends its own gold to buy one of the building classes listed in
+// MinorCivilization_PurchaseBuildingClasses. At most one building is bought per turn.
+// The building must already be unlocked (all construction prereqs met) and must not be
+// under construction in the target city (mutual exclusion with normal production).
+void CvMinorCivAI::DoBuildingPurchase()
+{
+	CvPlayer* pPlayer = GetPlayer();
+	if(pPlayer == NULL)
+		return;
+
+	CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(GetMinorCivType());
+	if(pkMinorCivInfo == NULL)
+		return;
+
+	CvTreasury* pTreasury = pPlayer->GetTreasury();
+	if(pTreasury == NULL)
+		return;
+
+	for(int iBuildingClassLoop = 0; iBuildingClassLoop < GC.getNumBuildingClassInfos(); iBuildingClassLoop++)
+	{
+		if(!pkMinorCivInfo->isPurchaseBuildingClass(iBuildingClassLoop))
+			continue;
+
+		BuildingTypes eBuilding = pPlayer->GetCivBuilding((BuildingClassTypes)iBuildingClassLoop);
+		if(eBuilding == NO_BUILDING)
+			continue;
+
+		// Find the first city that still lacks the building and is not already building it
+		CvCity* pTargetCity = NULL;
+		int iCityLoop;
+		for(CvCity* pLoopCity = pPlayer->firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = pPlayer->nextCity(&iCityLoop))
+		{
+			if(pLoopCity->GetCityBuildings()->GetNumRealBuilding(eBuilding) > 0)
+				continue;
+
+			if(pLoopCity->GetCityBuildings()->GetNumFreeBuilding(eBuilding) > 0)
+				continue;
+
+			// Already unlocked by our techs, all other prereqs met, and not already queued:
+			// canConstruct() returns false when the building is in the city's build queue
+			if(!pLoopCity->canConstruct(eBuilding))
+				continue;
+
+			pTargetCity = pLoopCity;
+			break;
+		}
+
+		if(pTargetCity == NULL)
+			continue;
+
+		int iCost = pTargetCity->GetPurchaseCost(eBuilding);
+		if(iCost <= 0)
+			continue;
+
+		if(pTreasury->GetGold() < iCost)
+			continue;
+
+		pTreasury->ChangeGold(-iCost);
+		pTargetCity->GetCityBuildings()->SetNumRealBuilding(eBuilding, 1);
+
+		// At most one purchase per turn
+		return;
+	}
+}
+//------------------------------------------------------------------------------
 /// Update what our status is
 void CvMinorCivAI::DoTurnStatus()
 {
@@ -3505,9 +4854,24 @@ bool CvMinorCivAI::IsProxyWarActiveForMajor(PlayerTypes eMajor)
 /// Update turn for Quests
 void CvMinorCivAI::DoTurnQuests()
 {
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no quests for anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
+	// Permanent ally: quests stay enabled. Permanent allies have their influence
+	// locked, so quest rewards cannot inflate the relationship any further.
+
 	// ********************
 	// Check Current Quests
 	// ********************
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// SP: drop building quests whose target can never be completed (legacy saves and banned targets)
+	CancelBannedBuildingQuests();
+#endif
 	DoTestActiveQuests(/*bTestComplete*/ true, /*bTestObsolete*/ true);
 	DoQuestsCleanup();
 
@@ -3607,19 +4971,19 @@ void CvMinorCivAI::DoTestStartGlobalQuest()
 
 	// Pick a valid quest
 #if defined(MOD_EVENTS_QUESTS)
-	FStaticVector<MinorCivQuestTypes, NUM_MINOR_CIV_QUEST_TYPES, false, c_eCiv5GameplayDLL, 0> veValidQuests; // will grow size if needed
+	FStaticVector<QuestTypes, MAX_QUEST_TYPES, false, c_eCiv5GameplayDLL, 0> veValidQuests; // will grow size if needed
 #else
-	FStaticVector<MinorCivQuestTypes, NUM_MINOR_CIV_QUEST_TYPES, true, c_eCiv5GameplayDLL, 0> veValidQuests;
+	FStaticVector<QuestTypes, MAX_QUEST_TYPES, true, c_eCiv5GameplayDLL, 0> veValidQuests;
 #endif
-	MinorCivQuestTypes eQuest;
+	QuestTypes eQuest = NO_QUEST_TYPE;
 	PlayerTypes ePlayer;
 #if defined(MOD_EVENTS_QUESTS)
 	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
 #else
-	for(int iQuestLoop = 0; iQuestLoop < NUM_MINOR_CIV_QUEST_TYPES; iQuestLoop++)
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
 #endif
 	{
-		eQuest = (MinorCivQuestTypes) iQuestLoop;
+		eQuest = (QuestTypes) iQuestLoop;
 		if(IsEnabledQuest(eQuest))
 		{
 			if(IsGlobalQuest(eQuest))
@@ -3651,11 +5015,14 @@ void CvMinorCivAI::DoTestStartGlobalQuest()
 		return;
 	}
 
-	// There are valid quests, so pick one at random
+	// There are valid quests, so pick one at random. The founding contest is an ordinary
+	// candidate here: IsValidQuestForPlayer only offers it to maritime city-states before
+	// their first global quest, so it may simply never be drawn in a given game.
 	int iRandIndex = GC.getGame().getJonRandNum(veValidQuests.size(), "Picking random global quest for Minor to give to players.");
 	eQuest = veValidQuests[iRandIndex];
 
 	// Give out the quest
+	bool bGaveQuest = false;
 	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
 	{
 		ePlayer = (PlayerTypes) iPlayerLoop;
@@ -3663,15 +5030,21 @@ void CvMinorCivAI::DoTestStartGlobalQuest()
 		{
 			// Since we are adding each instance of the quest separately, global quests should not rely on random choice of data
 			AddQuestForPlayer(ePlayer, eQuest, GC.getGame().getGameTurn());
+			bGaveQuest = true;
 		}
 	}
+
+	// Only consume the maritime city-state's first-quest slot once the quest was actually
+	// handed out; otherwise the next attempt is still eligible for the founding contest.
+	if(bGaveQuest)
+		m_bHasGivenGlobalQuest = true;
 
 	// Check if we need to seed the countdown timer to allow for another quest
 	DoTestSeedGlobalQuestCountdown();
 }
 
 /// See if it is time to start a personal quest for this player
-void CvMinorCivAI::DoTestStartPersonalQuest(PlayerTypes ePlayer)
+void CvMinorCivAI::DoTestStartPersonalQuest(PlayerTypes ePlayer, const std::vector<QuestTypes>* pveExclude /* = NULL */, int iForcedDraw /* = -1 */)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -3689,24 +5062,40 @@ void CvMinorCivAI::DoTestStartPersonalQuest(PlayerTypes ePlayer)
 	}
 
 #if defined(MOD_EVENTS_QUESTS)
-	FStaticVector<MinorCivQuestTypes, NUM_MINOR_CIV_QUEST_TYPES, false, c_eCiv5GameplayDLL, 0> veValidQuests; // will grow size if needed
+	FStaticVector<QuestTypes, MAX_QUEST_TYPES, false, c_eCiv5GameplayDLL, 0> veValidQuests; // will grow size if needed
 #else
-	FStaticVector<MinorCivQuestTypes, NUM_MINOR_CIV_QUEST_TYPES, true, c_eCiv5GameplayDLL, 0> veValidQuests;
+	FStaticVector<QuestTypes, MAX_QUEST_TYPES, true, c_eCiv5GameplayDLL, 0> veValidQuests;
 #endif
 
 	int iCount, iCountLoop;
 
-	MinorCivQuestTypes eQuest;
+	QuestTypes eQuest;
 #if defined(MOD_EVENTS_QUESTS)
 	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
 #else
-	for(int iQuestLoop = 0; iQuestLoop < NUM_MINOR_CIV_QUEST_TYPES; iQuestLoop++)
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
 #endif
 	{
-		eQuest = (MinorCivQuestTypes) iQuestLoop;
+		eQuest = (QuestTypes) iQuestLoop;
 
 		if(IsValidQuestForPlayer(ePlayer, eQuest) && IsPersonalQuest(eQuest))
 		{
+			// A reroll must not hand back the quests it just dropped
+			bool bExcluded = false;
+			if(pveExclude != NULL)
+			{
+				for(uint iExcludeLoop = 0; iExcludeLoop < pveExclude->size(); iExcludeLoop++)
+				{
+					if((*pveExclude)[iExcludeLoop] == eQuest)
+					{
+						bExcluded = true;
+						break;
+					}
+				}
+			}
+			if(bExcluded)
+				continue;
+
 			// What is the bias for this player wanting this particular quest? Queue up multiple copies (default is 10)
 			iCount = GetPersonalityQuestBias(eQuest);
 
@@ -3723,7 +5112,14 @@ void CvMinorCivAI::DoTestStartPersonalQuest(PlayerTypes ePlayer)
 		return;
 	}
 
-	int iRandIndex = GC.getGame().getJonRandNum(veValidQuests.size(), "Picking random quest for Minor to give to a player.");
+	// A forced draw was already taken from the shared random stream by the caller; otherwise pull
+	// one here. Every client must consume the stream identically, so the reroll draws its values
+	// up front rather than at this point, where an early return above would skip the draw.
+	int iRandIndex;
+	if(iForcedDraw >= 0)
+		iRandIndex = iForcedDraw % (int) veValidQuests.size();
+	else
+		iRandIndex = GC.getGame().getJonRandNum(veValidQuests.size(), "Picking random quest for Minor to give to a player.");
 	eQuest = veValidQuests[iRandIndex];
 
 	AddQuestForPlayer(ePlayer, eQuest, GC.getGame().getGameTurn());
@@ -3733,20 +5129,20 @@ void CvMinorCivAI::DoTestStartPersonalQuest(PlayerTypes ePlayer)
 }
 
 /// Begin a quest, initializing it with data
-void CvMinorCivAI::AddQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType, int iStartTurn)
+void CvMinorCivAI::AddQuestForPlayer(PlayerTypes ePlayer, QuestTypes eType, int iStartTurn, PlayerTypes eForcedTarget)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
 	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return;
 
 #if defined(MOD_EVENTS_QUESTS)
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return;
 #else
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= NUM_MINOR_CIV_QUEST_TYPES) return;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return;
 #endif
 
 	// ePlayer can only have at most one quest of each type
@@ -3754,8 +5150,19 @@ void CvMinorCivAI::AddQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eTy
 	if(IsActiveQuestForPlayer(ePlayer, eType)) return;
 
 	CvMinorCivQuest newQuest(GetPlayer()->GetID(), ePlayer, eType);
-	newQuest.DoStartQuest(iStartTurn);
+
+	// The target may have become unresolvable since the validity test (a camp cleared, a wonder
+	// taken, a partner filled its slot): drop the quest instead of keeping a dead one in the slot.
+	if(!newQuest.DoStartQuest(iStartTurn, eForcedTarget))
+		return;
+
 	m_QuestsGiven[ePlayer].push_back(newQuest);
+
+	// The AI caches "which players it holds a research-agreement quest against" for the turn
+	if(eType == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		GET_PLAYER(ePlayer).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+	}
 
 	// Log quest received
 	GET_PLAYER(ePlayer).GetDiplomacyAI()->LogMinorCivQuestReceived(GetPlayer()->GetID(), GetEffectiveFriendshipWithMajorTimes100(ePlayer), GetEffectiveFriendshipWithMajorTimes100(ePlayer), eType);
@@ -3796,9 +5203,9 @@ void CvMinorCivAI::DoTestQuestsOnFirstContact(PlayerTypes eMajor)
 	//antonjs: consider: make this less hacky
 	if(GetNumActiveGlobalQuests() > 0)
 	{
-		std::set<MinorCivQuestTypes> setGlobalQuests;
+		std::set<QuestTypes> setGlobalQuests;
 
-		MinorCivQuestTypes eQuestType;
+		QuestTypes eQuestType;
 		for(uint iPlayerLoop = 0; iPlayerLoop < m_QuestsGiven.size(); iPlayerLoop++)
 		{
 			for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[iPlayerLoop].size(); iQuestLoop++)
@@ -3841,7 +5248,7 @@ void CvMinorCivAI::DoTestActiveQuests(bool bTestComplete, bool bTestObsolete)
 
 // Check all active quests for ePlayer, processing and deleting ones that are complete or obsolete.
 // If no quest type is specified, will check all quest types.
-void CvMinorCivAI::DoTestActiveQuestsForPlayer(PlayerTypes ePlayer, bool bTestComplete, bool bTestObsolete, MinorCivQuestTypes eQuest)
+void CvMinorCivAI::DoTestActiveQuestsForPlayer(PlayerTypes ePlayer, bool bTestComplete, bool bTestObsolete, QuestTypes eQuest)
 {
 	if (bTestComplete)
 		DoCompletedQuestsForPlayer(ePlayer, eQuest);
@@ -3893,7 +5300,7 @@ WeightedCivsList CvMinorCivAI::CalculateFriendshipFromQuests()
 
 // Process completed quests that are active, and seed countdowns if needed.
 // If no quest type is specified, will check all quest types.
-void CvMinorCivAI::DoCompletedQuestsForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eSpecifyQuestType)
+void CvMinorCivAI::DoCompletedQuestsForPlayer(PlayerTypes ePlayer, QuestTypes eSpecifyQuestType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -3902,9 +5309,9 @@ void CvMinorCivAI::DoCompletedQuestsForPlayer(PlayerTypes ePlayer, MinorCivQuest
 
 	bool bCheckAllQuests = true;
 #if defined(MOD_EVENTS_QUESTS)
-	if (eSpecifyQuestType > NO_MINOR_CIV_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
+	if (eSpecifyQuestType > NO_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
 #else
-	if (eSpecifyQuestType > NO_MINOR_CIV_QUEST_TYPE && eSpecifyQuestType < NUM_MINOR_CIV_QUEST_TYPES)
+	if (eSpecifyQuestType > NO_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
 #endif
 		bCheckAllQuests = false;
 
@@ -3929,6 +5336,7 @@ void CvMinorCivAI::DoCompletedQuestsForPlayer(PlayerTypes ePlayer, MinorCivQuest
 					}
 #endif
 					eMajor.GetDiplomacyAI()->LogMinorCivQuestFinished(GetPlayer()->GetID(), iOldFriendshipTimes100, iNewFriendshipTimes100, itr_quest->GetType());
+					TraitEffects::OnMinorQuestCompleted(ePlayer, GetPlayer()->GetID());
 				}
 			}
 		}
@@ -3947,7 +5355,7 @@ void CvMinorCivAI::DoObsoleteQuests()
 
 // Process obsolete quests that are active, and seed countdowns if needed.
 // If no quest type is specified, will check all quest types.
-void CvMinorCivAI::DoObsoleteQuestsForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eSpecifyQuestType)
+void CvMinorCivAI::DoObsoleteQuestsForPlayer(PlayerTypes ePlayer, QuestTypes eSpecifyQuestType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -3955,9 +5363,9 @@ void CvMinorCivAI::DoObsoleteQuestsForPlayer(PlayerTypes ePlayer, MinorCivQuestT
 
 	bool bCheckAllQuests = true;
 #if defined(MOD_EVENTS_QUESTS)
-	if (eSpecifyQuestType > NO_MINOR_CIV_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
+	if (eSpecifyQuestType > NO_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
 #else
-	if (eSpecifyQuestType > NO_MINOR_CIV_QUEST_TYPE && eSpecifyQuestType < NUM_MINOR_CIV_QUEST_TYPES)
+	if (eSpecifyQuestType > NO_QUEST_TYPE && eSpecifyQuestType < GC.getNumQuestInfos())
 #endif
 		bCheckAllQuests = false;
 
@@ -4020,7 +5428,7 @@ void CvMinorCivAI::DoQuestsCleanupForPlayer(PlayerTypes ePlayer)
 	{
 		if (itr_quest->IsHandled())
 		{
-			MinorCivQuestTypes eQuestType = itr_quest->GetType();
+			QuestTypes eQuestType = itr_quest->GetType();
 			if (IsPersonalQuest(eQuestType))
 				bPersonalQuestDone = true;
 			if (IsGlobalQuest(eQuestType))
@@ -4039,78 +5447,90 @@ void CvMinorCivAI::DoQuestsCleanupForPlayer(PlayerTypes ePlayer)
 }
 
 // Is this quest enabled at all?
-bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
+bool CvMinorCivAI::IsEnabledQuest(QuestTypes eQuest)
 {
 #if defined(MOD_EVENTS_QUESTS)
 	// Do NOT use UseEvents() here as we need to distinguish missing table entries
 	if (MOD_EVENTS_QUESTS) {
 		CvQuestInfo* pQuestInfo = GC.getQuestInfo(eQuest);
+
 		// Missing entries in the table are treated as disabled
-		return (pQuestInfo && pQuestInfo->isEnabled());
+		if (pQuestInfo == NULL || !pQuestInfo->isEnabled())
+			return false;
+
+		// DisabledOnOption: the quest is disabled while the named game option is on
+		const char* szDisabledOnOption = pQuestInfo->getDisabledOnOption().c_str();
+		if (szDisabledOnOption != NULL && *szDisabledOnOption != 0) {
+			const int iOption = GC.getInfoTypeForString(szDisabledOnOption, true);
+			if (iOption >= 0 && GC.getGame().isOption((GameOptionTypes)iOption))
+				return false;
+		}
+
+		return true;
 	} else {
 #endif
 	// BUILD A ROUTE
-	if(eQuest == MINOR_CIV_QUEST_ROUTE)
+	if(eQuest == g_QuestTypeIDs.ROUTE)
 	{
 		if(GC.getQUEST_DISABLED_ROUTE() == 1)
 			return false;
 	}
 	// KILL A CAMP
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(eQuest == g_QuestTypeIDs.KILL_CAMP)
 	{
 		if(GC.getQUEST_DISABLED_KILL_CAMP() == 1)
 			return false;
 	}
 	// CONNECT A RESOURCE
-	else if(eQuest == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(eQuest == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		if(GC.getQUEST_DISABLED_CONNECT_RESOURCE() == 1)
 			return false;
 	}
 	// CONSTRUCT A WONDER
-	else if(eQuest == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(eQuest == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		if(GC.getQUEST_DISABLED_CONSTRUCT_WONDER() == 1)
 			return false;
 	}
 	// GREAT PERSON
-	else if(eQuest == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(eQuest == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		if(GC.getQUEST_DISABLED_GREAT_PERSON() == 1)
 			return false;
 	}
 	// KILL ANOTHER CITY STATE
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		if(GC.getQUEST_DISABLED_KILL_CITY_STATE() == 1)
 			return false;
 	}
 	// FIND ANOTHER PLAYER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(eQuest == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		if(GC.getQUEST_DISABLED_FIND_PLAYER() == 1)
 			return false;
 	}
 	// FIND NATURAL WONDER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(eQuest == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		if(GC.getQUEST_DISABLED_NATURAL_WONDER() == 1)
 			return false;
 	}
 	// GOLD GIFT
-	else if(eQuest == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(eQuest == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		if(GC.getQUEST_DISABLED_GIVE_GOLD() == 1)
 			return false;
 	}
 	// PLEDGE TO PROTECT
-	else if(eQuest == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(eQuest == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		if(GC.getQUEST_DISABLED_PLEDGE_TO_PROTECT() == 1)
 			return false;
 	}
 	// CONTEST CULTURE
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		if(GC.getGame().isOption(GAMEOPTION_NO_POLICIES))
 			return false;
@@ -4119,7 +5539,7 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 			return false;
 	}
 	// CONTEST FAITH
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		if(GC.getGame().isOption(GAMEOPTION_NO_RELIGION))
 			return false;
@@ -4128,7 +5548,7 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 			return false;
 	}
 	// CONTEST TECHS
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		if(GC.getGame().isOption(GAMEOPTION_NO_SCIENCE))
 			return false;
@@ -4137,25 +5557,25 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 			return false;
 	}
 	// Invest
-	else if(eQuest == MINOR_CIV_QUEST_INVEST)
+	else if(eQuest == g_QuestTypeIDs.INVEST)
 	{
 		if(GC.getQUEST_DISABLED_INVEST() == 1)
 			return false;
 	}
 	// Bully target City-State
-	else if(eQuest == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		if(GC.getQUEST_DISABLED_BULLY_CITY_STATE() == 1)
 			return false;
 	}
 	// Denounce target Major
-	else if(eQuest == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(eQuest == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		if(GC.getQUEST_DISABLED_DENOUNCE_MAJOR() == 1)
 			return false;
 	}
 	// Spread your religion to us
-	else if(eQuest == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(eQuest == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		if(GC.getGame().isOption(GAMEOPTION_NO_RELIGION))
 			return false;
@@ -4164,7 +5584,7 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 			return false;
 	}
 	// Trade Route
-	else if(eQuest == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(eQuest == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		if(GC.getQUEST_DISABLED_TRADE_ROUTE() == 1)
 			return false;
@@ -4177,7 +5597,7 @@ bool CvMinorCivAI::IsEnabledQuest(MinorCivQuestTypes eQuest)
 }
 
 /// Is eQuest valid for this minor to give to ePlayer?
-bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eQuest)
+bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, QuestTypes eQuest)
 {
 	// The quest type must be enabled
 	if(!IsEnabledQuest(eQuest))
@@ -4208,7 +5628,18 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 #if defined(MOD_EVENTS_QUESTS)
 	CvQuestInfo* pQuestInfo = GC.getQuestInfo(eQuest);
 	
-	if (MOD_EVENTS_QUESTS && pQuestInfo && !pQuestInfo->isInternal()) {
+	if (pQuestInfo != NULL && GetQuestMetric(eQuest) != QM_NONE) {
+		// Data-driven contest: optional trait gate (RequiredTrait column)
+		const char* szReqTrait = pQuestInfo->getRequiredTrait().c_str();
+		if (szReqTrait != NULL && *szReqTrait != 0) {
+			const int iReqTrait = GC.getInfoTypeForString(szReqTrait, true);
+			if (iReqTrait >= 0 && (int)GetTrait() != iReqTrait)
+				return false;
+		}
+		if (pQuestInfo->isOnlyBeforeFirstGlobal() && m_bHasGivenGlobalQuest)
+			return false;
+		return true;
+	} else if (MOD_EVENTS_QUESTS && pQuestInfo && !pQuestInfo->isInternal()) {
 		if (GAMEEVENTINVOKE_TESTANY(GAMEEVENT_QuestIsAvailable, ePlayer, m_pPlayer->GetID(), eQuest, true, -1, -1) == GAMEEVENTRETURN_TRUE) {
 			return true;
 		}
@@ -4217,7 +5648,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 	} else {
 #endif
 	// BUILD A ROUTE
-	if(eQuest == MINOR_CIV_QUEST_ROUTE)
+	if(eQuest == g_QuestTypeIDs.ROUTE)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4257,14 +5688,14 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// KILL A CAMP
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(eQuest == g_QuestTypeIDs.KILL_CAMP)
 	{
 		// Any nearby camps?
 		if(GetBestNearbyCampToKill() == NULL)
 			return false;
 	}
 	// CONNECT A RESOURCE
-	else if(eQuest == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(eQuest == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4276,7 +5707,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// CONSTRUCT A WONDER
-	else if(eQuest == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(eQuest == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4288,7 +5719,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// GREAT PERSON
-	else if(eQuest == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(eQuest == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4300,7 +5731,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// KILL ANOTHER CITY STATE
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		// Friendly City States don't give out this quest
 		if(GetPersonality() == MINOR_CIV_PERSONALITY_FRIENDLY)
@@ -4312,7 +5743,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// FIND ANOTHER PLAYER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(eQuest == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4324,7 +5755,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// FIND NATURAL WONDER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(eQuest == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4334,7 +5765,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// GOLD GIFT
-	else if(eQuest == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(eQuest == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		// We don't need help if we've never been bullied
 		if(!IsEverBulliedByAnyMajor())
@@ -4352,7 +5783,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// PLEDGE TO PROTECT
-	else if(eQuest == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(eQuest == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		// We don't need help if we've never been bullied
 		if(!IsEverBulliedByAnyMajor())
@@ -4374,26 +5805,53 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// CONTEST CULTURE
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 	}
 	// CONTEST FAITH
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 	}
 	// CONTEST TECHS
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 	}
+	// CONTEST WORLD WONDERS
+	else if(eQuest == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+	}
+	// CONTEST CONVERTS
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+	}
+	// CONTEST GREAT PEOPLE
+	else if(eQuest == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+	}
+	// CONTEST CITIES FOUNDED - maritime city-states only, and only before their first global quest
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+		if(GetTrait() != MINOR_CIV_TRAIT_MARITIME)
+			return false;
+
+		if(m_bHasGivenGlobalQuest)
+			return false;
+	}
+	// CONTEST CITIES CAPTURED - militaristic city-states only
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
+	{
+		if(GetTrait() != MINOR_CIV_TRAIT_MILITARISTIC)
+			return false;
+	}
 	// Invest
-	else if(eQuest == MINOR_CIV_QUEST_INVEST)
+	else if(eQuest == g_QuestTypeIDs.INVEST)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
 			return false;
 	}
 	// Bully target City-State
-	else if(eQuest == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4405,7 +5863,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// Denounce target Major
-	else if(eQuest == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(eQuest == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		// We don't need help if we've never been bullied
 		if(!IsEverBulliedByAnyMajor())
@@ -4427,6 +5885,13 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 
 		if(eMostRecentBully == NO_PLAYER)
 			return false;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Jerusalem CS UA: the bully cannot be denounced by anyone, so this quest would be
+		// impossible to complete - don't offer it.
+		if(MOD_SP_UNIQUE_CITYSTATE && GET_PLAYER(eMostRecentBully).IsDenounceImmunity())
+			return false;
+#endif
 
 		// This player must not be the most recent bully
 		if(eMostRecentBully == ePlayer)
@@ -4453,7 +5918,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// Spread your religion to us
-	else if(eQuest == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(eQuest == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4473,7 +5938,7 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 			return false;
 	}
 	// Trade route
-	else if(eQuest == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(eQuest == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
@@ -4486,6 +5951,250 @@ bool CvMinorCivAI::IsValidQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes
 		// This player must be able to build a trade route either by land or sea
 		if(!GC.getGame().GetGameTrade()->CanCreateTradeRoute(ePlayer,GetPlayer()->GetID(), DOMAIN_LAND) &&
 			!GC.getGame().GetGameTrade()->CanCreateTradeRoute(ePlayer,GetPlayer()->GetID(), DOMAIN_SEA))
+			return false;
+	}
+	// Trade route to a specified city
+	else if(eQuest == g_QuestTypeIDs.TRADE_ROUTE_TO_CITY)
+	{
+		if(GetTrait() != MINOR_CIV_TRAIT_MERCANTILE)
+			return false;
+
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// Only check that a target exists: the city is drawn once, when the quest starts
+		if(!HasTradeRouteToCityTargetForQuest(ePlayer))
+			return false;
+	}
+	// RESEARCH A TECH
+	else if(eQuest == g_QuestTypeIDs.RESEARCH_TECH)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		TechTypes eTech = GetBestTechForQuest(ePlayer);
+
+		if(eTech == NO_TECH)
+			return false;
+	}
+	// CONSTRUCT A NATIONAL WONDER
+	else if(eQuest == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		BuildingTypes eWonder = GetBestNationalWonderForQuest(ePlayer);
+
+		if(eWonder == NO_BUILDING)
+			return false;
+	}
+	// SPREAD A BUILDING
+	else if(eQuest == g_QuestTypeIDs.SPREAD_BUILDING)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		BuildingTypes eBuilding = GetBestBuildingForQuest(ePlayer);
+
+		if(eBuilding == NO_BUILDING)
+			return false;
+	}
+	// FIND A CITY-STATE
+	else if(eQuest == g_QuestTypeIDs.FIND_CITY_STATE)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// Only before the industrial era
+		if(GET_PLAYER(ePlayer).GetCurrentEra() >= (EraTypes) GC.getInfoTypeForString("ERA_INDUSTRIAL", true))
+			return false;
+
+		PlayerTypes eCityState = GetBestCityStateToFind(ePlayer);
+
+		if(eCityState == NO_PLAYER)
+			return false;
+	}
+	// DISCONNECT A TRADE ROUTE
+	else if(eQuest == g_QuestTypeIDs.DISCONNECT_TRADE_ROUTE)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// This player must currently trade with some other city-state - that is the route we
+		// want them to cut. A route to us does not count, since we are the one asking
+		if(GetBestTradeRouteTargetForQuest(ePlayer) == NO_PLAYER)
+			return false;
+	}
+	// BECOME OUR ALLY
+	else if(eQuest == g_QuestTypeIDs.BECOME_ALLY)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// This player must not already be our ally
+		if(IsAllies(ePlayer))
+			return false;
+
+		// Somebody else must currently be our ally
+		if(GetAlly() == NO_PLAYER)
+			return false;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// The whole point of the quest is to grow our alliance, so only ask a major who can
+		// actually afford another ally: diplomatic prestige must have at least 2 points to spare
+		CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+		int iSparePrestige = kPlayer.GetDiplomaticPrestige() - (kPlayer.GetNumCityStateAllies() - kPlayer.GetPrestigeExemptAllyCount());
+		if (iSparePrestige < 2)
+			return false;
+#endif
+	}
+	// DECLARE WAR ON A TARGET
+	else if(eQuest == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		PlayerTypes eTarget = GetBestWarTargetForQuest(ePlayer);
+
+		if(eTarget == NO_PLAYER)
+			return false;
+	}
+	// DONATE A LARGE SUM OF GOLD
+	else if(eQuest == g_QuestTypeIDs.DONATE_GOLD)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// This player must be able to afford the donation
+		if(GET_PLAYER(ePlayer).GetTreasury()->GetGold() < 5000)
+			return false;
+	}
+	// RIG AN ELECTION IN OUR CAPITAL
+	else if(eQuest == g_QuestTypeIDs.RIG_ELECTION)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// This player must have at least one spy
+		if(GET_PLAYER(ePlayer).GetEspionage() == NULL || GET_PLAYER(ePlayer).GetEspionage()->GetNumSpies() <= 0)
+			return false;
+
+		// This player must not already be our ally
+		if(IsAllies(ePlayer))
+			return false;
+
+		// Elections only start mattering once the world reaches the Enlightenment era
+		if(GET_PLAYER(ePlayer).GetCurrentEra() < (EraTypes) GC.getInfoTypeForString("ERA_ENLIGHTENMENT", true))
+			return false;
+	}
+	// CAPTURE A CIVILIZATION'S ORIGINAL CAPITAL
+	else if(eQuest == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// The master spy reward is unique for the whole game - never hand this quest out again
+		if(GC.getGame().IsMasterSpyQuestAwarded())
+			return false;
+
+		PlayerTypes eTarget = GetBestOriginalCapitalTargetForQuest(ePlayer);
+
+		if(eTarget == NO_PLAYER)
+			return false;
+	}
+	// LEAGUE: DECLARE OUR CITY-STATE UNDER INTERNATIONAL PROTECTION
+	else if(eQuest == g_QuestTypeIDs.LEAGUE_PROTECT_CITY_STATE)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+		if(pLeagues == NULL)
+			return false;
+
+		CvLeague* pLeague = pLeagues->GetActiveLeague();
+		if(pLeague == NULL)
+			return false;
+
+		// This player must be a member of the League
+		if(!pLeague->IsMember(ePlayer))
+			return false;
+
+		// We must not already be protected
+		if(pLeague->IsCityStateUnderInternationalProtection(GetPlayer()->GetID()))
+			return false;
+	}
+	// LEAGUE: SANCTION A CIVILIZATION
+	else if(eQuest == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+		if(pLeagues == NULL)
+			return false;
+
+		CvLeague* pLeague = pLeagues->GetActiveLeague();
+		if(pLeague == NULL)
+			return false;
+
+		// This player must be a member of the League
+		if(!pLeague->IsMember(ePlayer))
+			return false;
+
+		PlayerTypes eTarget = GetBestWarTargetForQuest(ePlayer);
+
+		if(eTarget == NO_PLAYER)
+			return false;
+
+		// The target must not already be sanctioned
+		if(pLeague->IsPlayerEmbargoed(eTarget))
+			return false;
+	}
+	// LEAGUE: REPEAL THE CITY-STATE EMBARGO
+	else if(eQuest == g_QuestTypeIDs.LEAGUE_REPEAL_EMBARGO)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		CvGameLeagues* pLeagues = GC.getGame().GetGameLeagues();
+		if(pLeagues == NULL)
+			return false;
+
+		CvLeague* pLeague = pLeagues->GetActiveLeague();
+		if(pLeague == NULL)
+			return false;
+
+		// This player must be a member of the League
+		if(!pLeague->IsMember(ePlayer))
+			return false;
+
+		// The city-state embargo must currently be in effect
+		if(!pLeague->IsPlayerEmbargoed(GetPlayer()->GetID()))
+			return false;
+	}
+	// SIGN A RESEARCH AGREEMENT WITH ANOTHER CIVILIZATION
+	else if(eQuest == g_QuestTypeIDs.RESEARCH_AGREEMENT)
+	{
+		// This player must not have bullied us recently
+		if(IsRecentlyBulliedByMajor(ePlayer))
+			return false;
+
+		// Only check that a partner exists: the target is drawn once, when the quest starts
+		if(!HasResearchAgreementTargetForQuest(ePlayer))
 			return false;
 	}
 #if defined(MOD_EVENTS_QUESTS)
@@ -4504,7 +6213,7 @@ bool CvMinorCivAI::IsValidQuestCopyForPlayer(PlayerTypes ePlayer, CvMinorCivQues
 		return false;
 	}
 
-	MinorCivQuestTypes eQuestType = pQuest->GetType();
+	QuestTypes eQuestType = pQuest->GetType();
 
 	// The quest type must be enabled
 	if(!IsEnabledQuest(eQuestType))
@@ -4542,7 +6251,7 @@ bool CvMinorCivAI::IsValidQuestCopyForPlayer(PlayerTypes ePlayer, CvMinorCivQues
 	} else {
 #endif
 	// KILL A CAMP - Is the camp in the existing quest still around?
-	if(eQuestType == MINOR_CIV_QUEST_KILL_CAMP)
+	if(eQuestType == g_QuestTypeIDs.KILL_CAMP)
 	{
 		int iCampX = pQuest->GetPrimaryData();
 		int iCampY = pQuest->GetSecondaryData();
@@ -4553,23 +6262,61 @@ bool CvMinorCivAI::IsValidQuestCopyForPlayer(PlayerTypes ePlayer, CvMinorCivQues
 			return false;
 	}
 	// CONTEST CULTURE
-	else if(eQuestType == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 	}
 	// CONTEST FAITH
-	else if(eQuestType == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 	}
 	// CONTEST TECHS
-	else if(eQuestType == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_TECHS)
+	{
+	}
+	// CONTEST WORLD WONDERS
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+	{
+	}
+	// CONTEST CONVERTS
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_CONVERTS)
+	{
+	}
+	// CONTEST GREAT PEOPLE
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+	{
+	}
+	// CONTEST CITIES FOUNDED
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+	{
+	}
+	// CONTEST CITIES CAPTURED
+	else if(eQuestType == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
 	{
 	}
 	// Invest
-	else if(eQuestType == MINOR_CIV_QUEST_INVEST)
+	else if(eQuestType == g_QuestTypeIDs.INVEST)
 	{
 		// This player must not have bullied us recently
 		if(IsRecentlyBulliedByMajor(ePlayer))
 			return false;
+	}
+	// CAPTURE A CIVILIZATION'S ORIGINAL CAPITAL
+	else if(eQuestType == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+	{
+		// Full validity check, which also enforces the unique master spy reward
+		return IsValidQuestForPlayer(ePlayer, eQuestType);
+	}
+	// DECLARE WAR ON A PLAYER
+	else if(eQuestType == g_QuestTypeIDs.DECLARE_WAR)
+	{
+		// Full validity check (target selection is not re-rolled, the copy keeps the same target)
+		return IsValidQuestForPlayer(ePlayer, eQuestType);
+	}
+	// LEAGUE: SANCTION A PLAYER
+	else if(eQuestType == g_QuestTypeIDs.LEAGUE_SANCTION)
+	{
+		// Full validity check (target selection is not re-rolled, the copy keeps the same target)
+		return IsValidQuestForPlayer(ePlayer, eQuestType);
 	}
 	// Personal quests - This should not be done, just create a new quest from scratch!!
 	else
@@ -4585,27 +6332,50 @@ bool CvMinorCivAI::IsValidQuestCopyForPlayer(PlayerTypes ePlayer, CvMinorCivQues
 }
 
 
-bool CvMinorCivAI::IsGlobalQuest(MinorCivQuestTypes eQuest) const
+bool CvMinorCivAI::IsGlobalQuest(QuestTypes eQuest) const
 {
 #if defined(MOD_EVENTS_QUESTS)
 	CvQuestInfo* pQuestInfo = GC.getQuestInfo(eQuest);
-	if (MOD_EVENTS_QUESTS && pQuestInfo && !pQuestInfo->isInternal()) {
+	if (MOD_EVENTS_QUESTS && pQuestInfo) {
 		return (pQuestInfo && pQuestInfo->isGlobal());
 	} else {
 #endif
-	if(eQuest == MINOR_CIV_QUEST_KILL_CAMP)
+	if(eQuest == g_QuestTypeIDs.KILL_CAMP)
 		return true;
 
-	if(eQuest == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	if(eQuest == g_QuestTypeIDs.CONTEST_CULTURE)
 		return true;
 
-	if(eQuest == MINOR_CIV_QUEST_CONTEST_FAITH)
+	if(eQuest == g_QuestTypeIDs.CONTEST_FAITH)
 		return true;
 
-	if(eQuest == MINOR_CIV_QUEST_CONTEST_TECHS)
+	if(eQuest == g_QuestTypeIDs.CONTEST_TECHS)
 		return true;
 
-	if(eQuest == MINOR_CIV_QUEST_INVEST)
+	if(eQuest == g_QuestTypeIDs.INVEST)
+		return true;
+
+	// SP extended quests
+	if(eQuest == g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL)
+		return true;
+
+	if(eQuest == g_QuestTypeIDs.LEAGUE_SANCTION)
+		return true;
+
+	// SP contest quests
+	if(eQuest == g_QuestTypeIDs.CONTEST_WORLD_WONDERS)
+		return true;
+
+	if(eQuest == g_QuestTypeIDs.CONTEST_CONVERTS)
+		return true;
+
+	if(eQuest == g_QuestTypeIDs.CONTEST_GREAT_PEOPLE)
+		return true;
+
+	if(eQuest == g_QuestTypeIDs.CONTEST_CITIES_FOUNDED)
+		return true;
+
+	if(eQuest == g_QuestTypeIDs.CONTEST_CITIES_CAPTURED)
 		return true;
 
 #if defined(MOD_EVENTS_QUESTS)
@@ -4615,12 +6385,17 @@ bool CvMinorCivAI::IsGlobalQuest(MinorCivQuestTypes eQuest) const
 	return false;
 }
 
-bool CvMinorCivAI::IsPersonalQuest(MinorCivQuestTypes eQuest) const
+bool CvMinorCivAI::IsPersonalQuest(QuestTypes eQuest) const
 {
+	// SP extended quests: the declare war quest belongs to neither pool. Triggered by being
+	// attacked rather than by the quest countdown, it must not occupy a personal quest slot
+	if(eQuest == g_QuestTypeIDs.DECLARE_WAR)
+		return false;
+
 	return (!IsGlobalQuest(eQuest));
 }
 
-int CvMinorCivAI::GetMinPlayersNeededForQuest(MinorCivQuestTypes eQuest) const
+int CvMinorCivAI::GetMinPlayersNeededForQuest(QuestTypes eQuest) const
 {
 	int iPlayersNeeded = 1;
 
@@ -4630,22 +6405,22 @@ int CvMinorCivAI::GetMinPlayersNeededForQuest(MinorCivQuestTypes eQuest) const
 		iPlayersNeeded = pQuestInfo->getMinPlayers();
 	} else {
 #endif
-	if(eQuest == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	if(eQuest == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		iPlayersNeeded = 3; //antonjs: todo: XML
 	}
 
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		iPlayersNeeded = 3; //antonjs: todo: XML
 	}
 
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		iPlayersNeeded = 3; //antonjs: todo: XML
 	}
 
-	else if(eQuest == MINOR_CIV_QUEST_INVEST)
+	else if(eQuest == g_QuestTypeIDs.INVEST)
 	{
 		iPlayersNeeded = 2; //antonjs: todo: XML
 	}
@@ -4661,7 +6436,7 @@ int CvMinorCivAI::GetMinPlayersNeededForQuest(MinorCivQuestTypes eQuest) const
 }
 
 /// How more or less likely is this minor to offer a particular quest type based on its personality?
-int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
+int CvMinorCivAI::GetPersonalityQuestBias(QuestTypes eQuest)
 {
 	// Multiply by 10 to give us some more fidelity. We'll remove it at the bottom
 #if defined(MOD_EVENTS_QUESTS)
@@ -4727,7 +6502,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	} else {
 #endif
 	// ROUTE
-	if(eQuest == MINOR_CIV_QUEST_ROUTE)
+	if(eQuest == g_QuestTypeIDs.ROUTE)
 	{
 		if(ePersonality == MINOR_CIV_PERSONALITY_FRIENDLY)		// Friendly
 		{
@@ -4752,7 +6527,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// CONNECT A RESOURCE
-	else if(eQuest == MINOR_CIV_QUEST_CONNECT_RESOURCE)
+	else if(eQuest == g_QuestTypeIDs.CONNECT_RESOURCE)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MARITIME)						// Maritime
 		{
@@ -4767,7 +6542,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// CONSTRUCT A WONDER
-	else if(eQuest == MINOR_CIV_QUEST_CONSTRUCT_WONDER)
+	else if(eQuest == g_QuestTypeIDs.CONSTRUCT_WONDER)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_CULTURED)						// Cultured
 		{
@@ -4777,7 +6552,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// GREAT PERSON
-	else if(eQuest == MINOR_CIV_QUEST_GREAT_PERSON)
+	else if(eQuest == g_QuestTypeIDs.GREAT_PERSON)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_CULTURED)						// Cultured
 		{
@@ -4787,7 +6562,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// KILL ANOTHER CITY STATE
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.KILL_CITY_STATE)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MILITARISTIC)					// Militaristic
 		{
@@ -4807,7 +6582,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// FIND ANOTHER PLAYER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_PLAYER)
+	else if(eQuest == g_QuestTypeIDs.FIND_PLAYER)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MARITIME)						// Maritime
 		{
@@ -4822,7 +6597,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// FIND NATURAL WONDER
-	else if(eQuest == MINOR_CIV_QUEST_FIND_NATURAL_WONDER)
+	else if(eQuest == g_QuestTypeIDs.FIND_NATURAL_WONDER)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MILITARISTIC)					// Militaristic
 		{
@@ -4837,7 +6612,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// GOLD GIFT
-	else if(eQuest == MINOR_CIV_QUEST_GIVE_GOLD)
+	else if(eQuest == g_QuestTypeIDs.GIVE_GOLD)
 	{
 		//antonjs: consider: split quest bias into two categories, so that we can guarantee a support quest when a CS is bullied recently
 
@@ -4859,7 +6634,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// PLEDGE TO PROTECT
-	else if(eQuest == MINOR_CIV_QUEST_PLEDGE_TO_PROTECT)
+	else if(eQuest == g_QuestTypeIDs.PLEDGE_TO_PROTECT)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MILITARISTIC)  // We are tough, we don't need your charity
 		{
@@ -4879,7 +6654,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// Bully target City-State
-	else if(eQuest == MINOR_CIV_QUEST_BULLY_CITY_STATE)
+	else if(eQuest == g_QuestTypeIDs.BULLY_CITY_STATE)
 	{
 		if(ePersonality == MINOR_CIV_PERSONALITY_HOSTILE)
 		{
@@ -4899,7 +6674,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// Denounce target Major
-	else if(eQuest == MINOR_CIV_QUEST_DENOUNCE_MAJOR)
+	else if(eQuest == g_QuestTypeIDs.DENOUNCE_MAJOR)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_RELIGIOUS)
 		{
@@ -4919,7 +6694,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// Spread your religion to us
-	else if(eQuest == MINOR_CIV_QUEST_SPREAD_RELIGION)
+	else if(eQuest == g_QuestTypeIDs.SPREAD_RELIGION)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_RELIGIOUS)
 		{
@@ -4929,7 +6704,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// Trade Route
-	else if(eQuest == MINOR_CIV_QUEST_TRADE_ROUTE)
+	else if(eQuest == g_QuestTypeIDs.TRADE_ROUTE)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MARITIME)
 		{
@@ -4948,7 +6723,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	// ******************
 
 	// CONTEST CULTURE
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_CULTURE)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_CULTURE)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_CULTURED)
 		{
@@ -4957,7 +6732,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 		}
 	}
 	// CONTEST FAITH
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_FAITH)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_FAITH)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_RELIGIOUS)
 		{
@@ -4971,7 +6746,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 		}
 	}
 	// CONTEST TECHS
-	else if(eQuest == MINOR_CIV_QUEST_CONTEST_TECHS)
+	else if(eQuest == g_QuestTypeIDs.CONTEST_TECHS)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_RELIGIOUS)
 		{
@@ -4985,7 +6760,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// KILL A CAMP
-	else if(eQuest == MINOR_CIV_QUEST_KILL_CAMP)
+	else if(eQuest == g_QuestTypeIDs.KILL_CAMP)
 	{
 		iCount *= 300;
 		iCount /= 100;
@@ -4998,7 +6773,7 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 	}
 
 	// Invest
-	else if(eQuest == MINOR_CIV_QUEST_INVEST)
+	else if(eQuest == g_QuestTypeIDs.INVEST)
 	{
 		if(eTrait == MINOR_CIV_TRAIT_MERCANTILE)
 		{
@@ -5017,12 +6792,12 @@ int CvMinorCivAI::GetPersonalityQuestBias(MinorCivQuestTypes eQuest)
 #endif
 }
 
-/// ASSUMPTION: There is no more than one active quest of any given MinorCivQuestTypes
+/// ASSUMPTION: There is no more than one active quest of any given QuestTypes
 int CvMinorCivAI::GetNumActiveGlobalQuests() const
 {
 	//antonjs: todo: reevaluate this for efficiency and for use of std::set
 
-	std::set<MinorCivQuestTypes> setGlobalQuests;
+	std::set<QuestTypes> setGlobalQuests;
 
 	for(uint iPlayerLoop = 0; iPlayerLoop < m_QuestsGiven.size(); iPlayerLoop++)
 	{
@@ -5065,20 +6840,20 @@ int CvMinorCivAI::GetNumActivePersonalQuestsForPlayer(PlayerTypes ePlayer) const
 	return iCount;
 }
 
-bool CvMinorCivAI::IsActiveQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType)
+bool CvMinorCivAI::IsActiveQuestForPlayer(PlayerTypes ePlayer, QuestTypes eType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
 	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return false;
 
 #if defined(MOD_EVENTS_QUESTS)
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
 #else
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= NUM_MINOR_CIV_QUEST_TYPES) return false;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
 #endif
 
 	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
@@ -5086,6 +6861,24 @@ bool CvMinorCivAI::IsActiveQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestType
 		if(m_QuestsGiven[ePlayer][iQuestLoop].GetType() == eType)
 		{
 			return true;
+		}
+	}
+
+	return false;
+}
+
+/// Has this quest passed its end turn but not been cleaned up yet?
+bool CvMinorCivAI::IsQuestExpired(PlayerTypes ePlayer, QuestTypes eType)
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return false;
+
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
+	{
+		if(m_QuestsGiven[ePlayer][iQuestLoop].GetType() == eType)
+		{
+			return m_QuestsGiven[ePlayer][iQuestLoop].IsExpired();
 		}
 	}
 
@@ -5102,6 +6895,69 @@ void CvMinorCivAI::EndAllActiveQuestsForPlayer(PlayerTypes ePlayer)
 	//antonjs: todo: instead, call for cancel quest (with flag for no notif)
 	if(GetNumActiveQuestsForPlayer(ePlayer) > 0)
 		m_QuestsGiven[ePlayer].clear();
+}
+
+// SP: silently drop building quests whose target is banned as a quest target (e.g. a national wonder
+// destroyed on construction). Such a quest can never be completed, and older saves may still hold one.
+void CvMinorCivAI::CancelBannedBuildingQuests()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	for (int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		PlayerTypes ePlayer = (PlayerTypes)iPlayerLoop;
+
+		bool bCancelNationalWonder = false;
+		bool bCancelSpreadBuilding = false;
+
+		for (uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
+		{
+			const CvMinorCivQuest& kQuest = m_QuestsGiven[ePlayer][iQuestLoop];
+
+			QuestTypes eQuest = kQuest.GetType();
+			if (eQuest != g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER && eQuest != g_QuestTypeIDs.SPREAD_BUILDING)
+				continue;
+
+			CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo((BuildingTypes)kQuest.GetPrimaryData());
+			if (pkBuildingInfo == NULL || !pkBuildingInfo->IsBannedCityStateQuest())
+				continue;
+
+			if (eQuest == g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER)
+				bCancelNationalWonder = true;
+			else
+				bCancelSpreadBuilding = true;
+		}
+
+		if (bCancelNationalWonder)
+			CancelQuestForPlayer(ePlayer, g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER);
+
+		if (bCancelSpreadBuilding)
+			CancelQuestForPlayer(ePlayer, g_QuestTypeIDs.SPREAD_BUILDING);
+
+		// Both are personal quests: reseed the countdown like the normal cleanup path does, so the
+		// city-state does not hand out a replacement quest to the same player in the same turn.
+		if (bCancelNationalWonder || bCancelSpreadBuilding)
+			DoTestSeedQuestCountdownForPlayer(ePlayer);
+	}
+}
+
+// SP extended quests: silently drop a single active quest of the given type (no notification, no reward)
+void CvMinorCivAI::CancelQuestForPlayer(PlayerTypes ePlayer, QuestTypes eType)
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return;
+
+	QuestListForPlayer::iterator itr_quest;
+	for (itr_quest = m_QuestsGiven[ePlayer].begin(); itr_quest != m_QuestsGiven[ePlayer].end(); itr_quest++)
+	{
+		if (itr_quest->GetType() == eType)
+		{
+			m_QuestsGiven[ePlayer].erase(itr_quest);
+			return;
+		}
+	}
 }
 
 int CvMinorCivAI::GetNumDisplayedQuestsForPlayer(PlayerTypes ePlayer)
@@ -5123,20 +6979,20 @@ int CvMinorCivAI::GetNumDisplayedQuestsForPlayer(PlayerTypes ePlayer)
 	return iValue;
 }
 
-bool CvMinorCivAI::IsDisplayedQuestForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType)
+bool CvMinorCivAI::IsDisplayedQuestForPlayer(PlayerTypes ePlayer, QuestTypes eType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
 	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return false;
 
 #if defined(MOD_EVENTS_QUESTS)
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
 #else
-	CvAssertMsg(eType >= NO_MINOR_CIV_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eType < NUM_MINOR_CIV_QUEST_TYPES, "eType is expected to be within maximum bounds (invalid Index)");
-	if(eType < NO_MINOR_CIV_QUEST_TYPE || eType >= NUM_MINOR_CIV_QUEST_TYPES) return false;
+	CvAssertMsg(eType >= NO_QUEST_TYPE, "eType is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eType < GC.getNumQuestInfos(), "eType is expected to be within maximum bounds (invalid Index)");
+	if(eType < NO_QUEST_TYPE || eType >= GC.getNumQuestInfos()) return false;
 #endif
 
 	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
@@ -5286,20 +7142,20 @@ void CvMinorCivAI::ChangeQuestCountdownForPlayer(PlayerTypes ePlayer, int iChang
 }
 
 /// For debugging and testing only. Adds eQuest if able, ignoring quest countdown timers.
-bool CvMinorCivAI::AddQuestIfAble(PlayerTypes eMajor, MinorCivQuestTypes eQuest)
+bool CvMinorCivAI::AddQuestIfAble(PlayerTypes eMajor, QuestTypes eQuest)
 {
 	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
 	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
 
 #if defined(MOD_EVENTS_QUESTS)
-	CvAssertMsg(eQuest >= NO_MINOR_CIV_QUEST_TYPE, "eQuest is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eQuest < NUM_MINOR_CIV_QUEST_TYPES, "eQuest is expected to be within maximum bounds (invalid Index)");
-	if(eQuest < NO_MINOR_CIV_QUEST_TYPE || eQuest >= GC.getNumQuestInfos()) return false;
+	CvAssertMsg(eQuest >= NO_QUEST_TYPE, "eQuest is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eQuest < GC.getNumQuestInfos(), "eQuest is expected to be within maximum bounds (invalid Index)");
+	if(eQuest < NO_QUEST_TYPE || eQuest >= GC.getNumQuestInfos()) return false;
 #else
-	CvAssertMsg(eQuest >= NO_MINOR_CIV_QUEST_TYPE, "eQuest is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eQuest < NUM_MINOR_CIV_QUEST_TYPES, "eQuest is expected to be within maximum bounds (invalid Index)");
-	if(eQuest < NO_MINOR_CIV_QUEST_TYPE || eQuest >= NUM_MINOR_CIV_QUEST_TYPES) return false;
+	CvAssertMsg(eQuest >= NO_QUEST_TYPE, "eQuest is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eQuest < GC.getNumQuestInfos(), "eQuest is expected to be within maximum bounds (invalid Index)");
+	if(eQuest < NO_QUEST_TYPE || eQuest >= GC.getNumQuestInfos()) return false;
 #endif
 
 	if(!IsHasMetPlayer(eMajor))
@@ -5355,11 +7211,11 @@ bool CvMinorCivAI::AddQuestIfAble(PlayerTypes eMajor, MinorCivQuestTypes eQuest)
 }
 
 /// What is Data member 1
-int CvMinorCivAI::GetQuestData1(PlayerTypes ePlayer, MinorCivQuestTypes eType) const
+int CvMinorCivAI::GetQuestData1(PlayerTypes ePlayer, QuestTypes eType) const
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
-	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) CvMinorCivQuest::NO_QUEST_DATA;
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return CvMinorCivQuest::NO_QUEST_DATA;
 
 	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
 	{
@@ -5373,7 +7229,7 @@ int CvMinorCivAI::GetQuestData1(PlayerTypes ePlayer, MinorCivQuestTypes eType) c
 }
 
 /// What is Data member 2
-int CvMinorCivAI::GetQuestData2(PlayerTypes ePlayer, MinorCivQuestTypes eType) const
+int CvMinorCivAI::GetQuestData2(PlayerTypes ePlayer, QuestTypes eType) const
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -5390,7 +7246,25 @@ int CvMinorCivAI::GetQuestData2(PlayerTypes ePlayer, MinorCivQuestTypes eType) c
 	return CvMinorCivQuest::NO_QUEST_DATA;
 }
 
-int CvMinorCivAI::GetQuestTurnsRemaining(PlayerTypes ePlayer, MinorCivQuestTypes eType, int iGameTurn) const
+/// Turn on which the player received this quest
+int CvMinorCivAI::GetQuestStartTurn(PlayerTypes ePlayer, QuestTypes eType) const
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return CvMinorCivQuest::NO_TURN;
+
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[ePlayer].size(); iQuestLoop++)
+	{
+		if(m_QuestsGiven[ePlayer][iQuestLoop].GetType() == eType)
+		{
+			return m_QuestsGiven[ePlayer][iQuestLoop].GetStartTurn();
+		}
+	}
+
+	return CvMinorCivQuest::NO_TURN;
+}
+
+int CvMinorCivAI::GetQuestTurnsRemaining(PlayerTypes ePlayer, QuestTypes eType, int iGameTurn) const
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -5408,7 +7282,7 @@ int CvMinorCivAI::GetQuestTurnsRemaining(PlayerTypes ePlayer, MinorCivQuestTypes
 }
 
 #if defined(MOD_EVENTS_QUESTS)
-int CvMinorCivAI::GetQuestTurnsDuration(PlayerTypes ePlayer, MinorCivQuestTypes eType) const
+int CvMinorCivAI::GetQuestTurnsDuration(PlayerTypes ePlayer, QuestTypes eType) const
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -5426,7 +7300,7 @@ int CvMinorCivAI::GetQuestTurnsDuration(PlayerTypes ePlayer, MinorCivQuestTypes 
 }
 #endif
 
-bool CvMinorCivAI::IsContestLeader(PlayerTypes ePlayer, MinorCivQuestTypes eType)
+bool CvMinorCivAI::IsContestLeader(PlayerTypes ePlayer, QuestTypes eType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -5443,7 +7317,7 @@ bool CvMinorCivAI::IsContestLeader(PlayerTypes ePlayer, MinorCivQuestTypes eType
 	return false;
 }
 
-int CvMinorCivAI::GetContestValueForLeader(MinorCivQuestTypes eType)
+int CvMinorCivAI::GetContestValueForLeader(QuestTypes eType)
 {
 	PlayerTypes eParticipant;
 	for (int iMajor = 0; iMajor < MAX_MAJOR_CIVS; iMajor++)
@@ -5461,7 +7335,7 @@ int CvMinorCivAI::GetContestValueForLeader(MinorCivQuestTypes eType)
 	return -1;
 }
 
-int CvMinorCivAI::GetContestValueForPlayer(PlayerTypes ePlayer, MinorCivQuestTypes eType)
+int CvMinorCivAI::GetContestValueForPlayer(PlayerTypes ePlayer, QuestTypes eType)
 {
 	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
 	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
@@ -5727,6 +7601,600 @@ BuildingTypes CvMinorCivAI::GetBestWonderForQuest(PlayerTypes ePlayer)
 	return eBestWonder;
 }
 
+/// Find a tech that a Minor would want a major to research
+TechTypes CvMinorCivAI::GetBestTechForQuest(PlayerTypes ePlayer)
+{
+	TechTypes eBestTech = NO_TECH;
+
+	FStaticVector<TechTypes, 100, true, c_eCiv5GameplayDLL, 0> veValidTechs;
+
+	// Loop through all Techs and see if they're useful
+	for(int iTechLoop = 0; iTechLoop < GC.getNumTechInfos(); iTechLoop++)
+	{
+		const TechTypes eTech = static_cast<TechTypes>(iTechLoop);
+		CvTechEntry* pkTechInfo = GC.getTechInfo(eTech);
+
+		// Skip if NULL
+		if(pkTechInfo == NULL)
+			continue;
+
+		// Player must not already have it
+		if(GET_PLAYER(ePlayer).HasTech(eTech))
+			continue;
+
+		// SP extended quests: the quest asks for a breakthrough in the next era, so only techs
+		// from the era immediately after the player's current one are valid targets. The target
+		// does not have to be researchable yet - a tech still behind its own prerequisites is
+		// still a fair target, since the quest is meant to make the player work toward it.
+		if(pkTechInfo->GetEra() != GET_PLAYER(ePlayer).GetCurrentEra() + 1)
+			continue;
+
+		veValidTechs.push_back(eTech);
+	}
+
+	// Didn't find any valid Techs
+	if(veValidTechs.size() == 0)
+	{
+		return NO_TECH;
+	}
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidTechs.size(), "Finding random Tech for Minor to give out a quest to research.");
+	eBestTech = veValidTechs[iRandIndex];
+
+	return eBestTech;
+}
+
+/// Best national wonder for a Quest given to ePlayer?
+BuildingTypes CvMinorCivAI::GetBestNationalWonderForQuest(PlayerTypes ePlayer)
+{
+	FStaticVector<BuildingTypes, 50, true, c_eCiv5GameplayDLL, 0> veValidBuildings;
+
+	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
+	{
+		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuildingLoop);
+		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+
+		if(pkBuildingInfo == NULL)
+			continue;
+
+		// Must be a national wonder
+		if(!isNationalWonderClass(pkBuildingInfo->GetBuildingClassInfo()))
+			continue;
+
+		// Must be able to build it
+		if(!GET_PLAYER(ePlayer).canConstruct(eBuilding))
+			continue;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// SP: never hand out a quest for a building that is banned as a quest target.
+		if (MOD_SP_UNIQUE_CITYSTATE && pkBuildingInfo->IsBannedCityStateQuest())
+			continue;
+
+		// SP: CvPlayer::canConstruct only checks player-level requirements, so a city-level one (city size,
+		// per-city prerequisites, coastal/mountain location, local resources, ...) can make the quest
+		// impossible - the level-3 specialist foundations need an 80-population city, for instance.
+		// Only offer the quest when one of the player's cities can construct the building right now.
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPlayer& kQuestPlayer = GET_PLAYER(ePlayer);
+			bool bSomeCityCanBuild = false;
+			int iCityLoop;
+
+			for (CvCity* pLoopCity = kQuestPlayer.firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = kQuestPlayer.nextCity(&iCityLoop))
+			{
+				if (pLoopCity->canConstruct(eBuilding))
+				{
+					bSomeCityCanBuild = true;
+					break;
+				}
+			}
+
+			if (!bSomeCityCanBuild)
+				continue;
+		}
+#endif
+
+		veValidBuildings.push_back(eBuilding);
+	}
+
+	if(veValidBuildings.size() == 0)
+		return NO_BUILDING;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidBuildings.size(), "Finding random National Wonder for Minor to give out a quest to construct.");
+	return veValidBuildings[iRandIndex];
+}
+
+/// Best ordinary building for a Quest given to ePlayer (one that any city could construct)?
+BuildingTypes CvMinorCivAI::GetBestBuildingForQuest(PlayerTypes ePlayer, int iTargetCities)
+{
+	FStaticVector<BuildingTypes, 100, true, c_eCiv5GameplayDLL, 0> veValidBuildings;
+
+	for(int iBuildingLoop = 0; iBuildingLoop < GC.getNumBuildingInfos(); iBuildingLoop++)
+	{
+		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuildingLoop);
+		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
+
+		if(pkBuildingInfo == NULL)
+			continue;
+
+		// No wonders of any kind
+		if(isWorldWonderClass(pkBuildingInfo->GetBuildingClassInfo()) || isNationalWonderClass(pkBuildingInfo->GetBuildingClassInfo()))
+			continue;
+
+		// Must be constructible in any city - no water/river/capital-only requirements
+		if(pkBuildingInfo->IsWater() || pkBuildingInfo->IsRiver() || pkBuildingInfo->IsCapital() || pkBuildingInfo->IsCapitalOnly())
+			continue;
+
+		// Must not require a local resource
+		if(!pkBuildingInfo->GetLocalResourceAnd().empty() || !pkBuildingInfo->GetLocalResourceOr().empty())
+			continue;
+
+		// Must not require an empire resource
+		if(!pkBuildingInfo->GetEmpireResourceAnd().empty() || !pkBuildingInfo->GetEmpireResourceOr().empty())
+			continue;
+
+		// Must be able to build it
+		if(!GET_PLAYER(ePlayer).canConstruct(eBuilding))
+			continue;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// SP: skip buildings marked as banned quest targets.
+		if (MOD_SP_UNIQUE_CITYSTATE && pkBuildingInfo->IsBannedCityStateQuest())
+			continue;
+
+		// SP: the quest asks us to spread this building to iTargetCities cities. Require that many cities
+		// that already have it or can construct it right now - CvPlayer::canConstruct alone would accept
+		// targets the player cannot build in enough cities (city-level requirements are invisible to it).
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPlayer& kQuestPlayer = GET_PLAYER(ePlayer);
+			int iExistingCities = 0;
+			int iPotentialCities = 0;
+			int iCityLoop;
+
+			for (CvCity* pLoopCity = kQuestPlayer.firstCity(&iCityLoop); pLoopCity != NULL; pLoopCity = kQuestPlayer.nextCity(&iCityLoop))
+			{
+				if (pLoopCity->GetCityBuildings()->GetNumRealBuilding(eBuilding) > 0)
+				{
+					iExistingCities++;
+					iPotentialCities++;
+				}
+				else if (pLoopCity->canConstruct(eBuilding))
+				{
+					iPotentialCities++;
+				}
+			}
+
+			// Already spread far enough? The quest would complete on the next turn and just hand out
+			// free influence, so don't offer it.
+			if (iExistingCities >= iTargetCities)
+				continue;
+
+			if (iPotentialCities < iTargetCities)
+				continue;
+		}
+#endif
+
+		veValidBuildings.push_back(eBuilding);
+	}
+
+	if(veValidBuildings.size() == 0)
+		return NO_BUILDING;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidBuildings.size(), "Finding random Building for Minor to give out a quest to construct.");
+	return veValidBuildings[iRandIndex];
+}
+
+/// Best city-state for a "find" Quest given to ePlayer (one whose territory they have not yet discovered)?
+PlayerTypes CvMinorCivAI::GetBestCityStateToFind(PlayerTypes ePlayer)
+{
+	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidMinors;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
+		CvPlayer* pLoopPlayer = &GET_PLAYER(eLoopPlayer);
+
+		if(!pLoopPlayer->isAlive() || !pLoopPlayer->isMinorCiv())
+			continue;
+
+		// Skip ourselves
+		if(eLoopPlayer == GetPlayer()->GetID())
+			continue;
+
+		// Must not have found their territory yet
+		if(GET_TEAM(GET_PLAYER(ePlayer).getTeam()).IsHasFoundPlayersTerritory(eLoopPlayer))
+			continue;
+
+		veValidMinors.push_back(eLoopPlayer);
+	}
+
+	if(veValidMinors.size() == 0)
+		return NO_PLAYER;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidMinors.size(), "Finding random City-State for Minor to give out a quest to find.");
+	return veValidMinors[iRandIndex];
+}
+
+/// SP extended quests: find a city-state the major currently trades with, other than us.
+/// We resent seeing a rival's economy propped up by the major's caravans, so the quest asks
+/// the major to cut that route - not the route to us (the original quest did the latter).
+PlayerTypes CvMinorCivAI::GetBestTradeRouteTargetForQuest(PlayerTypes ePlayer)
+{
+	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidMinors;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
+		CvPlayer* pLoopPlayer = &GET_PLAYER(eLoopPlayer);
+
+		if(!pLoopPlayer->isAlive() || !pLoopPlayer->isMinorCiv())
+			continue;
+
+		// Skip ourselves - asking the major to cut the route to the very civ asking makes no sense
+		if(eLoopPlayer == GetPlayer()->GetID())
+			continue;
+
+		// The major must currently run a trade route to them
+		if(!GC.getGame().GetGameTrade()->IsPlayerConnectedToPlayer(ePlayer, eLoopPlayer))
+			continue;
+
+		veValidMinors.push_back(eLoopPlayer);
+	}
+
+	if(veValidMinors.size() == 0)
+		return NO_PLAYER;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidMinors.size(), "Finding random City-State the major trades with for a disconnect trade route quest.");
+	return veValidMinors[iRandIndex];
+}
+
+/// Find a player who is at war with us, so we can ask a major to declare war on them
+PlayerTypes CvMinorCivAI::GetBestWarTargetForQuest(PlayerTypes ePlayer)
+{
+	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidPlayers;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
+		CvPlayer* pLoopPlayer = &GET_PLAYER(eLoopPlayer);
+
+		if(!pLoopPlayer->isAlive())
+			continue;
+
+		// Skip the player we are asking
+		if(eLoopPlayer == ePlayer)
+			continue;
+
+		// Must be at war with us
+		if(!GET_TEAM(GetPlayer()->getTeam()).isAtWar(pLoopPlayer->getTeam()))
+			continue;
+
+		// The player we ask must have met them
+		if(!GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isHasMet(pLoopPlayer->getTeam()))
+			continue;
+
+		// SP extended quests: the quest is only handed to civs that have not declared war on them
+		// yet - joining the war is the whole point, so a civ already fighting them is skipped
+		if(GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(pLoopPlayer->getTeam()))
+			continue;
+
+		veValidPlayers.push_back(eLoopPlayer);
+	}
+
+	if(veValidPlayers.size() == 0)
+		return NO_PLAYER;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidPlayers.size(), "Finding random player for Minor to give out a quest to declare war on.");
+	return veValidPlayers[iRandIndex];
+}
+
+/// Find a civilization whose original capital a major could capture for us
+PlayerTypes CvMinorCivAI::GetBestOriginalCapitalTargetForQuest(PlayerTypes ePlayer)
+{
+	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidPlayers;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
+		CvPlayer* pLoopPlayer = &GET_PLAYER(eLoopPlayer);
+
+		if(!pLoopPlayer->isAlive())
+			continue;
+
+		// Skip the player we are asking
+		if(eLoopPlayer == ePlayer)
+			continue;
+
+		// Must be at war with us
+		if(!GET_TEAM(GetPlayer()->getTeam()).isAtWar(pLoopPlayer->getTeam()))
+			continue;
+
+		// The player we ask must have met them
+		if(!GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isHasMet(pLoopPlayer->getTeam()))
+			continue;
+
+		// The player we ask must already be at war with them - they are the one who would
+		// have to capture that capital, so handing out the quest otherwise makes no sense
+		if(!GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(pLoopPlayer->getTeam()))
+			continue;
+
+		// They must still have an original capital on the map
+		if(pLoopPlayer->GetOriginalCapitalX() < 0 || pLoopPlayer->GetOriginalCapitalY() < 0)
+			continue;
+
+		// ...and that capital must still be standing (the coordinates are never reset once set,
+		// so a razed capital would otherwise be offered as a target that completes instantly)
+		CvPlot* pCapitalPlot = GC.getMap().plot(pLoopPlayer->GetOriginalCapitalX(), pLoopPlayer->GetOriginalCapitalY());
+		if(pCapitalPlot == NULL || pCapitalPlot->getPlotCity() == NULL)
+			continue;
+
+		veValidPlayers.push_back(eLoopPlayer);
+	}
+
+	if(veValidPlayers.size() == 0)
+		return NO_PLAYER;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidPlayers.size(), "Finding random player for Minor to give out a quest to capture an original capital.");
+	return veValidPlayers[iRandIndex];
+}
+
+/// Find a civilization a major could sign a research agreement with for us
+/// Hard preconditions for pairing ePlayer and eOther for the research-agreement quest.
+/// Shared by the candidate enumeration, the quest validity test and the quest start path, so a
+/// quest can only be issued when a Research Agreement can actually be signed. This does not draw
+/// random numbers, so it is safe to call while enumerating quests.
+bool CvMinorCivAI::CanPairForResearchAgreementQuest(PlayerTypes ePlayer, PlayerTypes eOther)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return false;
+	if(eOther < 0 || eOther >= MAX_MAJOR_CIVS)
+		return false;
+
+	// Skip the player we are asking
+	if(ePlayer == eOther)
+		return false;
+
+	CvPlayer& kAsker = GET_PLAYER(ePlayer);
+	CvPlayer& kOther = GET_PLAYER(eOther);
+
+	if(!kAsker.isAlive() || !kOther.isAlive())
+		return false;
+
+	// Both sides must have enough influence with us
+	if(GetEffectiveFriendshipWithMajor(ePlayer) <= 30)
+		return false;
+	if(GetEffectiveFriendshipWithMajor(eOther) <= 30)
+		return false;
+
+	// Both sides must have a free personal quest slot; the quest is mirrored onto eOther
+	if(GetNumActivePersonalQuestsForPlayer(ePlayer) >= GetMaxActivePersonalQuestsForPlayer())
+		return false;
+	if(GetNumActivePersonalQuestsForPlayer(eOther) >= GetMaxActivePersonalQuestsForPlayer())
+		return false;
+
+	// Skip teammates: a Research Agreement cannot be signed within the same team
+	const TeamTypes eAskerTeam = kAsker.getTeam();
+	const TeamTypes eOtherTeam = kOther.getTeam();
+	if(eAskerTeam == eOtherTeam)
+		return false;
+
+	// Neither side may be at war with us
+	if(GET_TEAM(GetPlayer()->getTeam()).isAtWar(eOtherTeam))
+		return false;
+
+	// The two sides must not be at war with each other
+	if(GET_TEAM(eAskerTeam).isAtWar(eOtherTeam))
+		return false;
+
+	// The two sides must have met
+	if(!GET_TEAM(eAskerTeam).isHasMet(eOtherTeam))
+		return false;
+
+	// Do not pair up civilizations that are hostile to each other. The quest forces a
+	// Declaration of Friendship on both sides, which would skip the denouncement /
+	// unforgivable checks in CvDiplomacyAI::IsDoFAcceptable.
+	CvDiplomacyAI* pAskerDiploAI = kAsker.GetDiplomacyAI();
+	CvDiplomacyAI* pOtherDiploAI = kOther.GetDiplomacyAI();
+	if(pAskerDiploAI->IsDenouncedPlayer(eOther) || pOtherDiploAI->IsDenouncedPlayer(ePlayer))
+		return false;
+	const MajorCivOpinionTypes eAskerOpinion = pAskerDiploAI->GetMajorCivOpinion(eOther);
+	const MajorCivOpinionTypes eOtherOpinion = pOtherDiploAI->GetMajorCivOpinion(ePlayer);
+	if(eAskerOpinion == MAJOR_CIV_OPINION_UNFORGIVABLE || eAskerOpinion == MAJOR_CIV_OPINION_ENEMY
+		|| eOtherOpinion == MAJOR_CIV_OPINION_UNFORGIVABLE || eOtherOpinion == MAJOR_CIV_OPINION_ENEMY)
+		return false;
+	const MajorCivApproachTypes eAskerApproach = pAskerDiploAI->GetMajorCivApproach(eOther, /*bHideTrueFeelings*/ false);
+	const MajorCivApproachTypes eOtherApproach = pOtherDiploAI->GetMajorCivApproach(ePlayer, /*bHideTrueFeelings*/ false);
+	if(eAskerApproach == MAJOR_CIV_APPROACH_WAR || eAskerApproach == MAJOR_CIV_APPROACH_HOSTILE
+		|| eOtherApproach == MAJOR_CIV_APPROACH_WAR || eOtherApproach == MAJOR_CIV_APPROACH_HOSTILE)
+		return false;
+
+	// They must not already share a research agreement
+	CvTeam& kAskerTeam = GET_TEAM(eAskerTeam);
+	CvTeam& kOtherTeam = GET_TEAM(eOtherTeam);
+	if(kAskerTeam.IsHasResearchAgreement(eOtherTeam))
+		return false;
+
+	// The quest can only be completed if a Research Agreement is actually tradeable: at least one
+	// side must have unlocked it, and neither side may have finished the tech tree.
+	if(!kAskerTeam.IsResearchAgreementTradingAllowed() && !kOtherTeam.IsResearchAgreementTradingAllowed())
+		return false;
+	if(kAskerTeam.GetTeamTechs()->HasResearchedAllTechs() || kOtherTeam.GetTeamTechs()->HasResearchedAllTechs())
+		return false;
+
+	// The mirrored copy must be able to land on the other side
+	if(IsActiveQuestForPlayer(eOther, g_QuestTypeIDs.RESEARCH_AGREEMENT))
+		return false;
+
+	return true;
+}
+
+/// Choose a player to pair ePlayer with for the research-agreement quest.
+PlayerTypes CvMinorCivAI::GetBestResearchAgreementTargetForQuest(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return NO_PLAYER;
+
+	FStaticVector<PlayerTypes, MAX_CIV_PLAYERS, true, c_eCiv5GameplayDLL, 0> veValidPlayers;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		const PlayerTypes eLoopPlayer = (PlayerTypes) iPlayerLoop;
+
+		if(!CanPairForResearchAgreementQuest(ePlayer, eLoopPlayer))
+			continue;
+
+		veValidPlayers.push_back(eLoopPlayer);
+	}
+
+	if(veValidPlayers.size() == 0)
+		return NO_PLAYER;
+
+	int iRandIndex = GC.getGame().getJonRandNum(veValidPlayers.size(), "Finding random player for Minor to give out a quest to sign a research agreement.");
+	return veValidPlayers[iRandIndex];
+}
+
+/// Is there any player ePlayer could be paired with for the research-agreement quest?
+/// Does not draw random numbers, so the random draw happens once, when the quest starts.
+bool CvMinorCivAI::HasResearchAgreementTargetForQuest(PlayerTypes ePlayer)
+{
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		if(CanPairForResearchAgreementQuest(ePlayer, (PlayerTypes) iPlayerLoop))
+			return true;
+	}
+
+	return false;
+}
+
+namespace
+{
+/// Player-level filters for the trade-route-to-city quest target: can ePlayer trade with
+/// eTargetPlayer at all? Cheap, and free of random draws and pathfinding.
+bool IsValidTradeRouteToCityQuestTargetPlayer(CvPlayer& kMinor, CvPlayer& kPlayer, PlayerTypes ePlayer, PlayerTypes eTargetPlayer)
+{
+	if(eTargetPlayer == ePlayer || eTargetPlayer == kMinor.GetID())
+		return false;
+
+	CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+	if(!kTargetPlayer.isAlive() || kTargetPlayer.isBarbarian())
+		return false;
+
+	if(kPlayer.getTeam() == kTargetPlayer.getTeam())
+		return false;
+
+	if(GET_TEAM(kPlayer.getTeam()).isAtWar(kTargetPlayer.getTeam()))
+		return false;
+
+	if(GET_TEAM(kMinor.getTeam()).isAtWar(kTargetPlayer.getTeam()))
+		return false;
+
+	if(!GET_TEAM(kPlayer.getTeam()).isHasMet(kTargetPlayer.getTeam()))
+		return false;
+
+	if(!GET_TEAM(kMinor.getTeam()).isHasMet(kTargetPlayer.getTeam()))
+		return false;
+
+	return true;
+}
+
+/// Can kPlayer open an international trade route from one of its cities to pTargetCity?
+bool CanQuestPlayerReachCity(CvPlayer& kPlayer, CvCity* pTargetCity)
+{
+	if(pTargetCity == NULL)
+		return false;
+
+	// A city this player already trades with is not a new quest target
+	if(GC.getGame().GetGameTrade()->HasTradeRouteToCity(kPlayer.GetID(), pTargetCity))
+		return false;
+
+	int iOriginLoop;
+	for(CvCity* pOriginCity = kPlayer.firstCity(&iOriginLoop); pOriginCity != NULL; pOriginCity = kPlayer.nextCity(&iOriginLoop))
+	{
+		if(kPlayer.GetTrade()->CanCreateTradeRoute(pOriginCity, pTargetCity, DOMAIN_LAND, TRADE_CONNECTION_INTERNATIONAL, false)
+			|| kPlayer.GetTrade()->CanCreateTradeRoute(pOriginCity, pTargetCity, DOMAIN_SEA, TRADE_CONNECTION_INTERNATIONAL, false))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+}
+
+/// Choose a city that ePlayer can reach with an international trade route.
+CvCity* CvMinorCivAI::GetBestTradeRouteToCityTargetForQuest(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return NULL;
+
+	CvPlayer& kMinor = *GetPlayer();
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+	CvCity* pBestCity = NULL;
+	int iValidCount = 0;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS; iPlayerLoop++)
+	{
+		const PlayerTypes eTargetPlayer = (PlayerTypes) iPlayerLoop;
+		if(!IsValidTradeRouteToCityQuestTargetPlayer(kMinor, kPlayer, ePlayer, eTargetPlayer))
+			continue;
+
+		CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+		int iCityLoop;
+		for(CvCity* pTargetCity = kTargetPlayer.firstCity(&iCityLoop); pTargetCity != NULL; pTargetCity = kTargetPlayer.nextCity(&iCityLoop))
+		{
+			if(!CanQuestPlayerReachCity(kPlayer, pTargetCity))
+				continue;
+
+			// Reservoir sample, so the target does not depend on the player iteration order
+			iValidCount++;
+			if(GC.getGame().getJonRandNum(iValidCount, "Choosing target city for a trade route quest") == 0)
+				pBestCity = pTargetCity;
+		}
+	}
+
+	return pBestCity;
+}
+
+/// Does ePlayer have any city it could reach with an international trade route for this quest?
+/// Memoised for the current turn and free of random draws, so enumerating quests stays cheap.
+bool CvMinorCivAI::HasTradeRouteToCityTargetForQuest(PlayerTypes ePlayer)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS)
+		return false;
+
+	const int iTurn = GC.getGame().getGameTurn();
+	if(m_aiTradeRouteQuestTargetTurn[ePlayer] == iTurn)
+		return m_abTradeRouteQuestTarget[ePlayer];
+
+	bool bFound = false;
+	CvPlayer& kMinor = *GetPlayer();
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_CIV_PLAYERS && !bFound; iPlayerLoop++)
+	{
+		const PlayerTypes eTargetPlayer = (PlayerTypes) iPlayerLoop;
+		if(!IsValidTradeRouteToCityQuestTargetPlayer(kMinor, kPlayer, ePlayer, eTargetPlayer))
+			continue;
+
+		CvPlayer& kTargetPlayer = GET_PLAYER(eTargetPlayer);
+		int iCityLoop;
+		for(CvCity* pTargetCity = kTargetPlayer.firstCity(&iCityLoop); pTargetCity != NULL; pTargetCity = kTargetPlayer.nextCity(&iCityLoop))
+		{
+			if(CanQuestPlayerReachCity(kPlayer, pTargetCity))
+			{
+				bFound = true;
+				break;
+			}
+		}
+	}
+
+	m_aiTradeRouteQuestTargetTurn[ePlayer] = iTurn;
+	m_abTradeRouteQuestTarget[ePlayer] = bFound;
+
+	return bFound;
+}
+
 /// Find a Great Person that a Minor would want a major to spawn
 UnitTypes CvMinorCivAI::GetBestGreatPersonForQuest(PlayerTypes ePlayer)
 {
@@ -5914,11 +8382,11 @@ bool CvMinorCivAI::IsWantsMinorDead(PlayerTypes eMinor)
 			continue;
 
 		// Has the quest?
-		if(!IsActiveQuestForPlayer(eMajor, MINOR_CIV_QUEST_KILL_CITY_STATE))
+		if(!IsActiveQuestForPlayer(eMajor, g_QuestTypeIDs.KILL_CITY_STATE))
 			continue;
 
 		// Right minor?
-		if(GetQuestData1(eMajor, MINOR_CIV_QUEST_KILL_CITY_STATE) != eMinor)
+		if(GetQuestData1(eMajor, g_QuestTypeIDs.KILL_CITY_STATE) != eMinor)
 			continue;
 
 		return true;
@@ -6088,11 +8556,18 @@ void CvMinorCivAI::DoFriendship()
 				DoFriendshipChangeEffects(ePlayer, iOldFriendship, iNewFriendship);
 			}
 
+			// Economic Aid points (Super Power V11): +1 per turn while this major is providing aid.
+			// Kept in sync with the aid influence delta computed above; runtime check keeps old saves safe.
+			if (GC.getGame().IsEconomicAidActive() && IsEconomicAidFromMajor(ePlayer))
+			{
+				m_aiEconomicAidPoints[ePlayer]++;
+			}
+
 			// Notification for status changes
 			if(GetPlayer()->isAlive() && IsHasMetPlayer(ePlayer))
 			{
 				const int iTurnsWarning = 2;
-				const int iAlliesThreshold = GetAlliesThreshold() * 100;
+				const int iAlliesThreshold = GetAlliesThresholdForPlayer(ePlayer) * 100;
 				const int iFriendsThreshold = GetFriendsThreshold() * 100;
 				int iEffectiveFriendship = GetEffectiveFriendshipWithMajorTimes100(ePlayer);
 				if(IsAllies(ePlayer))
@@ -6141,8 +8616,18 @@ int CvMinorCivAI::GetFriendshipChangePerTurnTimes100(PlayerTypes ePlayer)
 	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
 	int iChangeThisTurn = 0;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (kPlayer.IsPermanentAlly(GetPlayer()->GetID()))
+		return 0;
+#endif
+
 	// Modifier to rate based on traits and religion
 	int iTraitMod = kPlayer.GetPlayerTraits()->GetCityStateFriendshipModifier();
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	// Beliefs carrying a CityStateFriendshipModifier (e.g. Papal Legate) piggyback on the trait modifier:
+	// they speed up influence recovery and slow down decay the same way a trait does.
+	iTraitMod += kPlayer.GetReligions()->GetCityStateFriendshipModifier();
+#endif
 	int iReligionMod = 0;
 	if (IsSameReligionAsMajor(ePlayer))
 		iReligionMod += /*50*/ GC.getMINOR_FRIENDSHIP_RATE_MOD_SHARED_RELIGION();
@@ -6156,15 +8641,33 @@ int CvMinorCivAI::GetFriendshipChangePerTurnTimes100(PlayerTypes ePlayer)
 	}
 	else if (iBaseFriendship > iFriendshipAnchor)
 	{
-		// Hostile Minors have Friendship decay quicker
+		// Decay rate as a percentage of current influence (Times100 basis).
+		// Hostile Minors have Friendship decay quicker, aggressors even quicker.
+		int iDecayRate = -GC.getMINOR_FRIENDSHIP_DROP_PER_TURN(); // 100 = 1%
 		if(GetPersonality() == MINOR_CIV_PERSONALITY_HOSTILE)
-			iChangeThisTurn += /*-150*/ GC.getMINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE();
-		// Aggressor!
+			iDecayRate = -GC.getMINOR_FRIENDSHIP_DROP_PER_TURN_HOSTILE();
 		else if(GET_TEAM(kPlayer.getTeam()).IsMinorCivAggressor())
-			iChangeThisTurn += /*-200*/ GC.getMINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR();
-		// Normal decay
+			iDecayRate = -GC.getMINOR_FRIENDSHIP_DROP_PER_TURN_AGGRESSOR();
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			// Super Power V11: decay scales with current influence (1% per turn, minimum 1 point),
+			// so a single per-turn influence source can no longer outpace decay at high influence.
+			int iBaseDecay = max(100, iBaseFriendship);
+			// Below the ally threshold the influence is doing no work, so decay is halved
+			// (0.5% per turn, minimum 1 point) to avoid a death spiral right under the threshold.
+			if (iBaseFriendship < GetAlliesThresholdForPlayer(ePlayer))
+			{
+				iBaseDecay = max(100, iBaseFriendship / 2);
+			}
+			iChangeThisTurn -= iBaseDecay * iDecayRate / 100;
+		}
 		else
-			iChangeThisTurn += /*-100*/ GC.getMINOR_FRIENDSHIP_DROP_PER_TURN();
+#endif
+		{
+			iChangeThisTurn -= iDecayRate;
+		}
 
 		// Decay modified (Trait, policies, shared religion, etc.)
 		int iDecayMod = 100;
@@ -6217,6 +8720,13 @@ int CvMinorCivAI::GetFriendshipChangePerTurnTimes100(PlayerTypes ePlayer)
 		if (kPlayer.isGoldenAge())
 		{
 			iShift += kPlayer.GetPlayerTraits()->GetGoldenAgeMinorPerTurnInfluence();
+			iShift += TraitEffects::GetGoldenAgeMinorPerTurnInfluencePerEra(kPlayer) * (int)kPlayer.GetCurrentEra();
+		}
+
+		// Social Policies: per-turn influence while the city-state follows the player's founded religion
+		if (IsSameReligionAsMajor(ePlayer))
+		{
+			iShift += kPlayer.GetPlayerPolicies()->GetNumericModifier(POLICYMOD_FOUNDED_RELIGION_MINOR_PER_TURN_INFLUENCE);
 		}
 		
 		if (iShift != 0)
@@ -6239,6 +8749,55 @@ int CvMinorCivAI::GetFriendshipChangePerTurnTimes100(PlayerTypes ePlayer)
 		}
 	}
 #endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11): add the aid influence delta on top of all other
+	// per-turn sources (trade routes, below-anchor recovery, bully, decay, etc.) instead of
+	// overriding them, so aid never swallows the other sources.
+	// The identity used is the current one (before this turn's change is applied).
+	if (GC.getGame().IsEconomicAidActive())
+	{
+		bool bAllied = IsAllies(ePlayer);
+		bool bAiding = IsEconomicAidFromMajor(ePlayer);
+		if (bAllied && bAiding)
+		{
+			// ally providing aid: 0 from the aid mechanic (keeps other sources intact)
+		}
+		else if (bAllied && !bAiding)
+		{
+			iChangeThisTurn += -100;  // ally not providing aid: -1 per turn
+		}
+		else if (!bAllied && bAiding)
+		{
+			iChangeThisTurn += 100;   // non-ally providing aid: +1 per turn
+		}
+		// non-ally, not aiding: leave natural decay untouched
+	}
+
+	// Geneva CS UA: per-turn influence with each met city-state while the player is the
+	// ally of this city-state (scaled by following cities, one unit per FollowingCityDivisor).
+	// Returned here so the bonus drives both the real DoFriendship settlement and the Lua
+	// influence-trend UI (player:GetFriendshipChangePerTurnTimes100()) from the same source.
+	if (IsHasMetPlayer(ePlayer))
+	{
+		CvPlayerCityStateUA* pCSUA = kPlayer.GetPlayerCityStateUA();
+		if (pCSUA)
+		{
+			int iPerTurnMod = pCSUA->GetInfluencePerTurnPerFollowCityMod();
+			int iDivisor = pCSUA->GetFollowingCityDivisor();
+			if (iPerTurnMod > 0 && iDivisor > 0)
+			{
+				ReligionTypes eMyReligion = kPlayer.GetReligions()->GetReligionCreatedByPlayer();
+				if (eMyReligion != NO_RELIGION)
+				{
+					int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eMyReligion);
+					iChangeThisTurn += (iCities / iDivisor) * iPerTurnMod; // both Times100
+				}
+			}
+		}
+	}
+#endif
+
 	return iChangeThisTurn;
 }
 
@@ -6307,6 +8866,25 @@ void CvMinorCivAI::ChangeFriendshipWithMajorTimes100(PlayerTypes ePlayer, int iC
 
 	if(iChange != 0)
 	{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Permanent ally: fully lock the permanent ally's influence and block others from raising theirs
+		if (GET_PLAYER(ePlayer).IsPermanentAlly(GetPlayer()->GetID()))
+		{
+			// The permanent ally's influence is fully locked (no raise, no decay or weakening)
+			return;
+		}
+		else if (iChange > 0)
+		{
+			// Other players cannot raise influence on a city-state that has a permanent ally
+			for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			{
+				PlayerTypes e = (PlayerTypes)i;
+				if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).IsPermanentAlly(GetPlayer()->GetID()))
+					return;
+			}
+		}
+#endif
+
 		// If this friendship was earned from a Quest, then we might apply a modifier to it
 		if(bFromQuest && iChange > 0)
 		{
@@ -6316,6 +8894,19 @@ void CvMinorCivAI::ChangeFriendshipWithMajorTimes100(PlayerTypes ePlayer, int iC
 				iChange /= 100;
 			}
 		}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Diplomatic Overextension Penalty: all sources of influence gain are reduced
+		if (MOD_SP_UNIQUE_CITYSTATE && iChange > 0)
+		{
+			int iRisePenalty = GET_PLAYER(ePlayer).GetDiplomaticOverextensionRisePenalty();
+			if (iRisePenalty != 0)
+			{
+				iChange = iChange * (100 + iRisePenalty) / 100;
+				if (iChange < 0) iChange = 0;
+			}
+		}
+#endif
 
 		SetFriendshipWithMajorTimes100(ePlayer, GetBaseFriendshipWithMajorTimes100(ePlayer) + iChange, bFromQuest);
 	}
@@ -6366,6 +8957,14 @@ int CvMinorCivAI::GetFriendshipAnchorWithMajor(PlayerTypes eMajor)
 		iAnchor += GC.getMINOR_FRIENDSHIP_ANCHOR_MOD_PROTECTED();
 	}
 
+	// Economic Aid (Super Power V11): while granting economic aid, raise the friendship
+	// anchor so influence climbs toward a higher resting point (default +20) instead of
+	// being pinned at a low value by the convergence clamp.
+	if (IsEconomicAidFromMajor(eMajor))
+	{
+		iAnchor += GC.getMINOR_FRIENDSHIP_ANCHOR_MOD_ECONOMIC_AID();
+	}
+
 	// Wary Of?
 	if (IsWaryOfTeam(pMajor->getTeam()))
 	{
@@ -6374,6 +8973,13 @@ int CvMinorCivAI::GetFriendshipAnchorWithMajor(PlayerTypes eMajor)
 
 	// Social Policies
 	iAnchor += pMajor->GetMinorFriendshipAnchorMod();
+
+	// Social Policies: trait-specific anchor bonus
+	MinorCivTraitTypes eTrait = GetTrait();
+	if (eTrait >= 0 && eTrait < NUM_MINOR_CIV_TRAIT_TYPES)
+	{
+		iAnchor += pMajor->GetPlayerPolicies()->GetNumericModifier((PolicyModifierType)(POLICYMOD_MINOR_ANCHOR_TRAIT_CULTURED + (int)eTrait));
+	}
 
 	// Religion
 	CvPlayerReligions* pMajorReligions = pMajor->GetReligions();
@@ -6385,6 +8991,14 @@ int CvMinorCivAI::GetFriendshipAnchorWithMajor(PlayerTypes eMajor)
 	CvAssertMsg(pMinorCapitalReligions, "MINOR CIV AI: pMinorCapitalReligions not expected to be NULL.  Please send Anton your save file and version.");
 	if (!pMinorCapitalReligions) return iAnchor;
 	iAnchor += pMajorReligions->GetCityStateMinimumInfluence(pMinorCapitalReligions->GetReligiousMajority());
+
+	// Social Policies: anchor bonus while the city-state shares the player's religion
+	// (the player does not need to be the founder of that religion)
+	ReligionTypes eMinorReligion = pMinorCapitalReligions->GetReligiousMajority();
+	if (eMinorReligion != NO_RELIGION && eMinorReligion == pMajorReligions->GetReligionInMostCities())
+	{
+		iAnchor += pMajor->GetPlayerPolicies()->GetNumericModifier(POLICYMOD_SAME_RELIGION_MINOR_ANCHOR);
+	}
 
 	return iAnchor;
 }
@@ -6557,6 +9171,16 @@ void CvMinorCivAI::SetAlly(PlayerTypes eNewAlly)
 	m_eAlly = eNewAlly;
 	m_iTurnAllied = GC.getGame().getGameTurn();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		if (eOldAlly != NO_PLAYER)
+			GET_PLAYER(eOldAlly).ChangeNumCityStateAllies(-1);
+		if (eNewAlly != NO_PLAYER)
+			GET_PLAYER(eNewAlly).ChangeNumCityStateAllies(1);
+	}
+#endif
+
 	// Seed the GP counter?
 	if(eNewAlly != NO_PLAYER)
 	{
@@ -6656,6 +9280,10 @@ void CvMinorCivAI::SetAlly(PlayerTypes eNewAlly)
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "SetAlly", args.get(), bResult);
 	}
+	if (eNewAlly != NO_PLAYER && eNewAlly != eOldAlly)
+	{
+		PlayerChronicle::OnAllianceChanged(GET_PLAYER(eNewAlly), m_pPlayer->GetID(), eOldAlly, eNewAlly);
+	}
 }
 
 /// How many turns has the alliance been active?
@@ -6707,7 +9335,7 @@ void CvMinorCivAI::SetEverFriends(PlayerTypes ePlayer, bool bValue)
 /// Are we about to lose our status? (used in Diplo AI)
 bool CvMinorCivAI::IsCloseToNotBeingAllies(PlayerTypes ePlayer)
 {
-	int iBuffer = GetEffectiveFriendshipWithMajor(ePlayer) - GetAlliesThreshold();
+	int iBuffer = GetEffectiveFriendshipWithMajor(ePlayer) - GetAlliesThresholdForPlayer(ePlayer);
 
 	if(iBuffer >= 0 && iBuffer < /*8*/ GC.getMINOR_FRIENDSHIP_CLOSE_AMOUNT())
 		return true;
@@ -6751,7 +9379,7 @@ int CvMinorCivAI::GetFriendshipNeededForNextLevel(PlayerTypes ePlayer)
 	}
 	else if(!IsAllies(ePlayer))
 	{
-		return GetAlliesThreshold();
+		return GetAlliesThresholdForPlayer(ePlayer);
 	}
 
 	return 0;
@@ -6836,8 +9464,7 @@ void CvMinorCivAI::DoFriendshipChangeEffects(PlayerTypes ePlayer, int iOldFriend
 	}
 
 	// Resolve Allies status
-	bool bWasAboveAlliesThreshold = IsFriendshipAboveAlliesThreshold(iOldFriendship);
-	bool bNowAboveAlliesThreshold = IsFriendshipAboveAlliesThreshold(iNewFriendship);
+	bool bNowAboveAlliesThreshold = IsFriendshipAboveAlliesThresholdForPlayer(ePlayer, iNewFriendship);
 	PlayerTypes eOldAlly = GetAlly();
 
 	// No old ally and our friendship is now above the threshold, OR our friendship is now higher than a previous ally
@@ -6870,7 +9497,11 @@ void CvMinorCivAI::DoFriendshipChangeEffects(PlayerTypes ePlayer, int iOldFriend
 #endif
 	}
 	// Remove Allies bonus
-	else if(eOldAlly == ePlayer && bWasAboveAlliesThreshold && !bNowAboveAlliesThreshold)
+	// Strip the alliance whenever the current ally no longer meets the threshold. The former
+	// bWasAboveAlliesThreshold guard was evaluated against the current (possibly raised) threshold,
+	// so once an era change pushed the allies threshold above this player's influence it became
+	// permanently false and the alliance could never be removed, even with influence far below it.
+	else if(eOldAlly == ePlayer && !bNowAboveAlliesThreshold)
 	{
 		bAdd = false;
 		bAllies = true;
@@ -6940,6 +9571,19 @@ int CvMinorCivAI::GetFriendsThreshold() const
 }
 
 /// Is the player above the treshold to get the Allies bonus?
+bool CvMinorCivAI::IsFriendshipAboveAlliesThresholdForPlayer(PlayerTypes ePlayer, int iFriendship) const
+{
+	int iFriendshipThresholdAllies = GetAlliesThresholdForPlayer(ePlayer);
+
+	if(iFriendship >= iFriendshipThresholdAllies)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+/// What is the allies threshold (global, era/CSUA-independent)? Prefer IsFriendshipAboveAlliesThresholdForPlayer().
 bool CvMinorCivAI::IsFriendshipAboveAlliesThreshold(int iFriendship) const
 {
 	int iFriendshipThresholdAllies = GetAlliesThreshold();
@@ -6956,6 +9600,18 @@ bool CvMinorCivAI::IsFriendshipAboveAlliesThreshold(int iFriendship) const
 int CvMinorCivAI::GetAlliesThreshold() const
 {
 	return /*60*/ GC.getFRIENDSHIP_THRESHOLD_ALLIES();
+}
+
+/// Per-player allies threshold (Rule 20+Rule 8)
+int CvMinorCivAI::GetAlliesThresholdForPlayer(PlayerTypes ePlayer) const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		return GET_PLAYER(ePlayer).GetMinorCivAlliesThreshold();
+	}
+#endif
+	return GetAlliesThreshold();
 }
 
 /// Sets a major to get a Bonus (or not) - set both bFriends and bAllies to be true if you're adding/removing both states at once
@@ -7369,7 +10025,7 @@ void CvMinorCivAI::DoLiberationByMajor(PlayerTypes eLiberator, TeamTypes eConque
 
 	// Influence for liberator - raise to ally status
 	int iNewInfluence = max(iHighestOtherMajorInfluence + GC.getMINOR_LIBERATION_FRIENDSHIP(), GetBaseFriendshipWithMajor(eLiberator) + GC.getMINOR_LIBERATION_FRIENDSHIP());
-	iNewInfluence = max(GetAlliesThreshold(), iNewInfluence); // Must be at least enough to make us allies
+	iNewInfluence = max(GetAlliesThresholdForPlayer(eLiberator), iNewInfluence); // Must be at least enough to make us allies
 
 	SetFriendshipWithMajor(eLiberator, iNewInfluence);
 
@@ -7421,7 +10077,7 @@ void CvMinorCivAI::DoChangeProtectionFromMajor(PlayerTypes eMajor, bool bProtect
 	m_abPledgeToProtect[eMajor] = bProtect;
 
 	// In case we had a Pledge to Protect quest active, complete it now
-	DoTestActiveQuestsForPlayer(eMajor, /*bTestComplete*/ true, /*bTestObsolete*/ false, MINOR_CIV_QUEST_PLEDGE_TO_PROTECT);
+	DoTestActiveQuestsForPlayer(eMajor, /*bTestComplete*/ true, /*bTestObsolete*/ false, g_QuestTypeIDs.PLEDGE_TO_PROTECT);
 
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 	GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
@@ -7511,6 +10167,873 @@ bool CvMinorCivAI::IsProtectedByAnyMajor() const
 			return true;
 	return false;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// =====================================================================================
+// Economic Aid (Super Power V11)
+// =====================================================================================
+void CvMinorCivAI::DoChangeEconomicAidFromMajor(PlayerTypes eMajor, bool bAid, EconomicAidTerminationReason eReason)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+
+	if(bAid == IsEconomicAidFromMajor(eMajor)) return;
+
+	if(bAid)
+	{
+		if(!CanMajorStartEconomicAid(eMajor))
+		{
+			return;
+		}
+	}
+	else
+	{
+		// Player quit or war: settle as mid-round quit (ally: -20 influence + locked for this round)
+		if(eReason == ECON_AID_TERM_PLAYER_QUIT || eReason == ECON_AID_TERM_WAR)
+		{
+			if(IsAllies(eMajor))
+			{
+				ChangeFriendshipWithMajorTimes100(eMajor, /*-20*/ -2000);
+			}
+			m_aiTurnLastQuitEconomicAid[eMajor] = GC.getGame().getGameTurn();
+		}
+		// ECON_AID_TERM_ALLY_PACT: terminate without penalty, no lock (can rejoin this round after peace)
+	}
+
+	m_aiEconomicAidTerminationReason[eMajor] = (int)eReason;
+	m_abEconomicAidFromMajor[eMajor] = bAid;
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
+}
+
+bool CvMinorCivAI::CanMajorEconomicAid(PlayerTypes eMajor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+
+	if(!GC.getGame().IsEconomicAidActive())
+		return false;
+
+	if(!GetPlayer()->isAlive())
+		return false;
+
+	// If at war with the city-state, may not aid it
+	if(GET_TEAM(GET_PLAYER(eMajor).getTeam()).isAtWar(GetPlayer()->getTeam()))
+		return false;
+
+	return true;
+}
+
+bool CvMinorCivAI::CanMajorStartEconomicAid(PlayerTypes eMajor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+
+	if(!CanMajorEconomicAid(eMajor))
+		return false;
+
+	if(IsEconomicAidFromMajor(eMajor))
+		return false;
+
+	// Once economic aid is globally active, any living, non-warring city-state is
+	// eligible to be aided. The per-city-state isEconomicAidOpenThisRound flag is
+	// unreliable in multiplayer because player init / re-found resets it to false on
+	// non-authoritative clients (leaving a stale "closed" state that blocks gueses).
+	// Same-round re-entry after quitting is handled below via the turn-lock check.
+
+	// Locked for the remainder of this round after quitting (or war termination)
+	int iRoundStartTurn = GC.getGame().GetEconomicAidRoundStartTurn();
+	if(iRoundStartTurn >= 0 && m_aiTurnLastQuitEconomicAid[eMajor] >= iRoundStartTurn)
+		return false;
+
+	return true;
+}
+
+bool CvMinorCivAI::CanMajorWithdrawEconomicAid(PlayerTypes eMajor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+
+	return IsEconomicAidFromMajor(eMajor);
+}
+
+bool CvMinorCivAI::IsEconomicAidFromMajor(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+
+	return m_abEconomicAidFromMajor[eMajor];
+}
+
+bool CvMinorCivAI::IsEconomicAidOpenThisRound() const
+{
+	return m_bEconomicAidOpenThisRound;
+}
+
+void CvMinorCivAI::SetEconomicAidOpenThisRound(bool bOpen)
+{
+	m_bEconomicAidOpenThisRound = bOpen;
+}
+
+bool CvMinorCivAI::IsEconomicAidAutoRenew(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	return m_abEconomicAidAutoRenew[eMajor];
+}
+
+void CvMinorCivAI::SetEconomicAidAutoRenew(PlayerTypes eMajor, bool bRenew)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	if(m_abEconomicAidAutoRenew[eMajor] != bRenew)
+	{
+		m_abEconomicAidAutoRenew[eMajor] = bRenew;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+int CvMinorCivAI::GetEconomicAidPoints(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+	return m_aiEconomicAidPoints[eMajor];
+}
+
+void CvMinorCivAI::ChangeEconomicAidPoints(PlayerTypes eMajor, int iDelta)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	m_aiEconomicAidPoints[eMajor] += iDelta;
+	if(m_aiEconomicAidPoints[eMajor] < 0)
+	{
+		m_aiEconomicAidPoints[eMajor] = 0;
+	}
+}
+
+UnitTypes CvMinorCivAI::GetPendingGiftUnit(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return NO_UNIT;
+	return m_aePendingGiftUnit[eMajor];
+}
+
+void CvMinorCivAI::SetPendingGiftUnit(PlayerTypes eMajor, UnitTypes eUnit)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	if(m_aePendingGiftUnit[eMajor] != eUnit)
+	{
+		m_aePendingGiftUnit[eMajor] = eUnit;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+// Read-only precheck for the aid-point reroll: can this city-state hand this major at least one
+// valid personal quest type other than the ones it currently holds? The AI calls this before
+// offering a reroll so a city-state with no eligible replacement is left alone for the turn.
+bool CvMinorCivAI::CanRerollPersonalQuestsForPlayer(PlayerTypes eMajor)
+{
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	if(!GetPlayer()->isAlive() || !IsHasMetPlayer(eMajor)) return false;
+
+	std::vector<QuestTypes> veExclude;
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[eMajor].size(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = m_QuestsGiven[eMajor][iQuestLoop].GetType();
+		if(IsPersonalQuest(eQuest))
+			veExclude.push_back(eQuest);
+	}
+
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
+	{
+		const QuestTypes eQuest = (QuestTypes)iQuestLoop;
+		if(!IsPersonalQuest(eQuest))
+			continue;
+		if(!IsValidQuestForPlayer(eMajor, eQuest))
+			continue;
+
+		bool bExcluded = false;
+		for(uint iExcludeLoop = 0; iExcludeLoop < veExclude.size(); iExcludeLoop++)
+		{
+			if(veExclude[iExcludeLoop] == eQuest)
+			{
+				bExcluded = true;
+				break;
+			}
+		}
+		if(!bExcluded && GetPersonalityQuestBias(eQuest) > 0)
+			return true;
+	}
+
+	return false;
+}
+
+// Economic Aid point spending (Super Power V11): reroll this major's personal quests.
+// Global quest copies are kept; only personal quests are replaced. Returns true if at least one
+// personal quest is active afterwards, so the caller can decide whether to charge the aid points.
+bool CvMinorCivAI::DoRerollPersonalQuestsForPlayer(PlayerTypes eMajor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+
+	if(!GetPlayer()->isAlive() || !IsHasMetPlayer(eMajor))
+		return false;
+
+	// Drop existing personal quests, keep global quest copies. The dropped types become the
+	// exclusion set, so the reroll cannot hand back the quests the player just paid to replace.
+	std::vector<QuestTypes> veExclude;
+	QuestListForPlayer kKeep;
+	for(uint iQuestLoop = 0; iQuestLoop < m_QuestsGiven[eMajor].size(); iQuestLoop++)
+	{
+		if(IsPersonalQuest(m_QuestsGiven[eMajor][iQuestLoop].GetType()))
+			veExclude.push_back(m_QuestsGiven[eMajor][iQuestLoop].GetType());
+		else
+			kKeep.push_back(m_QuestsGiven[eMajor][iQuestLoop]);
+	}
+
+	// Only reroll if at least one personal quest outside the exclusion set could be granted, so
+	// the caller does not charge aid points (and we do not drop the old quests) when nothing is
+	// available. This mirrors the exclusion DoTestStartPersonalQuest applies afterwards.
+	bool bAnyValid = false;
+#if defined(MOD_EVENTS_QUESTS)
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
+#else
+	for(int iQuestLoop = 0; iQuestLoop < GC.getNumQuestInfos(); iQuestLoop++)
+#endif
+	{
+		QuestTypes eQuest = (QuestTypes) iQuestLoop;
+		if(!IsPersonalQuest(eQuest))
+			continue;
+		if(!IsValidQuestForPlayer(eMajor, eQuest))
+			continue;
+
+		bool bExcluded = false;
+		for(uint iExcludeLoop = 0; iExcludeLoop < veExclude.size(); iExcludeLoop++)
+		{
+			if(veExclude[iExcludeLoop] == eQuest)
+			{
+				bExcluded = true;
+				break;
+			}
+		}
+
+		// DoTestStartPersonalQuest also needs a non-zero personality bias to build its candidate
+		// list, so a zero-bias quest would pass this precheck and then drop the old quests for
+		// nothing.
+		if(!bExcluded && GetPersonalityQuestBias(eQuest) > 0)
+		{
+			bAnyValid = true;
+			break;
+		}
+	}
+	if(!bAnyValid)
+		return false;
+
+	// Rerolling ignores the normal quest countdown. Nothing has been modified before this point,
+	// so a failed attempt leaves both the quests and the countdown untouched.
+	SetQuestCountdownForPlayer(eMajor, 0);
+
+	m_QuestsGiven[eMajor].clear();
+	for(uint iKeepLoop = 0; iKeepLoop < kKeep.size(); iKeepLoop++)
+		m_QuestsGiven[eMajor].push_back(kKeep[iKeepLoop]);
+
+	// The reroll may have dropped a research-agreement quest
+	GET_PLAYER(eMajor).GetDiplomacyAI()->InvalidateResearchAgreementQuestCache();
+
+	// Draw one value per slot up front. This runs on every client through a broadcast, so the
+	// shared random stream must advance by the same fixed amount everywhere - drawing inside the
+	// loop would consume a different number of values whenever a client bails out of a draw
+	// (countdown set, cap reached, no valid quest left) and desync every later random call.
+	const int iRerollSlots = GetMaxActivePersonalQuestsForPlayer();
+	std::vector<int> viRerollDraws;
+	viRerollDraws.reserve(iRerollSlots);
+	for(int i = 0; i < iRerollSlots; i++)
+		viRerollDraws.push_back(GC.getGame().getJonRandNum(1000, "Rerolling personal quests for a minor civ."));
+
+	// Grant fresh personal quests up to the normal cap, ignoring the countdown between them
+	for(int i = 0; i < iRerollSlots; i++)
+	{
+		SetQuestCountdownForPlayer(eMajor, 0);
+		DoTestStartPersonalQuest(eMajor, &veExclude, viRerollDraws[i]);
+	}
+
+	return GetNumActivePersonalQuestsForPlayer(eMajor) > 0;
+}
+
+// Super Power V11: when a major bullies gold from this city-state, it also seizes a share of the
+// city-state's own treasury. Pure bonus with no cap; configured by SP_BULLY_TREASURY_SHARE_PERCENT.
+void CvMinorCivAI::DoBullyTreasuryShare(PlayerTypes eBully)
+{
+	CvAssertMsg(eBully >= 0, "eBully is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eBully < MAX_MAJOR_CIVS, "eBully is expected to be within maximum bounds (invalid Index)");
+	if(eBully < 0 || eBully >= MAX_MAJOR_CIVS) return;
+
+	int iSharePercent = GC.getGame().GetBullyTreasurySharePercent();
+	if(iSharePercent <= 0) return;
+
+	int iTreasuryShare = (GetPlayer()->GetTreasury()->GetGold() * iSharePercent) / 100;
+	if(iTreasuryShare > 0)
+	{
+		GET_PLAYER(eBully).GetTreasury()->ChangeGold(iTreasuryShare);
+		GetPlayer()->GetTreasury()->ChangeGold(-iTreasuryShare);
+	}
+}
+
+// Economic Aid point spending (Super Power V11): aid points charged to bully gold without the
+// influence/diplomatic penalty. Costs twice the influence loss the bully would normally suffer.
+int CvMinorCivAI::GetBullyGoldAidPointCost(PlayerTypes eMajor)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+
+	int iInfluenceLossTimes100 = GetBullyInfluenceLoss(eMajor, GC.getMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS());
+	if(iInfluenceLossTimes100 < 0)
+		iInfluenceLossTimes100 = -iInfluenceLossTimes100;
+
+	// Influence is stored as Times100; expose the cost in whole aid points
+	return 2 * (iInfluenceLossTimes100 / 100);
+}
+
+// Economic Aid point spending (Super Power V11): bully gold that pays the influence loss with aid
+// points instead. No penalty of any kind - no influence loss, no diplomatic reaction, no revoked
+// quests and no "recently bullied" lockout - so the bully collects exactly what a normal bully
+// would, other city-states' "bully a city-state" quest rewards included.
+// Returns false when the bully could not be pulled off, so the caller can skip charging the points.
+bool CvMinorCivAI::DoMajorBullyGoldWithAidPoints(PlayerTypes eBully, int iGold)
+{
+	CvAssertMsg(eBully >= 0, "eBully is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eBully < MAX_MAJOR_CIVS, "eBully is expected to be within maximum bounds (invalid Index)");
+	if(eBully < 0 || eBully >= MAX_MAJOR_CIVS) return false;
+
+	int iBullyMetric = CalculateBullyMetric(eBully, /*bForUnit*/false);
+	bool bSuccess = CanMajorBullyGold(eBully, iBullyMetric);
+	int iOldFriendshipTimes100 = GetEffectiveFriendshipWithMajorTimes100(eBully);
+
+	if(bSuccess)
+	{
+		if(GC.getGame().getActivePlayer() == eBully)
+		{
+			int iBullyGold = 0;
+			gDLL->GetSteamStat(ESTEAMSTAT_BULLIEDGOLD, &iBullyGold);
+			iBullyGold += iGold;
+			gDLL->SetSteamStat(ESTEAMSTAT_BULLIEDGOLD, iBullyGold);
+		}
+
+		GET_PLAYER(eBully).GetTreasury()->ChangeGold(iGold);
+		DoBullyTreasuryShare(eBully);
+
+		// No reaction at all: the minor records nothing, loses no influence, revokes no quest and never
+		// locks us out. Other city-states' "bully a city-state" quest progress still counts.
+
+		// The "bully a city-state" quest completion check reads GetTurnLastBulliedByMajor, but this
+		// path must not leave a "recently bullied" record behind. Publish the turn just long enough
+		// to settle the publisher's quest and every other city-state's copy of it, then restore.
+		// This replaces NotifyOtherMinorsOfBully, which has to run after the temporary write to see it.
+		int iOldBullyTurn = GetTurnLastBulliedByMajor(eBully);
+		SetTurnLastBulliedByMajor(eBully, GC.getGame().getGameTurn());
+
+		for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			CvMinorCivAI* pPublisherAI = GET_PLAYER((PlayerTypes) iMinorLoop).GetMinorCivAI();
+			if(pPublisherAI != NULL)
+				pPublisherAI->DoTestActiveQuestsForPlayer(eBully, /*bTestComplete*/ true, /*bTestObsolete*/ false, g_QuestTypeIDs.BULLY_CITY_STATE);
+		}
+
+		SetTurnLastBulliedByMajor(eBully, iOldBullyTurn);
+
+#if defined(MOD_EVENTS_MINORS_INTERACTION)
+		if (MOD_EVENTS_MINORS_INTERACTION) {
+			GAMEEVENTINVOKE_HOOK(GAMEEVENT_PlayerBullied, eBully, GetPlayer()->GetID(), iGold, -1, -1, -1);
+		}
+#endif
+	}
+
+	GET_PLAYER(eBully).GetDiplomacyAI()->LogMinorCivBullyGold(GetPlayer()->GetID(), iOldFriendshipTimes100, GetEffectiveFriendshipWithMajorTimes100(eBully), iGold, bSuccess, iBullyMetric);
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+
+	return bSuccess;
+}
+
+bool CvMinorCivAI::IsFaithBeliefPurchasedByMajor(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	return m_abFaithBeliefPurchasedByMajor[eMajor];
+}
+
+void CvMinorCivAI::SetFaithBeliefPurchasedByMajor(PlayerTypes eMajor, bool bPurchased)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	m_aiFaithBeliefPurchaseCount[eMajor] = bPurchased ? 1 : 0;
+	if(m_abFaithBeliefPurchasedByMajor[eMajor] != bPurchased)
+	{
+		m_abFaithBeliefPurchasedByMajor[eMajor] = bPurchased;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+int CvMinorCivAI::GetFaithBeliefPurchaseCount(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+	return m_aiFaithBeliefPurchaseCount[eMajor];
+}
+
+// Keeps the legacy bool flag in step for old saves and other readers.
+void CvMinorCivAI::ChangeFaithBeliefPurchaseCount(PlayerTypes eMajor, int iChange)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+
+	m_aiFaithBeliefPurchaseCount[eMajor] += iChange;
+	if(m_aiFaithBeliefPurchaseCount[eMajor] < 0) m_aiFaithBeliefPurchaseCount[eMajor] = 0;
+
+	const bool bPurchased = m_aiFaithBeliefPurchaseCount[eMajor] > 0;
+	if(m_abFaithBeliefPurchasedByMajor[eMajor] != bPurchased)
+	{
+		m_abFaithBeliefPurchasedByMajor[eMajor] = bPurchased;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+int CvMinorCivAI::GetMaxFaithBeliefPurchases() const
+{
+	return gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_MAX", 4);
+}
+
+//	--------------------------------------------------------------------------------
+// Wittenberg CS UA: faith cost of the ally's next belief purchase here (0 = not available).
+// Base price x game speed FaithPercent, x the per-purchase multiplier for every belief already
+// bought here, then x the AI difficulty discount when requested.
+int CvMinorCivAI::GetCityStateFaithBeliefPurchaseCost(PlayerTypes eMajor, bool bApplyAIDiscount) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+	CvPlayer& kMinor = GET_PLAYER(m_pPlayer->GetID());
+	if(!kMinor.isAlive()) return 0;
+	if(!IsAllies(eMajor)) return 0;
+	if(!kMinor.HasCSUABeliefPurchaseUA()) return 0;
+	if(kMajor.GetReligions()->GetReligionCreatedByPlayer() <= RELIGION_PANTHEON) return 0;
+
+	const int iCount = m_aiFaithBeliefPurchaseCount[eMajor];
+	if(iCount < 0 || iCount >= GetMaxFaithBeliefPurchases()) return 0;
+
+	long long iCost = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST", 2500);
+	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
+
+	const int iMultiplier = gCustomMods.getOption("SP_FAITH_BELIEF_PURCHASE_COST_MULT", 10);
+	for(int iPurchase = 0; iPurchase < iCount; iPurchase++)
+	{
+		iCost *= iMultiplier;
+		// Nothing can ever be this expensive; clamping keeps the price in an int.
+		if(iCost >= INT_MAX) return INT_MAX;
+	}
+
+	if(bApplyAIDiscount && !kMajor.isHuman() && !kMajor.IsAITeammateOfHuman())
+	{
+		iCost = iCost * GC.getGame().getHandicapInfo().getAIConstructPercent() / 100;
+	}
+
+	if(iCost <= 0) return 0;
+	return (int)iCost;
+}
+
+bool CvMinorCivAI::GetFaithRefundUsedThisTurn(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	return m_abFaithRefundUsedThisTurn[eMajor];
+}
+
+void CvMinorCivAI::SetFaithRefundUsedThisTurn(PlayerTypes eMajor, bool bUsed)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	m_abFaithRefundUsedThisTurn[eMajor] = bUsed;
+}
+
+bool CvMinorCivAI::GetGoldGambleUsedThisTurn(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return false;
+	return m_abGoldGambleUsedThisTurn[eMajor];
+}
+
+int CvMinorCivAI::GetGoldGambleLastMultiplier(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return -1;
+	return m_aiGoldGambleLastMultiplier[eMajor];
+}
+
+/// Wittenberg CS UA: the ally spends faith to add one belief to the religion the ally leads.
+bool CvMinorCivAI::DoCityStateFaithBeliefPurchase(PlayerTypes eMajor, BeliefTypes eBelief)
+{
+	CvString szDbg;
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS || eBelief == NO_BELIEF)
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL bad args\n");
+		return false;
+	}
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+	CvPlayer& kMinor = GET_PLAYER(GetPlayer()->GetID());
+
+	if(!kMinor.isAlive())
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL minor not alive\n");
+		return false;
+	}
+
+	// Only the ally of this city-state may purchase.
+	if(!IsAllies(eMajor))
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL not ally\n");
+		return false;
+	}
+
+	// The city-state must grant the faith-purchase ability (Wittenberg UA).
+	if(!kMinor.HasCSUABeliefPurchaseUA())
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL no belief-purchase UA\n");
+		return false;
+	}
+
+	// Up to GetMaxFaithBeliefPurchases() purchases per major.
+	if(GetFaithBeliefPurchaseCount(eMajor) >= GetMaxFaithBeliefPurchases())
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL purchase limit reached\n");
+		return false;
+	}
+
+	// The religion to augment is the one the major leads.
+	ReligionTypes eReligion = kMajor.GetReligions()->GetReligionCreatedByPlayer();
+	if(eReligion <= RELIGION_PANTHEON)
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL no religion created\n");
+		return false;
+	}
+
+	// Faith cost = base x game speed x purchase multiplier, plus the AI difficulty discount.
+	const int iCost = GetCityStateFaithBeliefPurchaseCost(eMajor, /*bApplyAIDiscount*/ true);
+	if(iCost <= 0)
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL cost <= 0\n");
+		return false;
+	}
+	if(kMajor.GetFaith() < iCost)
+	{
+		szDbg.Format("CSUA BeliefPurchase: FAIL faith %d < cost %d\n", kMajor.GetFaith(), iCost);
+		OutputDebugString(szDbg);
+		return false;
+	}
+
+	if(!GC.getGame().GetGameReligions()->AddBeliefToReligion(eMajor, eReligion, eBelief))
+	{
+		OutputDebugString("CSUA BeliefPurchase: FAIL AddBeliefToReligion\n");
+		return false;
+	}
+
+	kMajor.ChangeFaith(-iCost);
+	ChangeFaithBeliefPurchaseCount(eMajor, 1);
+
+	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
+	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
+
+	// Notification (reformation-belief icon) so the ally knows the belief was added.
+	CvString szBeliefName = "";
+	CvBeliefEntry* pBelief = GC.GetGameBeliefs()->GetEntry(eBelief);
+	if(pBelief)
+	{
+		szBeliefName = Localization::Lookup(pBelief->getShortDescription()).toUTF8();
+	}
+
+	CvString szReligionName = "";
+	CvReligionEntry* pReligionInfo = GC.getReligionInfo(eReligion);
+	if(pReligionInfo)
+	{
+		szReligionName = Localization::Lookup(pReligionInfo->GetDescriptionKey()).toUTF8();
+	}
+
+	if(CvNotifications* pNotifications = kMajor.GetNotifications())
+	{
+		Localization::String localizedText = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_BELIEF_PURCHASED");
+		localizedText << szBeliefName << szReligionName;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_BELIEF_PURCHASED_S");
+		pNotifications->Add(NOTIFICATION_REFORMATION_BELIEF_ADDED_ACTIVE_PLAYER, localizedText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+
+	// Broadcast to all human players so an AI ally's belief purchase is visible.
+	for(int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		CvPlayer& kLoop = GET_PLAYER((PlayerTypes)iPlayer);
+		if(!kLoop.isHuman() || !kLoop.isAlive())
+		{
+			continue;
+		}
+		if(CvNotifications* pNotify = kLoop.GetNotifications())
+		{
+			Localization::String broadcastText = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_BELIEF_PURCHASED_BROADCAST");
+			broadcastText << kMajor.getNameKey() << szReligionName << szBeliefName;
+			Localization::String broadcastSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_BELIEF_PURCHASED_S");
+			pNotify->Add(NOTIFICATION_REFORMATION_BELIEF_ADDED_ACTIVE_PLAYER, broadcastText.toUTF8(), broadcastSummary.toUTF8(), -1, -1, -1);
+		}
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+/// La Venta CS UA: faith cost for the given major to purchase an idle pantheon belief (0 = not available).
+int CvMinorCivAI::GetCityStateFaithPantheonPurchaseCost(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+	CvPlayer& kMinor = GET_PLAYER(m_pPlayer->GetID());
+
+	if(!kMinor.isAlive())
+		return 0;
+	// Only the ally of this city-state may purchase.
+	if(!IsAllies(eMajor))
+		return 0;
+	// The ability comes from the city-state's own UA (La Venta), aggregated onto the ally.
+	if(!kMinor.HasCSUAFaithPantheonPurchaseUA())
+		return 0;
+	// The religion to augment is the one the major leads.
+	if(kMajor.GetReligions()->GetReligionCreatedByPlayer() <= RELIGION_PANTHEON)
+		return 0;
+
+	// Faith cost = base option value doubled per prior purchase, scaled by game speed (FaithPercent).
+	int iCost = gCustomMods.getOption("SP_PANTHEON_BELIEF_PURCHASE_BASE_COST", 500);
+	for(int i = 0; i < m_aiFaithPantheonPurchaseCount[eMajor]; i++)
+	{
+		if(iCost > INT_MAX / 2)
+		{
+			iCost = INT_MAX;
+			break;
+		}
+		iCost *= 2;
+	}
+	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
+	return iCost;
+}
+
+/// La Venta CS UA: the ally spends faith to add one idle pantheon belief to the religion the ally leads.
+bool CvMinorCivAI::DoCityStateFaithPantheonPurchase(PlayerTypes eMajor, BeliefTypes eBelief)
+{
+	CvString szDbg;
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS || eBelief == NO_BELIEF)
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL bad args\n");
+		return false;
+	}
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+	CvPlayer& kMinor = GET_PLAYER(GetPlayer()->GetID());
+
+	if(!kMinor.isAlive())
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL minor not alive\n");
+		return false;
+	}
+
+	// Only the ally of this city-state may purchase.
+	if(!IsAllies(eMajor))
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL not ally\n");
+		return false;
+	}
+
+	// The city-state must grant the faith-pantheon-purchase ability (La Venta UA).
+	if(!kMinor.HasCSUAFaithPantheonPurchaseUA())
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL no pantheon-purchase UA\n");
+		return false;
+	}
+
+	// The religion to augment is the one the major leads.
+	ReligionTypes eReligion = kMajor.GetReligions()->GetReligionCreatedByPlayer();
+	if(eReligion <= RELIGION_PANTHEON)
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL no religion created\n");
+		return false;
+	}
+
+	// Faith cost = base option value doubled per prior purchase, scaled by game speed,
+	// then by the AI difficulty discount (mirrors the construct discount on AI faith purchases).
+	int iCost = gCustomMods.getOption("SP_PANTHEON_BELIEF_PURCHASE_BASE_COST", 500);
+	for(int i = 0; i < m_aiFaithPantheonPurchaseCount[eMajor]; i++)
+	{
+		if(iCost > INT_MAX / 2)
+		{
+			iCost = INT_MAX;
+			break;
+		}
+		iCost *= 2;
+	}
+	iCost = iCost * GC.getGame().getGameSpeedInfo().getFaithPercent() / 100;
+	if(!kMajor.isHuman() && !kMajor.IsAITeammateOfHuman())
+	{
+		iCost = iCost * GC.getGame().getHandicapInfo().getAIConstructPercent() / 100;
+	}
+	if(iCost <= 0)
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL cost <= 0\n");
+		return false;
+	}
+	if(kMajor.GetFaith() < iCost)
+	{
+		szDbg.Format("CSUA PantheonPurchase: FAIL faith %d < cost %d\n", kMajor.GetFaith(), iCost);
+		OutputDebugString(szDbg);
+		return false;
+	}
+
+	// Only idle pantheon beliefs may be purchased: a pantheon belief not yet claimed by any religion.
+	CvBeliefEntry* pBelief = GC.GetGameBeliefs()->GetEntry(eBelief);
+	if(pBelief == NULL || !pBelief->IsPantheonBelief())
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL not a pantheon belief\n");
+		return false;
+	}
+	if(GC.getGame().GetGameReligions()->IsInSomeReligion(eBelief))
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL pantheon belief already in a religion\n");
+		return false;
+	}
+
+	if(!GC.getGame().GetGameReligions()->AddBeliefToReligion(eMajor, eReligion, eBelief))
+	{
+		OutputDebugString("CSUA PantheonPurchase: FAIL AddBeliefToReligion\n");
+		return false;
+	}
+
+	kMajor.ChangeFaith(-iCost);
+	ChangeFaithPantheonPurchaseCount(eMajor, 1);
+
+	// Let Lua handle belief-granted effects (free units, policies, random beliefs, etc.).
+	GAMEEVENTINVOKE_HOOK(GAMEEVENT_CityStateFaithBeliefPurchased, eMajor, GetPlayer()->GetID(), eBelief, eReligion);
+
+	// Influence reward: after each purchase, the ally gains (excess happiness / 2) influence
+	// with every city-state it has met (including this one). No influence when happiness is negative.
+	int iInfluence = kMajor.GetExcessHappiness() / 2;
+	if(iInfluence > 0)
+	{
+		TeamTypes eMajorTeam = kMajor.getTeam();
+		for(int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			CvPlayer& kMetMinor = GET_PLAYER((PlayerTypes)iMinorLoop);
+			if(!kMetMinor.isAlive() || !kMetMinor.isMinorCiv())
+			{
+				continue;
+			}
+			if(GET_TEAM(kMetMinor.getTeam()).isHasMet(eMajorTeam))
+			{
+				kMetMinor.GetMinorCivAI()->ChangeFriendshipWithMajor(eMajor, iInfluence);
+			}
+		}
+	}
+
+	// Notification (pantheon-belief icon) so the ally knows the belief was added.
+	CvString szBeliefName = "";
+	CvBeliefEntry* pBeliefInfo = GC.GetGameBeliefs()->GetEntry(eBelief);
+	if(pBeliefInfo)
+	{
+		szBeliefName = Localization::Lookup(pBeliefInfo->getShortDescription()).toUTF8();
+	}
+
+	CvString szReligionName = "";
+	CvReligionEntry* pReligionInfo = GC.getReligionInfo(eReligion);
+	if(pReligionInfo)
+	{
+		szReligionName = Localization::Lookup(pReligionInfo->GetDescriptionKey()).toUTF8();
+	}
+
+	if(CvNotifications* pNotifications = kMajor.GetNotifications())
+	{
+		Localization::String localizedText = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_PANTHEON_PURCHASED");
+		localizedText << szBeliefName << szReligionName;
+		Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_PANTHEON_PURCHASED_S");
+		pNotifications->Add(NOTIFICATION_REFORMATION_BELIEF_ADDED_ACTIVE_PLAYER, localizedText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+	}
+
+	// Broadcast to all human players so an AI ally's pantheon purchase is visible.
+	for(int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		CvPlayer& kLoop = GET_PLAYER((PlayerTypes)iPlayer);
+		if(!kLoop.isHuman() || !kLoop.isAlive())
+		{
+			continue;
+		}
+		if(CvNotifications* pNotify = kLoop.GetNotifications())
+		{
+			Localization::String broadcastText = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_PANTHEON_PURCHASED_BROADCAST");
+			broadcastText << kMajor.getNameKey() << szReligionName << szBeliefName;
+			Localization::String broadcastSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_CSUA_PANTHEON_PURCHASED_S");
+			pNotify->Add(NOTIFICATION_REFORMATION_BELIEF_ADDED_ACTIVE_PLAYER, broadcastText.toUTF8(), broadcastSummary.toUTF8(), -1, -1, -1);
+		}
+	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	return true;
+}
+
+/// La Venta CS UA: how many times the given major has already faith-purchased an idle pantheon belief.
+int CvMinorCivAI::GetFaithPantheonPurchaseCount(PlayerTypes eMajor) const
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return 0;
+	return m_aiFaithPantheonPurchaseCount[eMajor];
+}
+
+void CvMinorCivAI::SetFaithPantheonPurchaseCount(PlayerTypes eMajor, int iCount)
+{
+	CvAssertMsg(eMajor >= 0, "eMajor is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eMajor < MAX_MAJOR_CIVS, "eMajor is expected to be within maximum bounds (invalid Index)");
+	if(eMajor < 0 || eMajor >= MAX_MAJOR_CIVS) return;
+	if(m_aiFaithPantheonPurchaseCount[eMajor] != iCount)
+	{
+		m_aiFaithPantheonPurchaseCount[eMajor] = iCount;
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+}
+
+void CvMinorCivAI::ChangeFaithPantheonPurchaseCount(PlayerTypes eMajor, int iDelta)
+{
+	SetFaithPantheonPurchaseCount(eMajor, GetFaithPantheonPurchaseCount(eMajor) + iDelta);
+}
+#endif
 
 int CvMinorCivAI::GetTurnLastPledgedProtectionByMajor(PlayerTypes eMajor) const
 {
@@ -7845,6 +11368,13 @@ int CvMinorCivAI::GetCurrentCultureFlatBonus(PlayerTypes ePlayer)
 		iAmount /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iAmount *= iBaseMod;
+		iAmount /= 100;
+	}
 	return iAmount;
 }
 
@@ -7893,6 +11423,13 @@ int CvMinorCivAI::GetCurrentCulturePerBuildingBonus(PlayerTypes ePlayer)
 		iAmount /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iAmount *= iBaseMod;
+		iAmount /= 100;
+	}
 	return iAmount;
 }
 
@@ -7976,6 +11513,13 @@ int CvMinorCivAI::GetCurrentHappinessFlatBonus(PlayerTypes ePlayer)
 		iAmount += GetHappinessFlatAlliesBonus(ePlayer);
 	if(IsFriends(ePlayer))
 		iAmount += GetHappinessFlatFriendshipBonus(ePlayer);
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iAmount *= iBaseMod;
+		iAmount /= 100;
+	}
 	return iAmount;
 }
 
@@ -8079,6 +11623,13 @@ int CvMinorCivAI::GetCurrentHappinessPerLuxuryBonus(PlayerTypes ePlayer)
 		iAmount += GetHappinessPerLuxuryAlliesBonus(ePlayer);
 	if(IsFriends(ePlayer))
 		iAmount += GetHappinessPerLuxuryFriendshipBonus(ePlayer);
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iAmount *= iBaseMod;
+		iAmount /= 100;
+	}
 	return iAmount;
 }
 
@@ -8213,6 +11764,13 @@ int CvMinorCivAI::GetCurrentFaithFlatBonus(PlayerTypes ePlayer)
 		iAmount /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iAmount *= iBaseMod;
+		iAmount /= 100;
+	}
 	return iAmount;
 }
 
@@ -8253,6 +11811,13 @@ int CvMinorCivAI::GetFriendsCapitalFoodBonus(PlayerTypes ePlayer, EraTypes eAssu
 		iBonus /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iBonus *= iBaseMod;
+		iBonus /= 100;
+	}
 	return iBonus;
 }
 
@@ -8283,6 +11848,13 @@ int CvMinorCivAI::GetFriendsOtherCityFoodBonus(PlayerTypes ePlayer, EraTypes eAs
 		iBonus /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iBonus *= iBaseMod;
+		iBonus /= 100;
+	}
 	return iBonus;
 }
 
@@ -8299,6 +11871,13 @@ int CvMinorCivAI::GetAlliesCapitalFoodBonus(PlayerTypes ePlayer)
 		iBonus /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iBonus *= iBaseMod;
+		iBonus /= 100;
+	}
 	return iBonus;
 }
 
@@ -8315,6 +11894,13 @@ int CvMinorCivAI::GetAlliesOtherCityFoodBonus(PlayerTypes ePlayer)
 		iBonus /= 100;
 	}
 
+	// Trait: CityStateBaseEffectModifier (200 = double base effects)
+	int iBaseMod = GET_PLAYER(ePlayer).GetPlayerTraits()->GetCityStateBaseEffectModifier();
+	if (iBaseMod > 0)
+	{
+		iBonus *= iBaseMod;
+		iBonus /= 100;
+	}
 	return iBonus;
 }
 
@@ -8548,16 +12134,21 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 							bUseUniqueUnit = true;
 						}
 					}
+					// Don't exceed the limit num of Unit
+					// Super Power V11: also leave alone a class that an aid-point pick already reserved,
+					// otherwise that pick fails on delivery and wastes its aid points.
+					if(bUseUniqueUnit)
+					{
+						const UnitClassTypes eUniqueClass = (UnitClassTypes) pkUnitInfo->GetUnitClassType();
+						if(GET_PLAYER(eMajor).isUnitClassMaxedOut(eUniqueClass, GC.getGame().GetPendingGiftUnitCountForClass(eMajor, eUniqueClass)))
+							bUseUniqueUnit = false;
+					}
 				}
 			}
 			
 #if defined(MOD_GLOBAL_CS_GIFTS)
 			if (bExplore) {
-#if defined(MOD_GLOBAL_CS_GIFT_SHIPS)
 				eUnit = GC.getGame().GetCsGiftSpawnUnitType(eMajor, pMinorCapitalPlot->isCoastalLand() && MOD_GLOBAL_CS_GIFT_SHIPS);
-#else
-				eUnit = GC.getGame().GetCsGiftSpawnUnitType(eMajor);
-#endif
 			} else {
 #endif
 				if (bUseUniqueUnit)
@@ -8566,11 +12157,7 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 				}
 				else
 				{
-#if defined(MOD_GLOBAL_CS_GIFT_SHIPS)
 					eUnit = GC.getGame().GetCompetitiveSpawnUnitType(eMajor, /*bIncludeUUs*/ false, /*bIncludeRanged*/true, MOD_GLOBAL_CS_GIFT_SHIPS);
-#else
-					eUnit = GC.getGame().GetCompetitiveSpawnUnitType(eMajor, /*bIncludeUUs*/ false, /*bIncludeRanged*/true);
-#endif
 				}
 #if defined(MOD_GLOBAL_CS_GIFTS)
 			}
@@ -8580,27 +12167,56 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 		{
 #if defined(MOD_GLOBAL_CS_GIFTS)
 			if (bExplore) {
-#if defined(MOD_GLOBAL_CS_GIFT_SHIPS)
 				eUnit = GC.getGame().GetCsGiftSpawnUnitType(eMajor, pMinorCapitalPlot->isCoastalLand() && MOD_GLOBAL_CS_GIFT_SHIPS);
-#else
-				eUnit = GC.getGame().GetCsGiftSpawnUnitType(eMajor);
-#endif
 			} else {
 #endif
-#if defined(MOD_GLOBAL_CS_GIFT_SHIPS)
 				eUnit = GC.getGame().GetCompetitiveSpawnUnitType(eMajor, /*bIncludeUUs*/ false, /*bIncludeRanged*/true, MOD_GLOBAL_CS_GIFT_SHIPS);
-#else
-				eUnit = GC.getGame().GetCompetitiveSpawnUnitType(eMajor, /*bIncludeUUs*/ false, /*bIncludeRanged*/true);
-#endif
 #if defined(MOD_GLOBAL_CS_GIFTS)
 			}
 #endif
+		}
+
+		// Super Power V11: a preselected gift unit (bought with aid points) overrides the random
+		// pick, as long as it is still valid for this major. The choice is one-shot either way.
+		UnitTypes ePending = GetPendingGiftUnit(eMajor);
+		bool bUsedPendingGift = false;
+		if(ePending != NO_UNIT)
+		{
+			CvUnitEntry* pkPendingInfo = GC.getUnitInfo(ePending);
+			bool bPendingValid = (pkPendingInfo != NULL);
+			if(bPendingValid)
+			{
+				TechTypes ePendingPrereq = (TechTypes) pkPendingInfo->GetPrereqAndTech();
+				if(ePendingPrereq != NO_TECH && !GET_TEAM(GET_PLAYER(eMajor).getTeam()).GetTeamTechs()->HasTech(ePendingPrereq))
+					bPendingValid = false;
+				TechTypes ePendingObsolete = (TechTypes) pkPendingInfo->GetObsoleteTech();
+				if(bPendingValid && ePendingObsolete != NO_TECH && GET_TEAM(GET_PLAYER(eMajor).getTeam()).GetTeamTechs()->HasTech(ePendingObsolete))
+					bPendingValid = false;
+				if(bPendingValid && GET_PLAYER(eMajor).isUnitClassMaxedOut((UnitClassTypes)pkPendingInfo->GetUnitClassType()))
+					bPendingValid = false;
+			}
+			if(bPendingValid)
+			{
+				eUnit = ePending;
+				bUsedPendingGift = true;
+			}
+			SetPendingGiftUnit(eMajor, NO_UNIT);
 		}
 
 		// Spawn Unit
 		if(eUnit != NO_UNIT)
 		{
 			CvUnit* pNewUnit = GET_PLAYER(eMajor).initUnit(eUnit, iX, iY);
+
+			// Super Power V11: extra starting experience for a unit preselected with aid points
+			if(bUsedPendingGift)
+			{
+#if defined(MOD_UNITS_XP_TIMES_100)
+				pNewUnit->changeExperienceTimes100(100 * 15);
+#else
+				pNewUnit->changeExperience(15);
+#endif
+			}
 
 			// If player trait is to enhance minor bonuses, give this unit some free experience
 			if(GET_PLAYER(eMajor).GetPlayerTraits()->GetCityStateBonusModifier() > 0)
@@ -8609,6 +12225,17 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 				pNewUnit->changeExperienceTimes100(100 * GC.getMAX_EXPERIENCE_PER_COMBAT());
 #else
 				pNewUnit->changeExperience(GC.getMAX_EXPERIENCE_PER_COMBAT());
+#endif
+			}
+
+			// Social Policies: extra experience for units gifted by a city-state
+			int iGiftUnitExperience = GET_PLAYER(eMajor).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_CITY_STATE_GIFT_UNIT_EXPERIENCE);
+			if (iGiftUnitExperience != 0)
+			{
+#if defined(MOD_UNITS_XP_TIMES_100)
+				pNewUnit->changeExperienceTimes100(100 * iGiftUnitExperience);
+#else
+				pNewUnit->changeExperience(iGiftUnitExperience);
 #endif
 			}
 
@@ -8627,6 +12254,19 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 					GetPlayer()->getCapitalCity()->addProductionExperience(pNewUnit);
 #endif
 
+				// Social Policies: free promotions for city-state gifted units of the matching combat type.
+				// The player-level map is aggregated in CvPlayer::processPolicies, so this is a single lookup.
+				UnitCombatTypes eGiftUnitCombat = pNewUnit->getUnitCombatType();
+				if (eGiftUnitCombat != NO_UNITCOMBAT)
+				{
+					const std::multimap<int, int>& kGiftPromotions = GET_PLAYER(eMajor).GetCityStateGiftUnitFreePromotions();
+					for (std::multimap<int, int>::const_iterator it = kGiftPromotions.begin(); it != kGiftPromotions.end(); ++it)
+					{
+						if (it->second == eGiftUnitCombat)
+							pNewUnit->setHasPromotion((PromotionTypes)it->first, true);
+					}
+				}
+
 				Localization::String strMessage = Localization::Lookup("TXT_KEY_NOTIFICATION_CITY_STATE_UNIT_SPAWN");
 				strMessage << GetPlayer()->getNameKey();
 				Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CITY_STATE_UNIT_SPAWN");
@@ -8640,7 +12280,11 @@ void CvMinorCivAI::DoSpawnUnit(PlayerTypes eMajor)
 #endif
 			}
 			else
+			{
 				pNewUnit->kill(false);	// Could not find a spot!
+				pNewUnit = NULL;
+			}
+			if (pNewUnit)
 			    pNewUnit->setOriginCity(pSpawnCity ? pSpawnCity->GetID() : -1);
 		}
 	}
@@ -8790,6 +12434,14 @@ bool CvMinorCivAI::CanMajorBuyout(PlayerTypes eMajor)
 	if(GET_PLAYER(eMajor).GetTreasury()->GetGold() < iBuyoutCost)
 		return false;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Super Power V11: the buyout also costs aid points (the Austria UA surcharge), charged from the
+	// pool this city-state has accumulated for eMajor. 0 disables the extra cost entirely.
+	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_ANNEX_CITY_STATE) : 0;
+	if (iAidPointCost > 0 && GetEconomicAidPoints(eMajor) < iAidPointCost)
+		return false;
+#endif
+
 #if defined(MOD_EVENTS_MINORS_INTERACTION)
 	if (MOD_EVENTS_MINORS_INTERACTION) {
 		if (GAMEEVENTINVOKE_TESTALL(GAMEEVENT_PlayerCanBuyOut, eMajor, GetPlayer()->GetID()) == GAMEEVENTRETURN_FALSE) {
@@ -8861,6 +12513,26 @@ void CvMinorCivAI::DoBuyout(PlayerTypes eMajor)
 	GET_PLAYER(eMajor).GetTreasury()->LogExpenditure(GetPlayer()->GetMinorCivAI()->GetNamesListAsString(0), iBuyoutCost,6);
 	GET_PLAYER(eMajor).GetTreasury()->ChangeGold(-iBuyoutCost);
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Super Power V11 (Austria UA): the buyout also burns aid points banked with this city-state, and
+	// with the GainAnnexedCityStateUA trait it permanently keeps the city-state's ally-tier UA effect.
+	const int iAidPointCost = MOD_SP_UNIQUE_CITYSTATE ? GET_PLAYER(eMajor).GetAidPointCost(AID_POINT_ACTION_ANNEX_CITY_STATE) : 0;
+	if (iAidPointCost > 0)
+	{
+		ChangeEconomicAidPoints(eMajor, -iAidPointCost);
+	}
+
+	// The permanent record has to be written before DoAcquire runs: the city-state stops existing the
+	// moment its cities are transferred. It goes into the same per-city-state record the Venice-style
+	// unit buyout writes (CvPlayer::m_abBoughtCityStateAllyUA) - both paths mean exactly the same
+	// thing, "bought out, so the ally-tier effect stays ours forever".
+	const bool bGainAnnexedUA = MOD_SP_UNIQUE_CITYSTATE && GET_PLAYER(eMajor).GetPlayerTraits()->IsGainAnnexedCityStateUA();
+	if (bGainAnnexedUA)
+	{
+		GET_PLAYER(eMajor).GainCityStateUAOnBuyout(GetPlayer()->GetID(), true, false);
+	}
+#endif
+
 	int iNumUnits = 0;
 	int iCapitalX = 0;
 	int iCapitalY = 0;
@@ -8868,6 +12540,17 @@ void CvMinorCivAI::DoBuyout(PlayerTypes eMajor)
 	DoAcquire(eMajor, iNumUnits, iCapitalX, iCapitalY, bKeepResources);
 #else
 	DoAcquire(eMajor, iNumUnits, iCapitalX, iCapitalY);
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Apply the permanently kept UA this turn instead of waiting for the next doTurn. DoBuyout always
+	// runs through the buyout network message, so every client executes this deterministically; the
+	// refresh is a Reset() + full re-apply, so it can never stack. The conquest path cannot cover this:
+	// DoAcquire passes bConquest = false, which leaves acquireCity's own refresh flag untouched.
+	if (bGainAnnexedUA)
+	{
+		GET_PLAYER(eMajor).RefreshCSAllUAEffects();
+	}
 #endif
 
 	GET_PLAYER(eMajor).GetDiplomacyAI()->LogMinorCivBuyout(GetPlayer()->GetID(), iBuyoutCost, /*bSaving*/ false);
@@ -8927,6 +12610,17 @@ void CvMinorCivAI::DoAcquire(PlayerTypes eMajor, int &iNumUnits, int& iCapitalX,
 void CvMinorCivAI::DoAcquire(PlayerTypes eMajor, int &iNumUnits, int& iCapitalX, int& iCapitalY)
 #endif
 {
+	// Clean up permanent ally status when CS is acquired/conquered
+	// (SetPermanentAlly keeps the prestige-exempt count in sync on its own)
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes e = (PlayerTypes)i;
+		if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).IsPermanentAlly(GetPlayer()->GetID()))
+		{
+			GET_PLAYER(e).SetPermanentAlly(GetPlayer()->GetID(), false);
+		}
+	}
+
 	// Take their units
 	CvUnit* pLoopUnit = NULL;
 	int iLoopUnit;
@@ -9002,6 +12696,70 @@ int CvMinorCivAI::GetBullyGoldAmount(PlayerTypes /*eBullyPlayer*/)
 	return iGold;
 }
 
+// Plots around the minor's capital used by the bully metric, cached until the capital plot changes
+const std::vector<int>& CvMinorCivAI::GetBullyScanPlots(int iAnchorPlot)
+{
+	if(iAnchorPlot != m_iBullyScanAnchorPlot)
+	{
+		m_iBullyScanAnchorPlot = iAnchorPlot;
+		m_vBullyScanPlots.clear();
+
+		CvPlot* pAnchorPlot = (iAnchorPlot >= 0) ? GC.getMap().plotByIndexUnchecked(iAnchorPlot) : NULL;
+		CvAssertMsg(pAnchorPlot != NULL, "Anchor plot of the bully scan expected to exist");
+		if(pAnchorPlot != NULL)
+		{
+			const int iComparisonRadius = std::max(GC.getMap().getGridWidth() / 10, 5);
+
+			for(int iDX = -iComparisonRadius; iDX <= iComparisonRadius; iDX++)
+			{
+				for(int iDY = -iComparisonRadius; iDY <= iComparisonRadius; iDY++)
+				{
+					CvPlot* pLoopPlot = ::plotXYWithRangeCheck(pAnchorPlot->getX(), pAnchorPlot->getY(), iDX, iDY, iComparisonRadius);
+
+					if(pLoopPlot != NULL)
+					{
+						m_vBullyScanPlots.push_back(pLoopPlot->GetPlotIndex());
+					}
+				}
+			}
+		}
+	}
+
+	return m_vBullyScanPlots;
+}
+
+// Global military score (0..75) of every major, built from the military might ranking once per turn
+const std::vector<int>& CvMinorCivAI::GetBullyGlobalMilitaryScore()
+{
+	const int iTurn = GC.getGame().getGameTurn();
+
+	if(iTurn != m_iBullyRankingsTurn)
+	{
+		m_iBullyRankingsTurn = iTurn;
+
+		CvWeightedVector<PlayerTypes, MAX_MAJOR_CIVS, true> veMilitaryRankings;
+		for(int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+		{
+			PlayerTypes eMajorLoop = (PlayerTypes) iMajorLoop;
+			if(GET_PLAYER(eMajorLoop).isAlive() && !GET_PLAYER(eMajorLoop).isMinorCiv())
+			{
+				veMilitaryRankings.push_back(eMajorLoop, GET_PLAYER(eMajorLoop).GetMilitaryMight()); // Don't recalculate within a turn, can cause inconsistency
+			}
+		}
+		CvAssertMsg(veMilitaryRankings.size() > 0, "WeightedVector of military might rankings not expected to be size 0");
+		veMilitaryRankings.SortItems();
+
+		m_vBullyMilitaryScoreByPlayer.assign(MAX_MAJOR_CIVS, 0);
+		for(int iRanking = 0; iRanking < veMilitaryRankings.size(); iRanking++)
+		{
+			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
+			m_vBullyMilitaryScoreByPlayer[veMilitaryRankings.GetElement(iRanking)] = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
+		}
+	}
+
+	return m_vBullyMilitaryScoreByPlayer;
+}
+
 // Calculates a basic score for whether the major can bully this minor based on many factors.
 // Negative score if bully attempt is a failure, zero or positive if success.
 // May be modified after return, if the task is easier or harder (ex. bully a worker vs. bully gold)
@@ -9038,32 +12796,17 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	//
 	// +0 ~ +75
 	// **************************
-	CvWeightedVector<PlayerTypes, MAX_MAJOR_CIVS, true> veMilitaryRankings;
 	PlayerTypes eMajorLoop;
 	int iGlobalMilitaryScore = 0;
 	int iAllyMilitaryScore = 0;
-	for(int iMajorLoop = 0; iMajorLoop < MAX_MAJOR_CIVS; iMajorLoop++)
+	const std::vector<int>& vMilitaryScoreByPlayer = GetBullyGlobalMilitaryScore();
+	if(eBullyPlayer >= 0 && eBullyPlayer < (int)vMilitaryScoreByPlayer.size())
 	{
-		eMajorLoop = (PlayerTypes) iMajorLoop;
-		if(GET_PLAYER(eMajorLoop).isAlive() && !GET_PLAYER(eMajorLoop).isMinorCiv())
-		{
-			veMilitaryRankings.push_back(eMajorLoop, GET_PLAYER(eMajorLoop).GetMilitaryMight()); // Don't recalculate within a turn, can cause inconsistency
-		}
+		iGlobalMilitaryScore = vMilitaryScoreByPlayer[eBullyPlayer];
 	}
-	CvAssertMsg(veMilitaryRankings.size() > 0, "WeightedVector of military might rankings not expected to be size 0");
-	veMilitaryRankings.SortItems();
-	for(int iRanking = 0; iRanking < veMilitaryRankings.size(); iRanking++)
+	if(eAllyPlayer != NO_PLAYER && eAllyPlayer < (int)vMilitaryScoreByPlayer.size())
 	{
-		if(veMilitaryRankings.GetElement(iRanking) == eBullyPlayer)
-		{
-			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
-			iGlobalMilitaryScore = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
-		}
-		else if(veMilitaryRankings.GetElement(iRanking) == eAllyPlayer)
-		{
-			float fRankRatio = (float)(veMilitaryRankings.size() - iRanking) / (float)(veMilitaryRankings.size());
-			iAllyMilitaryScore = (int)(fRankRatio * 75); // A score between 75*(1 / num majors alive) and 75, with the highest rank major getting 75
-		}
+		iAllyMilitaryScore = vMilitaryScoreByPlayer[eAllyPlayer];
 	}
 
 	if(iAllyBullyScoreModifier != 0)
@@ -9087,15 +12830,12 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	//
 	// +0 ~ +125
 	// **************************
-	int iComparisonRadius = std::max(GC.getMap().getGridWidth() / 10, 5);
 	CvCity* pMinorCapital = GetPlayer()->getCapitalCity();
 	if(pMinorCapital == NULL)
 		return iFailScore;
 	CvPlot* pMinorCapitalPlot = pMinorCapital->plot();
 	if(pMinorCapitalPlot == NULL)
 		return iFailScore;
-	int iMinorCapitalX = pMinorCapitalPlot->getX();
-	int iMinorCapitalY = pMinorCapitalPlot->getY();
 	int iMinorLocalPower = 0;
 	int iBullyLocalPower = 0;
 	int iAllyLocalPower = 0;
@@ -9107,43 +12847,39 @@ int CvMinorCivAI::CalculateBullyMetric(PlayerTypes eBullyPlayer, bool bForUnit, 
 	// Include the minor's city power
 	iMinorLocalPower += pMinorCapital->GetPower();
 
-	for(int iDX = -iComparisonRadius; iDX <= iComparisonRadius; iDX++)
+	const std::vector<int>& vScanPlots = GetBullyScanPlots(pMinorCapitalPlot->GetPlotIndex());
+	for(size_t iScan = 0; iScan < vScanPlots.size(); iScan++)
 	{
-		for(int iDY = -iComparisonRadius; iDY <= iComparisonRadius; iDY++)
+		pLoopPlot = GC.getMap().plotByIndexUnchecked(vScanPlots[iScan]);
+		if(pLoopPlot != NULL)
 		{
-			pLoopPlot = ::plotXYWithRangeCheck(iMinorCapitalX, iMinorCapitalY, iDX, iDY, iComparisonRadius);
-
-			if(pLoopPlot != NULL)
+			// If there are Units here, loop through them
+			if(pLoopPlot->getNumUnits() > 0)
 			{
-				// If there are Units here, loop through them
-				if(pLoopPlot->getNumUnits() > 0)
+				pUnitNode = pLoopPlot->headUnitNode();
+
+				while(pUnitNode != NULL)
 				{
-					pUnitNode = pLoopPlot->headUnitNode();
+					pLoopUnit = ::getUnit(*pUnitNode);
+					pUnitNode = pLoopPlot->nextUnitNode(pUnitNode);
 
-					while(pUnitNode != NULL)
+					// Is a combat unit
+					if(pLoopUnit && pLoopUnit->IsCombatUnit())
 					{
-						pLoopUnit = ::getUnit(*pUnitNode);
-						pUnitNode = pLoopPlot->nextUnitNode(pUnitNode);
-
-						// Is a combat unit
-						if(pLoopUnit && pLoopUnit->IsCombatUnit())
+						if(pLoopUnit->getOwner() == eBullyPlayer)
 						{
-							if(pLoopUnit->getOwner() == eBullyPlayer)
-							{
-								iBullyLocalPower += pLoopUnit->GetPower();
-							}
-							else if(pLoopUnit->getOwner() == eMinorPlayer)
-							{
-								iMinorLocalPower += pLoopUnit->GetPower();
-							}
-							else if(pLoopUnit->getOwner() == eAllyPlayer)
-							{
-								iAllyLocalPower += pLoopUnit->GetPower();
-							}
+							iBullyLocalPower += pLoopUnit->GetPower();
+						}
+						else if(pLoopUnit->getOwner() == eMinorPlayer)
+						{
+							iMinorLocalPower += pLoopUnit->GetPower();
+						}
+						else if(pLoopUnit->getOwner() == eAllyPlayer)
+						{
+							iAllyLocalPower += pLoopUnit->GetPower();
 						}
 					}
 				}
-
 			}
 		}
 	}
@@ -9571,6 +13307,8 @@ void CvMinorCivAI::DoMajorBullyGold(PlayerTypes eBully, int iGold)
 		}
 
 		GET_PLAYER(eBully).GetTreasury()->ChangeGold(iGold);
+		// Super Power V11: also seize a share of the city-state's own treasury (pure bonus, no cap)
+		DoBullyTreasuryShare(eBully);
 		DoBulliedByMajorReaction(eBully, GetBullyInfluenceLoss(eBully, GC.getMINOR_FRIENDSHIP_DROP_BULLY_GOLD_SUCCESS()));
 		
 #if defined(MOD_EVENTS_MINORS_INTERACTION)
@@ -9653,6 +13391,7 @@ void CvMinorCivAI::DoBulliedByMajorReaction(PlayerTypes eBully, int iInfluenceCh
 	if (!pBully) return;
 
 	SetTurnLastBulliedByMajor(eBully, GC.getGame().getGameTurn());
+
 	ChangeFriendshipWithMajorTimes100(eBully, iInfluenceChangeTimes100);
 
 	// In case we have quests that bullying makes obsolete, check now
@@ -9674,7 +13413,18 @@ void CvMinorCivAI::DoBulliedByMajorReaction(PlayerTypes eBully, int iInfluenceCh
 		}
 	}
 
-	// Inform other alive minors, in case they had a quest that this fulfills
+	NotifyOtherMinorsOfBully(eBully);
+}
+
+// Inform other alive minors, in case they had a quest that this fulfills.
+// Split out of DoBulliedByMajorReaction so that an aid-point bully - which applies no reaction at
+// all - can still let those city-states hand the bully their "bully a city-state" quest reward.
+void CvMinorCivAI::NotifyOtherMinorsOfBully(PlayerTypes eBully)
+{
+	CvAssertMsg(eBully >= 0, "eBully is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eBully < MAX_MAJOR_CIVS, "eBully is expected to be within maximum bounds (invalid Index)");
+	if(eBully < 0 || eBully >= MAX_MAJOR_CIVS) return;
+
 	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
 		PlayerTypes eMinorLoop = (PlayerTypes) iMinorLoop;
@@ -9685,7 +13435,7 @@ void CvMinorCivAI::DoBulliedByMajorReaction(PlayerTypes eBully, int iInfluenceCh
 
 		if (pMinorLoop->isAlive() && pMinorLoop->GetMinorCivAI()->IsHasMetPlayer(eBully))
 		{
-			pMinorLoop->GetMinorCivAI()->DoTestActiveQuestsForPlayer(eBully, /*bTestComplete*/ true, /*bTestObsolete*/ false, MINOR_CIV_QUEST_BULLY_CITY_STATE);
+			pMinorLoop->GetMinorCivAI()->DoTestActiveQuestsForPlayer(eBully, /*bTestComplete*/ true, /*bTestObsolete*/ false, g_QuestTypeIDs.BULLY_CITY_STATE);
 		}
 	}
 }
@@ -9753,6 +13503,58 @@ void CvMinorCivAI::SetTurnLastBulliedByMajor(PlayerTypes ePlayer, int iTurn)
 	m_aiTurnLastBullied[ePlayer] = iTurn;
 }
 
+int CvMinorCivAI::GetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer) const
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return -1;
+
+	return m_aiTurnLastRiggedElection[ePlayer];
+}
+
+void CvMinorCivAI::SetTurnLastRiggedElectionByMajor(PlayerTypes ePlayer, int iTurn)
+{
+	CvAssertMsg(ePlayer >= 0, "ePlayer is expected to be non-negative (invalid Index)");
+	CvAssertMsg(ePlayer < MAX_MAJOR_CIVS, "ePlayer is expected to be within maximum bounds (invalid Index)");
+	if(ePlayer < 0 || ePlayer >= MAX_MAJOR_CIVS) return;
+
+	m_aiTurnLastRiggedElection[ePlayer] = iTurn;
+}
+
+/// Last turn this city-state was paid to denounce eTarget (indexed by the target major, so the
+/// cooldown is shared by every major that wants to buy the same denouncement).
+void CvMinorCivAI::SetTurnLastAidPointDenounce(PlayerTypes eTarget, int iTurn)
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return;
+
+	m_aiTurnLastAidPointDenounce[eTarget] = iTurn;
+}
+
+int CvMinorCivAI::GetTurnLastAidPointDenounce(PlayerTypes eTarget) const
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+		return -1;
+	return m_aiTurnLastAidPointDenounce[eTarget];
+}
+
+/// Has this city-state been made to denounce eTarget too recently to do it again?
+bool CvMinorCivAI::IsAidPointDenounceOnCooldown(PlayerTypes eTarget) const
+{
+	if(eTarget < 0 || eTarget >= MAX_MAJOR_CIVS)
+		return false;
+
+	const int iLastTurn = m_aiTurnLastAidPointDenounce[eTarget];
+	if(iLastTurn < 0)
+		return false;
+
+	// The cooldown is a Define so both the AI and the Lua-facing check share it
+	int iCooldown = GC.getSP_AID_POINT_DENOUNCE_COOLDOWN();
+	if(iCooldown <= 0)
+		iCooldown = 20;
+
+	return (GC.getGame().getGameTurn() - iLastTurn) < iCooldown;
+}
+
 // ****************
 // *** Election ***
 // ****************
@@ -9804,6 +13606,12 @@ void CvMinorCivAI::DoElection()
 				continue;
 			}
 
+			// SP extended quests: this major resolved an election rig here on election day.
+			// Winning is irrelevant - the quest counts the attempt itself
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			SetTurnLastRiggedElectionByMajor(eEspionagePlayer, GC.getGame().getGameTurn());
+#endif
+
 			apSpy[ui] = &(pPlayerEspionage->m_aSpyList[iSpyID]);
 
 			iVotes += (pCityEspionage->m_aiAmount[eEspionagePlayer] * (100 + m_pPlayer->GetPlayerPolicies()->GetNumericModifier(POLICYMOD_RIGGING_ELECTION_MODIFIER))) / 100;
@@ -9833,8 +13641,29 @@ void CvMinorCivAI::DoElection()
 		fcn = MakeDelegate(&GC.getGame(), &CvGame::getJonRandNum);
 		PlayerTypes eElectionWinner = wvVotes.ChooseByWeight(&fcn, "Choosing CS election winner by weight");
 
+		// Permanent ally city-states are immune to rigged elections: the entire election is skipped,
+		// so nobody gains or loses influence and no notification is sent
+		bool bHasPermanentAlly = false;
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		{
+			if (GET_PLAYER((PlayerTypes)i).isAlive() && GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+			{
+				bHasPermanentAlly = true;
+				break;
+			}
+		}
+
+		// Spy rank of the election winner, used to scale how much influence the losing riggers lose
+		int iWinnerRank = (apSpy[eElectionWinner] != NULL) ? (int)apSpy[eElectionWinner]->m_eRank : 0;
+
 		for(uint ui = 0; ui < MAX_MAJOR_CIVS; ui++)
 		{
+			// Permanent ally city-states are immune to rigged elections: bail out before anyone gains or loses influence
+			if (bHasPermanentAlly)
+			{
+				break;
+			}
+
 			PlayerTypes ePlayer = (PlayerTypes)ui;
 
 			if(ePlayer == eElectionWinner)
@@ -9856,6 +13685,13 @@ void CvMinorCivAI::DoElection()
 				}
 				PlayerTypes eEspionagePlayer = (PlayerTypes)ui;
 				int iChange = GC.getESPIONAGE_INFLUENCE_GAINED_FOR_RIGGED_ELECTION();
+				if(apSpy[ui] != NULL)
+				{
+					// Higher spy ranks win a larger share of the election spoils:
+					// bonus = rank^2 * ESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS
+					int iRank = (int)apSpy[ui]->m_eRank;
+					iChange += iRank * iRank * GC.getESPIONAGE_RIGGED_ELECTION_WIN_RANK_SQUARE_BONUS();
+				}
 				iChange = (iChange*(100 + GET_PLAYER(eEspionagePlayer).GetPlayerPolicies()->GetNumericModifier(POLICYMOD_RIGGING_ELECTION_INFLUENCE_MODIFIER))) / 100;
 				ChangeFriendshipWithMajor(ePlayer, iChange, false);
 
@@ -9910,8 +13746,14 @@ void CvMinorCivAI::DoElection()
 
 				if (GetEffectiveFriendshipWithMajorTimes100(ePlayer) > 0)
 				{
-					int iDiminishAmount = min(GC.getESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION() * 100, GetEffectiveFriendshipWithMajorTimes100(ePlayer));
-					ChangeFriendshipWithMajorTimes100(ePlayer, -iDiminishAmount, false);
+					int iFriendshipTimes100 = GetEffectiveFriendshipWithMajorTimes100(ePlayer);
+					// Losers lose the flat baseline plus a share of their own influence, scaled by the winner's spy rank:
+					// loss = ESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION
+					//      + influence * ESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK% * winnerRank
+					int iDiminishAmountTimes100 = GC.getESPIONAGE_INFLUENCE_LOST_FOR_RIGGED_ELECTION() * 100
+						+ (iFriendshipTimes100 * GC.getESPIONAGE_RIGGED_ELECTION_LOSS_PERCENT_PER_RANK() * iWinnerRank) / 100;
+					iDiminishAmountTimes100 = min(iDiminishAmountTimes100, iFriendshipTimes100);
+					ChangeFriendshipWithMajorTimes100(ePlayer, -iDiminishAmountTimes100, false);
 				}
 			}
 		}
@@ -9956,6 +13798,36 @@ void CvMinorCivAI::ChangeNumUnitsGifted(PlayerTypes ePlayer, int iChange)
 	SetNumUnitsGifted(ePlayer, GetNumUnitsGifted(ePlayer) + iChange);
 }
 
+// Target influence for a permanent ally: above the current highest holder, plus the ally threshold buffer, with a hard floor
+int CvMinorCivAI::GetPermanentAllyTargetInfluence(PlayerTypes ePlayer)
+{
+	int iCurrentInf = GetEffectiveFriendshipWithMajor(ePlayer);
+	int iAlliesThreshold = GetAlliesThresholdForPlayer(ePlayer);
+	int iHighest = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes e = (PlayerTypes)i;
+		if (GET_PLAYER(e).isAlive() && e != ePlayer)
+		{
+			int iTheir = GetEffectiveFriendshipWithMajor(e);
+			if (iTheir > iHighest) iHighest = iTheir;
+		}
+	}
+	// The hard floor normally dominates (PERMANENT_ALLY_INFLUENCE_FLOOR is far above any reachable influence),
+	// so the permanent ally can never be displaced; the two terms above are defensive fallbacks for edge values.
+	int iTarget = std::max(iCurrentInf + iAlliesThreshold + 1, iHighest + 1);
+	iTarget = std::max(iTarget, PERMANENT_ALLY_INFLUENCE_FLOOR);
+	return iTarget;
+}
+
+bool CvMinorCivAI::HasPermanentAlly()
+{
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+			return true;
+	return false;
+}
+
 void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUnit, bool bDistanceGift)
 {
 	CvAssertMsg(eFromPlayer >= 0, "eFromPlayer is expected to be non-negative (invalid Index)");
@@ -9965,11 +13837,62 @@ void CvMinorCivAI::DoUnitGiftFromMajor(PlayerTypes eFromPlayer, CvUnit* pGiftUni
 	CvAssertMsg(pGiftUnit != NULL, "pGiftUnit is NULL");
 	if (pGiftUnit == NULL) return;
 
+	// Permanent ally: only the permanent ally itself may gift units; other majors are refused.
+	// Influence is locked for a permanent ally, so the gift has no friendship effect but the unit transfers.
+	// The gift copy already exists on our side, so kill it when the giver is refused.
+	bool bGiverIsPermanentAlly = GET_PLAYER(eFromPlayer).IsPermanentAlly(GetPlayer()->GetID());
+	if (HasPermanentAlly() && !(MOD_GLOBAL_SUZERAIN && bGiverIsPermanentAlly))
+	{
+		if (MOD_GLOBAL_SUZERAIN)
+			pGiftUnit->kill(false);
+		return;
+	}
+
 	ChangeNumUnitsGifted(eFromPlayer, 1);
 
 	// Influence
 	int iInfluence = GetFriendshipFromUnitGift(eFromPlayer, pGiftUnit->IsGreatPerson(), bDistanceGift);
 	ChangeFriendshipWithMajor(eFromPlayer, iInfluence);
+
+	// GreatPersonGiftPermanentAlly: one-time permanent ally establishment
+	if (pGiftUnit->IsGreatPerson() && GET_PLAYER(eFromPlayer).GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+	{
+		// Only the first player to gift a Great Person becomes the permanent ally
+		if (!HasPermanentAlly())
+		{
+			if (MOD_GLOBAL_SUZERAIN)
+			{
+				// The gift above adds the gap against EFFECTIVE influence, but the
+				// change lands on BASE influence. When the two differ (temporary
+				// modifiers) the stored value can stop short of the target, so top
+				// up the base influence before locking the permanent ally.
+				int iBaseInf = GetBaseFriendshipWithMajorTimes100(eFromPlayer) / 100;
+				int iTargetInf = GetPermanentAllyTargetInfluence(eFromPlayer);
+				if (iBaseInf < iTargetInf)
+					ChangeFriendshipWithMajor(eFromPlayer, iTargetInf - iBaseInf);
+			}
+
+			GET_PLAYER(eFromPlayer).SetPermanentAlly(GetPlayer()->GetID(), true);
+
+			// Clear all quests and notify players
+			ResetQuestList();
+
+			Localization::String sTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_PERMANENT_ALLY_ESTABLISHED");
+			sTemp << GET_PLAYER(eFromPlayer).getCivilizationShortDescriptionKey();
+			sTemp << GetPlayer()->getCivilizationShortDescriptionKey();
+			CvString sMsg = sTemp.toUTF8();
+			Localization::String sSummaryTemp = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_PERMANENT_ALLY_ESTABLISHED");
+			sSummaryTemp << GET_PLAYER(eFromPlayer).getCivilizationShortDescriptionKey();
+			sSummaryTemp << GetPlayer()->getCivilizationShortDescriptionKey();
+			CvString sSum = sSummaryTemp.toUTF8();
+			for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			{
+				PlayerTypes e = (PlayerTypes)i;
+				if (GET_PLAYER(e).isAlive() && GET_PLAYER(e).isHuman())
+					AddNotification(sMsg, sSum, e, -1, -1);
+			}
+		}
+	}
 
 	// We can't keep Great Person units
 	if(pGiftUnit->IsGreatPerson())
@@ -10000,6 +13923,12 @@ int CvMinorCivAI::GetFriendshipFromUnitGift(PlayerTypes eFromPlayer, bool bGreat
 		if (iGPInfluence > 0)
 		{
 			iInfluence += iGPInfluence;
+		}
+		if (kFromPlayer.GetPlayerTraits()->IsGreatPersonGiftPermanentAlly())
+		{
+			int iCurrentInf = GetEffectiveFriendshipWithMajor(eFromPlayer);
+			int iTarget = GetPermanentAllyTargetInfluence(eFromPlayer);
+			iInfluence += std::max(0, iTarget - iCurrentInf);
 		}
 	}
 	else
@@ -10050,8 +13979,40 @@ void CvMinorCivAI::ChangeNumGoldGifted(PlayerTypes ePlayer, int iChange)
 
 
 /// Major Civ gifted some Gold to this Minor
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// The UA effect currently granting to eMajor from pMinorAI (ally takes priority over friend), or NULL
+// if the city-state grants nothing to eMajor. Used to key donation effects to the receiving city-state
+// itself, instead of the player's aggregated CSUA state which spans every ally/friend city-state.
+static CvCityStateUAEffectEntry* GetMinorUAGrantedEffect(CvMinorCivAI* pMinorAI, PlayerTypes eMajor)
+{
+	CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+	if (!pkMinorCivInfo) return NULL;
+
+	// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+	CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+	if (!pUAEntry) return NULL;
+
+	if (pMinorAI->IsAllies(eMajor))
+		return GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+	if (pMinorAI->IsFriends(eMajor))
+		return GC.getCityStateUAEffectEntry(pUAEntry->GetFriendEffectID());
+	return NULL;
+}
+#endif
+
 void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 {
+	if (!MOD_GLOBAL_SUZERAIN)
+	{
+		// Permanent ally: no gold gifts from anyone
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+			if (GET_PLAYER((PlayerTypes)i).IsPermanentAlly(GetPlayer()->GetID()))
+				return;
+	}
+
+	// Permanent ally: gold gifts stay enabled. Influence is locked by the
+	// permanent-ally floor, so the gift only spends gold.
+
 	if(GET_PLAYER(ePlayer).GetTreasury()->GetGold() >= iGold)
 	{
 		int iFriendshipChange = GetFriendshipFromGoldGift(ePlayer, iGold);
@@ -10059,20 +14020,123 @@ void CvMinorCivAI::DoGoldGiftFromMajor(PlayerTypes ePlayer, int iGold)
 			GET_PLAYER(ePlayer).GetTreasury()->LogExpenditure(GetPlayer()->GetMinorCivAI()->GetNamesListAsString(0), iGold,4);
 
 		GET_PLAYER(ePlayer).GetTreasury()->ChangeGold(-iGold);
-		
+
 		ChangeNumGoldGifted(ePlayer, iGold);
-		
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Kathmandu CS UA: the first gold donation each turn refunds a % of the amount as faith. The
+		// refund is granted by THIS city-state's own UA effect (ally effect), so gifting to any other
+		// city-state neither grants nor consumes it.
+		if (MOD_SP_UNIQUE_CITYSTATE && !m_abFaithRefundUsedThisTurn[ePlayer])
+		{
+			CvCityStateUAEffectEntry* pEffect = GetMinorUAGrantedEffect(this, ePlayer);
+			const int iRefundPercent = pEffect ? pEffect->GetFaithRefundPerDonationPercent() : 0;
+			if (iRefundPercent > 0)
+			{
+				GET_PLAYER(ePlayer).ChangeFaith((iGold * iRefundPercent) / 100);
+				m_abFaithRefundUsedThisTurn[ePlayer] = true;
+			}
+		}
+
+		// Monaco CS UA: the first gold donation to Monaco each turn is a wager. Influence is granted
+		// normally; in addition a weighted roll may refund a multiple of the gifted gold to the donor.
+		// Likewise keyed to THIS city-state's own UA effect, so a donation elsewhere is not a wager and
+		// does not consume this turn's wager.
+		if (MOD_SP_UNIQUE_CITYSTATE && !m_abGoldGambleUsedThisTurn[ePlayer])
+		{
+			CvCityStateUAEffectEntry* pEffect = GetMinorUAGrantedEffect(this, ePlayer);
+			if (pEffect && !pEffect->GetGoldDonationGambleEntries().empty())
+			{
+				m_abGoldGambleUsedThisTurn[ePlayer] = true;
+
+				const int iMultiplier = GET_PLAYER(ePlayer).GetCSUAGoldDonationGambleMultiplier();
+				// Store the outcome so the UI can report this turn's wager result on this city-state's panel
+				m_aiGoldGambleLastMultiplier[ePlayer] = iMultiplier;
+				if (iMultiplier > 0)
+					GET_PLAYER(ePlayer).GetTreasury()->ChangeGold((iGold * iMultiplier) / 100);
+
+				// Monaco: the wager also earns economic aid points with this city-state, whatever the roll
+				// (points = gifted gold / divisor; e.g. 500 gold of wager = 1 aid point).
+				const int iAidPointDivisor = pEffect->GetGoldDonationAidPointDivisor();
+				if (iAidPointDivisor > 0 && iGold > 0)
+					ChangeEconomicAidPoints(ePlayer, iGold / iAidPointDivisor);
+			}
+		}
+#endif
+
 		ChangeFriendshipWithMajor(ePlayer, iFriendshipChange);
 
 		// In case we had a Gold Gift quest active, complete it now
-		DoTestActiveQuestsForPlayer(ePlayer, /*bTestComplete*/ true, /*bTestObsolete*/ false, MINOR_CIV_QUEST_GIVE_GOLD);
+		DoTestActiveQuestsForPlayer(ePlayer, /*bTestComplete*/ true, /*bTestObsolete*/ false, g_QuestTypeIDs.GIVE_GOLD);
 		
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Dubai CS UA: only count gold donated to CSes whose UA has donation effect
+		if (MOD_SP_UNIQUE_CITYSTATE) {
+			MinorCivTypes eMinorType = GetMinorCivType();
+			CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(eMinorType);
+			// O(1) row-index lookup; an empty or unmatched UAType is stored as -1.
+			if (pkMinorCivInfo && pkMinorCivInfo->GetCityStateUAIndex() >= 0) {
+				CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+				if (pUAEntry) {
+					CvCityStateUAEffectEntry* pAllyEff = GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+					CvCityStateUAEffectEntry* pFriendEff = GC.getCityStateUAEffectEntry(pUAEntry->GetFriendEffectID());
+					int iMinorIdx = GetPlayer()->GetID() - MAX_MAJOR_CIVS;
+					GET_PLAYER(ePlayer).ChangeGoldDonatedToMinor(iMinorIdx, iGold);
+					bool bHasDonation = (pAllyEff && pAllyEff->GetGoldDonationInterval() > 0) || (pFriendEff && pFriendEff->GetGoldDonationInterval() > 0);
+					if (bHasDonation)
+					{
+						GET_PLAYER(ePlayer).ChangeTotalGoldDonated(iGold);
+						// Recompute happiness so the gold-donation happiness updates immediately
+						GET_PLAYER(ePlayer).DoUpdateHappiness();
+					}
+				}
+			}
+		}
+#endif
+
 #if defined(MOD_EVENTS_MINORS_INTERACTION)
 		if (MOD_EVENTS_MINORS_INTERACTION) {
 			GAMEEVENTINVOKE_HOOK(GAMEEVENT_PlayerGifted, ePlayer, GetPlayer()->GetID(), iGold, -1, -1, -1);
 		}
 #endif
 	}
+
+	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+}
+
+/// Gangtok CS UA: buy influence with faith at (gold price / divisor) faith; limited per turn globally
+void CvMinorCivAI::DoFaithGiftFromMajor(PlayerTypes eMajor, int iEquivalentGold)
+{
+	// Permanent ally: no faith gifts from anyone
+	if (HasPermanentAlly())
+		return;
+
+	CvPlayer& kMajor = GET_PLAYER(eMajor);
+
+	// Gangtok CS UA: only players with an active faith-influence-purchase effect (e.g. Gangtok ally) may do this
+	int iCostDivisor = kMajor.GetCSUAFaithInfluencePurchaseCostDivisor();
+	if (iCostDivisor <= 0)
+		return;
+	if (kMajor.GetCSUAFaithInfluencePurchaseRemaining() <= 0)
+		return;
+
+	int iFaithCost = iEquivalentGold / iCostDivisor;
+	if (iFaithCost <= 0)
+		return;
+	if (kMajor.GetFaith() < iFaithCost)
+		return;
+
+	int iFriendshipChange = GetFriendshipFromGoldGift(eMajor, iEquivalentGold);
+	if (iFriendshipChange <= 0)
+		return;
+
+	kMajor.ChangeFaith(-iFaithCost);
+	kMajor.ChangeCSUAFaithInfluencePurchaseUsed(1);
+	ChangeFriendshipWithMajor(eMajor, iFriendshipChange);
+
+	// SP extended quests: a faith gift is a gold gift paid in faith, so it counts towards
+	// gold-donation quests (e.g. the 5000 gold donation quest) at its equivalent value
+	ChangeNumGoldGifted(eMajor, iEquivalentGold);
 
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 }
@@ -10100,6 +14164,10 @@ int CvMinorCivAI::GetFriendshipFromGoldGift(PlayerTypes eMajor, int iGold)
 	// Mod (Policies, etc.)
 	int iFriendshipMod = GET_PLAYER(eMajor).getMinorGoldFriendshipMod();
 	iFriendshipMod += GET_PLAYER(eMajor).GetReligions()->GetCityStateInfluenceModifier();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Genoa: gold-gift influence bonus per sea trade route
+	iFriendshipMod += GET_PLAYER(eMajor).GetCSUAGoldDonationInfluenceModifier();
+#endif
 	if(iFriendshipMod != 0)
 	{
 		iFriendship *= (100 + iFriendshipMod);
@@ -10111,7 +14179,7 @@ int CvMinorCivAI::GetFriendshipFromGoldGift(PlayerTypes eMajor, int iGold)
 	iFriendship /= 100;
 
 	//antonjs: todo: refine
-	if(IsActiveQuestForPlayer(eMajor, MINOR_CIV_QUEST_INVEST))
+	if(IsActiveQuestForPlayer(eMajor, g_QuestTypeIDs.INVEST))
 	{
 		int iBoostPercentage = 50; //antonjs: todo: xml
 		iFriendship *= 100 + iBoostPercentage;
@@ -10412,11 +14480,53 @@ bool CvMinorCivAI::IsPeaceBlocked(TeamTypes eTeam) const
 }
 
 /// eTeam declared war on us
+/// SP extended quests: hand out the "declare war on our aggressor" quest. This quest is not part
+/// of the regular pool - it fires the moment we are attacked instead of on the quest countdown,
+/// and it never occupies a personal or global quest slot.
+void CvMinorCivAI::DoStartDeclareWarQuests(TeamTypes eAttackerTeam)
+{
+	PlayerTypes eAttacker = GET_TEAM(eAttackerTeam).getLeaderID();
+
+	if(eAttacker == NO_PLAYER)
+		return;
+
+	// Only a major civ can be the aggressor we ask our friends to fight
+	if(GET_PLAYER(eAttacker).isMinorCiv())
+		return;
+
+	if(!IsEnabledQuest(g_QuestTypeIDs.DECLARE_WAR))
+		return;
+
+	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
+	{
+		PlayerTypes ePlayer = (PlayerTypes) iPlayerLoop;
+
+		if(!GET_PLAYER(ePlayer).isAlive())
+			continue;
+
+		// We can only ask civs we have met
+		if(!IsHasMetPlayer(ePlayer))
+			continue;
+
+		// Already fighting them - joining the war is the whole point, so there is nothing to ask
+		if(GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isAtWar(eAttackerTeam))
+			continue;
+
+		if(!IsValidQuestForPlayer(ePlayer, g_QuestTypeIDs.DECLARE_WAR))
+			continue;
+
+		AddQuestForPlayer(ePlayer, g_QuestTypeIDs.DECLARE_WAR, GC.getGame().getGameTurn(), eAttacker);
+	}
+}
+
 void CvMinorCivAI::DoTeamDeclaredWarOnMe(TeamTypes eEnemyTeam)
 {
 	CvTeam* pEnemyTeam = &GET_TEAM(eEnemyTeam);
 	CivsList veMinorsNowWary;
 	int iRand;
+
+	// SP extended quests: being attacked is what triggers the declare war quest
+	DoStartDeclareWarQuests(eEnemyTeam);
 
 	// Since eEnemyTeam was the aggressor, drop the base influence to the minimum
 	for(int iEnemyMajorLoop = 0; iEnemyMajorLoop < MAX_MAJOR_CIVS; iEnemyMajorLoop++)
@@ -10429,6 +14539,8 @@ void CvMinorCivAI::DoTeamDeclaredWarOnMe(TeamTypes eEnemyTeam)
 
 		//antonjs: consider: forcibly revoke PtP here instead, and have negative INF / broken PtP fallout
 		
+		if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eEnemyMajorLoop).IsPermanentAlly(GetPlayer()->GetID()))
+			GET_PLAYER(eEnemyMajorLoop).SetPermanentAlly(GetPlayer()->GetID(), false);
 		SetFriendshipWithMajor(eEnemyMajorLoop, GC.getMINOR_FRIENDSHIP_AT_WAR());
 	}
 
@@ -11162,13 +15274,18 @@ CvMinorCivInfo::CvMinorCivInfo() :
 	m_iDefaultPlayerColor(NO_PLAYERCOLOR),
 	m_iArtStyleType(NO_ARTSTYLE),
 	m_iMinorCivTrait(NO_MINOR_CIV_TRAIT_TYPE),
-	m_piFlavorValue(NULL)
+	m_iCityStateUAIndex(-1),
+	m_piFlavorValue(NULL),
+	m_pbFreeBuildingClass(NULL),
+	m_pbPurchaseBuildingClass(NULL)
 {
 }
 //------------------------------------------------------------------------------
 CvMinorCivInfo::~CvMinorCivInfo()
 {
 	SAFE_DELETE_ARRAY(m_piFlavorValue);
+	SAFE_DELETE_ARRAY(m_pbFreeBuildingClass);
+	SAFE_DELETE_ARRAY(m_pbPurchaseBuildingClass);
 }
 //------------------------------------------------------------------------------
 int CvMinorCivInfo::getDefaultPlayerColor() const
@@ -11259,6 +15376,36 @@ int CvMinorCivInfo::GetMinorCivTrait() const
 {
 	return m_iMinorCivTrait;
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+const char* CvMinorCivInfo::GetUAType() const
+{
+	return m_strUAType.c_str();
+}
+//------------------------------------------------------------------------------
+int CvMinorCivInfo::GetCityStateUAIndex() const
+{
+	return m_iCityStateUAIndex;
+}
+//------------------------------------------------------------------------------
+void CvMinorCivInfo::SetCityStateUAIndex(int iIndex)
+{
+	m_iCityStateUAIndex = iIndex;
+}
+#endif
+//------------------------------------------------------------------------------
+bool CvMinorCivInfo::isFreeBuildingClass(int i) const
+{
+	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_pbFreeBuildingClass ? m_pbFreeBuildingClass[i] : false;
+}
+//------------------------------------------------------------------------------
+bool CvMinorCivInfo::isPurchaseBuildingClass(int i) const
+{
+	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_pbPurchaseBuildingClass ? m_pbPurchaseBuildingClass[i] : false;
+}
 //------------------------------------------------------------------------------
 int CvMinorCivInfo::getFlavorValue(int i) const
 {
@@ -11314,6 +15461,9 @@ bool CvMinorCivInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 
 	szTextVal = kResults.GetText("MinorCivTrait");
 	m_iMinorCivTrait = GC.getInfoTypeForString(szTextVal, true);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_strUAType = kResults.GetText("UAType");
+#endif
 
 	//Arrays
 	const char* szType = GetType();
@@ -11338,6 +15488,26 @@ bool CvMinorCivInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 		}
 
 		pResults->Reset();
+	}
+
+	kUtility.PopulateArrayByExistence(m_pbFreeBuildingClass,
+	                                  "BuildingClasses", "MinorCivilization_FreeBuildingClasses",
+	                                  "BuildingClassType", "MinorCivType", szType);
+
+	// Purchasable building classes (a single global list shared by all city-states)
+	kUtility.InitializeArray(m_pbPurchaseBuildingClass, "BuildingClasses");
+	{
+		std::string strPurchaseKey = "MinorCiv - PurchaseBuildingClasses";
+		Database::Results* pPurchaseResults = kUtility.GetResults(strPurchaseKey);
+		if(pPurchaseResults == NULL)
+		{
+			pPurchaseResults = kUtility.PrepareResults(strPurchaseKey, "select BuildingClasses.ID from MinorCivilization_PurchaseBuildingClasses inner join BuildingClasses on MinorCivilization_PurchaseBuildingClasses.BuildingClassType = BuildingClasses.Type");
+		}
+		while(pPurchaseResults->Step())
+		{
+			m_pbPurchaseBuildingClass[pPurchaseResults->GetInt(0)] = true;
+		}
+		pPurchaseResults->Reset();
 	}
 
 	return true;
@@ -11369,15 +15539,149 @@ FDataStream& operator>>(FDataStream& loadFrom, MinorCivPersonalityTypes& writeTo
 	return loadFrom;
 }
 
-FDataStream& operator<<(FDataStream& saveTo, const MinorCivQuestTypes& readFrom)
+
+
+// =====================================================================
+// Quest types: resolved at runtime from the Quests table
+// =====================================================================
+CvQuestTypeIDs g_QuestTypeIDs = {};
+static std::vector<QuestBehaviors> s_QuestBehaviors;
+static std::vector<QuestMetrics> s_QuestMetrics;
+
+static QuestMetrics QuestMetricFromString(const char* szMetric)
 {
-	saveTo << static_cast<int>(readFrom);
-	return saveTo;
+	if (szMetric == NULL || *szMetric == 0) return QM_NONE;
+	if (strcmp(szMetric, "CULTURE") == 0) return QM_CULTURE;
+	if (strcmp(szMetric, "FAITH") == 0) return QM_FAITH;
+	if (strcmp(szMetric, "TECHS") == 0) return QM_TECHS;
+	if (strcmp(szMetric, "WORLD_WONDERS") == 0) return QM_WORLD_WONDERS;
+	if (strcmp(szMetric, "CONVERTS") == 0) return QM_CONVERTS;
+	if (strcmp(szMetric, "GREAT_PEOPLE") == 0) return QM_GREAT_PEOPLE;
+	if (strcmp(szMetric, "CITIES_FOUNDED") == 0) return QM_CITIES_FOUNDED;
+	if (strcmp(szMetric, "CITIES_CAPTURED") == 0) return QM_CITIES_CAPTURED;
+	if (strcmp(szMetric, "GOLD_GIFTED") == 0) return QM_GOLD_GIFTED;
+	return QM_NONE;
 }
-FDataStream& operator>>(FDataStream& loadFrom, MinorCivQuestTypes& writeTo)
+
+// "MINOR_CIV_QUEST_X" -> "X" (used to derive notification text keys)
+static CvString QuestTypeSuffix(const char* szType)
 {
-	int v;
-	loadFrom >> v;
-	writeTo = static_cast<MinorCivQuestTypes>(v);
-	return loadFrom;
+	static const char* szPrefix = "MINOR_CIV_QUEST_";
+	const size_t n = strlen(szPrefix);
+	if (szType != NULL && strncmp(szType, szPrefix, n) == 0)
+		return CvString(szType + n);
+	return CvString(szType != NULL ? szType : "");
+}
+
+void CvQuestTypeIDsInit()
+{
+	struct QuestMapEntry
+	{
+		const char* szType;
+		QuestBehaviors eBehavior;
+		int* piID;
+	};
+	static const QuestMapEntry aQuestMap[] =
+	{
+		{ "MINOR_CIV_QUEST_ROUTE", QB_ROUTE, &g_QuestTypeIDs.ROUTE },
+		{ "MINOR_CIV_QUEST_KILL_CAMP", QB_KILL_CAMP, &g_QuestTypeIDs.KILL_CAMP },
+		{ "MINOR_CIV_QUEST_CONNECT_RESOURCE", QB_CONNECT_RESOURCE, &g_QuestTypeIDs.CONNECT_RESOURCE },
+		{ "MINOR_CIV_QUEST_CONSTRUCT_WONDER", QB_CONSTRUCT_WONDER, &g_QuestTypeIDs.CONSTRUCT_WONDER },
+		{ "MINOR_CIV_QUEST_GREAT_PERSON", QB_GREAT_PERSON, &g_QuestTypeIDs.GREAT_PERSON },
+		{ "MINOR_CIV_QUEST_KILL_CITY_STATE", QB_KILL_CITY_STATE, &g_QuestTypeIDs.KILL_CITY_STATE },
+		{ "MINOR_CIV_QUEST_FIND_PLAYER", QB_FIND_PLAYER, &g_QuestTypeIDs.FIND_PLAYER },
+		{ "MINOR_CIV_QUEST_FIND_NATURAL_WONDER", QB_FIND_NATURAL_WONDER, &g_QuestTypeIDs.FIND_NATURAL_WONDER },
+		{ "MINOR_CIV_QUEST_GIVE_GOLD", QB_GIVE_GOLD, &g_QuestTypeIDs.GIVE_GOLD },
+		{ "MINOR_CIV_QUEST_PLEDGE_TO_PROTECT", QB_PLEDGE_TO_PROTECT, &g_QuestTypeIDs.PLEDGE_TO_PROTECT },
+		{ "MINOR_CIV_QUEST_CONTEST_CULTURE", QB_CONTEST_CULTURE, &g_QuestTypeIDs.CONTEST_CULTURE },
+		{ "MINOR_CIV_QUEST_CONTEST_FAITH", QB_CONTEST_FAITH, &g_QuestTypeIDs.CONTEST_FAITH },
+		{ "MINOR_CIV_QUEST_CONTEST_TECHS", QB_CONTEST_TECHS, &g_QuestTypeIDs.CONTEST_TECHS },
+		{ "MINOR_CIV_QUEST_INVEST", QB_INVEST, &g_QuestTypeIDs.INVEST },
+		{ "MINOR_CIV_QUEST_BULLY_CITY_STATE", QB_BULLY_CITY_STATE, &g_QuestTypeIDs.BULLY_CITY_STATE },
+		{ "MINOR_CIV_QUEST_DENOUNCE_MAJOR", QB_DENOUNCE_MAJOR, &g_QuestTypeIDs.DENOUNCE_MAJOR },
+		{ "MINOR_CIV_QUEST_SPREAD_RELIGION", QB_SPREAD_RELIGION, &g_QuestTypeIDs.SPREAD_RELIGION },
+		{ "MINOR_CIV_QUEST_TRADE_ROUTE", QB_TRADE_ROUTE, &g_QuestTypeIDs.TRADE_ROUTE },
+		{ "MINOR_CIV_QUEST_RESEARCH_TECH", QB_RESEARCH_TECH, &g_QuestTypeIDs.RESEARCH_TECH },
+		{ "MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER", QB_CONSTRUCT_NATIONAL_WONDER, &g_QuestTypeIDs.CONSTRUCT_NATIONAL_WONDER },
+		{ "MINOR_CIV_QUEST_SPREAD_BUILDING", QB_SPREAD_BUILDING, &g_QuestTypeIDs.SPREAD_BUILDING },
+		{ "MINOR_CIV_QUEST_FIND_CITY_STATE", QB_FIND_CITY_STATE, &g_QuestTypeIDs.FIND_CITY_STATE },
+		{ "MINOR_CIV_QUEST_DISCONNECT_TRADE_ROUTE", QB_DISCONNECT_TRADE_ROUTE, &g_QuestTypeIDs.DISCONNECT_TRADE_ROUTE },
+		{ "MINOR_CIV_QUEST_BECOME_ALLY", QB_BECOME_ALLY, &g_QuestTypeIDs.BECOME_ALLY },
+		{ "MINOR_CIV_QUEST_RIG_ELECTION", QB_RIG_ELECTION, &g_QuestTypeIDs.RIG_ELECTION },
+		{ "MINOR_CIV_QUEST_DECLARE_WAR", QB_DECLARE_WAR, &g_QuestTypeIDs.DECLARE_WAR },
+		{ "MINOR_CIV_QUEST_CAPTURE_ORIGINAL_CAPITAL", QB_CAPTURE_ORIGINAL_CAPITAL, &g_QuestTypeIDs.CAPTURE_ORIGINAL_CAPITAL },
+		{ "MINOR_CIV_QUEST_LEAGUE_PROTECT_CITY_STATE", QB_LEAGUE_PROTECT_CITY_STATE, &g_QuestTypeIDs.LEAGUE_PROTECT_CITY_STATE },
+		{ "MINOR_CIV_QUEST_LEAGUE_SANCTION", QB_LEAGUE_SANCTION, &g_QuestTypeIDs.LEAGUE_SANCTION },
+		{ "MINOR_CIV_QUEST_LEAGUE_REPEAL_EMBARGO", QB_LEAGUE_REPEAL_EMBARGO, &g_QuestTypeIDs.LEAGUE_REPEAL_EMBARGO },
+		{ "MINOR_CIV_QUEST_DONATE_GOLD", QB_DONATE_GOLD, &g_QuestTypeIDs.DONATE_GOLD },
+		{ "MINOR_CIV_QUEST_RESEARCH_AGREEMENT", QB_RESEARCH_AGREEMENT, &g_QuestTypeIDs.RESEARCH_AGREEMENT },
+		{ "MINOR_CIV_QUEST_CONTEST_WORLD_WONDERS", QB_CONTEST_WORLD_WONDERS, &g_QuestTypeIDs.CONTEST_WORLD_WONDERS },
+		{ "MINOR_CIV_QUEST_CONTEST_CONVERTS", QB_CONTEST_CONVERTS, &g_QuestTypeIDs.CONTEST_CONVERTS },
+		{ "MINOR_CIV_QUEST_CONTEST_GREAT_PEOPLE", QB_CONTEST_GREAT_PEOPLE, &g_QuestTypeIDs.CONTEST_GREAT_PEOPLE },
+		{ "MINOR_CIV_QUEST_CONTEST_CITIES_FOUNDED", QB_CONTEST_CITIES_FOUNDED, &g_QuestTypeIDs.CONTEST_CITIES_FOUNDED },
+		{ "MINOR_CIV_QUEST_CONTEST_CITIES_CAPTURED", QB_CONTEST_CITIES_CAPTURED, &g_QuestTypeIDs.CONTEST_CITIES_CAPTURED },
+		{ "MINOR_CIV_QUEST_TRADE_ROUTE_TO_CITY", QB_TRADE_ROUTE_TO_CITY, &g_QuestTypeIDs.TRADE_ROUTE_TO_CITY },
+	};
+	const int iNumEntries = (int)(sizeof(aQuestMap) / sizeof(aQuestMap[0]));
+
+	for (int i = 0; i < iNumEntries; i++)
+	{
+		// hideAssert: a quest row may be missing when its mod is not loaded; ID = -1 then
+		*aQuestMap[i].piID = GC.getInfoTypeForString(aQuestMap[i].szType, true);
+	}
+
+	s_QuestBehaviors.assign((size_t)GC.getNumQuestInfos(), QB_NONE);
+	s_QuestMetrics.assign((size_t)GC.getNumQuestInfos(), QM_NONE);
+	for (int iQuest = 0; iQuest < GC.getNumQuestInfos(); iQuest++)
+	{
+		CvQuestInfo* pQuestInfo = GC.getQuestInfo(iQuest);
+		if (pQuestInfo == NULL)
+			continue;
+
+		s_QuestMetrics[iQuest] = QuestMetricFromString(pQuestInfo->getMetric().c_str());
+
+		for (int i = 0; i < iNumEntries; i++)
+		{
+			if (strcmp(pQuestInfo->GetType(), aQuestMap[i].szType) == 0)
+			{
+				s_QuestBehaviors[iQuest] = aQuestMap[i].eBehavior;
+				break;
+			}
+		}
+	}
+}
+
+QuestBehaviors GetQuestBehavior(QuestTypes eType)
+{
+	if (eType < 0 || eType >= (int)s_QuestBehaviors.size())
+		return QB_NONE;
+
+	return s_QuestBehaviors[eType];
+}
+
+QuestMetrics GetQuestMetric(QuestTypes eType)
+{
+	if (eType < 0 || eType >= (int)s_QuestMetrics.size())
+		return QM_NONE;
+
+	return s_QuestMetrics[eType];
+}
+
+int QuestMetricCurrentValue(QuestMetrics eMetric, PlayerTypes ePlayer, PlayerTypes eMinor)
+{
+	CvPlayer& kPlayer = GET_PLAYER(ePlayer);
+
+	switch (eMetric)
+	{
+	case QM_CULTURE:			return kPlayer.GetJONSCultureEverGenerated();
+	case QM_FAITH:				return kPlayer.GetFaithEverGenerated();
+	case QM_TECHS:				return GET_TEAM(kPlayer.getTeam()).GetTeamTechs()->GetNumTechsKnown();
+	case QM_WORLD_WONDERS:		return kPlayer.GetNumWorldWondersBuilt();
+	case QM_CONVERTS:			return kPlayer.GetNumFollowersConverted();
+	case QM_GREAT_PEOPLE:		return kPlayer.GetNumGreatPeopleBorn();
+	case QM_CITIES_FOUNDED:		return kPlayer.GetNumCitiesFounded();
+	case QM_CITIES_CAPTURED:	return kPlayer.GetNumCitiesCaptured();
+	case QM_GOLD_GIFTED:		return GET_PLAYER(eMinor).GetMinorCivAI()->GetNumGoldGifted(ePlayer);
+	default:					return 0;
+	}
 }

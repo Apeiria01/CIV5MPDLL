@@ -14,15 +14,26 @@
 //  PURPOSE: Group of functions to load in the xml files for Civilization 5
 //
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include <algorithm>
 #include "CvDLLDatabaseUtility.h"
 #include "CvDllContext.h"
+#include "CvPromotionRank.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
+#include "CvPolicySlots.h"
+#include "CvPlayerFief.h"
+#include "CvUnitPromotionEffects.h"
+#include "CvPlayerRelic.h"
+#include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvGrandStrategyAI.h"
 #include "CvEconomicAI.h"
 #include "CvMilitaryAI.h"
 #include "CvCitySpecializationAI.h"
 #include "CvMinorCivAI.h"
+#include "CvCityStateUAClasses.h"
 #include "CvImprovementClasses.h"
 #include "CvDatabaseUtility.h"
 #include "CvGameTextMgr.h"
@@ -163,6 +174,9 @@ bool CvDllDatabaseUtility::CacheGameDatabaseData()
 
 	bSuccess &= LoadGlobalDefines();
 	bSuccess &= PrefetchGameData();
+
+	// Quest type IDs / behaviors: the Quests table is loaded by PrefetchGameData above
+	CvQuestTypeIDsInit();
 	bSuccess &= UpdatePlayableCivilizationCounts();
 
 	CvTypes::AcquireTypes(DB);
@@ -202,6 +216,15 @@ bool CvDllDatabaseUtility::PerformDatabasePostProcessing()
 	//Updates performed here are done AFTER the database has been built or read
 	//from cache.
 	Database::Connection* db = GC.GetGameDatabase();
+	PromotionRank::ResetCache();
+	BuildingCityAura::ResetCache();
+	PlayerChronicle::ResetCache();
+	PolicySlots::ResetCache();
+	PlayerFief::ResetCache();
+	UnitPromotionEffects::ResetCache();
+	PlayerRelic::ResetCache();
+	ModEvents::ResetCache();
+	UnitActions::ResetCache();
 
 	//Update Defines table from references in PostDefines table
 	db->BeginTransaction();
@@ -325,6 +348,9 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 	PrefetchCollection(GC.getHurryInfo(), "HurryInfos");
 	PrefetchCollection(GC.getMPOptionInfo(), "MultiplayerOptions");
 	PrefetchCollection(GC.getPlayerOptionInfo(), "PlayerOptions");
+	if (GC.GetGamePolicies() != NULL)
+		GC.GetGamePolicies()->ResetFreeBuildingClassCache();
+
 	PrefetchCollection(GC.getPolicyInfo(), "Policies");
 	PrefetchCollection(GC.getPolicyBranchInfo(), "PolicyBranchTypes");
 	PrefetchCollection(GC.getProcessInfo(), "Processes");
@@ -385,6 +411,8 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 	PrefetchCollection(GC.getUnitClassInfo(), "UnitClasses");
 	PrefetchCollection(GC.getPromotionInfo(), "UnitPromotions");
 	PrefetchCollection(GC.getUnitInfo(), "Units");
+	PrefetchCollection(CvBarbarianTribes::GetKingInfos(), "BarbarianKings");
+	CvBarbarianTribes::CacheCityBuildings();
 
 	//Civilizations - must be after buildings and units
 	PrefetchCollection(GC.getCivilizationInfo(), "Civilizations");
@@ -417,6 +445,11 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 	GC.initCityCorruptionLevelsByCityType();
 #endif
 
+#ifdef MOD_NUCLEAR_WINTER_FOR_SP
+	PrefetchCollection(GC.getNuclearWinterLevelInfo(), "NuclearWinterLevels");
+	GC.initGlobalNuclearWinterLevels();
+#endif
+
 #ifdef MOD_PROMOTION_COLLECTIONS
 	PrefetchCollection(GC.GetPromotionCollections(), "PromotionCollections");
 	GC.InitPromotion2CollectionMapping();
@@ -427,6 +460,9 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 #endif
 
 	PrefetchCollection(GC.GetLuaFormulaEntries(), "LuaFormula");
+
+	GC.GetIndependentPromotion()->Init();
+	GC.GetUnitPurchaseCollections()->Init();
 
 	//Copy flavors into string array
 	{
@@ -456,6 +492,18 @@ bool CvDllDatabaseUtility::PrefetchGameData()
 			CvAssertMsg(false, DB.ErrorMessage());
 		}
 	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Must precede CityStateUAEffects: its CacheResults resolves SpecialCityType names to IDs via SQL join.
+	PrefetchCollection(GC.GetGameCityStateUASpecialCityTypes()->GetEntries(), "CityStateUAEffect_SpecialCityTypes");
+	PrefetchCollection(GC.GetGameCityStateUAEffects()->GetEffectEntries(), "CityStateUAEffects");
+	PrefetchCollection(GC.GetGameCityStateUAs()->GetUAEntries(), "CityStateUAs");
+
+	// Resolve each city-state's UAType to its CityStateUAs row index once, now that both the
+	// MinorCivilizations and CityStateUAs tables are loaded. Every CSUA query site then reads the
+	// CvMinorCivInfo cache instead of re-running a linear strcmp lookup.
+	GC.GetGameCityStateUAs()->ResolveMinorCivUAIndexes();
+#endif
 
 	ValidatePrefetchProcess();
 
@@ -637,7 +685,7 @@ bool CvDllDatabaseUtility::ValidateGameDatabase()
 
 
 #define ValidateCount(func) if(func() <= 0){bError = true, LogMsg("ERROR: %s <= 0", #func);}
-#define ValidateVectorSize(vec) ValidateCount(gc.##vec);
+#define ValidateVectorSize(vec) ValidateCount(gc.vec);
 bool CvDllDatabaseUtility::ValidatePrefetchProcess()
 {
 	bool bError = false;
@@ -1125,4 +1173,3 @@ void CvDllDatabaseUtility::LogMsg(const char* format, ...) const
 
 	LOGFILEMGR.GetLog("xml.log", uiFlags)->Msg(buf);
 }
-

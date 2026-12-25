@@ -47,6 +47,19 @@ bool CallTestAny(_In_ ICvEngineScriptSystem1* pkScriptSystem, _In_z_ const char*
 bool CallAccumulator(_In_ ICvEngineScriptSystem1* pkScriptSystem, _In_z_ const char* szName, _In_opt_ ICvEngineScriptSystemArgs1* args, int& value);
 bool CallAccumulator(_In_ ICvEngineScriptSystem1* pkScriptSystem, _In_z_ const char* szName, _In_opt_ ICvEngineScriptSystemArgs1* args, float& value);
 
+// x64: defers the Lua hooks fired while the game core is in an inconsistent state (CvPlayer::acquireCity),
+// so that UI scripts called by the engine do not read a half-deleted city. Flush() runs them at the end.
+class DeferredHookScope
+{
+public:
+	DeferredHookScope();
+	~DeferredHookScope();
+	void Flush();
+
+private:
+	bool m_bActive;
+};
+
 }
 
 extern bool luaL_optbool(lua_State* L, int idx, bool bdefault);

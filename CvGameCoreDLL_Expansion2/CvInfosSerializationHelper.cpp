@@ -151,7 +151,7 @@ int Read(FDataStream& kStream, bool* bValid /*= NULL*/)
 		{
 			if(bValid) *bValid = false;
 			CvString szError;
-			szError.Format("LOAD ERROR: Type not found: %s", sTemp);
+			szError.Format("LOAD ERROR: Type not found: %s", (const char*)sTemp);
 			GC.LogMessage(szError.GetCString());
 			CvAssertMsg(false, szError);
 		}
@@ -164,8 +164,13 @@ int Read(FDataStream& kStream, bool* bValid /*= NULL*/)
 int ReadHashed(FDataStream& kStream, bool* bValid /*= NULL*/)
 {
 	uint uiHash;
-	if(bValid) *bValid = true;
 	kStream >> uiHash;
+	return ReadHashedValue(uiHash, bValid);
+}
+
+int ReadHashedValue(uint uiHash, bool* bValid /*= NULL*/)
+{
+	if(bValid) *bValid = true;
 	if(uiHash != 0)
 	{
 		int iType = GC.getInfoTypeForHash(uiHash);

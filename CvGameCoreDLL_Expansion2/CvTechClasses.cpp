@@ -18,6 +18,7 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaTeamTech.h"
+#include "CvCityStateUAClasses.h"
 
 /// Constructor
 CvTechEntry::CvTechEntry(void):
@@ -247,10 +248,11 @@ bool CvTechEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechYieldChanges[SpecialistID][YieldID] = yield;
+			m_ppiTechYieldChanges.Set(SpecialistID, YieldID, yield);
 		}
 	}
 #endif
+
 
 	return true;
 }
@@ -1608,16 +1610,19 @@ long long CvPlayerTechs::GetResearchCost(TechTypes eTech) const
 	int iResearchMod = std::max(1, m_pPlayer->calculateResearchModifier(eTech));
 	iResearchCost = ((iResearchCost * 10000) / iResearchMod);
 
-	// Mod for City Count
-	int iMod = GC.getMap().getWorldInfo().GetNumCitiesTechCostMod();	// Default is 40, gets smaller on larger maps
-	iMod = iMod * m_pPlayer->GetMaxEffectiveCities(/*bIncludePuppets*/ true);
-	if (m_pPlayer->isGoldenAge())
-		iMod = iMod * (m_pPlayer->GetPlayerTraits()->GetGoldenAgeResearchCityCountCostModifier() + 100) / 100; // some UA may reduce the modifier from the city count.
+	// Mod for City Count (the "research threshold"). Shared with CvPlayer::GetResearchThresholdMod so the
+	// TopPanel tooltip breakdown always matches the real math.
+	int iMod = m_pPlayer->GetResearchThresholdMod();
 
 	iResearchCost = iResearchCost * (100 + iMod) / 100;
 
+	// some Building, UA may reduce the modifier.
 	if (m_pPlayer->isGoldenAge())
+	{
 		iResearchCost = iResearchCost * (m_pPlayer->GetPlayerTraits()->GetGoldenAgeResearchTotalCostModifier() + 100) / 100;
+		iResearchCost = iResearchCost * (m_pPlayer->GetResearchTotalCostModifierGoldenAge() + 100) / 100;
+	}
+	iResearchCost = iResearchCost * (m_pPlayer->GetResearchTotalCostModifier() + 100) / 100;
 
 	// We're going to round up so that the user wont get confused when the research progress seems to be equal to the research cost, but it is not acutally done.
 	// This is because the 'real' calculations use the GameCore's fixed point math where things are multiplied by 100
@@ -1698,6 +1703,11 @@ void CvPlayerTechs::AddFlavorAsStrategies(int iPropagatePercent)
 		}
 	}
 
+#if defined(SP_OUT_OF_PROCESS)
+	// A host-created player has no leader flavors until the host assigns the leader.
+	if(iBiggestFlavor == 0)
+		return;
+#endif
 	// Now populate the AI with the current flavor information
 #if defined(MOD_AI_SMART_V3)
 	int iDifficultyBonus = (200 - ((GC.getGame().getHandicapInfo().getAIGrowthPercent() + GC.getGame().getHandicapInfo().getAITrainPercent()) / 2));
@@ -1864,6 +1874,7 @@ void CvTeamTechs::Reset()
 	int iI;
 
 	m_eLastTechAcquired = NO_TECH;
+	m_iNumTechsKnown = 0;
 
 	for(iI = 0; iI < m_pTechs->GetNumTechs(); iI++)
 	{
@@ -1970,6 +1981,7 @@ void CvTeamTechs::Read(FDataStream& kStream)
 	MOD_SERIALIZE_INIT_READ(kStream);
 
 	kStream >> m_eLastTechAcquired;
+	kStream >> m_iNumTechsKnown;
 
 	// Read the number of techs
 	int iNumSavedTechs;
@@ -2003,6 +2015,7 @@ void CvTeamTechs::Write(FDataStream& kStream)
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
 	kStream << m_eLastTechAcquired;
+	kStream << m_iNumTechsKnown;
 
 	if(m_pTechs != NULL && m_pTechs->GetNumTechs())
 	{
@@ -2033,6 +2046,7 @@ void CvTeamTechs::SetHasTech(TechTypes eIndex, bool bNewValue)
 	if (m_pabHasTech[eIndex] == bNewValue) return;
 
 	m_pabHasTech[eIndex] = bNewValue;
+	ChangeNumTechsKnown(bNewValue ? 1 : -1);
 
 	if(bNewValue)
 		SetLastTechAcquired(eIndex);
@@ -2119,17 +2133,11 @@ void CvTeamTechs::SetLastTechAcquired(TechTypes eTech)
 /// How many total Techs does this team have?
 int CvTeamTechs::GetNumTechsKnown() const
 {
-	int iNumTechs = 0;
-
-	for(int iTechLoop = 0; iTechLoop < GC.getNumTechInfos(); iTechLoop++)
-	{
-		if(HasTech((TechTypes) iTechLoop))
-		{
-			iNumTechs++;
-		}
-	}
-
-	return iNumTechs;
+	return m_iNumTechsKnown;
+}
+void CvTeamTechs::ChangeNumTechsKnown(int iChange)
+{
+	m_iNumTechsKnown += iChange;
 }
 
 /// Has this team researched all techs once?

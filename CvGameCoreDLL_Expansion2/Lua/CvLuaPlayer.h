@@ -64,6 +64,7 @@ protected:
 	static int lKillUnits(lua_State* L);
 	static int lIsHuman(lua_State* L);
 	static int lIsBarbarian(lua_State* L);
+	static int lIsAllowsOpenBordersToPlayer(lua_State* L);
 	static int lGetName(lua_State* L);
 	static int lGetNameKey(lua_State* L);
 	static int lGetNickName(lua_State* L);
@@ -159,6 +160,8 @@ protected:
 	static int lGetImprovementGoldMaintenance(lua_State* L);
 	static int lCalculateGoldRate(lua_State* L);
 	static int lCalculateGoldRateTimes100(lua_State* L);
+	static int lGetEconomicAidExpensePerTurn(lua_State* L);
+	static int lGetTradableGoldRate(lua_State* L);
 	static int lCalculateGrossGoldTimes100(lua_State* L);
 	static int lCalculateInflatedCosts(lua_State* L);
 	static int lCalculateResearchModifier(lua_State* L);
@@ -173,6 +176,8 @@ protected:
 	static int lGetResearchCost(lua_State* L);
 	static int lGetResearchProgress(lua_State* L);
 	static int lGetResearchProgressExceptOverflow(lua_State* L);
+	static int lGetResearchThresholdMod(lua_State* L);
+	static int lGetPolicyCostModifierBreakdown(lua_State* L);
 
 	static int lUnitsRequiredForGoldenAge(lua_State* L);
 	static int lUnitsGoldenAgeCapable(lua_State* L);
@@ -238,11 +243,9 @@ protected:
 
 	static int lGetJONSCultureEverGenerated(lua_State* L);
 
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 	static int lGetGoldenAgePointPerTurnFromReligion(lua_State* L);
 	static int lGetGoldenAgePointPerTurnFromTraits(lua_State* L);
 	static int lGetGoldenAgePointPerTurnFromCitys(lua_State* L);
-#endif	
 
 	static int lGetLastTurnLifetimeCulture(lua_State* L);
 	static int lGetInfluenceOn(lua_State* L);
@@ -324,6 +327,23 @@ protected:
 
 	static int lGetHappinessFromResources(lua_State* L);
 	static int lGetHappinessFromResourceVariety(lua_State* L);
+	static int lGetCSLuxuryHappinessModifier(lua_State* L);
+	static int lGetCSLuxuryHappinessValue(lua_State* L);
+	static int lGetTotalLuxuryHappinessModifier(lua_State* L);
+	static int lGetTotalLuxuryHappinessValue(lua_State* L);
+	static int lGetCrossContinentRouteUnhappinessReduction(lua_State* L);
+	static int lGetCityStateSpecialistPointRate(lua_State* L);
+	static int lGetCSUAGreatPersonRateModifierFromGreatWorks(lua_State* L);
+	static int lGetCSUAFaithRefundPerDonationPercent(lua_State* L);
+	static int lHasCSUAGoldDonationGamble(lua_State* L);
+	static int lGetMinorCivGoldGambleUsedThisTurn(lua_State* L);
+	static int lGetMinorCivGoldGambleLastMultiplier(lua_State* L);
+	static int lGetCSUACityAttackIgnoreBuildingDefensePercent(lua_State* L);
+	static int lGetCSUAWoundedFixedDamage(lua_State* L);
+	static int lGetCSUAImmigrationRateModifier(lua_State* L);
+	static int lGetCSUAEmigrationRateModifier(lua_State* L);
+	static int lGetCSUACultureVictoryProgressModifier(lua_State* L);
+	static int lRefreshCSAlliesFriends(lua_State* L);
 	static int lGetExtraHappinessPerLuxury(lua_State* L);
 	static int lGetHappinessFromReligion(lua_State* L);
 	static int lGetHappinessFromNaturalWonders(lua_State* L);
@@ -335,6 +355,7 @@ protected:
 	static int lGetUnhappinessFromCityForUI(lua_State* L);
 
 	static int lGetUnhappinessFromCityCount(lua_State* L);
+	static int lGetUnhappinessFromCorruption(lua_State* L);
 	static int lGetUnhappinessFromCapturedCityCount(lua_State* L);
 	static int lGetUnhappinessFromCityPopulation(lua_State* L);
 	static int lGetUnhappinessFromCitySpecialists(lua_State* L);
@@ -370,6 +391,8 @@ protected:
 	static int lSetBarbarianCombatBonus(lua_State* L);
 	static int lChangeBarbarianCombatBonus(lua_State* L);
 	static int lGetCombatBonusVsHigherTech(lua_State* L);
+	static int lGetAwayFromCapitalCombatModifier(lua_State* L);
+	static int lGetAwayFromCapitalCombatModifierMax(lua_State* L);
 	static int lGetCombatBonusVsLargerCiv(lua_State* L);
 
 	static int lGetGarrisonedCityRangeStrikeModifier(lua_State* L);
@@ -462,6 +485,8 @@ protected:
 
 	static int lCreateGreatGeneral(lua_State* L);
 	static int lGetGreatPeopleCreated(lua_State* L);
+	static int lGetNumGreatPeopleBorn(lua_State* L);
+	static int lGetBornGreatPersonCount(lua_State* L);
 	static int lGetGreatGeneralsCreated(lua_State* L);
 	static int lGetGreatPeopleThresholdModifier(lua_State* L);
 	static int lGetGreatGeneralsThresholdModifier(lua_State* L);
@@ -504,6 +529,7 @@ protected:
 	static int lGetSettlerProductionModifier(lua_State* L);
 	static int lGetCapitalSettlerProductionModifier(lua_State* L);
 	static int lGetWonderProductionModifier(lua_State* L);
+	static int lGetGoldDonationHappiness(lua_State* L);
 
 	static int lGetUnitProductionMaintenanceMod(lua_State* L);
 	static int lGetNumUnitsSupplied(lua_State* L);
@@ -577,6 +603,11 @@ protected:
 	LUAAPIEXTN(IsMajorCiv, bool);
 	LUAAPIEXTN(GetCivBuilding, int);
 	LUAAPIEXTN(GetCivUnit, int);
+	LUAAPIEXTN(GetCivBuildingWithDefault, int);
+	LUAAPIEXTN(GetCivUnitWithDefault, int);
+	LUAAPIEXTN(GetCivUnitNowTech, int);
+	LUAAPIEXTN(IsBuildingObsolete, int);
+	LUAAPIEXTN(IsUnitObsolete, int);
 #endif
 	static int lIsMinorCiv(lua_State* L);
 	static int lGetMinorCivType(lua_State* L);
@@ -625,6 +656,8 @@ protected:
 	static int lGetTurnsSinceThreatenedByBarbarians(lua_State* L); // DEPRECATED, use lGetTurnsSinceThreatenedAnnouncement instead
 	static int lGetTurnsSinceThreatenedAnnouncement(lua_State* L);
 	static int lGetFriendshipFromGoldGift(lua_State* L);
+	static int lGetCSUAFaithInfluencePurchaseRemaining(lua_State* L);
+	static int lGetCSUAFaithInfluencePurchaseCostDivisor(lua_State* L);
 	static int lGetMinorCivFavoriteMajor(lua_State* L);
 	static int lGetMinorCivScienceFriendshipBonus(lua_State* L);
 	static int lGetMinorCivCultureFriendshipBonus(lua_State* L); // DEPRECATED
@@ -649,6 +682,22 @@ protected:
 	static int lCanMajorProtect(lua_State* L);
 	static int lCanMajorStartProtection(lua_State* L);
 	static int lCanMajorWithdrawProtection(lua_State* L);
+	static int lIsEconomicAidFromMajor(lua_State* L);
+	static int lCanMajorStartEconomicAid(lua_State* L);
+	static int lCanMajorWithdrawEconomicAid(lua_State* L);
+	static int lIsEconomicAidOpenThisRound(lua_State* L);
+	static int lIsEconomicAidAutoRenew(lua_State* L);
+	static int lSetEconomicAidAutoRenew(lua_State* L);
+	static int lTryBuyFoodFromVenice(lua_State* L);
+	static int lGetLastVeniceBuyFoodTurn(lua_State* L);
+	static int lGetEconomicAidPoints(lua_State* L);
+	static int lChangeEconomicAidPoints(lua_State* L);
+	static int lGetAidPointCostDenounce(lua_State* L);
+	static int lGetAidPointCostPermanentVote(lua_State* L);
+	static int lGetAidPointCost(lua_State* L);
+	// Economic Aid point spending (Super Power V11) queries
+	static int lGetPendingGiftUnit(lua_State* L);
+	static int lGetNextGreatPersonChoice(lua_State* L);
 	static int lGetTurnLastPledgedProtectionByMajor(lua_State* L);
 	static int lGetTurnLastPledgeBrokenByMajor(lua_State* L);
 	static int lGetMinorCivBullyGoldAmount(lua_State* L);
@@ -688,6 +737,14 @@ protected:
 	static int lGetPersonalityType(lua_State* L);
 	static int lSetPersonalityType(lua_State* L);
 	static int lGetCurrentEra(lua_State* L);
+	static int lGetMinorCivAlliesThreshold(lua_State* L);
+	LUAAPIEXTN(GetDiplomaticPrestige, int);
+	LUAAPIEXTN(GetExtraDiplomaticPrestige, int);
+	LUAAPIEXTN(GetNumCityStateAllies, int);
+	LUAAPIEXTN(GetDiplomaticOverextensionCount, int);
+	LUAAPIEXTN(GetDiplomaticOverextensionDecayPenalty, int);
+	LUAAPIEXTN(GetDiplomaticOverextensionRisePenalty, int);
+	LUAAPIEXTN(GetDiplomaticOverextensionUnhappinessPercent, int);
 
 	static int lGetTeam(lua_State* L);
 
@@ -812,6 +869,97 @@ protected:
 
 	static int lGetScriptData(lua_State* L);
 	static int lSetScriptData(lua_State* L);
+	static int lGetPromotionRankCounter(lua_State* L);
+	static int lSetPromotionRankCounter(lua_State* L);
+	static int lChangePromotionRankCounter(lua_State* L);
+	static int lGetPromotionRankGatePoints(lua_State* L);
+	static int lGetPromotionRankMaxCount(lua_State* L);
+	static int lCountPromotionRankUnits(lua_State* L);
+	static int lGetBuildingCityAuraRange(lua_State* L);
+	static int lGetBuildingCityAuraClaims(lua_State* L);
+	static int lGetBuildingCityAuraPuppetClaims(lua_State* L);
+	static int lGetBuildingCityAuraYields(lua_State* L);
+	static int lGetBuildingCityAuraUpkeep(lua_State* L);
+	static int lGetBuildingCityAuraGuard(lua_State* L);
+	static int lGetBuildingExtraHelp(lua_State* L);
+	static int lRefreshBuildingCityAuraDefense(lua_State* L);
+	static int lGrantBuildingCityAuraYields(lua_State* L);
+	static int lGetCityStateRelationTier(lua_State* L);
+	static int lGetChronicleTiers(lua_State* L);
+	static int lGetChronicleCounterInfos(lua_State* L);
+	static int lGetChroniclePoints(lua_State* L);
+	static int lGetChronicleTier(lua_State* L);
+	static int lGetChronicleTierValue(lua_State* L);
+	static int lGetChronicleBreakdown(lua_State* L);
+	static int lGetChronicleCounter(lua_State* L);
+	static int lAddChronicleCounter(lua_State* L);
+	static int lSetChronicleCounter(lua_State* L);
+	static int lResetChronicleCounters(lua_State* L);
+	static int lCheckChronicleTierChange(lua_State* L);
+	static int lResetChronicleTierNotice(lua_State* L);
+	static int lRecordChronicleAlliance(lua_State* L);
+	static int lRecordChronicleEnfeoffment(lua_State* L);
+	static int lGetChronicleAllies(lua_State* L);
+	static int lSetChronicleAllies(lua_State* L);
+	static int lGetChronicleHouMask(lua_State* L);
+	static int lSetChronicleHouMask(lua_State* L);
+	static int lGetChronicleFlag(lua_State* L);
+	static int lSetChronicleFlag(lua_State* L);
+	static int lAddChronicleLog(lua_State* L);
+	static int lGetChronicleLog(lua_State* L);
+	static int lSyncChronicleLinkedCounter(lua_State* L);
+	static int lRunChronicleSyncPhase(lua_State* L);
+	static int lGetPolicySlotSetOptions(lua_State* L);
+	static int lGetPolicySlotSetCapacity(lua_State* L);
+	static int lGetPolicySlotSetSlots(lua_State* L);
+	static int lIsPolicySlotOptionUnlocked(lua_State* L);
+	static int lIsPolicySlotOptionPassive(lua_State* L);
+	static int lEnsurePolicySlotBaseline(lua_State* L);
+	static int lReconcilePolicySlots(lua_State* L);
+	static int lTogglePolicySlotOption(lua_State* L);
+	static int lClearPolicySlot(lua_State* L);
+	static int lResetPolicySlotSet(lua_State* L);
+	static int lSyncPolicySlotPromotions(lua_State* L);
+	static int lApplyPolicySlotTurnEffects(lua_State* L);
+	static int lGetFiefMaxSlots(lua_State* L);
+	static int lGetFiefCount(lua_State* L);
+	static int lGetFiefSlots(lua_State* L);
+	static int lGetFiefSlot(lua_State* L);
+	static int lSetFiefSlot(lua_State* L);
+	static int lClearFiefSlot(lua_State* L);
+	static int lFindFiefSlotByFounder(lua_State* L);
+	static int lValidateFiefs(lua_State* L);
+	static int lGetFiefUnlockedMax(lua_State* L);
+	static int lIsFiefSlotUnlocked(lua_State* L);
+	static int lGetFiefCandidates(lua_State* L);
+	static int lGetFiefSlotTitles(lua_State* L);
+	static int lCanEnfeoffFief(lua_State* L);
+	static int lEnfeoffFief(lua_State* L);
+	static int lRepairFief(lua_State* L);
+	static int lStripFief(lua_State* L);
+	static int lCanStripFief(lua_State* L);
+	static int lGetRelicMask(lua_State* L);
+	static int lSetRelicMask(lua_State* L);
+	static int lGrantRelic(lua_State* L);
+	static int lHasRelic(lua_State* L);
+	static int lClearRelic(lua_State* L);
+	static int lGetRelicCount(lua_State* L);
+	static int lGetRelicThemeCulture(lua_State* L);
+	static int lEnsureRelicBuilding(lua_State* L);
+	static int lEnsureRelicBuildings(lua_State* L);
+	static int lTidyRelics(lua_State* L);
+	static int lGetModEventDone(lua_State* L);
+	static int lGetModEventQueue(lua_State* L);
+	static int lIsModEventDone(lua_State* L);
+	static int lIsModEventChoiceValid(lua_State* L);
+	static int lChooseModEventChoice(lua_State* L);
+	static int lPreviewModEventChoice(lua_State* L);
+	static int lCheckModEvents(lua_State* L);
+	static int lResetModEventState(lua_State* L);
+	static int lGetModEventCounter(lua_State* L);
+	static int lGetModEventFlag(lua_State* L);
+	static int lGetModEventState(lua_State* L);
+	static int lClearModEventState(lua_State* L);
 
 	static int lGetNumPlots(lua_State* L);
 
@@ -906,6 +1054,7 @@ protected:
 	static int lGetTurnsSincePlayerBulliedProtectedMinor(lua_State* L);
 	static int lIsHasPlayerBulliedProtectedMinor(lua_State* L);
 	static int lIsDenouncedPlayer(lua_State* L);
+	static int lIsDenounceImmunity(lua_State* L);
 	static int lGetDenouncedPlayerCounter(lua_State* L);
 	static int lIsDenouncingPlayer(lua_State* L);
 	static int lIsPlayerRecklessExpander(lua_State* L);
@@ -1026,6 +1175,8 @@ protected:
 	static int lAddTemporaryDominanceZone(lua_State* L);
 
 	static int lGetNaturalWonderYieldModifier(lua_State* L);
+	static int lGetNaturalWonderYieldModifierPerEra(lua_State* L);
+	static int lGetImmigrationRegressandModifier(lua_State* L);
 
 	static int lGetPolicyBuildingClassYieldModifier(lua_State* L);
 	static int lGetPolicyBuildingClassYieldChange(lua_State* L);
@@ -1046,6 +1197,7 @@ protected:
 	static int lGetDealValue(lua_State* L);
 	static int lGetDealMyValue(lua_State* L);
 	static int lGetDealTheyreValue(lua_State* L);
+	static int lGetDiplomatTradeAdvice(lua_State* L);
 
 	static int lMayNotAnnex(lua_State* L);
 
@@ -1053,7 +1205,12 @@ protected:
 	static int lGetEspionageCityStatus(lua_State* L);
 	static int lGetNumSpies(lua_State* L);
 	static int lGetNumUnassignedSpies(lua_State* L);
+	static int lGetSpyPoints(lua_State* L);
+	static int lGetSpyPointsThreshold(lua_State* L);
+	static int lGetSpyPointsCreated(lua_State* L);
+	static int lGetSpyPointsPerTurn(lua_State* L);
 	static int lGetEspionageSpies(lua_State* L);
+	static int lGetEspionageGatheringIntelInfo(lua_State* L);
 #if defined(MOD_API_LUA_EXTENSIONS) && defined(MOD_API_ESPIONAGE)
 	LUAAPIEXTN(EspionageCreateSpy, void);
 	LUAAPIEXTN(EspionagePromoteSpy, void, iSpyIndex);
@@ -1072,6 +1229,11 @@ protected:
 	static int lGetCoupChanceOfSuccess(lua_State* L);
 	static int lIsMyDiplomatVisitingThem(lua_State* L);
 	static int lIsOtherDiplomatVisitingMe(lua_State* L);
+	static int lGetSpyRankVisitingThem(lua_State* L);
+	static int lHasDiplomacyBargainBuff(lua_State* L);
+	static int lGetDiplomacyBargainCooldown(lua_State* L);
+	static int lGetDiplomacyBargainChance(lua_State* L);
+	static int lTryDiplomacyBargain(lua_State* L);
 	// end Espionage Methods
 
 	// International Trade
@@ -1093,12 +1255,17 @@ protected:
 	static int lGetInternationalTradeRouteYourBuildingBonus(lua_State* L);
 	static int lGetInternationalTradeRouteTheirBuildingBonus(lua_State* L);
 	static int lGetInternationalTradeRoutePolicyBonus(lua_State* L);
+	static int lGetInternationalTradeRouteCityStateBonus(lua_State* L);
 	static int lGetInternationalTradeRouteOtherTraitBonus(lua_State* L);
 	static int lGetInternationalTradeRouteTraitBonus(lua_State* L);
 	static int lGetInternationalTradeRouteRiverModifier(lua_State* L);
 	static int lGetInternationalTradeRouteDomainModifier(lua_State* L);
 	static int lGetInternationalTradeRouteTotal(lua_State* L);
 	static int lGetInternationalTradeRouteScience(lua_State* L);
+	static int lGetInternationalTradeRouteBaseValueDetail(lua_State* L);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	static int lGetCSUATradeRouteGoldModifier(lua_State* L);
+#endif
 	static int lGetPotentialTradeUnitNewHomeCity(lua_State* L);
 	static int lGetPotentialAdmiralNewPort(lua_State* L);
 	static int lGetNumAvailableTradeUnits(lua_State* L);
@@ -1232,10 +1399,13 @@ protected:
 	LUAAPIEXTN(GetYieldModifierFromHappinessPolicy, int, eYieldType);
 
 	LUAAPIEXTN(GetGlobalYieldModifierFromResource, int, eYieldType);
+	LUAAPIEXTN(GetPolicyYieldPerGlobalPop, int, eYieldType);
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	LUAAPIEXTN(IsCorruptionLevelReduceByOne, bool);
 	LUAAPIEXTN(GetCorruptionScoreModifierFromPolicy, int);
+	LUAAPIEXTN(GetCorruptionScoreGlobalChangeFromBuilding, int);
+	
 #endif
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
@@ -1273,12 +1443,300 @@ protected:
 	LUAAPIEXTN(GetImmigrationRate, int, eTargetPlayer);
 	LUAAPIEXTN(GetImmigrationInRateFromPolicy, int);
 	LUAAPIEXTN(GetImmigrationOutRateFromPolicy, int);
+	LUAAPIEXTN(GetTotalImmigrantsReceived, int);
+	LUAAPIEXTN(ChangeTotalImmigrantsReceived, void, iChange);
+	LUAAPIEXTN(GetTotalImmigrantsEmigrated, int);
+	LUAAPIEXTN(ChangeTotalImmigrantsEmigrated, void, iChange);
 #endif
 
 	LUAAPIEXTN(GetScienceTimes100FromFriendsTable);
+#if defined(MOD_GLOBAL_SUZERAIN)
+	LUAAPIEXTN(GetScienceTimes100FromVassalsTable);
+	LUAAPIEXTN(GetCultureFromVassalsTable);
+	LUAAPIEXTN(GetFaithFromVassalsTable);
+	LUAAPIEXTN(GetGoldFromVassalsTable);
+#endif
 	LUAAPIEXTN(GetBossLevel, int);
 	LUAAPIEXTN(ChangeBossLevel, void, iChange);
 	LUAAPIEXTN(SetBossLevel, void, iValue);
+
+	LUAAPIEXTN(GetUUFromExtra, int);
+	LUAAPIEXTN(GetUBFromExtra, int);
+	LUAAPIEXTN(GetUIFromExtra, int);
+	LUAAPIEXTN(ChangeUUFromExtra, void, eUnitTypes, bIsAdd);
+	LUAAPIEXTN(ChangeUBFromExtra, void, eBuildingTypes, bIsAdd);
+	LUAAPIEXTN(ChangeUIFromExtra, void, eImprovementTypes, bIsAdd);
+
+	LUAAPIEXTN(IsLostUC, int);
+	LUAAPIEXTN(SetLostUC, void, bIsLost);
+
+	LUAAPIEXTN(GetNumTechsKnown, int);
+	LUAAPIEXTN(GetFreeBuildingCount, int);
+	LUAAPIEXTN(ChangeFreeBuildingCount, void, BuildingTypes, int);
+
+	LUAAPIEXTN(GetMilitaryPromiseTurnLeft, int, ePlayer);
+	LUAAPIEXTN(GetExpansionPromiseTurnLeft, int, ePlayer);
+	LUAAPIEXTN(GetBorderPromiseTurnLeft, int, ePlayer);
+	LUAAPIEXTN(IsPermanentAlly, bool, ePlayer);
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	LUAAPIEXTN(GetOverlord, int);
+	LUAAPIEXTN(IsVassalOf, bool, ePlayer);
+	LUAAPIEXTN(IsOverlordOf, bool, ePlayer);
+	LUAAPIEXTN(HasAnyVassal, bool);
+	LUAAPIEXTN(GetVassalLoyalty, int, ePlayer);
+	LUAAPIEXTN(GetVassalLoyaltyCap, int, ePlayer);
+	LUAAPIEXTN(GetVassalRank, int, ePlayer);
+	LUAAPIEXTN(GetVassalRankUpGold, int, ePlayer);
+	LUAAPIEXTN(CanRankUpVassal, bool, ePlayer);
+	LUAAPIEXTN(DoVassalRankUp, void, ePlayer);
+	LUAAPIEXTN(GetVassalGiftLoyalty, int, ePlayer);
+	LUAAPIEXTN(DoVassalGift, void, ePlayer);
+	LUAAPIEXTN(GetVassalGiftOptionCount, int, ePlayer, iKind);
+	LUAAPIEXTN(GetVassalGiftOptionField, int, ePlayer, iKind, iIndex, iField);
+	LUAAPIEXTN(DoVassalGiftOption, bool, ePlayer, iKind, iIndex);
+	LUAAPIEXTN(GetCourtGiftCount, int);
+	LUAAPIEXTN(GetCourtGiftVassal, int, iIndex);
+	LUAAPIEXTN(GetCourtGiftGold, int, iIndex);
+	LUAAPIEXTN(GetCourtGiftResource, int, iIndex);
+	LUAAPIEXTN(GetCourtGiftAmount, int, iIndex);
+	LUAAPIEXTN(GetVassalAggressor, int, ePlayer);
+	LUAAPIEXTN(DoVassalProtect, bool, ePlayer, bProtect);
+	LUAAPIEXTN(CanMediateVassals, bool, eA, eB);
+	LUAAPIEXTN(DoVassalMediate, bool, eA, eB);
+	LUAAPIEXTN(ProposeVassalPeace, int, eA, eB, ePayer, iGoldPercent, bReturnCities, iTruceTurns, eCensure);
+	LUAAPIEXTN(AcceptVassalPeaceCounter, bool, eA, eB);
+	LUAAPIEXTN(GetPendingVassalInvite, int);
+	LUAAPIEXTN(ResolveVassalInvite, bool, bAccept);
+	LUAAPIEXTN(CanRequestSubmission, int, eProtector);
+	LUAAPIEXTN(RequestVassalSubmission, int, eProtector);
+	LUAAPIEXTN(CanSurrenderTo, int, eWinner);
+	LUAAPIEXTN(SurrenderTo, int, eWinner);
+	LUAAPIEXTN(GetPendingWarOrder, int, iField);
+	LUAAPIEXTN(ResolveWarOrder, bool, bObey);
+	LUAAPIEXTN(SubmitVassalMemorial, int, iType, iTarget);
+	LUAAPIEXTN(IsSuzerainCiv, bool);
+	LUAAPIEXTN(GetPendingDecreeCount, int);
+	LUAAPIEXTN(GetPendingDecreeField, int, iIndex, iField);
+	LUAAPIEXTN(ResolveDecree, bool, iIndex, bAccept);
+	LUAAPIEXTN(IssueDecree, bool, iType, eVassal, iTarget);
+	LUAAPIEXTN(CanIssueDecree, bool, iType, eVassal, iTarget);
+	LUAAPIEXTN(GetVassalTitle, int, eVassal);
+	LUAAPIEXTN(GetConcubineCount, int);
+	LUAAPIEXTN(GetConcubineField, int, iIndex, iField);
+	LUAAPIEXTN(GetConcubineRank, int, iIndex);
+	LUAAPIEXTN(GetEmpress, int);
+	LUAAPIEXTN(SetEmpress, bool, iIndex);
+	LUAAPIEXTN(FavorConcubine, bool, iIndex);
+	LUAAPIEXTN(GiftConcubine, bool, iIndex);
+	LUAAPIEXTN(GetConcubineGiftGold, int, iIndex);
+	LUAAPIEXTN(GetConcubineFavor, int, iIndex);
+	LUAAPIEXTN(IsConcubineHostage, bool, iIndex);
+	LUAAPIEXTN(DethroneEmpress, bool);
+	LUAAPIEXTN(GetConcubineWish, int, iIndex);
+	LUAAPIEXTN(SatisfyConcubineWish, bool, iIndex);
+	LUAAPIEXTN(CanSatisfyConcubineWish, bool, iIndex);
+	LUAAPIEXTN(CanRestoreConcubineHomeland, bool, iIndex);
+	LUAAPIEXTN(RestoreConcubineHomeland, bool, iIndex);
+	LUAAPIEXTN(GetOfficialField, int, iPost, iField);
+	LUAAPIEXTN(GetOfficialCandidateCount, int);
+	LUAAPIEXTN(GetOfficialCandidateField, int, iIndex, iField);
+	LUAAPIEXTN(AppointOfficial, bool, iPost, iCandidate);
+	LUAAPIEXTN(DismissOfficial, bool, iPost);
+	LUAAPIEXTN(RemoveOfficialCandidate, bool, iIndex);
+	LUAAPIEXTN(GetOfficialExamStart, int);
+	LUAAPIEXTN(GetOfficialExamCount, int);
+	LUAAPIEXTN(ClearOfficialExam, void);
+	LUAAPIEXTN(GetProvinceCount, int);
+	LUAAPIEXTN(GetProvinceField, int, iProv, iField);
+	LUAAPIEXTN(CreateProvince, bool, iNameIndex);
+	LUAAPIEXTN(SetCityProvince, bool, iCityID, iProv);
+	LUAAPIEXTN(GetCityProvince, int, iCityID);
+	LUAAPIEXTN(GetProvinceCityCount, int, iProv);
+	LUAAPIEXTN(AppointProvinceOfficial, bool, iProv, iPost, iCandidate);
+	LUAAPIEXTN(DismissProvinceOfficial, void, iProv, iPost);
+	LUAAPIEXTN(GetProvinceTreasury, int, iProv);
+	LUAAPIEXTN(GetProvinceTreasuryCap, int, iProv);
+	LUAAPIEXTN(GetProvinceAutonomy, int, iProv);
+	LUAAPIEXTN(SetProvinceAutonomy, void, iProv, iValue);
+	LUAAPIEXTN(IsCapitalProvince, bool, iProv);
+	LUAAPIEXTN(GetNationalStrategy, int);
+	LUAAPIEXTN(SetNationalStrategy, void, iStrategy);
+	LUAAPIEXTN(GetProvinceChronicleCount, int);
+	LUAAPIEXTN(GetProvinceChronicleField, int, iIndex, iField);
+	LUAAPIEXTN(GetProvinceChronicleEventCount, int, iIndex);
+	LUAAPIEXTN(GetProvinceChronicleEventField, int, iIndex, iEvent, iField);
+	LUAAPIEXTN(GetProvinceQueueCount, int, iProv);
+	LUAAPIEXTN(GetProvinceQueueField, int, iProv, iIndex, iField);
+	LUAAPIEXTN(AddProvinceQueueItem, bool, iProv, iType, iTarget, iCount);
+	LUAAPIEXTN(RemoveProvinceQueueItem, void, iProv, iIndex);
+	LUAAPIEXTN(ClearProvinceQueue, void, iProv);
+	LUAAPIEXTN(GetProvinceGarrisonCount, int, iProv);
+	LUAAPIEXTN(GetProvinceGarrisonTarget, int, iProv);
+	LUAAPIEXTN(GetProvinceMissionField, int, iProv, iField);
+	LUAAPIEXTN(GetProvinceMissionFieldAt, int, iProv, iIndex, iField);
+	LUAAPIEXTN(GetProvinceMissionCount, int, iProv);
+	LUAAPIEXTN(SetProvinceMission, void, iProv, iType, iX, iY, iDeadline, bCrossBorder);
+	LUAAPIEXTN(RemoveProvinceMissionAt, bool, iProv, iIndex);
+	LUAAPIEXTN(ClearProvinceMission, void, iProv);
+	LUAAPIEXTN(LaunchGlobalRaidMissions, int);
+	LUAAPIEXTN(ReinforceAllWarProvinces, int);
+	LUAAPIEXTN(LevyProvinceGarrison, int, iProv);
+	LUAAPIEXTN(ReturnProvinceGarrison, void, iProv);
+	LUAAPIEXTN(GetProvinceLevyCount, int, iProv);
+	LUAAPIEXTN(GetOfficialAutonomy, int, iPost);
+	LUAAPIEXTN(SetOfficialAutonomy, void, iPost, iValue);
+	LUAAPIEXTN(GetMemorialBacklog, int, iPost);
+	LUAAPIEXTN(GetMemorialAdvice, int, iIndex);
+	LUAAPIEXTN(GetProvinceWar, int, iProv);
+	LUAAPIEXTN(GetProvinceMobilization, int);
+	LUAAPIEXTN(SetProvinceMobilization, void, iValue);
+	LUAAPIEXTN(GetProvinceBorder, int, iProv);
+	LUAAPIEXTN(SetProvinceBorder, void, iProv, iValue);
+	LUAAPIEXTN(OrderLevyToProvince, int, iProv);
+	LUAAPIEXTN(OrderLevyRally, void, iX, iY);
+	LUAAPIEXTN(DispatchSupportToProvince, int, iProv, iSourceProv, iCount);
+	LUAAPIEXTN(GetProvinceReportCount, int, iProv);
+	LUAAPIEXTN(GetProvinceReportField, int, iProv, iIndex, iField);
+	LUAAPIEXTN(AutoFillProvinceProduction, void);
+	LUAAPIEXTN(DepositProvinceTreasury, bool, iProv, iGold);
+	LUAAPIEXTN(SpendProvinceTreasury, bool, iProv, iGold);
+	LUAAPIEXTN(GetOfficialAdvicePost, int);
+	LUAAPIEXTN(GetOfficialAdviceTurn, int);
+	LUAAPIEXTN(ResolveOfficialAdvice, bool, bAdopt);
+	LUAAPIEXTN(GetOfficialEffectPercent, int, iPost);
+	static int lGetConcubineTemplateField(lua_State* L);
+	LUAAPIEXTN(TryReleaseVassal, int, eVassal);
+	LUAAPIEXTN(ForceReleaseVassal, bool, eVassal);
+	LUAAPIEXTN(KeepVassal, bool, eVassal);
+	LUAAPIEXTN(GetVassalPeaceCounterField, int, eA, eB, iField);
+	LUAAPIEXTN(AcceptVassalPeaceCounterEx, bool, eA, eB, ePayer, iGoldPercent, bReturnCities, eCensure);
+	LUAAPIEXTN(GetStrongestLandUnit, int);
+	LUAAPIEXTN(GetStrongestLandUnitCost, int);
+	LUAAPIEXTN(GiftUnitToVassal, bool, eVassal, iUnitID);
+	LUAAPIEXTN(SpawnUnitForVassal, bool, eVassal);
+	LUAAPIEXTN(OrderVassalJoinWar, bool, eVassal, eTarget);
+	LUAAPIEXTN(DoEmbargoMonopoly, bool, eTarget);
+	LUAAPIEXTN(DenounceTarget, void, eTarget);
+	LUAAPIEXTN(OrderPermanentAllyCityStatesWar, void, eTarget);
+	LUAAPIEXTN(DoTradeBlock, bool, eTarget);
+	LUAAPIEXTN(ProposePeaceDemand, int, eTarget, eBeneficiary, iGoldPercent, bReturnCities, bCedeCity, bCeaseFire);
+	LUAAPIEXTN(GetPeaceReturnCityCount, int, eTarget);
+	LUAAPIEXTN(GetPeaceReturnCityField, int, eTarget, iIndex);
+	LUAAPIEXTN(GetPeaceCedeCityCount, int, eTarget);
+	LUAAPIEXTN(GetPeaceCedeCityField, int, eTarget, iIndex);
+	LUAAPIEXTN(ProposePeaceDemandWithCity, int, eTarget, eBeneficiary, iGoldPercent, iReturnCityID, iCedeCityID, bCeaseFire);
+	LUAAPIEXTN(GetPeaceCounterField, int, eTarget, iField);
+	LUAAPIEXTN(AcceptPeaceCounter, bool, eTarget, eBeneficiary);
+	LUAAPIEXTN(PunishVassal, bool, eVassal);
+	LUAAPIEXTN(CanReturnCityToVassal, bool, pCity);
+	LUAAPIEXTN(DoReturnCityToVassal, bool, pCity);
+	LUAAPIEXTN(DoReturnCityToVassalByID, bool, iCityID);
+	LUAAPIEXTN(GetVassalExecutionTier, int, ePlayer);
+	LUAAPIEXTN(GetVassalRevoltScore, int, ePlayer);
+	LUAAPIEXTN(CanVassalRevolt, bool, ePlayer);
+	LUAAPIEXTN(GetVassalMemorialCount, int);
+	LUAAPIEXTN(GetVassalMemorialField, int, iIndex, iField);
+	LUAAPIEXTN(GetMemorialDefault, int, iType);
+	LUAAPIEXTN(SetMemorialDefault, void, iType, iValue);
+	LUAAPIEXTN(ResolveVassalMemorial, bool, iIndex, bApprove);
+	LUAAPIEXTN(GetVassalCourtInterval, int);
+	LUAAPIEXTN(IsVassalCourtTurn, bool);
+	LUAAPIEXTN(IsVassalLosingWar, bool, ePlayer);
+	LUAAPIEXTN(IsVassalMismanaging, bool, ePlayer);
+	LUAAPIEXTN(DoVassalAid, bool, ePlayer);
+	LUAAPIEXTN(GetVassalCourtPolicy, int);
+	LUAAPIEXTN(SetVassalCourtPolicy, bool, iPolicy);
+	LUAAPIEXTN(GetVassalBreachCount, int, ePlayer);
+	LUAAPIEXTN(HasVassalPunishRight, bool, ePlayer);
+	LUAAPIEXTN(GetVassalPunishRightTurns, int, ePlayer);
+	LUAAPIEXTN(IsVassalIncompetent, bool, ePlayer);
+	LUAAPIEXTN(CanPunishVassal, bool, ePlayer);
+	LUAAPIEXTN(DoVassalPunish, bool, ePlayer);
+	LUAAPIEXTN(GetMandate, int);
+	LUAAPIEXTN(GetDaoPoints, int);
+	LUAAPIEXTN(AddChronicle, void, iType, iSubject, iObject, iValue);
+	LUAAPIEXTN(GetChronicleCount, int);
+	LUAAPIEXTN(GetChronicleValue, int, iIndex, iField);
+	LUAAPIEXTN(GetEmpireSnapshotCount, int);
+	LUAAPIEXTN(GetEmpireSnapshotValue, int, iIndex, iField);
+	LUAAPIEXTN(GetDaoGraceCost, int, iGrace);
+	LUAAPIEXTN(DoDaoGrace, bool, iGrace);
+	LUAAPIEXTN(HasDaoPerk, bool, iPerk);
+	LUAAPIEXTN(GetDaoUCPicks, int);
+	LUAAPIEXTN(AddDaoUC, void, iType, iIndex);
+	LUAAPIEXTN(GetDaoBeliefCost, int);
+	LUAAPIEXTN(GetDaoBeliefOptionCount, int);
+	LUAAPIEXTN(GetDaoBeliefOption, int, iIndex);
+	LUAAPIEXTN(PurchaseDaoBelief, bool, eBelief);
+	LUAAPIEXTN(GetMandateMax, int);
+	LUAAPIEXTN(IsMandateFull, bool);
+	LUAAPIEXTN(CanFengshan, bool);
+	LUAAPIEXTN(DoFengshan, bool);
+	LUAAPIEXTN(CanQifeng, bool);
+	LUAAPIEXTN(DoQifeng, bool);
+	LUAAPIEXTN(CanRangzai, bool);
+	LUAAPIEXTN(DoRangzai, bool);
+	LUAAPIEXTN(CanTianfa, bool, ePlayer);
+	LUAAPIEXTN(DoTianfa, bool, ePlayer);
+	LUAAPIEXTN(IsUnderMandatePunishment, bool);
+	LUAAPIEXTN(GetPunishBy, int);
+	LUAAPIEXTN(GetVassalWonderPoolCapacity, int);
+	LUAAPIEXTN(GetVassalWonderPoolCount, int);
+	LUAAPIEXTN(GetVassalWonderPoolEntry, int, iIndex);
+	LUAAPIEXTN(CanAddVassalWonderToPool, bool, eBuilding);
+	LUAAPIEXTN(AddVassalWonderToPool, bool, eBuilding);
+	LUAAPIEXTN(RemoveVassalWonderFromPool, bool, eBuilding);
+	LUAAPIEXTN(RequestVassalWonder, bool, eBuilding);
+	LUAAPIEXTN(GetWonderRequest, int);
+	LUAAPIEXTN(ApproveVassalWonderRequest, bool, ePlayer, bApprove);
+	LUAAPIEXTN(SetWonderRequestCondition, bool, ePlayer, iType, iValue, eTarget);
+	LUAAPIEXTN(GetWonderConditionType, int);
+	LUAAPIEXTN(GetWonderConditionValue, int);
+	LUAAPIEXTN(GetWonderConditionTarget, int);
+	LUAAPIEXTN(GetWonderConditionTurns, int);
+	LUAAPIEXTN(CanVassalBuildWonder, bool, ePlayer, eBuilding);
+	LUAAPIEXTN(CanInviteVassal, bool, ePlayer);
+	LUAAPIEXTN(DoInviteVassal, bool, ePlayer);
+	LUAAPIEXTN(CanSubjugate, bool, ePlayer);
+	LUAAPIEXTN(DoSubjugate, bool, ePlayer);
+	LUAAPIEXTN(CanSubmitPrayer, bool);
+	LUAAPIEXTN(SubmitPrayer, bool, iScience, iCulture, iFaith, iGold, iWish);
+	LUAAPIEXTN(GetPrayerCount, int);
+	LUAAPIEXTN(GetPrayerVassal, int, iIndex);
+	LUAAPIEXTN(GetPrayerScience, int, iIndex);
+	LUAAPIEXTN(GetPrayerCulture, int, iIndex);
+	LUAAPIEXTN(GetPrayerFaith, int, iIndex);
+	LUAAPIEXTN(GetPrayerGold, int, iIndex);
+	LUAAPIEXTN(GetPrayerWish, int, iIndex);
+	LUAAPIEXTN(GetPrayerChance, int, iIndex);
+	LUAAPIEXTN(GetPrayerChanceForInvestment, int, iTotal);
+	LUAAPIEXTN(GetPrayerFreeTechs, int);
+	LUAAPIEXTN(GetPrayerTechOptionCount, int);
+	LUAAPIEXTN(GetPrayerTechOption, int, iIndex);
+	LUAAPIEXTN(ChoosePrayerTech, bool, eTech);
+	LUAAPIEXTN(ResolvePrayer, bool, iIndex, bGrant);
+	LUAAPIEXTN(GetPrayerDenyStreak, int, ePlayer);
+	LUAAPIEXTN(CanEmbargoResource, bool, ePlayer, eResource);
+	LUAAPIEXTN(DoEmbargoResource, bool, ePlayer, eResource);
+	LUAAPIEXTN(IsResourceEmbargoed, bool, eResource);
+	LUAAPIEXTN(CanMandateVictory, bool);
+	LUAAPIEXTN(DoMandateVictory, bool);
+	LUAAPIEXTN(GetScienceTimes100FromVassals, unsigned long long);
+	LUAAPIEXTN(GetCultureFromVassals, int);
+	LUAAPIEXTN(GetFaithFromVassals, int);
+	LUAAPIEXTN(GetGoldFromVassals, int);
+	LUAAPIEXTN(GetScienceTimes100FromOneVassal, unsigned long long, ePlayer);
+	LUAAPIEXTN(GetCultureFromOneVassal, int, ePlayer);
+	LUAAPIEXTN(GetFaithFromOneVassal, int, ePlayer);
+	LUAAPIEXTN(GetGoldFromOneVassal, int, ePlayer);
+	LUAAPIEXTN(GetScienceTimes100ToOverlord, unsigned long long);
+	LUAAPIEXTN(GetCultureToOverlord, int);
+	LUAAPIEXTN(GetFaithToOverlord, int);
+	LUAAPIEXTN(GetGoldToOverlord, int);
+	LUAAPIEXTN(GetGoldFromVassalDeals, int);
+	LUAAPIEXTN(GetGoldFromVassalDealsLumpSum, int);
+#endif
 };
 
 #endif //CVLUAPLAYER_H

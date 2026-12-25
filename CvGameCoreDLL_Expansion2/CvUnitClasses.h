@@ -31,9 +31,7 @@ public:
 	int GetProductionCost() const;
 	int GetFaithCost() const;
 	bool IsRequiresFaithPurchaseEnabled() const;
-#if defined(MOD_GLOBAL_EXCLUDE_FROM_GIFTS)
 	bool IsNoMinorGifts() const;
-#endif
 	bool IsPurchaseOnly() const;
 	bool CanMoveAfterPurchase() const;
 #if defined(MOD_GLOBAL_MOVE_AFTER_UPGRADE)
@@ -63,6 +61,7 @@ public:
 	int GetBaseGold() const;
 	int GetExtraNukeBlastRadius() const;
 	int GetNumGoldPerEra() const;
+	int GetNumInfluencePerEra() const;
 	bool IsSpreadReligion() const;
 	int GetReligionSpreads() const;
 	int GetReligiousStrength() const;
@@ -71,6 +70,11 @@ public:
 	bool IsProhibitsSpread() const;
 	bool IsRemoveHeresy() const;
 	bool IsCanBuyCityState() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Venice-style buyout: permanently keep the bought city-state's ally/friend-tier UA effect
+	bool IsGainAllyCityStateUAOnBuy() const;
+	bool IsGainFriendCityStateUAOnBuy() const;
+#endif
 #if defined(MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL)
 	bool IsCanRepairFleet() const;
 	bool IsCanChangePort() const;
@@ -83,6 +87,7 @@ public:
 #if defined(MOD_UNITS_NO_SUPPLY)
 	bool IsNoSupply() const;
 #endif
+	bool IsExpansionUnit() const;
 #if defined(MOD_UNITS_MAX_HP)
 	int GetMaxHitPoints() const;
 #endif
@@ -97,10 +102,18 @@ public:
 	int GetBoundWaterImprovement() const;
 #endif
 	int GetTrainPopulationConsume() const;
+	int GetNoSpreadTurnPopModifierAfterRemovingHeresy() const;
+	bool IsNoAggressive() const;
+	bool IsForbidRebase() const;
+	bool IsFaithCostIncrease() const;
+	int GetFaithCostIncrease() const;
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	bool IsNoTroops() const;
 	bool IsCannotBeEstablishedCorps() const;
+#endif
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	int GetNuclearWinterProcess() const;
 #endif
 
 	int GetSpecialCargo() const;
@@ -129,6 +142,7 @@ public:
 	int GetPrereqAndTech() const;
 	int GetObsoleteTech() const;
 	int GetPolicyType() const;
+	int GetPolicyBranchType() const;
 	int GetGoodyHutUpgradeUnitClass() const;
 	int GetGroupSize() const;			// the initial number of individuals in the unit group
 	int GetGroupDefinitions() const;	// the number of UnitMeshGroups for this unit
@@ -151,6 +165,7 @@ public:
 	int GetFreePolicies() const;
 	int GetOneShotTourism() const;
 	int GetOneShotTourismPercentOthers() const;
+	int GetGoldFromTourismModifier() const;
 	bool IsIgnoreBuildingDefense() const;
 	bool IsPrereqResources() const;
 	bool IsMechUnit() const;
@@ -199,11 +214,13 @@ public:
 	bool GetBuilds(int i) const;
 	bool GetGreatPeoples(int i) const;
 	bool GetBuildings(int i) const;
-	bool GetBuildingClassRequireds(int i) const;
+	const std::vector<int> GetBuildingClassRequireds() const;
 	int GetTechCombatStrength(int i) const;
 	int GetTechRangedCombatStrength(int i) const;
+	bool IsPuppetPurchaseOverride() const;
 	bool IsUnitTechUpgrade() const;
 	bool GetFreePromotions(int i) const;
+	int GetUnitNameFreePromotion(int iIndex) const;
 
 	// Derived fields (not in XML)
 	int GetCargoSpace() const;  // (from free promotions)
@@ -225,9 +242,7 @@ private:
 	int m_iProductionCost;
 	int m_iFaithCost;
 	bool m_bRequiresFaithPurchaseEnabled;
-#if defined(MOD_GLOBAL_EXCLUDE_FROM_GIFTS)
 	bool m_bNoMinorGifts;
-#endif
 	bool m_bPurchaseOnly;
 	bool m_bMoveAfterPurchase;
 #if defined(MOD_GLOBAL_MOVE_AFTER_UPGRADE)
@@ -257,6 +272,7 @@ private:
 	int m_iBaseGold;
 	int m_iExtraNukeBlastRadius;
 	int m_iNumGoldPerEra;
+	int m_iNumInfluencePerEra;
 	bool m_bSpreadReligion;
 	int m_iReligionSpreads;
 	int m_iReligiousStrength;
@@ -265,6 +281,10 @@ private:
 	bool m_bProhibitsSpread;
 	bool m_bRemoveHeresy;
 	bool m_bCanBuyCityState;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bool m_bGainAllyCityStateUAOnBuy;
+	bool m_bGainFriendCityStateUAOnBuy;
+#endif
 #if defined(MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL)
 	bool m_bCanRepairFleet;
 	bool m_bCanChangePort;
@@ -276,6 +296,7 @@ private:
 #if defined(MOD_UNITS_NO_SUPPLY)
 	bool m_bNoSupply;
 #endif
+	bool m_bExpansionUnit;
 #if defined(MOD_UNITS_MAX_HP)
 	int m_iMaxHitPoints;
 #endif
@@ -290,10 +311,17 @@ private:
 	int m_iBoundWaterImprovement;
 #endif
 	int m_iTrainPopulationConsume;
+	int m_iNoSpreadTurnPopModifierAfterRemovingHeresy;
+	bool m_bNoAggressive;
+	bool m_bForbidRebase;
+	int m_iFaithCostIncrease;
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	bool m_bNoTroops;
 	bool m_bCannotBeEstablishedCorps;
+#endif
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	int m_iNuclearWinterProcess;
 #endif
 
 	int m_iSpecialCargo;
@@ -322,6 +350,7 @@ private:
 	int m_iPrereqAndTech;
 	int m_iObsoleteTech;
 	int m_iPolicyType;
+	int m_iPolicyBranchType;
 	int m_iGoodyHutUpgradeUnitClass;
 	int m_iGroupSize;
 	int m_iGroupDefinitions;
@@ -344,6 +373,7 @@ private:
 	int m_iFreePolicies;
 	int m_iOneShotTourism;
 	int m_iOneShotTourismPercentOthers;
+	int m_iGoldFromTourismModifier;
 	bool m_bIgnoreBuildingDefense;
 	bool m_bPrereqResources;
 	bool m_bMechanized;
@@ -390,9 +420,10 @@ private:
 	bool* m_pbBuilds;
 	bool* m_pbGreatPeoples;
 	bool* m_pbBuildings;
-	bool* m_pbBuildingClassRequireds;
+	std::vector<int> m_vBuildingClassRequireds;
 	int* m_piTechCombatStrength;
 	int* m_piTechRangedCombatStrength;
+	bool m_bPuppetPurchaseOverride;
 	bool m_bUnitTechUpgrade;
 	bool* m_pbFreePromotions;
 
@@ -400,6 +431,7 @@ private:
 	CvString* m_paszLateArtDefineTags;
 	CvString* m_paszMiddleArtDefineTags;
 	CvString* m_paszUnitNames;
+	int* m_piFreePromotions;
 	GreatWorkType* m_paeGreatWorks;
 
 	int m_iCombatStrengthChangeAfterKilling = 0;

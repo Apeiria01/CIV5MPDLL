@@ -711,6 +711,8 @@ protected:
 	CvTacticalDominanceZone m_TempZone;
 	FStaticVector<CvTacticalDominanceZone, SAFE_ESTIMATE_NUM_DOMINANCE_ZONES, true, c_eCiv5GameplayDLL, 0> m_DominanceZones;
 	FStaticVector<CvUnit*, SAFE_ESTIMATE_NUM_ENEMIES, true, c_eCiv5GameplayDLL, 0> m_EnemyUnits;
+	// Zone ID -> is this zone enemy dominated? Filled in PrioritizeZones(), cleared with the zone list
+	std::vector<char> m_vZoneEnemyDominated;
 };
 
 

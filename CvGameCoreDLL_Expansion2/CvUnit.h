@@ -102,6 +102,13 @@ struct CvUnitCaptureDefinition
 	}
 };
 
+// Combat bonus formula entry — container-based extensible formula storage
+struct CombatBonusFormulaEntry {
+	int m_iFormulaId;   // Lua formula ID (NO_LUA_FORMULA = none)
+	int m_iInputType;   // YieldTypes cast to int (determines the input value)
+	bool m_bIsAttack;   // true = attack, false = defense
+};
+
 class CvUnit : public CvGameObjectExtractable
 {
 
@@ -124,6 +131,7 @@ public:
 	    MOVEFLAG_PRETEND_UNEMBARKED			  = 0x040, // to check movement as if the unit was unembarked
 	    MOVEFLAG_PRETEND_CORRECT_EMBARK_STATE = 0x080, // check to see if the unit can move into the tile in an embarked or unembarked state
 		MOVEFLAG_STAY_ON_LAND                 = 0x100, // don't embark, even if you can
+		MOVEFLAG_NO_WATER_ON_PATH             = 0x200, // like the one above, but also where the unit does not see the water yet
 	};
 
 	DestructionNotification<UnitHandle>& getDestructionNotification();
@@ -135,7 +143,7 @@ public:
 	static CvUnit* Provide(PlayerTypes player, int id);
 	
 
-	void init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0);
+	void init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0, bool bProtectedUpgrade = false);
 	void initWithNameOffset(int iID, UnitTypes eUnit, int iNameOffset, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical=true, int iMapLayer = DEFAULT_UNIT_MAP_LAYER, int iNumGoodyHutsPopped = 0);
 
 	
@@ -171,6 +179,23 @@ public:
 	AutomateTypes GetAutomateType() const;
 	bool IsAutomated() const;
 	void SetAutomateType(AutomateTypes eNewValue);
+	// Province that levied this unit for the centre (-1 = not levied).
+	int GetProvinceLevy() const;
+	void SetProvinceLevy(int iProvince);
+	// Province this levy is marching to (-1 = no auto target).
+	int GetLevyTarget() const;
+	void SetLevyTarget(int iProvince);
+	// New task system accessors
+	bool HasProvinceOrder() const;
+	void CancelProvinceOrder(bool bManual);
+	int GetProvinceTask() const;
+	void SetProvinceTask(int iTask);
+	int GetTaskProvince() const;
+	void SetTaskProvince(int iProv);
+	int GetTaskPriority() const;
+	void SetTaskPriority(int iPriority);
+	int GetHomeProvince() const;
+	void SetHomeProvince(int iProv);
 	bool CanAutomate(AutomateTypes eAutomate, bool bTestVisible = false) const;
 	void Automate(AutomateTypes eAutomate);
 
@@ -197,7 +222,7 @@ public:
 	int  UnitPathTo(int iX, int iY, int iFlags, int iPrevETA = -1, bool bBuildingRoute = false); // slewis'd the iPrevETA
 	bool UnitRoadTo(int iX, int iY, int iFlags);
 	bool UnitBuild(BuildTypes eBuild);
-	bool canEnterTerritory(TeamTypes eTeam, bool bIgnoreRightOfPassage = false, bool bIsCity = false, bool bIsDeclareWarMove = false) const;
+	bool canEnterTerritory(TeamTypes eTeam, bool bIgnoreRightOfPassage = false, bool bIsCity = false, bool bIsDeclareWarMove = false, PlayerTypes ePlotOwnerPlayer = NO_PLAYER) const;
 	bool canEnterTerrain(const CvPlot& pPlot, byte bMoveFlags = 0) const;
 	TeamTypes GetDeclareWarMove(const CvPlot& pPlot) const;
 	PlayerTypes GetBullyMinorMove(const CvPlot* pPlot) const;
@@ -205,6 +230,7 @@ public:
 	bool canMoveInto(const CvPlot& pPlot, byte bMoveFlags = 0) const;
 	bool canMoveOrAttackInto(const CvPlot& pPlot, byte bMoveFlags = 0) const;
 	bool canMoveThrough(const CvPlot& pPlot, byte bMoveFlags = 0) const;
+	bool IsBlockedByForeignRegularMilitary(const CvPlot& pPlot) const;
 
 	int  GetWithdrawChance(const CvUnit& pAttacker, const bool bCheckChances) const;
 
@@ -354,6 +380,7 @@ public:
 
 	bool canPillage(const CvPlot* pPlot) const;
 	bool pillage();
+	void DoPillageGold(CvPlot& kPlot);
 
 	bool canFound(const CvPlot* pPlot, bool bTestVisible = false) const;
 #ifdef MOD_TRAITS_CAN_FOUND_MOUNTAIN_CITY
@@ -373,7 +400,7 @@ public:
 	bool CanEnhanceReligion(const CvPlot* pPlot) const;
 	bool DoEnhanceReligion();
 
-	bool CanSpreadReligion(const CvPlot* pPlot) const;
+	bool CanSpreadReligion(const CvPlot* pPlot, bool bTestVisible = false) const;
 	bool DoSpreadReligion();
 
 	bool CanRemoveHeresy(const CvPlot* pPlot) const;
@@ -433,6 +460,9 @@ public:
 	bool canBlastTourism(const CvPlot* pPlot, bool bTestVisible = false) const;
 	int getBlastTourism();
 	bool blastTourism();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int GetGreatPersonOneShotModifierFromCityStateUA() const;
+#endif
 
 	bool canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible = false, bool bTestGold = true) const;
 	bool build(BuildTypes eBuild);
@@ -482,6 +512,7 @@ public:
 	SpecialUnitTypes getSpecialUnitType() const;
 	bool IsGreatPerson() const;
 	UnitTypes getCaptureUnitType(CivilizationTypes eCivilization) const;
+	UnitTypes getCaptureUnitType(PlayerTypes ePlayer);
 	UnitCombatTypes getUnitCombatType() const;
 #if defined(MOD_GLOBAL_PROMOTION_CLASSES)
 	UnitCombatTypes getUnitPromotionType() const;
@@ -512,6 +543,10 @@ public:
 	bool canMove() const;
 	bool hasMoved() const;
 
+	// Cheap arrival precheck used by TurnsToReachTarget(): 0 = already at target, MAX_INT = cannot
+	// get there within iTargetTurns, -1 = undecided (a real path search is required).
+	int GetTurnsToReachTargetEstimate(CvPlot* pTarget, int iFlags, int iTargetTurns) const;
+
 	int GetRange() const;
 	int GetNukeDamageLevel() const;
 
@@ -538,6 +573,7 @@ public:
 	bool isRangedSupportFire() const;
 	int getRangedSupportFireCount() const;
 	void changeRangedSupportFireCount(int iChange);
+	bool IsSupportShot(bool bBeforeMelee) const;
 
 	bool isFighting() const;
 	bool isAttacking() const;
@@ -554,6 +590,10 @@ public:
 
 	void SetBaseCombatStrength(int iCombat);
 	int GetBaseCombatStrength(bool bIgnoreEmbarked = false) const;
+	int GetOwnBaseCombatStrength() const;
+	// What SetBaseCombatStrength and SetBaseRangedCombatStrength have set, without what kills and promotions add
+	int GetRawBaseCombatStrength() const { return m_iBaseCombat; }
+	int GetRawBaseRangedCombatStrength() const { return m_iBaseRangedCombat; }
 	int GetBaseCombatStrengthConsideringDamage() const;
 
 	int GetCombatStrengthChangeFromKilledUnits() const;
@@ -581,10 +621,11 @@ public:
 #endif 
 
 
-	int GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack) const;
+	int GetMaxRangedCombatStrength(const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier = 0, bool bSupportFire = false) const;
+	int GetMaxRangedCombatStrengthWithBase(int iBaseStrength, const CvUnit* pOtherUnit, const CvCity* pCity, bool bAttacking, bool bForRangedAttack, int iExtraModifier = 0) const;
 
 	int GetAirCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0) const;
-	int GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0) const;
+	int GetRangeCombatDamage(const CvUnit* pDefender, CvCity* pCity, bool bIncludeRand, int iAssumeExtraDamage = 0, bool bSupportFire = false) const;
 
 	bool canAirAttack() const;
 	bool canAirDefend(const CvPlot* pPlot = NULL) const;
@@ -596,7 +637,11 @@ public:
 
 	CvUnit* GetBestInterceptor(const CvPlot& pPlot, CvUnit* pkDefender = NULL, bool bLandInterceptorsOnly=false, bool bVisibleInterceptorsOnly=false) const;
 	int GetInterceptorCount(const CvPlot& pPlot, CvUnit* pkDefender = NULL, bool bLandInterceptorsOnly=false, bool bVisibleInterceptorsOnly=false) const;
-	int GetInterceptionDamage(const CvUnit* pAttacker, bool bIncludeRand = true) const;
+	int GetInterceptionDamage(const CvUnit* pAttacker, bool bIncludeRand = true, bool bForAirSweep = false) const;
+	int GetInterceptionCombatStrength(const CvUnit* pAttacker) const;
+	int GetAirSweepCombatStrength(const CvUnit* pDefender) const;
+	int GetAirSweepDamageToInterceptor(const CvUnit* pInterceptor, bool bIncludeRand = true) const;
+	int GetAirSweepDamageFromInterceptor(const CvUnit* pInterceptor, bool bIncludeRand = true) const;
 #if defined(MOD_GLOBAL_PARATROOPS_AA_DAMAGE)
 	int GetParadropInterceptionDamage(const CvUnit* pAttacker, bool bIncludeRand = true) const;
 #endif
@@ -660,39 +705,6 @@ public:
 	void SetNearbyImprovementBonusRange(int iBonusRange);
 	ImprovementTypes GetCombatBonusImprovement() const;
 	void SetCombatBonusImprovement(ImprovementTypes eImprovement);
-#endif
-
-#if defined(MOD_PROMOTIONS_ALLYCITYSTATE_BONUS)
-	int GetAllyCityStateCombatModifier() const;
-	void SetAllyCityStateCombatModifier(int iCombatBonus);
-	int GetAllyCityStateCombatModifierMax() const;
-	void SetAllyCityStateCombatModifierMax(int iCombatBonusMax);
-	int GetStrengthModifierFromAlly() const;
-#endif
-
-#if defined(MOD_PROMOTIONS_EXTRARES_BONUS)
-	ResourceTypes GetExtraResourceType() const;
-	void SetExtraResourceType(ResourceTypes m_eResourceType);
-	int GetExtraResourceCombatModifier() const;
-	void SetExtraResourceCombatModifier(int iCombatBonus);
-	int GetExtraResourceCombatModifierMax() const;
-	void SetExtraResourceCombatModifierMax(int iCombatBonusMax);
-	int GetStrengthModifierFromExtraResource() const;
-	int GetExtraHappinessCombatModifier() const;
-	void SetExtraHappinessCombatModifier(int iCombatBonus);
-	int GetExtraHappinessCombatModifierMax() const;
-	void SetExtraHappinessCombatModifierMax(int iCombatBonusMax);
-	int GetStrengthModifierFromExtraHappiness() const;
-#endif
-
-#if defined(MOD_ROG_CORE)
-	int getNearbyUnitPromotionBonus() const;
-	void SetNearbyUnitPromotionBonus(int iCombatBonus);
-	int getNearbyUnitPromotionBonusRange() const;
-	void SetNearbyUnitPromotionBonusRange(int iBonusRange);
-
-	PromotionTypes getCombatBonusFromNearbyUnitPromotion() const;
-	void SetCombatBonusFromNearbyUnitPromotion(PromotionTypes ePromotion);
 #endif
 
 	bool canIntercept() const;
@@ -802,6 +814,29 @@ public:
 	void ChangeAdjacentModifier(int iValue);
 	int GetRangedAttackModifier() const;
 	void ChangeRangedAttackModifier(int iValue);
+	int GetRangeSuppressModifier() const;
+	void ChangeRangeSuppressModifier(int iValue);
+	int GetRangeSuppressModifier(const CvUnit* pOtherUnit) const;
+	int GetCombatModifierFromBuilding() const;
+	int GetCSUACombatModifierInBorders(const CvPlot* pPlot) const;
+	int GetCSUACombatBonusPerTechDifference(const CvUnit* pOtherUnit, const CvPlot* pBattlePlot) const;
+	int GetCSUACombatModifier(const CvUnit* pOtherUnit, const CvPlot* pBattlePlot) const;
+	int GetCSUAFixedDamageScale(const CvPlot* pPlot) const;
+	int GetCSUADamageTakenScale(const CvUnit* pOtherUnit, const CvCity* pOtherCity) const;
+	// Almaty: extra max HP from kills x surplus resource x percent, evaluated live (not cached at kill time)
+	int GetCSUAKillMaxHpBonus() const;
+	int GetPromotionMaintenanceCost() const;
+	void ChangePromotionMaintenanceCost(int iValue);
+	int GetFreeExpPerTurn() const;
+	void ChangeFreeExpPerTurn(int iValue);
+	int GetStayCSInfluencePerTurn() const;
+	void ChangeStayCSInfluencePerTurn(int iValue);
+	int GetStayCSExpPerTurn() const;
+	void ChangeStayCSExpPerTurn(int iValue);
+	int GetInterceptionDamageMod() const;
+	void ChangeInterceptionDamageMod(int iValue);
+	int GetAirSweepDamageMod() const;
+	void ChangeAirSweepDamageMod(int iValue);
 	int GetInterceptionCombatModifier() const;
 	void ChangeInterceptionCombatModifier(int iValue);
 	int GetInterceptionDefenseDamageModifier() const;
@@ -930,7 +965,7 @@ public:
 	void finishMoves();
 
 	bool IsImmobile() const;
-	void SetImmobile(bool bValue);
+	void ChangesNumImmobile(int iValue);
 
 	bool IsInFriendlyTerritory() const;
 	bool IsUnderEnemyRangedAttack() const;
@@ -982,6 +1017,7 @@ public:
 	void MoveToEnemyPlotDamage(CvPlot* pWhere);
 
 #if defined(MOD_ROG_CORE)
+	void ClearNumTimesAttackedThisTurn();
 	void ChangeNumTimesAttackedThisTurn(PlayerTypes ePlayer, int iValue);
 	int GetNumTimesAttackedThisTurn(PlayerTypes ePlayer) const;
 
@@ -1019,6 +1055,10 @@ public:
 
 	bool IsImmueMeleeAttack() const;
 	void ChangeImmueMeleeAttackCount(int iChange);
+
+	bool IsExpansionUnit() const;
+	bool IsIrregularForce() const;
+	void ChangeIrregularForceCount(int iChange);
 
 #if defined(MOD_ROG_CORE)
 	int getHPHealedIfDefeatEnemyGlobal() const;
@@ -1061,6 +1101,39 @@ public:
 	void ChangeSiegeInflictDamageChange(int iChange);
 	void ChangeSiegeInflictDamageChangeMaxHPPercent(int iChange);
 
+	int GetFixDamagePerPromotionTotal() const;
+	void ChangeFixDamagePerPromotionTotal(int iChange);
+	int GetFixReducePerPromotionTotal() const;
+	void ChangeFixReducePerPromotionTotal(int iChange);
+
+	bool IsRangeBackWhenDefense() const;
+	void ChangeNumRangeBackWhenDefense(int iChange);
+	int GetMeleeAttackCityReduceDamage() const;
+	void ChangeMeleeAttackCityReduceDamage(int iChange);
+	int GetMeleeAttackUnitReduceDamage() const;
+	void ChangeMeleeAttackUnitReduceDamage(int iChange);
+
+	void UpdatePromotionEffects();
+	int GetNearbyEnemyStrengthBonus() const;
+	// Ignore this feature's movement cost, keeping the terrain underneath. Every step of every path asks this, so it is inline
+	bool IsIgnoreFeatureCost(FeatureTypes eFeature) const
+	{
+		return (size_t)eFeature < m_kPromotionEffects.vbIgnoreFeatureCost.size() && m_kPromotionEffects.vbIgnoreFeatureCost[eFeature];
+	}
+	int GetFeatureFirstAttackDamage() const;
+	void RecordAttack();
+	int GetMoveShotDamagePercent() const;
+	void DoKillRewards(const CvUnit& kLoser);
+	void DoCityAttackEffects(CvCity& kCity, int iDamage);
+	bool IsFortress() const;
+	int GetFortressHeal() const;
+	bool IsNoAutoDisband() const;
+	bool IsCreatingProtectedUpgrade() const { return m_bCreatingProtectedUpgrade; }
+
+	// The barbarian king whom the unit follows, see CvBarbarianTribes
+	int GetBarbarianTribe() const { return m_iBarbarianTribe; }
+	void SetBarbarianTribe(int iKing);
+
 	int GetHeavyChargeAddMoves() const;
 	int GetHeavyChargeExtraDamage() const;
 	int GetHeavyChargeCollateralFixed() const;
@@ -1071,6 +1144,9 @@ public:
 	void ChangeHeavyChargeCollateralPercent(int iChange);
 
 	int GetOutsideFriendlyLandsInflictDamageChange() const;
+	int GetOutsideFriendlyLandsInflictDamageBonusFromPromotions() const;
+	int GetFortifyTurnsInflictDamageChange() const;
+	int GetBuildingInflictDamageFromPromotions() const;
 	void ChangeOutsideFriendlyLandsInflictDamageChange(int iChange);
 
 	int getAmphibCount() const;
@@ -1097,6 +1173,14 @@ public:
 	bool isHillsDoubleMove() const;
 	void changeHillsDoubleMoveCount(int iChange);
 
+	int getRiverDoubleMoveCount() const;
+	bool isRiverDoubleMove() const;
+	void changeRiverDoubleMoveCount(int iChange);
+
+	int getPeaceForCSCount() const;
+	bool isPeaceForCSUnit() const;
+	void changePeaceForCSCount(int iChange);
+
 	int getImmuneToFirstStrikesCount() const;
 	void changeImmuneToFirstStrikesCount(int iChange);
 
@@ -1110,6 +1194,9 @@ public:
 
 	int getExtraMoves() const;
 	void changeExtraMoves(int iChange);
+	int GetOwnMoves() const;
+	void RaiseOwnMoves(int iMoves);
+	void LiftOceanBan();
 
 	int getExtraMoveDiscount() const;
 	void changeExtraMoveDiscount(int iChange);
@@ -1189,6 +1276,56 @@ public:
 
 	int getNearbyEnemyCombatRange() const;
 	void changeNearbyEnemyCombatRange(int iChange);
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+	void ChangeNearbyPromotion(int iValue);
+	int GetNearbyPromotion() const;
+	bool isNearbyPromotion() const;
+	int GetNearbyUnitPromotionsRange() const;
+	void ChangeNearbyUnitPromotionRange(int iBonusRange);
+	void ChangeNearbyCityCombatMod(int iValue);
+	int getNearbyCityCombatMod() const;
+	void ChangeNearbyFriendlyCityCombatMod(int iValue);
+	int getNearbyFriendlyCityCombatMod() const;
+	void ChangeNearbyEnemyCityCombatMod(int iValue);
+	int getNearbyEnemyCityCombatMod() const;
+	int getGiveCombatMod() const;
+	void ChangeGiveCombatMod(int iValue);
+	int getGiveHPIfEnemyKilled() const;
+	void ChangeGiveHPIfEnemyKilled(int iValue);
+	int getGiveExperiencePercent() const;
+	void ChangeGiveExperiencePercent(int iValue);
+	int getGiveOutsideFriendlyLandsModifier() const;
+	void ChangeGiveOutsideFriendlyLandsModifier(int iValue);
+	const DomainTypes getGiveDomain() const;
+	void ChangeGiveDomain(DomainTypes eDomain);
+	int getGiveExtraAttacks() const;
+	void ChangeGiveExtraAttacks(int iValue);
+	int getGiveDefenseMod() const;
+	void ChangeGiveDefenseMod(int iValue);
+	int getNearbyHealEnemyTerritory() const;
+	void ChangeNearbyHealEnemyTerritory(int iValue);
+	int getNearbyHealNeutralTerritory() const;
+	void ChangeNearbyHealNeutralTerritory(int iValue);
+	int getNearbyHealFriendlyTerritory() const;
+	void ChangeNearbyHealFriendlyTerritory(int iValue);
+	void ChangeIsGiveInvisibility(int iValue);
+	int GetIsGiveInvisibility() const;
+	bool isGiveInvisibility() const;
+	bool isGiveOnlyOnStartingTurn() const;
+	void SetIsGiveOnlyOnStartingTurn(bool bNewValue);
+	int GetNearbyCityBonusCombatMod(const CvPlot* pAtPlot = NULL) const;
+	int GetGiveCombatModToUnit(const CvPlot* pAtPlot = NULL) const;
+	int GetGiveDefenseModToUnit() const;
+	int GetGiveExperiencePercentToUnit() const;
+	int GetGiveOutsideFriendlyLandsModifierToUnit() const;
+	int GetGiveExtraAttacksToUnit() const;
+	int GetGiveHPIfEnemyKilledToUnit() const;
+	int GetHealEnemyTerritoryFromNearbyUnit() const;
+	int GetHealNeutralTerritoryFromNearbyUnit() const;
+	int GetHealFriendlyTerritoryFromNearbyUnit() const;
+	bool IsHiddenByNearbyUnit(const CvPlot* pAtPlot = NULL) const;
+	void UpdateAreaEffect();
+
 
 	int getExtraCombatPercent() const;
 	void changeExtraCombatPercent(int iChange);
@@ -1226,6 +1363,9 @@ public:
 	int getExtraAttackWoundedMod() const;
 	void changeExtraAttackWoundedMod(int iChange);
 
+	int getExtraWoundedMod() const;
+	void changeExtraWoundedMod(int iChange);
+
 	int GetFlankAttackModifier() const;
 	void ChangeFlankAttackModifier(int iChange);
 
@@ -1245,6 +1385,9 @@ public:
 	int getNumAttacksMadeThisTurn() const;
 	void changeExtraAttacks(int iChange);
 	void ChangeMadeAttackNum(int iChange);
+
+	int GetNumPromotions() const;
+	void ChangeNumPromotions(int iChange);
 
 	// Citadel
 	bool IsNearEnemyCitadel(int& iCitadelDamage);
@@ -1269,11 +1412,6 @@ public:
 	int GetNearbyImprovementModifier(ImprovementTypes eBonusImprovement, int iImprovementRange, int iImprovementModifier) const;
 #endif
 
-#if defined(MOD_ROG_CORE)
-	int GetNearbyUnitPromotionModifierFromUnitPromotion() const;
-	int GetNearbyUnitPromotionModifier(PromotionTypes ePromotion, int iUnitPromotionRange, int iUnitPromotionModifierconst) const;
-#endif
-
 	bool IsGreatGeneral() const;
 	int GetGreatGeneralCount() const;
 	void ChangeGreatGeneralCount(int iChange);
@@ -1291,6 +1429,11 @@ public:
 	int getGreatGeneralModifier() const;
 	void changeGreatGeneralModifier(int iChange);
 
+	int GetPenetrationDamage() const;
+	void ChangePenetrationDamage(int iChange);
+	int GetPenetrationRange() const;
+	void ChangePenetrationRange(int iChange);
+
 	bool IsGreatGeneralReceivesMovement() const;
 	void ChangeGreatGeneralReceivesMovementCount(int iChange);
 	int GetGreatGeneralCombatModifier() const;
@@ -1298,6 +1441,7 @@ public:
 
 	bool IsIgnoreGreatGeneralBenefit() const;
 	void ChangeIgnoreGreatGeneralBenefitCount(int iChange);
+
 	// END Great General Stuff
 
 #if defined(MOD_UNITS_NO_SUPPLY)
@@ -1323,6 +1467,8 @@ public:
 	void ChangeIgnoreZOCCount(int iChange);
 	bool IsCanDoFallBackDamage() const;
 	void ChangeCanDoFallBackDamageCount(int iChange);
+	bool IsCanPlunderWithoutWar() const;
+	void ChangeCanPlunderWithoutWarCount(int iChange);
 	bool IsCanParadropAnyWhere() const;
 	void ChangeCanParadropAnyWhereCount(int iChange);
 	bool IsCanParadropUnLimit() const;
@@ -1443,7 +1589,7 @@ public:
 	const int GetFeatureInvisible() const;
 	const int GetFeatureInvisible2() const;
 	void setFeatureInvisible(int FeatureInvisible, int FeatureInvisible2);
-	bool IsInvisibleInvalid() const;
+	bool IsInvisibleInvalid(CvPlot* pPlot) const;
 #endif
 
 	const CvUnit* getCombatUnit() const;
@@ -1460,7 +1606,10 @@ public:
 	void changeExtraDomainModifier(DomainTypes eIndex, int iChange);
 
 	const CvString getName() const;
-	const char* getNameKey() const;
+	const char* getNameKey() const;			// in messages
+	const char* GetTypeNameKey() const;		// what it fights as
+	const CvString GetOwnName() const;		// the name of its own, or empty
+	const char* GetKingOrTypeNameKey() const;
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
 	const CvString getUnitName() const;
 	void setUnitName(const CvString strNewValue);
@@ -1488,6 +1637,8 @@ public:
 	// Arbitrary Script Data
 	std::string getScriptData() const;
 	void setScriptData(std::string szNewValue);
+	std::string getPromotionRankState() const;
+	void setPromotionRankState(const std::string& szNewValue);
 	int getScenarioData() const;
 	void setScenarioData(int iNewValue);
 
@@ -1733,6 +1884,8 @@ public:
 	void ChangeMoveUsedDefenseMod(int iValue);
 	int GetMoveUsedDefenseMod() const;
 #endif
+	int getRouteMovementChanges(RouteTypes eIndex) const;
+	void changeRouteMovementChanges(RouteTypes eIndex, int iChange);
 
 #if defined(MOD_ROG_CORE)
 	void ChangeMoveLfetAttackMod(int iValue);
@@ -1875,6 +2028,14 @@ public:
 	void ChangeAttackBonusFromDeathUnit(int iValue);
 	int GetAttackBonusFromDeathUnit() const;
 	int GetAttackModifierFromWorldCongress() const;
+
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	bool HasAuraPromotions() const;
+	const std::tr1::unordered_set<PromotionTypes>& GetAuraPromotions() const;
+	void CheckAuraToOtherUnits();
+	void CheckAuraFromOtherUnits();
+	void CheckAuraPromotionFromOtherUnits(PromotionTypes ePromotion);
+#endif
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	const int GetMeleeAttackModifier() const;
 	void ChangeMeleeAttackModifier(int iValue);
@@ -1900,15 +2061,25 @@ public:
 	void ChangeHeightModLimited(int iValue);
 	const int GetTotalHeightMod(CvPlot& TargetPlot) const;
 
+	const int GetMilitaryMightMod() const;
+	void ChangeMilitaryMightMod(int iValue);
+
 	const int GetExtraMoveTimesXX() const;
 	void ChangeExtraMoveTimesXX(int iValue);
 
 	const int GetRangeAttackCostModifier() const;
 	void ChangeRangeAttackCostModifier(int iValue);
 
+	const int GetSetUpCostModifier() const;
+	void ChangeSetUpCostModifier(int iValue);
+
 	const int GetOriginalCapitalDamageFixTotal() const;
 	const int GetOriginalCapitalDamageFix() const;
 	void ChangeOriginalCapitalDamageFix(int iValue);
+
+	const int GetOriginalCapitalSpecialDamageFixTotal() const;
+	const int GetOriginalCapitalSpecialDamageFix() const;
+	void ChangeOriginalCapitalSpecialDamageFix(int iValue);
 
 	const int GetMultipleInitExperence() const;
 	void ChangeMultipleInitExperence(int iValue);
@@ -1935,6 +2106,57 @@ public:
 
 	void setHealPercentFromAttackDamageFormula(int iValue);
 	const int GetHealPercentFromAttackDamageFormula() const;
+
+	// Combat bonus formula container API
+	void AddCombatBonusFormula(int iFormulaId, int iInputType, bool bIsAttack);
+	int GetCombatBonusFromFormulas(bool bIsAttack) const;
+	// Backward-compatible Lua wrappers
+	int GetGoldAttackBonus() const;
+	int GetGoldDefenseBonus() const;
+	int GetCultureAttackBonus() const;
+	int GetCultureDefenseBonus() const;
+	int GetFaithAttackBonus() const;
+	int GetFaithDefenseBonus() const;
+	int GetDynamicCombatModifierFromPromotions(const CvUnit* pOtherUnit, bool bAttacking) const;
+	const int GetDifferentReligionAttackModifier() const;
+	void ChangeDifferentReligionAttackModifier(int iValue);
+	const int GetDifferentReligionDefenseModifier() const;
+	void ChangeDifferentReligionDefenseModifier(int iValue);
+	const int GetGoldenAgeTurnAttackModifier() const;
+	void ChangeGoldenAgeTurnAttackModifier(int iValue);
+	const int GetGoldenAgeTurnDefenseModifier() const;
+	void ChangeGoldenAgeTurnDefenseModifier(int iValue);
+	const int GetFollowerCountCombatModifier() const;
+	void ChangeFollowerCountCombatModifier(int iValue);
+	const int GetFollowingCityCountCombatModifier() const;
+	void ChangeFollowingCityCountCombatModifier(int iValue);
+	// Per Kill Stacking cache methods
+	const int GetPerKillAttackMod() const;
+	void ChangePerKillAttackMod(int iValue);
+	const int GetPerKillDefenseMod() const;
+	void ChangePerKillDefenseMod(int iValue);
+	const int GetPerKillBaseCombatMod() const;
+	void ChangePerKillBaseCombatMod(int iValue);
+	const int GetPerKillRangedCombatMod() const;
+	void ChangePerKillRangedCombatMod(int iValue);
+	const int GetPerKillMaxHpMod() const;
+	void ChangePerKillMaxHpMod(int iValue);
+	const int GetPerKillInflictDamageChange() const;
+	void ChangePerKillInflictDamageChange(int iValue);
+	const int GetPerKillDefenseDamageChange() const;
+	void ChangePerKillDefenseDamageChange(int iValue);
+	// Total Kills (inheritable, persisted across upgrades)
+	int GetTotalKills() const;
+	void ChangeTotalKills(int iChange);
+	void SetTotalKills(int iValue);
+	// Per Kill combat-time bonus calculation (centi-percent * kills / 100)
+	int GetPerKillAttackBonusPercent() const;
+	int GetPerKillDefenseBonusPercent() const;
+	int GetPerKillBaseCombatBonus() const;
+	int GetPerKillRangedCombatBonus() const;
+	int GetPerKillMaxHpBonus() const;
+	int GetPerKillInflictDamageChangeValue() const;
+	int GetPerKillDefenseDamageChangeValue() const;
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	const int GetCrops() const;
@@ -2042,6 +2264,9 @@ public:
 	int GetSplashXP() const;
 	void ChangeSplashXP(int iChange);
 	void SetSplashXP(int iValue);
+
+	bool IsTriggerSplashFinish() const;
+	void ChangeNumTriggerSplashFinish(int iChange);
 #endif
 
 #ifdef MOD_PROMOTION_COLLECTIONS
@@ -2060,6 +2285,8 @@ public:
 	void RemoveDebuffWhenDoTurn();
 	void RemoveDebuffWhenDoneTurn();
 	bool CanRemoveDebuff(AutoRemoveInfo& kAutoRemoveInfo) const;
+	int GetPromotionTurnsRemaining(PromotionTypes ePromotion) const;
+	void SetPromotionTurnsRemaining(PromotionTypes ePromotion, int iTurns);
 #endif
 
 #ifdef MOD_PROMOTION_CITY_DESTROYER
@@ -2091,6 +2318,15 @@ public:
 	int GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const;
 	void ChangeInstantYieldPerReligionFollowerConverted(YieldTypes eIndex, int iChange);
 
+	int GetExploreYield(YieldTypes eIndex) const;
+	void ChangeExploreYield(YieldTypes eIndex, int iChange);
+	int GetEraPercent() const;
+
+	void ChangePromotionBuilds(BuildTypes eIndex,int iChange);
+    bool IsPromotionBuilds(BuildTypes eIndex) const;
+
+	void ChangeUnitCombatsPromotionValid(UnitCombatTypes eIndex,int iChange);
+    const std::tr1::unordered_map<int, int>& GetUnitCombatsPromotionValid() const;
 protected:
 	const MissionQueueNode* HeadMissionQueueNode() const;
 	MissionQueueNode* HeadMissionQueueNode();
@@ -2107,7 +2343,8 @@ protected:
 	typedef enum Flags
 	{
 	    UNITFLAG_EVALUATING_MISSION = 0x1,
-	    UNITFLAG_ALREADY_GOT_GOODY_UPGRADE = 0x2
+	    UNITFLAG_ALREADY_GOT_GOODY_UPGRADE = 0x2,
+	    UNITFLAG_FIRST_ATTACK_SPENT = 0x4
 	};
 
 	FAutoArchiveClassContainer<CvUnit> m_syncArchive;
@@ -2133,7 +2370,7 @@ protected:
 	FAutoVariable<int, CvUnit> m_iGameTurnCreated;
 	FAutoVariable<int, CvUnit> m_iDamage;
 	FAutoVariable<int, CvUnit> m_iMoves;
-	FAutoVariable<bool, CvUnit> m_bImmobile;
+	int m_iNumImmobile;
 	FAutoVariable<int, CvUnit> m_iExperience;
 #if defined(MOD_UNITS_XP_TIMES_100)
 	int m_iExperienceTimes100;
@@ -2162,6 +2399,8 @@ protected:
 	FAutoVariable<int, CvUnit> m_iAlwaysHealCount;
 	FAutoVariable<int, CvUnit> m_iHealOutsideFriendlyCount;
 	FAutoVariable<int, CvUnit> m_iHillsDoubleMoveCount;
+	FAutoVariable<int, CvUnit> m_iRiverDoubleMoveCount;
+	int m_iPeaceForCSCount;
 	FAutoVariable<int, CvUnit> m_iImmuneToFirstStrikesCount;
 	FAutoVariable<int, CvUnit> m_iExtraVisibilityRange;
 #if defined(MOD_PROMOTIONS_VARIABLE_RECON)
@@ -2185,10 +2424,36 @@ protected:
 	int m_iNeutralDamage;
 	int m_iNearbyEnemyCombatMod;
 	int m_iNearbyEnemyCombatRange;
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+	int m_iNearbyPromotion;
+	int m_iNearbyUnitPromotionRange;
+	int m_iNearbyCityCombatMod;
+	int m_iNearbyFriendlyCityCombatMod;
+	int m_iNearbyEnemyCityCombatMod;
+	int m_iGiveCombatMod;
+	int m_iGiveHPIfEnemyKilled;
+	int m_iGiveExperiencePercent;
+	int m_iGiveOutsideFriendlyLandsModifier;
+	int m_iGiveDomain;
+	int m_iGiveExtraAttacks;
+	int m_iGiveDefenseMod;
+	int m_iGiveInvisibility;
+	bool m_bGiveOnlyOnStartingTurn;
+	int m_iNearbyHealEnemyTerritory;
+	int m_iNearbyHealNeutralTerritory;
+	int m_iNearbyHealFriendlyTerritory;
+
 	FAutoVariable<int, CvUnit> m_iSameTileHeal;
 	FAutoVariable<int, CvUnit> m_iAdjacentTileHeal;
 	FAutoVariable<int, CvUnit> m_iAdjacentModifier;
 	FAutoVariable<int, CvUnit> m_iRangedAttackModifier;
+	FAutoVariable<int, CvUnit> m_iRangeSuppressModifier;
+	FAutoVariable<int, CvUnit> m_iPromotionMaintenanceCost;
+	FAutoVariable<int, CvUnit> m_iFreeExpPerTurn;
+	FAutoVariable<int, CvUnit> m_iStayCSInfluencePerTurn;
+	FAutoVariable<int, CvUnit> m_iStayCSExpPerTurn;
+	FAutoVariable<int, CvUnit> m_iInterceptionDamageMod;
+	FAutoVariable<int, CvUnit> m_iAirSweepDamageMod;
 	FAutoVariable<int, CvUnit> m_iInterceptionCombatModifier;
 	FAutoVariable<int, CvUnit> m_iInterceptionDefenseDamageModifier;
 	FAutoVariable<int, CvUnit> m_iAirSweepCombatModifier;
@@ -2208,10 +2473,10 @@ protected:
 	FAutoVariable<int, CvUnit> m_iExtraRoughRangedAttackMod;
 	FAutoVariable<int, CvUnit> m_iExtraAttackFortifiedMod;
 	FAutoVariable<int, CvUnit> m_iExtraAttackWoundedMod;
+	FAutoVariable<int, CvUnit> m_iExtraWoundedMod;
 	int m_iFlankAttackModifier;
 	int m_iRangedFlankAttackModifier;
 	int m_iRangedFlankAttackModifierPercent;
-	int m_iMutuallyExclusiveGroup;
 	FAutoVariable<int, CvUnit> m_iExtraOpenDefensePercent;
 	FAutoVariable<int, CvUnit> m_iExtraRoughDefensePercent;
 	FAutoVariable<int, CvUnit> m_iPillageChange;
@@ -2241,19 +2506,6 @@ protected:
 	FAutoVariable<ImprovementTypes, CvUnit> m_eCombatBonusImprovement;
 #endif
 
-#if defined(MOD_PROMOTIONS_ALLYCITYSTATE_BONUS)
-	FAutoVariable<int, CvUnit> m_iAllyCityStateCombatModifier;
-	FAutoVariable<int, CvUnit> m_iAllyCityStateCombatModifierMax;
-#endif
-
-#if defined(MOD_PROMOTIONS_EXTRARES_BONUS)
-	FAutoVariable<ResourceTypes, CvUnit> m_eExtraResourceType;
-	FAutoVariable<int, CvUnit> m_iExtraResourceCombatModifier;
-	FAutoVariable<int, CvUnit> m_iExtraResourceCombatModifierMax;
-	FAutoVariable<int, CvUnit> m_iExtraHappinessCombatModifier;
-	FAutoVariable<int, CvUnit> m_iExtraHappinessCombatModifierMax;
-#endif
-
 #if defined(MOD_ROG_CORE)
 	FAutoVariable<int, CvUnit> m_iAoEDamageOnMove;
 	FAutoVariable<int, CvUnit> m_iForcedDamage;
@@ -2270,6 +2522,7 @@ protected:
 
 	FAutoVariable<int, CvUnit> m_iNearbyUnitPromotionBonus;
 	FAutoVariable<int, CvUnit> m_iNearbyUnitPromotionBonusRange;
+	FAutoVariable<int, CvUnit> m_iNearbyUnitPromotionBonusMax;
 
 	FAutoVariable<PromotionTypes, CvUnit>  m_iCombatBonusFromNearbyUnitPromotion;
 #endif
@@ -2291,7 +2544,7 @@ protected:
 
 
 #if defined(MOD_ROG_CORE)
-	FAutoVariable<std::vector<int>, CvUnit> m_aiNumTimesAttackedThisTurn;
+	std::tr1::unordered_map<int, int> m_aiNumTimesAttackedThisTurn;
 	FAutoVariable<int, CvUnit> m_iMultiAttackBonus;
 	FAutoVariable<int, CvUnit> m_iNumAttacksMadeThisTurnAttackMod;
 	FAutoVariable<int, CvUnit> m_iNumSpyDefenseMod;
@@ -2363,14 +2616,18 @@ protected:
 	int m_iAuraEffectChange;
 #endif
 	FAutoVariable<int, CvUnit> m_iGreatGeneralModifier;
+	FAutoVariable<int, CvUnit> m_iPenetrationDamage;
+	FAutoVariable<int, CvUnit> m_iPenetrationRange;
 	int m_iGreatGeneralReceivesMovementCount;
 	int m_iGreatGeneralCombatModifier;
 	int m_iIgnoreGreatGeneralBenefit;
 	int m_iIgnoreZOC;
 	int m_iCanDoFallBackDamage;
+	int m_iCanPlunderWithoutWar;
 	int m_iCanParadropAnyWhere;
 	FAutoVariable<int, CvUnit> m_iIsCanParadropUnLimit;
 	int m_iImmueMeleeAttack;
+	int m_iIrregularForce;
 #if defined(MOD_UNITS_NO_SUPPLY)
 	int m_iNoSupply;
 #endif
@@ -2455,7 +2712,9 @@ protected:
 	FAutoVariable<std::vector<int>, CvUnit> m_yieldFromBarbarianKills;
 #endif
 	FAutoVariable<std::vector<int>, CvUnit> m_extraUnitCombatModifier;
-	FAutoVariable<std::vector<int>, CvUnit> m_unitClassModifier;
+	std::tr1::unordered_map<int, int> m_unitClassModifier;
+	std::tr1::unordered_map<int, int> m_piGetPromotionBuilds;
+	std::tr1::unordered_map<int, int> m_mapUnitCombatsPromotionValid;
 
 	int m_iMissionTimer;
 	FAutoVariable<int, CvUnit> m_iMissionAIX;
@@ -2464,6 +2723,13 @@ protected:
 	IDInfo m_missionAIUnit;
 	FAutoVariable<ActivityTypes, CvUnit> m_eActivityType;
 	FAutoVariable<AutomateTypes, CvUnit> m_eAutomateType;
+	FAutoVariable<int, CvUnit> m_iProvinceLevy;
+	FAutoVariable<int, CvUnit> m_iLevyTarget;
+	// New task system for national military dispatcher
+	FAutoVariable<int, CvUnit> m_iProvinceTask;        // Current task type (0=none, 1=defend, 2=raid, 3=patrol, 4=player)
+	FAutoVariable<int, CvUnit> m_iTaskProvince;        // Province that issued the task (-1 if none)
+	FAutoVariable<int, CvUnit> m_iTaskPriority;        // Task priority (1-10)
+	FAutoVariable<int, CvUnit> m_iHomeProvince;        // Home garrison province (-1=capital direct command)
 	FAutoVariable<UnitAITypes, CvUnit> m_eUnitAIType;
 	DestructionNotification<UnitHandle> m_destructionNotification;
 
@@ -2481,7 +2747,7 @@ protected:
 	int m_iMoveLeftDefenseMod;
 	int m_iMoveUsedDefenseMod;
 #endif
-
+	FAutoVariable<std::vector<int>, CvUnit> m_iRouteMovementChanges;
 #if defined(MOD_ROG_CORE)
 	FAutoVariable<std::vector<int>, CvUnit> m_iCombatModPerAdjacentUnitCombatModifier;
 	FAutoVariable<std::vector<int>, CvUnit> m_iCombatModPerAdjacentUnitCombatAttackMod;
@@ -2519,6 +2785,7 @@ protected:
 
 	int m_iSplashImmuneRC = 0;
 	int m_iSplashXP = 0;
+	int m_iNumTriggerSplashFinish = 0;
 #endif
 
 #ifdef MOD_PROMOTION_COLLATERAL_DAMAGE
@@ -2555,6 +2822,9 @@ protected:
 	int m_iCityAttackPlunderModifier;
 	int m_iExtraPopConsume;
 	int m_iAttackBonusFromDeathUnit;
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	std::tr1::unordered_set<PromotionTypes> m_sAuraPromotions;
+#endif
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	int m_iMeleeAttackModifier;
 	int m_iCaptureEmenyExtraMax;
@@ -2564,9 +2834,12 @@ protected:
 	int m_iInsightEnemyDamageModifier;
 	int m_iHeightModPerX;
 	int m_iHeightModLimited;
+	int m_iMilitaryMightMod;
 	int m_iExtraMoveTimesXX;
 	int m_iRangeAttackCostModifier;
+	int m_iSetUpCostModifier;
 	int m_iOriginalCapitalDamageFix;
+	int m_iOriginalCapitalSpecialDamageFix;
 	int m_iMultipleInitExperence;
 	int m_iLostAllMovesAttackCity;
 	int m_iUnitAttackFaithBonus;
@@ -2576,6 +2849,21 @@ protected:
 	int m_eAttackChanceFromAttackDamageFormula;
 	int m_eMovementFromAttackDamageFormula;
 	int m_eHealPercentFromAttackDamageFormula;
+	std::vector<CombatBonusFormulaEntry> m_veCombatBonusFormulas;
+	int m_iDifferentReligionAttackModifier;
+	int m_iDifferentReligionDefenseModifier;
+	int m_iGoldenAgeTurnAttackModifier;
+	int m_iGoldenAgeTurnDefenseModifier;
+	int m_iFollowerCountCombatModifier;
+	int m_iFollowingCityCountCombatModifier;
+	// Per Kill Stacking cache (sum of all promotion PerKill values)
+	int m_iPerKillAttackMod = 0;
+	int m_iPerKillDefenseMod = 0;
+	int m_iPerKillBaseCombatMod = 0;
+	int m_iPerKillRangedCombatMod = 0;
+	int m_iPerKillMaxHpMod = 0;
+	int m_iPerKillInflictDamageChange = 0;
+	int m_iPerKillDefenseDamageChange = 0;
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	int m_iCrops;
@@ -2599,10 +2887,45 @@ protected:
 	int m_iSiegeInflictDamageChange = 0;
 	int m_iSiegeInflictDamageChangeMaxHPPercent = 0;
 
+	int m_iFixDamagePerPromotionTotal = 0;
+	int m_iFixReducePerPromotionTotal = 0;
+
+	int m_iNumRangeBackWhenDefense = 0;
+	int m_iMeleeAttackCityReduceDamage = 0;
+	int m_iMeleeAttackUnitReduceDamage = 0;
+
+	// What the unit's promotions add up to. Not saved: UpdatePromotionEffects() adds it up again when the unit is loaded.
+	struct PromotionEffects
+	{
+		int iNearbyEnemyStrengthPercent = 0;
+		int iNearbyEnemyStrengthRange = 0;
+		int iRangedStrengthFromCombatPercent = 0;
+		int iMoveShotDamagePercent = 0;
+		int iCityAttackPillagePlots = 0;
+		int iImprovementPillageGoldModifier = 0;
+		int iImprovementPillageHeal = 0;
+		int iPillageExtraPlots = 0;
+		int iCityAttackSiegeTurns = 0;
+		int iSiegeCaptureRadius = 0;
+		int iSiegeCaptureDamage = 0;
+		int iGarrisonedFortHeal = 0;
+		bool bNoAutoDisband = false;
+		std::vector<std::pair<int, int> > vKillRewards;	// defeated unit class and granted promotion
+		std::vector<bool> vbIgnoreFeatureCost;		// by feature, or empty
+		std::vector<int> viFeatureFirstAttackDamage;			// by feature, or empty
+	};
+	PromotionEffects m_kPromotionEffects;
+	bool m_bCreatingProtectedUpgrade = false;  // transient, only during init()
+
+	bool m_bKeepInMemory = false;		// a script cannot delete it right now, only let it die (PillageExtraImprovements). Not saved
+	int m_iBarbarianTribe = -1;			// the row of its king in BarbarianKings, or -1
+
 	int m_iHeavyChargeAddMoves = 0;
 	int m_iHeavyChargeExtraDamage = 0;
 	int m_iHeavyChargeCollateralFixed = 0;
 	int m_iHeavyChargeCollateralPercent = 0;
+
+	int m_iNumPromotions = 0;
 
 	int m_iOutsideFriendlyLandsInflictDamageChange = 0;
 	
@@ -2644,12 +2967,21 @@ protected:
 
 	int m_iCombatStrengthChangeFromKilledUnits = 0;
 	int m_iRangedCombatStrengthChangeFromKilledUnits = 0;
+	int m_iTotalKills = 0;
+    int m_iEraPercent = 0;
 
 	std::tr1::array<int, NUM_YIELD_TYPES> m_aiInstantYieldPerReligionFollowerConverted;
+	std::tr1::array<int, NUM_YIELD_TYPES> m_aiExploreYield;
 
 private:
+	void HealFromPillagedImprovement();
+	void PillageExtraImprovements(CvCity& kCity, int iCount);
 
 	mutable MissionQueue m_missionQueue;
+
+	// Serialized promotion-rank state (ladder point totals); appended to the sync archive
+	// so older saves load with an empty value and trigger lazy migration.
+	FAutoVariable<CvString, CvUnit> m_strPromotionRankState;
 };
 
 FDataStream& operator<<(FDataStream&, const CvUnit&);

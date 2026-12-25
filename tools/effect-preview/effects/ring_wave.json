@@ -1,0 +1,17 @@
+{
+  "id": 2,
+  "type": "SP_RING",
+  "promotion": "PROMOTION_SP_RUSH",
+  "selectedOnly": false,
+  "ring": {
+    "radius": 26, "height": 12, "width": 0.3, "segments": 96,
+    "color": [0.62, 0.25, 1.0, 0.9], "additive": true, "depthTest": false,
+    "loopMs": 3000,
+    "cycle": [
+      { "t": 0.0,  "height": 0.0, "scale": 0.6, "alpha": 0.0 },
+      { "t": 0.25, "height": 0.45, "scale": 1.6, "alpha": 1.0 },
+      { "t": 0.7,  "height": 1.0, "scale": 0.5, "alpha": 0.6 },
+      { "t": 1.0,  "height": 1.2, "scale": 0.2, "alpha": 0.0 }
+    ]
+  }
+}

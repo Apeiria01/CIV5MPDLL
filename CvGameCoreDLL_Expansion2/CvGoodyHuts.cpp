@@ -115,7 +115,7 @@ void CvGoodyHuts::Read(FDataStream& kStream, uint uiParentVersion)
 
 	for (int iI = 0; iI < MAX_MAJOR_CIVS; iI++)
 	{
-		kStream >> ArrayWrapper<int>(NUM_GOODIES_REMEMBERED, m_aaiPlayerGoodyHutResults[iI]);
+		{ ArrayWrapper<int> w(NUM_GOODIES_REMEMBERED, m_aaiPlayerGoodyHutResults[iI]); kStream >> w; }
 	}
 }
 

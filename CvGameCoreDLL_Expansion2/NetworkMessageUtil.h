@@ -20,7 +20,7 @@ namespace NetworkMessageUtil {
 		for (int i = 0; i < args->args_size(); i++) {
 			ArgumentsToPass[i] = args->args().Get(i);
 		}
-		auto index = make_index_sequence<MAX_INT32_ARGNUM>{};
+		auto index = vp_make_index_sequence<MAX_INT32_ARGNUM>{};
 		InstanceFunctionReflector::ExecuteFunctionWrapsWithIntegerArray<void>(reference, args->functiontocall(),
 			ArgumentsToPass, index);
 		IClear(ArgumentsToPass);

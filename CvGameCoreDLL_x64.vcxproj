@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7C1F2A3B-5D6E-4F80-9A1B-2C3D4E5F6071}</ProjectGuid>
+    <RootNamespace>CvGameCoreDLL_x64</RootNamespace>
+    <Keyword>MakeFileProj</Keyword>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)BuildOutput\VS2022_$(Configuration)x64\</OutDir>
+    <IntDir>$(SolutionDir)BuildOutput\$(Configuration)x64\int\</IntDir>
+    <TargetName>CvGameCore_Expansion2</TargetName>
+  </PropertyGroup>
+  <!-- Release|x64: the SP64 release build (same flags as the deployment's _x64.dll). -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <NMakeBuildCommandLine>call "$(SolutionDir)build_x64.cmd" release</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)build_x64.cmd" clean &amp; call "$(SolutionDir)build_x64.cmd" release</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)build_x64.cmd" clean</NMakeCleanCommandLine>
+    <NMakeOutput>$(SolutionDir)BuildOutput\VS2022_Releasex64\CvGameCore_Expansion2.dll</NMakeOutput>
+    <NMakePreprocessorDefinitions>_SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS;FXS_IS_DLL;FINAL_RELEASE;_WIN64;NDEBUG;_WINDOWS;_USRDLL;CVGAMECOREDLL_EXPORTS;_CRT_SECURE_NO_WARNINGS;%(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir)CvGameCoreDLL_Expansion2;$(SolutionDir)CvWorldBuilderMap\include;$(SolutionDir)CvGameCoreDLLUtil\include;$(SolutionDir)CvLocalization\include;$(SolutionDir)CvGameDatabase\include;$(SolutionDir)FirePlace\include;$(SolutionDir)FirePlace\include\FireWorks;$(SolutionDir)ThirdPartyLibs\Lua51\include;$(SolutionDir)ThirdPartyLibs\protobuf25\include;$(SolutionDir)CvGameCoreDLL_Expansion2\Lua</NMakeIncludeSearchPath>
+  </PropertyGroup>
+  <!-- Debug|x64: the same source built with the toolchain's debug configuration (bigger, slower, asserts on). -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <NMakeBuildCommandLine>call "$(SolutionDir)build_x64.cmd" debug</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)build_x64.cmd" clean &amp; call "$(SolutionDir)build_x64.cmd" debug</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)build_x64.cmd" clean</NMakeCleanCommandLine>
+    <NMakeOutput>$(SolutionDir)BuildOutput\VS2022_Debugx64\CvGameCore_Expansion2.dll</NMakeOutput>
+    <NMakePreprocessorDefinitions>_SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS;FXS_IS_DLL;_WIN64;_DEBUG;_WINDOWS;_USRDLL;CVGAMECOREDLL_EXPORTS;_CRT_SECURE_NO_WARNINGS;%(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir)CvGameCoreDLL_Expansion2;$(SolutionDir)CvWorldBuilderMap\include;$(SolutionDir)CvGameCoreDLLUtil\include;$(SolutionDir)CvLocalization\include;$(SolutionDir)CvGameDatabase\include;$(SolutionDir)FirePlace\include;$(SolutionDir)FirePlace\include\FireWorks;$(SolutionDir)ThirdPartyLibs\Lua51\include;$(SolutionDir)ThirdPartyLibs\protobuf25\include;$(SolutionDir)CvGameCoreDLL_Expansion2\Lua</NMakeIncludeSearchPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="build_x64.cmd" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

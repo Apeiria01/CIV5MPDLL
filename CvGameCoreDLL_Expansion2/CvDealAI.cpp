@@ -20,9 +20,43 @@
 #include "LintFree.h"
 
 //======================================================================================================
+// Static function: Use a stepwise step function integral to calculate the modified value of resources.
+// For example: AI had 230 Iron exported, and in this deal, it will trade 340 Iron (Iron exported will be 570 if successful).
+// The modification is calculated as: (250 - 230) * 5 + (550 - 250) * (6 + 11) / 2 + (570 - 550) * 12 = 1530
+// In the original game, 340 Iron is worth 510, but SP_SMART_AI_DEAL changes it to 2890.
+// V53: Ally add a 50 extra step
+int calculateModifiedValueFromResource(int iNumExported, int iNumThisDeal, int iExtraStep) {
+    const static int start_value = 1;
+	const int step_size = 50 + iExtraStep;
+
+    const int interval_Exported = iNumExported / step_size;
+	const int iNumInclude = iNumExported + iNumThisDeal;
+    const int interval_Include = iNumInclude / step_size;
+
+    if (interval_Exported == interval_Include) {
+        return iNumThisDeal * (start_value + interval_Exported);
+    }
+
+    int head_value = ((interval_Exported + 1) * step_size - iNumExported) * (start_value + interval_Exported);
+    int tail_value = (iNumInclude - interval_Include * step_size) * (start_value + interval_Include);
+
+    int middle_value = 0;
+    if (interval_Include > interval_Exported + 1) {
+        int middle_start_value = start_value + interval_Exported + 1;
+        int middle_end_value = start_value + interval_Include - 1;
+
+        int average_value2 = middle_start_value + middle_end_value;
+
+        int middle_length = (interval_Include - interval_Exported - 1) * step_size;
+        middle_value = average_value2 * middle_length / 2;
+    }
+
+    return head_value + middle_value + tail_value;
+}
+//======================================================================================================
 //					CvDealAI
 //======================================================================================================
-CvDealAI::CvDealAI()
+CvDealAI::CvDealAI() : m_iDealItemValuesTurnSlice(-1)
 {
 }
 
@@ -49,6 +83,8 @@ void CvDealAI::Uninit()
 void CvDealAI::Reset()
 {
 	m_iCachedValueOfPeaceWithHuman = 0;
+	m_dealItemValues.clear();
+	m_iDealItemValuesTurnSlice = -1;
 }
 
 /// Serialization read
@@ -208,6 +244,18 @@ DealOfferResponseTypes CvDealAI::DoHumanOfferDealToThisAI(CvDeal* pDeal)
 /// Deal has been accepted
 void CvDealAI::DoAcceptedDeal(PlayerTypes eFromPlayer, const CvDeal& kDeal, int iDealValueToMe, int iValueImOffering, int iValueTheyreOffering)
 {
+	// Diplomacy Bargain: if this trade was struck while the human's diplomat had a successful bargaining buff on us,
+	// remember it (for the dishonesty demotion punishment), then consume the buff for this turn.
+	if(GET_PLAYER(eFromPlayer).GetEspionage() && GET_PLAYER(eFromPlayer).isHuman())
+	{
+		CvPlayerEspionage* pEspionage = GET_PLAYER(eFromPlayer).GetEspionage();
+		if(pEspionage->HasDiplomacyBargainBuff(GetPlayer()->GetID()))
+		{
+			pEspionage->MarkDiplomacyBargainOnDeal(GetPlayer()->GetID());
+		}
+		pEspionage->ClearDiplomacyBargainBuff(GetPlayer()->GetID());
+	}
+
 	int iDealType = -1;
 	if(m_pPlayer->GetDiplomacyAI()->GetDealToRenew(&iDealType))
 	{
@@ -340,7 +388,28 @@ DemandResponseTypes CvDealAI::DoHumanDemand(CvDeal* pDeal)
 	int iValueWillingToGiveUp = 0;
 
 	CvDiplomacyAI* pDiploAI = GET_PLAYER(eMyPlayer).GetDiplomacyAI();
-	
+
+	bool bVassalDemand = false;
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (MOD_GLOBAL_SUZERAIN && eFromPlayer >= 0 && eFromPlayer < MAX_MAJOR_CIVS)
+	{
+		bVassalDemand = GET_PLAYER(eMyPlayer).GetOverlord() == eFromPlayer;
+	}
+#endif
+
+	// Overlord demands use resolution-configured item limits and are validated as one aggregate deal.
+	if (bVassalDemand)
+	{
+		pDeal->SetDemandingPlayer(eFromPlayer);
+		const int iCooldownTurns = GET_PLAYER(eFromPlayer).GetVassalDemandCooldownTurnsFor(eMyPlayer);
+		if (iCooldownTurns > 0 && pDiploAI->IsDemandTooSoon(eFromPlayer))
+			eResponse = DEMAND_RESPONSE_REFUSE_TOO_SOON;
+		else
+			eResponse = pDeal->ValidateVassalDemand() ? DEMAND_RESPONSE_ACCEPT : DEMAND_RESPONSE_REFUSE_TOO_MUCH;
+	}
+
+	if (!bVassalDemand)
+	{
 		// Too soon for another demand?
 		if(pDiploAI->IsDemandTooSoon(eFromPlayer))
 			eResponse = DEMAND_RESPONSE_REFUSE_TOO_SOON;
@@ -429,6 +498,7 @@ DemandResponseTypes CvDealAI::DoHumanDemand(CvDeal* pDeal)
 				// Are they going to say no matter what?
 				if(iAsyncRand > iOddsOfGivingIn)
 					eResponse = DEMAND_RESPONSE_REFUSE_HOSTILE;
+			}
 		}
 	}
 
@@ -679,6 +749,8 @@ bool CvDealAI::DoEqualizeDealWithHuman(CvDeal* pDeal, PlayerTypes eOtherPlayer, 
 
 			DoAddVoteCommitmentToThem(pDeal, eOtherPlayer, bDontChangeTheirExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountOverWeWillRequest, bUseEvenValue);
 			DoAddVoteCommitmentToUs(pDeal, eOtherPlayer, bDontChangeMyExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountUnderWeWillOffer, bUseEvenValue);
+			DoAddTechToThem(pDeal, eOtherPlayer, bDontChangeTheirExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountOverWeWillRequest, bUseEvenValue);
+			DoAddTechToUs(pDeal, eOtherPlayer, bDontChangeMyExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountUnderWeWillOffer, bUseEvenValue);
 
 			DoAddEmbassyToThem(pDeal, eOtherPlayer, bDontChangeTheirExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountOverWeWillRequest, bUseEvenValue);
 			DoAddEmbassyToUs(pDeal, eOtherPlayer, bDontChangeMyExistingItems, iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountUnderWeWillOffer, bUseEvenValue);
@@ -780,6 +852,8 @@ bool CvDealAI::DoEqualizeDealWithAI(CvDeal* pDeal, PlayerTypes eOtherPlayer)
 
 		DoAddVoteCommitmentToThem(pCounterDeal, eOtherPlayer, /*bDontChangeTheirExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountOverWeWillRequest, bUseEvenValue);
 		DoAddVoteCommitmentToUs(pCounterDeal, eOtherPlayer, /*bDontChangeMyExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountUnderWeWillOffer, bUseEvenValue);
+		DoAddTechToThem(pCounterDeal, eOtherPlayer, /*bDontChangeTheirExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountOverWeWillRequest, bUseEvenValue);
+		DoAddTechToUs(pCounterDeal, eOtherPlayer, /*bDontChangeMyExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountUnderWeWillOffer, bUseEvenValue);
 
 		DoAddResourceToThem(pCounterDeal, eOtherPlayer, /*bDontChangeTheirExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountOverWeWillRequest, iDealDuration, bUseEvenValue);
 		DoAddResourceToUs(pCounterDeal, eOtherPlayer, /*bDontChangeMyExistingItems*/ false, iTotalValue, iEvenValueImOffering, iEvenValueTheyreOffering, iAmountUnderWeWillOffer, iDealDuration, bUseEvenValue);
@@ -895,12 +969,36 @@ int CvDealAI::GetTradeItemValue(TradeableItems eItem, bool bFromMe, PlayerTypes 
 	CvAssertMsg(GetPlayer()->GetID() != eOtherPlayer, "DEAL_AI: Trying to get deal item value for trading to oneself.  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
 	CvAssertMsg(eItem != TRADE_ITEM_NONE, "DEAL_AI: Trying to get value of TRADE_ITEM_NONE.  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
 
+	// The memoized values are only valid for the turn slice they were computed in
+	if(GC.getGame().getTurnSlice() != m_iDealItemValuesTurnSlice)
+	{
+		m_iDealItemValuesTurnSlice = GC.getGame().getTurnSlice();
+		m_dealItemValues.clear();
+	}
+
+	const SDealItemValueParams currentCall(eItem, bFromMe, eOtherPlayer, iData1, iData2, iData3, bFlag1, iDuration, bUseEvenValue);
+	DealItemValueMap::const_iterator itCachedValue = m_dealItemValues.find(currentCall);
+	if(itCachedValue != m_dealItemValues.end())
+	{
+		return itCachedValue->second;
+	}
+
 	int iItemValue = 0;
 
 	if(eItem == TRADE_ITEM_GOLD)
 		iItemValue = GetGoldForForValueExchange(/*Gold Amount*/ iData1, /*bNumGoldFromValue*/ false, bFromMe, eOtherPlayer, bUseEvenValue, /*bRoundUp*/ false);
 	else if(eItem == TRADE_ITEM_GOLD_PER_TURN)
+	{
 		iItemValue = GetGPTforForValueExchange(/*Gold Per Turn Amount*/ iData1, /*bNumGPTFromValue*/ false, iDuration, bFromMe, eOtherPlayer, bUseEvenValue, /*bRoundUp*/ false);
+
+		// Diplomacy Bargain: when the other player (human) gives us GPT and their diplomat has a successful
+		// negotiation buff active this turn, AI values that incoming GPT 20% higher.
+		if(!bFromMe && GET_PLAYER(eOtherPlayer).GetEspionage()->HasDiplomacyBargainBuff(GetPlayer()->GetID()))
+		{
+			iItemValue *= 120;
+			iItemValue /= 100;
+		}
+	}
 	else if(eItem == TRADE_ITEM_RESOURCES)
 		iItemValue = GetResourceValue(/*ResourceType*/ (ResourceTypes) iData1, /*Quantity*/ iData2, iDuration, bFromMe, eOtherPlayer);
 	else if(eItem == TRADE_ITEM_CITIES)
@@ -913,6 +1011,8 @@ int CvDealAI::GetTradeItemValue(TradeableItems eItem, bool bFromMe, PlayerTypes 
 		iItemValue = GetDefensivePactValue(bFromMe, eOtherPlayer, bUseEvenValue);
 	else if(eItem == TRADE_ITEM_RESEARCH_AGREEMENT)
 		iItemValue = GetResearchAgreementValue(bFromMe, eOtherPlayer, bUseEvenValue);
+	else if(eItem == TRADE_ITEM_NON_AGGRESSION_PACT)
+		iItemValue = GetNonAggressionPactValue(bFromMe, eOtherPlayer, bUseEvenValue);
 	else if(eItem == TRADE_ITEM_TRADE_AGREEMENT)
 		iItemValue = GetTradeAgreementValue(bFromMe, eOtherPlayer, bUseEvenValue);
 	else if(eItem == TRADE_ITEM_PEACE_TREATY)
@@ -923,14 +1023,110 @@ int CvDealAI::GetTradeItemValue(TradeableItems eItem, bool bFromMe, PlayerTypes 
 		iItemValue = GetThirdPartyWarValue(bFromMe, eOtherPlayer, /*eWithTeam*/ (TeamTypes) iData1);
 	else if(eItem == TRADE_ITEM_VOTE_COMMITMENT)
 		iItemValue = GetVoteCommitmentValue(bFromMe, eOtherPlayer, iData1, iData2, iData3, bFlag1, bUseEvenValue);
+	else if(eItem == TRADE_ITEM_TECHS)
+		iItemValue = GetTechValue((TechTypes)iData1, bFromMe, eOtherPlayer);
 
 	// TODO
 
-	CvAssertMsg(iItemValue >= 0, "DEAL_AI: Trade Item value is negative.  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
+	CvAssertMsg(iItemValue >= 0 || eItem == TRADE_ITEM_NON_AGGRESSION_PACT, "DEAL_AI: Trade Item value is negative.  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
+
+	m_dealItemValues[currentCall] = iItemValue;
 
 	return iItemValue;
 }
 
+/// Drop the memoized trade item values; any deal that changes state must call this
+void CvDealAI::ClearCachedDealItemValues() const
+{
+	m_iDealItemValuesTurnSlice = -1;
+	m_dealItemValues.clear();
+}
+
+// Technology value used by overlord technology sales.
+int CvDealAI::GetTechValue(TechTypes eTech, bool bFromMe, PlayerTypes eOtherPlayer)
+{
+	CvTechEntry* pTechInfo = eTech == NO_TECH ? NULL : GC.getTechInfo(eTech);
+	if (pTechInfo == NULL)
+		return INT_MAX;
+
+	// The buyer is the player who would otherwise research this technology.
+	CvPlayer& kBuyer = bFromMe ? GET_PLAYER(eOtherPlayer) : *GetPlayer();
+	const int iTurnsLeft = kBuyer.GetPlayerTechs()->GetResearchTurnsLeft(eTech, true);
+	if (iTurnsLeft == INT_MAX)
+		return INT_MAX;
+
+	int iTechModifier = 0;
+	for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+	{
+		CvUnitEntry* pUnit = GC.getUnitInfo((UnitTypes)i);
+		if (pUnit != NULL && pUnit->GetPrereqAndTech() == eTech)
+			iTechModifier += pUnit->GetNukeDamageLevel() > 0 ? 2 : 1;
+	}
+	for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
+	{
+		CvBuildingEntry* pBuilding = GC.getBuildingInfo((BuildingTypes)i);
+		if (pBuilding != NULL && pBuilding->GetPrereqAndTech() == eTech)
+			iTechModifier += 2;
+	}
+	for (int i = 0; i < GC.getNumProjectInfos(); ++i)
+	{
+		CvProjectEntry* pProject = GC.getProjectInfo((ProjectTypes)i);
+		if (pProject != NULL && pProject->GetTechPrereq() == eTech)
+			iTechModifier += 2;
+	}
+	for (int i = 0; i < GC.getNumBuildInfos(); ++i)
+	{
+		CvBuildInfo* pBuild = GC.getBuildInfo((BuildTypes)i);
+		if (pBuild != NULL && pBuild->getTechPrereq() == eTech)
+			iTechModifier += 2;
+	}
+	for (int i = 0; i < GC.getNumResourceInfos(); ++i)
+	{
+		CvResourceInfo* pResource = GC.getResourceInfo((ResourceTypes)i);
+		if (pResource == NULL)
+			continue;
+		TechTypes eRevealTech = (TechTypes)pResource->getTechReveal();
+		if (eRevealTech == eTech)
+			iTechModifier += 2;
+	}
+	if (pTechInfo->IsTechTrading() && !GC.getGame().isOption(GAMEOPTION_NO_SCIENCE))
+		iTechModifier += 2;
+	if (pTechInfo->IsResearchAgreementTradingAllowed() && !GC.getGame().isOption(GAMEOPTION_NO_SCIENCE))
+		iTechModifier += 2;
+
+	// Research time is the base value. Era and unlocks raise the value of later technologies.
+	long long iValue = std::max(10, iTurnsLeft);
+	iValue *= std::max(100, GC.getGame().getGameSpeedInfo().getResearchPercent());
+	iValue *= std::max(1, pTechInfo->GetEra() + 1);
+	iValue = iValue * (100 + iTechModifier) / 100;
+
+	// Policies expose this modifier on CvPolicyEntry rather than PolicyModifierType.
+	int iPolicyModifier = 0;
+	CvPlayerPolicies* pPolicies = kBuyer.GetPlayerPolicies();
+	for (int i = 0; i < GC.getNumPolicyInfos(); ++i)
+	{
+		if (pPolicies->HasPolicy((PolicyTypes)i) && !pPolicies->IsPolicyBlocked((PolicyTypes)i))
+			iPolicyModifier += GC.getPolicyInfo((PolicyTypes)i)->GetMedianTechPercentChange();
+	}
+	iPolicyModifier = std::max(0, std::min(100, iPolicyModifier));
+	iValue = iValue * (100 - iPolicyModifier) / 100;
+
+	// Match the normal deal AI approach adjustment while keeping the value deterministic for both sides.
+	MajorCivApproachTypes eApproach = GetPlayer()->GetDiplomacyAI()->GetMajorCivApproach(eOtherPlayer, false);
+	int iApproachModifier = 100;
+	switch (eApproach)
+	{
+	case MAJOR_CIV_APPROACH_WAR: iApproachModifier = bFromMe ? 250 : 50; break;
+	case MAJOR_CIV_APPROACH_HOSTILE: iApproachModifier = bFromMe ? 150 : 50; break;
+	case MAJOR_CIV_APPROACH_GUARDED: iApproachModifier = bFromMe ? 125 : 75; break;
+	case MAJOR_CIV_APPROACH_DECEPTIVE: iApproachModifier = bFromMe ? 100 : 110; break;
+	case MAJOR_CIV_APPROACH_AFRAID: iApproachModifier = bFromMe ? 80 : 100; break;
+	case MAJOR_CIV_APPROACH_FRIENDLY: iApproachModifier = bFromMe ? 90 : 110; break;
+	default: break;
+	}
+	iValue = iValue * iApproachModifier / 100;
+	return std::max(1000, (int)std::min(iValue, (long long)INT_MAX / 2));
+}
 /// How much Gold should be provided if we're trying to make it worth iValue?
 int CvDealAI::GetGoldForForValueExchange(int iGoldOrValue, bool bNumGoldFromValue, bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue, bool bRoundUp)
 {
@@ -1278,12 +1474,28 @@ int CvDealAI::GetResourceValue(ResourceTypes eResource, int iResourceQuantity, i
 		}
 		if(!GET_TEAM(GetPlayer()->getTeam()).IsResourceObsolete(eResource))
 		{
-			iItemValue += (iResourceQuantity * iNumTurns * 150 / 100);	// Ex: 5 Iron for 30 turns * 2 = value of 300
-			// for SP, Protecting AI from tricksy humans
-			if(MOD_SP_SMART_AI && iResourceQuantity == 1)
+			if(MOD_SP_SMART_AI_DEAL)
 			{
-				int iExtraValue = bFromMe ? iNumTurns * 50 : iNumTurns * -50;
-				iItemValue += iExtraValue / 100;
+				// SP_SMART_AI_DEAL: when humans buy resources in large quantities, we set prices
+				if(bFromMe && GET_PLAYER(eOtherPlayer).isHuman())
+				{
+					int iExtraStep = GetPlayer()->GetDiplomacyAI()->IsDoFAccepted(eOtherPlayer) ? 50 : 0;
+					iItemValue += (calculateModifiedValueFromResource(GetPlayer()->getResourceExport(eResource), iResourceQuantity, iExtraStep) * iNumTurns * 150 / 100);
+				}
+				else
+				{
+					iItemValue += (iResourceQuantity * iNumTurns * 150 / 100);
+				}
+				// for SP, Protecting AI from tricksy humans
+				if(iResourceQuantity == 1)
+				{
+					int iExtraValue = bFromMe ? iNumTurns * 50 : iNumTurns * -50;
+					iItemValue += iExtraValue / 100;
+				}
+			}
+			else
+			{
+				iItemValue += (iResourceQuantity * iNumTurns * 150 / 100);	// Ex: 5 Iron for 30 turns * 2 = value of 300
 			}
 		}
 		else
@@ -1483,7 +1695,11 @@ int CvDealAI::GetCityValue(int iX, int iY, bool bFromMe, PlayerTypes eOtherPlaye
 			CvPlayerAI& theOtherPlayer = GET_PLAYER(eOtherPlayer);
 			if(!GET_TEAM(GetTeam()).isAtWar(theOtherPlayer.getTeam()))
 			{
+#if defined(MOD_GLOBAL_SUZERAIN)
+				if(theOtherPlayer.isHuman())  // human is trying to trick us; vassals are trusted
+#else
 				if(theOtherPlayer.isHuman())  // he is obviously trying to trick us
+#endif
 				{
 					CvCity* pLoopCity;
 					int iCityLoop;
@@ -1867,6 +2083,9 @@ int CvDealAI::GetResearchAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, 
 
 	int iItemValue = 100;
 
+	if(GetPlayer()->GetDiplomacyAI()->IsResearchAgreementQuestWithPlayer(eOtherPlayer))
+		return 0;
+
 	if(bFromMe)
 	{
 		// if they are ahead of me in tech by one or more eras ratchet up the value since they are more likely to get a good tech than I am
@@ -1914,6 +2133,93 @@ int CvDealAI::GetResearchAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, 
 	return iItemValue;
 }
 
+/// How much is a Non-Aggression Pact worth?
+int CvDealAI::GetNonAggressionPactValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue)
+{
+	CvAssertMsg(GetPlayer()->GetID() != eOtherPlayer, "DEAL_AI: Trying to check value of a Non-Aggression Pact with oneself.  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
+
+	// Cost of committing not to attack them for the pact's duration.
+	int iCost = 300;
+	if(GetPlayer()->GetDiplomacyAI()->GetWarGoal(eOtherPlayer) >= WAR_GOAL_DAMAGE)
+	{
+		iCost = 5000;
+	}
+	else
+	{
+		switch(GetPlayer()->GetDiplomacyAI()->GetMajorCivOpinion(eOtherPlayer))
+		{
+		case MAJOR_CIV_OPINION_ALLY:
+			iCost = 0;
+			break;
+		case MAJOR_CIV_OPINION_FRIEND:
+			iCost = 25;
+			break;
+		case MAJOR_CIV_OPINION_FAVORABLE:
+			iCost = 75;
+			break;
+		case MAJOR_CIV_OPINION_NEUTRAL:
+			iCost = 200;
+			break;
+		case MAJOR_CIV_OPINION_COMPETITOR:
+			iCost = 800;
+			break;
+		case MAJOR_CIV_OPINION_ENEMY:
+			iCost = 1500;
+			break;
+		case MAJOR_CIV_OPINION_UNFORGIVABLE:
+			iCost = 2500;
+			break;
+		default:
+			iCost = 300;
+			break;
+		}
+	}
+
+	// Security benefit of their matching commitment; worth more when they are stronger.
+	int iBenefit = 100;
+	switch(GetPlayer()->GetDiplomacyAI()->GetPlayerMilitaryStrengthComparedToUs(eOtherPlayer))
+	{
+	case STRENGTH_PATHETIC:
+		iBenefit = 10;
+		break;
+	case STRENGTH_WEAK:
+		iBenefit = 40;
+		break;
+	case STRENGTH_POOR:
+		iBenefit = 70;
+		break;
+	case STRENGTH_AVERAGE:
+		iBenefit = 100;
+		break;
+	case STRENGTH_STRONG:
+		iBenefit = 130;
+		break;
+	case STRENGTH_POWERFUL:
+		iBenefit = 170;
+		break;
+	case STRENGTH_IMMENSE:
+		iBenefit = 220;
+		break;
+	default:
+		iBenefit = 100;
+		break;
+	}
+
+	// Net value: positive means we demand compensation for giving up the attack option,
+	// negative means the security benefit outweighs it and we would sign for free.
+	// The pact binds both sides, so the net value does not depend on who puts it on the table.
+	const int iNetValue = iCost - iBenefit;
+	int iItemValue = bFromMe ? iNetValue : -iNetValue;
+
+	if(bUseEvenValue)
+	{
+		iItemValue += GET_PLAYER(eOtherPlayer).GetDealAI()->GetNonAggressionPactValue(!bFromMe, GetPlayer()->GetID(), /*bUseEvenValue*/ false);
+		iItemValue /= 2;
+	}
+
+	return iItemValue;
+}
+
 /// How much is a Trade Agreement worth?
 int CvDealAI::GetTradeAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, bool bUseEvenValue)
 {
@@ -1947,6 +2253,15 @@ int CvDealAI::GetTradeAgreementValue(bool bFromMe, PlayerTypes eOtherPlayer, boo
 			break;
 		}
 		iItemValue /= 100;
+	}
+
+	// Strong existing trade links: the AI is eager to formalize them
+	if(GC.getGame().GetGameTrade()->CountNumPlayerConnectionsToPlayer(GetPlayer()->GetID(), eOtherPlayer) > 4)
+	{
+		if(bFromMe)
+			iItemValue = iItemValue * 50 / 100;
+		else
+			iItemValue += 100;
 	}
 
 	// Are we trying to find the middle point between what we think this item is worth and what another player thinks it's worth?
@@ -2344,6 +2659,14 @@ int CvDealAI::GetVoteCommitmentValue(bool bFromMe, PlayerTypes eOtherPlayer, int
 				iValue += 100000;
 			}
 		}
+
+		// Master Spy diplomacy: if eOtherPlayer's Master Spy diplomat is stationed in our capital,
+		// they earn a steep discount (-80%) on the price we demand for our votes
+		if (eOtherPlayer != NO_PLAYER &&
+			GET_PLAYER(eOtherPlayer).GetEspionage()->HasMasterSpyDiplomatVisitingThem(GetPlayer()->GetID()))
+		{
+			iValue = (iValue * 20) / 100;
+		}
 	}
 	// Giving their votes to us - Higher value for voting on things we like
 	else
@@ -2503,6 +2826,66 @@ void CvDealAI::DoAddVoteCommitmentToUs(CvDeal* pDeal, PlayerTypes eThem, bool bD
 				}
 			}
 		}
+	}
+}
+
+/// See if adding a technology to their side of the deal helps even out pDeal.
+void CvDealAI::DoAddTechToThem(CvDeal* pDeal, PlayerTypes eThem, bool bDontChangeTheirExistingItems, int& iTotalValue, int& iValueImOffering, int& iValueTheyreOffering, int iAmountOverWeWillRequest, bool bUseEvenValue)
+{
+	if (bDontChangeTheirExistingItems || iTotalValue >= 0)
+		return;
+
+	PlayerTypes eMyPlayer = GetPlayer()->GetID();
+	TechTypes eBestTech = NO_TECH;
+	int iBestValue = 0;
+	for (int iTechLoop = 0; iTechLoop < GC.getNumTechInfos(); ++iTechLoop)
+	{
+		TechTypes eTech = (TechTypes)iTechLoop;
+		if (!pDeal->IsPossibleToTradeItem(eThem, eMyPlayer, TRADE_ITEM_TECHS, eTech))
+			continue;
+
+		int iItemValue = GetTradeItemValue(TRADE_ITEM_TECHS, false, eThem, eTech, -1, -1, false, -1, bUseEvenValue);
+		if (iItemValue > iBestValue && iItemValue + iTotalValue <= iAmountOverWeWillRequest)
+		{
+			eBestTech = eTech;
+			iBestValue = iItemValue;
+		}
+	}
+
+	if (eBestTech != NO_TECH)
+	{
+		pDeal->AddTechTrade(eThem, eBestTech);
+		iTotalValue = GetDealValue(pDeal, iValueImOffering, iValueTheyreOffering, bUseEvenValue);
+	}
+}
+
+/// See if adding a technology to our side of the deal helps even out pDeal.
+void CvDealAI::DoAddTechToUs(CvDeal* pDeal, PlayerTypes eThem, bool bDontChangeMyExistingItems, int& iTotalValue, int& iValueImOffering, int& iValueTheyreOffering, int iAmountUnderWeWillOffer, bool bUseEvenValue)
+{
+	if (bDontChangeMyExistingItems || iTotalValue <= 0)
+		return;
+
+	PlayerTypes eMyPlayer = GetPlayer()->GetID();
+	TechTypes eBestTech = NO_TECH;
+	int iBestValue = 0;
+	for (int iTechLoop = 0; iTechLoop < GC.getNumTechInfos(); ++iTechLoop)
+	{
+		TechTypes eTech = (TechTypes)iTechLoop;
+		if (!pDeal->IsPossibleToTradeItem(eMyPlayer, eThem, TRADE_ITEM_TECHS, eTech))
+			continue;
+
+		int iItemValue = GetTradeItemValue(TRADE_ITEM_TECHS, true, eThem, eTech, -1, -1, false, -1, bUseEvenValue);
+		if (iItemValue > iBestValue && -iItemValue + iTotalValue >= iAmountUnderWeWillOffer)
+		{
+			eBestTech = eTech;
+			iBestValue = iItemValue;
+		}
+	}
+
+	if (eBestTech != NO_TECH)
+	{
+		pDeal->AddTechTrade(eMyPlayer, eBestTech);
+		iTotalValue = GetDealValue(pDeal, iValueImOffering, iValueTheyreOffering, bUseEvenValue);
 	}
 }
 
@@ -3017,7 +3400,7 @@ void CvDealAI::DoAddGPTToThem(CvDeal* pDeal, PlayerTypes eThem, bool bDontChange
 	{
 		if(iTotalValue < 0)
 		{
-			if(GET_PLAYER(eThem).calculateGoldRate() > 0)
+			if(GET_PLAYER(eThem).GetTradableGoldRate() > 0)
 			{
 				PlayerTypes eMyPlayer = GetPlayer()->GetID();
 
@@ -3027,7 +3410,7 @@ void CvDealAI::DoAddGPTToThem(CvDeal* pDeal, PlayerTypes eThem, bool bDontChange
 					int iNumGPT = GetGPTforForValueExchange(-iTotalValue, /*bNumGPTFromValue*/ true, iDealDuration, /*bFromMe*/ false, eThem, bUseEvenValue, /*bRoundUp*/ false);
 					int iNumGPTAlreadyInTrade = pDeal->GetGoldPerTurnTrade(eThem);
 					iNumGPT += iNumGPTAlreadyInTrade;
-					iNumGPT = min(iNumGPT, GET_PLAYER(eThem).calculateGoldRate());
+					iNumGPT = min(iNumGPT, GET_PLAYER(eThem).GetTradableGoldRate());
 
 					if(iNumGPT != iNumGPTAlreadyInTrade && !pDeal->ChangeGoldPerTurnTrade(eThem, iNumGPT, iDealDuration))
 					{
@@ -3054,7 +3437,7 @@ void CvDealAI::DoAddGPTToUs(CvDeal* pDeal, PlayerTypes eThem, bool bDontChangeMy
 		{
 			PlayerTypes eMyPlayer = GetPlayer()->GetID();
 
-			if(GET_PLAYER(eMyPlayer).calculateGoldRate() > 0)
+			if(GET_PLAYER(eMyPlayer).GetTradableGoldRate() > 0)
 			{
 				// Can't already be GPT from the other player in the Deal
 				if(pDeal->GetGoldPerTurnTrade(eThem) == 0)
@@ -3062,7 +3445,7 @@ void CvDealAI::DoAddGPTToUs(CvDeal* pDeal, PlayerTypes eThem, bool bDontChangeMy
 					int iNumGPT = GetGPTforForValueExchange(iTotalValue, /*bNumGPTFromValue*/ true, iDealDuration, /*bFromMe*/ true, eThem, bUseEvenValue, /*bRoundUp*/ false);
 					int iNumGPTAlreadyInTrade = pDeal->GetGoldPerTurnTrade(eMyPlayer);
 					iNumGPT += iNumGPTAlreadyInTrade;
-					iNumGPT = min(iNumGPT, GET_PLAYER(eMyPlayer).calculateGoldRate());
+					iNumGPT = min(iNumGPT, GET_PLAYER(eMyPlayer).GetTradableGoldRate());
 
 					if(iNumGPT != iNumGPTAlreadyInTrade && !pDeal->ChangeGoldPerTurnTrade(eMyPlayer, iNumGPT, iDealDuration))
 					{
@@ -3481,7 +3864,9 @@ void CvDealAI::DoAddItemsToDealForPeaceTreaty(PlayerTypes eOtherPlayer, CvDeal* 
 	int iGPT = 0;
 	if (iPercentGPTToGive > 0)
 	{
-		iGPT = min(pLosingPlayer->calculateGoldRate(), pWinningPlayer->calculateGoldRate() / /*3*/ GC.getARMISTICE_GPT_DIVISOR());
+		// The loser pays, so cap its side by the tradable rate; the winner's share is only a
+		// reference for how large a payment it would accept, so it stays on the gross rate.
+		iGPT = min(pLosingPlayer->GetTradableGoldRate(), pWinningPlayer->calculateGoldRate() / /*3*/ GC.getARMISTICE_GPT_DIVISOR());
 		if (iGPT > 0)
 		{
 			iGPT = iGPT * iPercentGPTToGive / 100;
@@ -3574,7 +3959,8 @@ void CvDealAI::DoAddItemsToDealForPeaceTreaty(PlayerTypes eOtherPlayer, CvDeal* 
 	// If the player only has 1 City then we can't get any more from him
 	else if (iPercentCitiesGiveUp > 0 || bGiveOnlyOneCity && pLosingPlayer->getNumCities() > 1)
 	{
-		int iCityValue = 0;
+		// 64 bits: this sums every city the loser has, which passes INT_MAX in a wide late-game empire
+		long long iCityValue = 0;
 		int iCityDistanceFromWinnersCapital = 0;
 		int iWinnerCapitalX = -1, iWinnerCapitalY = -1;
 
@@ -3628,7 +4014,10 @@ void CvDealAI::DoAddItemsToDealForPeaceTreaty(PlayerTypes eOtherPlayer, CvDeal* 
 		else
 		{
 			// Determine the value of Cities to be given up
-			int iCityValueToSurrender = iCityValue * iPercentCitiesGiveUp / 100;
+			// 64 bits: iCityValue sums every city the loser has, and that times the percentage
+			// passes INT_MAX in a wide late-game empire; the threshold would then be negative and
+			// no city would ever be handed over.
+			long long iCityValueToSurrender = (long long)iCityValue * iPercentCitiesGiveUp / 100;
 
 			// Loop through sorted Cities and add them to the deal if they're under the amount to give up - start from the back of the list, because that's where the CLOSEST cities are
 			for(int iSortedCityIndex = viCityProximities.size() - 1; iSortedCityIndex > -1 ; iSortedCityIndex--)
@@ -3951,6 +4340,99 @@ bool CvDealAI::IsMakeOfferForResearchAgreement(PlayerTypes eOtherPlayer, CvDeal*
 		bool bUselessReferenceVariable;
 		bool bCantMatchOffer;
 		bDealAcceptable = DoEqualizeDealWithHuman(pDeal, eOtherPlayer, true, false, bUselessReferenceVariable, bCantMatchOffer);	// Change the deal as necessary to make it work
+	}
+
+	return bDealAcceptable;
+}
+
+/// City-state Research Agreement quest: offer the deal without AI valuation.
+bool CvDealAI::IsMakeOfferForResearchAgreementForced(PlayerTypes eOtherPlayer, CvDeal* pDeal)
+{
+	CvAssert(eOtherPlayer >= 0);
+	CvAssert(eOtherPlayer < MAX_MAJOR_CIVS);
+
+	if(!pDeal->IsPossibleToTradeItem(GetPlayer()->GetID(), eOtherPlayer, TRADE_ITEM_RESEARCH_AGREEMENT))
+		return false;
+
+	pDeal->AddResearchAgreement(GetPlayer()->GetID(), GC.getGame().GetDealDuration());
+	pDeal->AddResearchAgreement(eOtherPlayer, GC.getGame().GetDealDuration());
+
+	return true;
+}
+
+/// A good time to make an offer for a Trade Agreement?
+bool CvDealAI::IsMakeOfferForTradeAgreement(PlayerTypes eOtherPlayer, CvDeal* pDeal)
+{
+	CvAssert(eOtherPlayer >= 0);
+	CvAssert(eOtherPlayer < MAX_MAJOR_CIVS);
+
+	// Can we actually complete this deal? (tech, embassies, DoF, no existing agreement)
+	if(!pDeal->IsPossibleToTradeItem(GetPlayer()->GetID(), eOtherPlayer, TRADE_ITEM_TRADE_AGREEMENT))
+	{
+		return false;
+	}
+
+	// Seed both sides: the agreement binds both players
+	pDeal->AddTradeAgreement(GetPlayer()->GetID(), GC.getGame().GetDealDuration());
+	pDeal->AddTradeAgreement(eOtherPlayer, GC.getGame().GetDealDuration());
+
+	bool bDealAcceptable = false;
+
+	if(!GET_PLAYER(eOtherPlayer).isHuman())
+	{
+		bDealAcceptable = DoEqualizeDealWithAI(pDeal, eOtherPlayer);
+	}
+	else
+	{
+		bool bUselessReferenceVariable;
+		bool bCantMatchOffer;
+		bDealAcceptable = DoEqualizeDealWithHuman(pDeal, eOtherPlayer, true, false, bUselessReferenceVariable, bCantMatchOffer);
+	}
+
+	return bDealAcceptable;
+}
+
+/// A good time to make an offer for a Non-Aggression Pact?
+bool CvDealAI::IsMakeOfferForNonAggressionPact(PlayerTypes eOtherPlayer, CvDeal* pDeal)
+{
+	CvAssert(eOtherPlayer >= 0);
+	CvAssert(eOtherPlayer < MAX_MAJOR_CIVS);
+
+	// Can we actually complete this deal? (embassies, our diplomat in their capital, no war,
+	// no defensive pact, and the cooldown since the last pact)
+	if(!pDeal->IsPossibleToTradeItem(GetPlayer()->GetID(), eOtherPlayer, TRADE_ITEM_NON_AGGRESSION_PACT))
+	{
+		return false;
+	}
+
+	CvDiplomacyAI* pMyDiploAI = GetPlayer()->GetDiplomacyAI();
+
+	// Never sign away the option of attacking a player we are planning a war against
+	if(pMyDiploAI->GetWarGoal(eOtherPlayer) >= WAR_GOAL_DAMAGE)
+	{
+		return false;
+	}
+
+	// Only leaders who view the other side as a potential partner bother to propose it
+	if(pMyDiploAI->GetMajorCivApproach(eOtherPlayer, /*bHideTrueFeelings*/ true) <= MAJOR_CIV_APPROACH_GUARDED)
+	{
+		return false;
+	}
+
+	// Seed the deal with the item we want
+	pDeal->AddNonAggressionPact(GetPlayer()->GetID(), 0);
+
+	bool bDealAcceptable = false;
+
+	// AI evaluation
+	if(!GET_PLAYER(eOtherPlayer).isHuman())
+	{
+		bDealAcceptable = DoEqualizeDealWithAI(pDeal, eOtherPlayer);	// Change the deal as necessary to make it work
+	}
+	else
+	{
+		// Offer the pact for free and let the human decide in the trade screen
+		bDealAcceptable = true;
 	}
 
 	return bDealAcceptable;

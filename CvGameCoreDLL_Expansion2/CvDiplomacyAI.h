@@ -13,6 +13,8 @@
 #include "CvDiplomacyAIEnums.h"
 #include "CvDealClasses.h"
 #include "CvMinorCivAI.h"
+#include "CvAidPointPolicy.h"
+#include <vector>
 
 #define BULLY_DEBUGGING false
 
@@ -46,6 +48,74 @@ FDataStream& operator>>(FDataStream&, DeclarationLogData&);
 
 #define MAX_DIPLO_LOG_STATEMENTS 60
 #define MAX_TURNS_SAFE_ESTIMATE 9999
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Fixed-cost actions mirror AidPointActionTypes; bully-gold is evaluated separately because its
+// price is derived from the influence loss the bully would otherwise suffer.
+enum AidPointSpendKind
+{
+	AID_POINT_SPEND_NONE = NO_AID_POINT_ACTION,
+	AID_POINT_SPEND_REROLL_QUESTS = AID_POINT_ACTION_REROLL_QUESTS,
+	AID_POINT_SPEND_NEXT_GREAT_PERSON = AID_POINT_ACTION_NEXT_GREAT_PERSON,
+	AID_POINT_SPEND_PENDING_GIFT_UNIT = AID_POINT_ACTION_PENDING_GIFT_UNIT,
+	AID_POINT_SPEND_HASTEN_CONGRESS = AID_POINT_ACTION_HASTEN_CONGRESS,
+	AID_POINT_SPEND_ANNEX_CITY_STATE = AID_POINT_ACTION_ANNEX_CITY_STATE,
+	AID_POINT_SPEND_DENOUNCE = AID_POINT_ACTION_DENOUNCE,
+	AID_POINT_SPEND_PEACE = AID_POINT_ACTION_PEACE,
+	AID_POINT_SPEND_PERMANENT_VOTE = AID_POINT_ACTION_PERMANENT_VOTE,
+	AID_POINT_SPEND_EMERGENCY_PROPOSAL = AID_POINT_ACTION_EMERGENCY_PROPOSAL,
+	AID_POINT_SPEND_BULLY_GOLD = NUM_AID_POINT_ACTION_TYPES,
+	NUM_AID_POINT_SPEND_KINDS = NUM_AID_POINT_ACTION_TYPES + 1
+};
+
+// Super Power V11: one evaluated aid-point action. The chooser only builds these records;
+// ExecuteAidPointSpend is the only code that changes the game state for a chosen plan.
+struct AidPointSpendPlan
+{
+	AidPointSpendKind eAction;
+	PlayerTypes ePayMinor;     // City-state pool charged by the action
+	PlayerTypes eTargetMajor;  // Denounce target, NO_PLAYER otherwise
+	PlayerTypes eQuestMinor;   // Bully quest publisher, NO_PLAYER otherwise
+	UnitTypes eUnit;           // Preselected Great Person or gifted unit, NO_UNIT otherwise
+	int iCost;                 // Cost after this player's policy modifiers
+	int iScore;                // Higher is better; <= 0 is not a candidate
+	bool bRoutine;             // Denounce that is not meant to stop a diplomatic victory
+};
+
+struct AidPointSpendBudget
+{
+	bool abPoolUsed[MAX_CIV_PLAYERS];
+	bool bEmergencyProposalUsed;
+	bool bPermanentVoteUsed;
+	bool bDenounceTargetFixed; // Once a denounce is bought, only that target may be pressed this turn
+	PlayerTypes eDenounceTarget;
+	int iDenouncePurchases;
+	bool bRoutineDenounceUsed; // One a turn; the three fields above are for the urgent ones
+};
+
+// Per-turn, read-only evaluation data. It is a local stack object created by
+// DoCityStateAidPointAI and never serialized. State that an action can change (pool balances,
+// used-pool budget, quests after a reroll, cooldowns, etc.) is deliberately not stored here.
+struct AidPointTurnCache
+{
+	int iFocusCount;
+	bool bHasAnyAlly;
+	int aiQuestRank[MAX_CIV_PLAYERS];
+	bool abPoolStaticOk[MAX_CIV_PLAYERS]; // alive + met + not at war + MinorCivAI exists
+	int aiAnnexReserve[MAX_CIV_PLAYERS];
+	AidPointSpendKind aeGoalAction[MAX_CIV_PLAYERS]; // World Congress purchase this pool saves for
+	int aiGoalHold[MAX_CIV_PLAYERS];                 // Its price, which other actions must leave
+	bool abRerollChecked[MAX_CIV_PLAYERS];
+	bool abRerollEligible[MAX_CIV_PLAYERS];
+	std::vector<int> viRerollRngDraws[MAX_CIV_PLAYERS];
+	bool bGreatPersonChoiceCached;
+	UnitTypes eGreatPersonChoice;
+	bool abGiftUnitChoiceCached[MAX_CIV_PLAYERS];
+	UnitTypes aeGiftUnitChoice[MAX_CIV_PLAYERS];
+	int aiActionCost[NUM_AID_POINT_ACTION_TYPES];
+	int iMinPositiveFixedCost;
+};
+#endif
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //  CLASS:      CvDiplomacyAI
@@ -138,6 +208,9 @@ public:
 	// Minor Civs
 	void DoUpdateMinorCivApproaches();
 	MinorCivApproachTypes GetBestApproachTowardsMinorCiv(PlayerTypes ePlayer, int& iHighestWeight, bool bLookAtOtherPlayers, bool bLog);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	void DoEconomicAidAI();
+#endif
 
 	MinorCivApproachTypes GetMinorCivApproach(PlayerTypes ePlayer) const;
 	void SetMinorCivApproach(PlayerTypes ePlayer, MinorCivApproachTypes eApproach);
@@ -400,6 +473,7 @@ public:
 	bool IsHasPaidTributeTo(PlayerTypes ePlayer);
 	bool IsNukedBy(PlayerTypes ePlayer);
 	bool IsCapitalCapturedBy(PlayerTypes ePlayer);
+	bool IsReligionCapturedBy(PlayerTypes ePlayer);
 	bool IsAngryAboutProtectedMinorKilled(PlayerTypes ePlayer);
 	bool IsAngryAboutProtectedMinorAttacked(PlayerTypes ePlayer);
 	bool IsAngryAboutProtectedMinorBullied(PlayerTypes ePlayer);
@@ -616,6 +690,8 @@ public:
 	void DoOpenBordersExchange(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoOpenBordersOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoResearchAgreementOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
+	void DoTradeAgreementOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
+	void DoNonAggressionPactOffer(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	void DoRenewExpiredDeal(PlayerTypes ePlayer, DiploStatementTypes& eStatement, CvDeal* pDeal);
 	//void DoResearchAgreementPlan(PlayerTypes ePlayer, DiploStatementTypes &eStatement);
 
@@ -661,6 +737,8 @@ public:
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer = NO_PLAYER);
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer, const Localization::String& strOptionalKey1);
 	const char* GetDiploStringForMessage(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer, const Localization::String& strOptionalKey1, const Localization::String& strOptionalKey2);
+	// Super Power V11: response key for an AI-initiated Trade Agreement / Non-Aggression Pact offer.
+	const char* GetAgreementOfferResponseKey(DiploMessageTypes eDiploMessage, PlayerTypes eForPlayer) const;
 	
 	void DoFromUIDiploEvent(PlayerTypes eFromPlayer, FromUIDiploEventTypes eEvent, int iArg1, int iArg2);
 
@@ -707,6 +785,7 @@ public:
 
 	// Human Demand
 	void DoDemandMade(PlayerTypes ePlayer);
+	void DoDemandMadeWithCooldown(PlayerTypes ePlayer, int iCooldownTurns);
 	bool IsDemandTooSoon(PlayerTypes ePlayer) const;
 	short GetDemandTooSoonNumTurns(PlayerTypes ePlayer) const;
 
@@ -746,8 +825,11 @@ public:
 
 	// Working With Player
 	bool IsDoFAcceptable(PlayerTypes ePlayer);
+	bool IsResearchAgreementQuestWithPlayer(PlayerTypes ePlayer);
+	//! Drops the per-turn cache of "this player holds a research-agreement quest against X".
+	void InvalidateResearchAgreementQuestCache();
 	bool IsTooEarlyForDoF(PlayerTypes ePlayer);
-	bool IsDoFMessageTooSoon(PlayerTypes ePlayer) const;
+	bool IsDoFMessageTooSoon(PlayerTypes ePlayer);
 
 	bool IsDoFEverAsked(PlayerTypes ePlayer) const;
 
@@ -874,6 +956,7 @@ public:
 	AggressivePostureTypes GetPlayerExpansionPromiseData(PlayerTypes ePlayer);
 	void SetPlayerExpansionPromiseData(PlayerTypes ePlayer, AggressivePostureTypes eValue);
 	bool EverMadeExpansionPromise(PlayerTypes ePlayer);
+	short GetExpansionPromiseTurnsLeft(PlayerTypes ePlayer) const;
 
 	bool IsPlayerMadeBorderPromise(PlayerTypes ePlayer, int iTestGameTurn = -1);
 	void SetPlayerMadeBorderPromise(PlayerTypes ePlayer, bool bValue);
@@ -884,6 +967,7 @@ public:
 	AggressivePostureTypes GetPlayerBorderPromiseData(PlayerTypes ePlayer);
 	void SetPlayerBorderPromiseData(PlayerTypes ePlayer, AggressivePostureTypes eValue);
 	bool EverMadeBorderPromise(PlayerTypes ePlayer);
+	short GetBorderPromiseTurnsLeft(PlayerTypes ePlayer) const;
 
 	// Promise to not attack a City-State
 	bool IsPlayerMadeAttackCityStatePromise(PlayerTypes ePlayer);
@@ -972,6 +1056,13 @@ public:
 	int GetNumTimesRobbedBy(PlayerTypes ePlayer) const;
 	void ChangeNumTimesRobbedBy(PlayerTypes ePlayer, int iChange);
 
+	// Almaty CSUA: accumulated opinion weight penalty because ePlayer plundered our trade routes while
+	// neutral (not at war). Stored directly in opinion-weight units (positive = worse opinion), decays by
+	// 1 per turn and is never reset (not by peace). See GetCSUAPlunderedTradeRouteScore.
+	int GetCSUAPlunderedNeutralTradeRoute(PlayerTypes ePlayer) const;
+	void ChangeCSUAPlunderedNeutralTradeRoute(PlayerTypes ePlayer, int iChange);
+	int GetCSUAPlunderedTradeRouteScore(PlayerTypes ePlayer) const;
+
 	int GetNumTimesIntrigueSharedBy(PlayerTypes ePlayer) const;
 	void ChangeNumTimesIntrigueSharedBy(PlayerTypes ePlayer, int iChange);
 
@@ -1041,6 +1132,7 @@ public:
 	int GetRecentAssistScore(PlayerTypes ePlayer);
 	int GetNukedByScore(PlayerTypes ePlayer);
 	int GetCapitalCapturedByScore(PlayerTypes ePlayer);
+	int GetReligionCapturedByScore(PlayerTypes ePlayer);
 	int GetGaveAssistanceToScore(PlayerTypes ePlayer);
 	int GetPaidTributeToScore(PlayerTypes ePlayer);
 	int GetLikedTheirProposalScore(PlayerTypes ePlayer);
@@ -1071,6 +1163,44 @@ public:
 	bool IsGoingForCultureVictory();
 	bool IsGoingForSpaceshipVictory();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// CSUA attraction: personality flavors ("wants") + current victory grand strategy ("needs").
+	// Returned on the gold-gift value scale (gift threshold is 100).
+	int GetCSUAAIDesirability(PlayerTypes eMinor);
+
+	// Pro-active city-state quest completion (see DoCityStateQuestAI)
+	void DoCityStateQuestAI();
+	int GetCityStateQuestFocusCount();
+	int GetCityStateQuestRank(PlayerTypes eMinor);
+	bool IsCityStateInQuestFocus(PlayerTypes eMinor, int iTopRank);
+	bool IsPreparingAttackOnPlayer(PlayerTypes ePlayer) const;
+	bool IsCityStateQuestTargetExempt(PlayerTypes eTarget) const;
+	void UpdateCityStateQuestBuildingTarget();
+	BuildingTypes GetCityStateQuestBuildingTarget();
+	bool IsNoConnectToMinor(PlayerTypes eMinor) const;
+	void SetNoConnectToMinor(PlayerTypes eMinor, int iExpireTurn);
+
+	// Economic Aid point spending AI (see DoCityStateAidPointAI)
+	void DoCityStateAidPointAI();
+	bool IsCityStateQuestImpossible(CvMinorCivAI* pMinorAI, PlayerTypes ePlayer, QuestTypes eQuest);
+	int GetAidPointAnnexReserve(PlayerTypes eMinor);
+	UnitTypes GetAidPointGreatPersonChoice();
+	UnitTypes GetAidPointGiftUnitChoice(PlayerTypes eMajor, PlayerTypes eMinor);
+	// Unified evaluation layer: enumerate all legal plans, score them, then execute the best one.
+	void InitAidPointTurnCache(PlayerTypes eMajor, AidPointTurnCache& kCache);
+	bool IsAidPointPoolAvailable(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	bool IsAidPointPoolAffordableForFixedSpend(PlayerTypes eMajor, PlayerTypes eMinor, const AidPointSpendBudget& kBudget, const AidPointTurnCache& kCache);
+	void PlanAidPointGoals(PlayerTypes eMajor, AidPointTurnCache& kCache);
+	bool CanAffordAidPointSpend(PlayerTypes ePayMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache, bool bUseSavings = false);
+	int GetAidPointPayerBonus(PlayerTypes eMinor, int iCost, AidPointSpendKind eAction, const AidPointTurnCache& kCache);
+	int GetAidPointSpareFloor(PlayerTypes eMinor, const AidPointTurnCache& kCache);
+	AidPointDenounceImpact GetAidPointDenounceImpact(PlayerTypes eMajor, PlayerTypes eTarget);
+	void LogAidPointGoals(PlayerTypes eMajor, const AidPointTurnCache& kCache);
+	bool ChooseAidPointSpend(PlayerTypes eMajor, const AidPointSpendBudget& kBudget, AidPointTurnCache& kCache, AidPointSpendPlan& kBest);
+	bool ExecuteAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, AidPointSpendBudget& kBudget);
+	void LogAidPointSpend(PlayerTypes eMajor, const AidPointSpendPlan& kPlan, const char* szOutcome, int iPointsBefore, int iPointsAfter);
+#endif
+
 	bool IsPlayerValid(PlayerTypes eOtherPlayer, bool bMyTeamIsValid = false);
 
 	// Messages sent to other players about protected Minor Civs
@@ -1095,9 +1225,9 @@ public:
 	void LogMinorCivGiftGold(PlayerTypes ePlayer, int iOldFriendship, int iGold, bool bSaving, bool bWantQuickBoost, PlayerTypes ePlayerTryingToPass);
 	void LogMinorCivBullyGold(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, int iGold, bool bSuccess, int iBullyMetricScore);
 	void LogMinorCivBullyUnit(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, UnitTypes eUnit, bool bSuccess, int iBullyMetricScore);
-	void LogMinorCivQuestReceived(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, MinorCivQuestTypes eType);
-	void LogMinorCivQuestFinished(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, MinorCivQuestTypes eType);
-	void LogMinorCivQuestCancelled(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, MinorCivQuestTypes eType);
+	void LogMinorCivQuestReceived(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, QuestTypes eType);
+	void LogMinorCivQuestFinished(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, QuestTypes eType);
+	void LogMinorCivQuestCancelled(PlayerTypes eMinor, int iOldFriendshipTimes100, int iNewFriendshipTimes100, QuestTypes eType);
 	void LogMinorCivBuyout(PlayerTypes eMinor, int iGoldPaid, bool bSaving);
 
 	// Declaration Log
@@ -1162,7 +1292,7 @@ private:
 
 	void LogMajorCivApproach(CvString& strString, MajorCivApproachTypes eNewMajorCivApproach, WarFaceTypes eNewWarFace);
 	void LogMinorCivApproach(CvString& strString, MinorCivApproachTypes eNewMajorCivApproach);
-	void LogMinorCivQuestType(CvString& strString, MinorCivQuestTypes eQuestType);
+	void LogMinorCivQuestType(CvString& strString, QuestTypes eQuestType);
 	void LogOpinion(CvString& strString, PlayerTypes ePlayer);
 	void LogWarmongerThreat(CvString& strString, PlayerTypes ePlayer);
 	void LogMilitaryThreat(CvString& strString, PlayerTypes ePlayer);
@@ -1213,6 +1343,8 @@ private:
 		bool m_abMusteringForAttack[REALLY_MAX_PLAYERS];
 		bool m_abWantsResearchAgreementWithPlayer[MAX_MAJOR_CIVS];
 		bool m_abWantToRouteToMinor[REALLY_MAX_PLAYERS-MAX_MAJOR_CIVS];
+		// Quest AI: trade routes to this minor are not re-established before this turn
+		short m_aiNoConnectToMinorTurn[REALLY_MAX_PLAYERS-MAX_MAJOR_CIVS];
 		char m_aeWarFace[REALLY_MAX_PLAYERS];
 		char m_aeWarState[REALLY_MAX_PLAYERS];
 		char m_aeWarProjection[REALLY_MAX_PLAYERS];
@@ -1273,6 +1405,9 @@ private:
 		short m_aiNumTimesNuked[MAX_MAJOR_CIVS];
 		short m_aiNumTimesRobbedBy[MAX_MAJOR_CIVS];
 		short m_aiNumTimesIntrigueSharedBy[MAX_MAJOR_CIVS];
+
+		// Almaty CSUA: opinion weight from neutral trade-route plundering by ePlayer (decays 1/turn)
+		short m_aiCSUAPlunderedNeutralTradeRoute[MAX_MAJOR_CIVS];
 
 		short m_aiBrokenExpansionPromiseValue[MAX_MAJOR_CIVS];
 		short m_aiIgnoredExpansionPromiseValue[MAX_MAJOR_CIVS];
@@ -1435,6 +1570,21 @@ private:
 
 	bool* m_pabWantsResearchAgreementWithPlayer;
 	bool* m_pabWantToRouteToMinor;
+	short* m_paiNoConnectToMinorTurn;
+
+	// Quest AI runtime state (not serialized)
+	int m_iLastCityStateQuestTurn;
+	BuildingTypes m_eCityStateQuestBuildingTarget;
+	int m_iResearchAgreementQuestCacheTurn;
+	bool m_abResearchAgreementQuestTarget[MAX_MAJOR_CIVS];
+
+	// Economic Aid point AI runtime state (not serialized)
+	int m_iLastCityStateAidPointTurn;
+	int m_aiAidPointBullyTurn[MAX_CIV_PLAYERS];
+
+	// Last turn a city-state denounce was bought for this target; serialized since DLL version
+	// 168 so the throttle survives a reload (older saves start with -1 = no throttle).
+	short m_aiAidPointDenounceTurn[MAX_MAJOR_CIVS];
 
 	char* m_paeWarFace;
 	char* m_paeWarState;
@@ -1503,6 +1653,7 @@ private:
 	short* m_paiNumTimesNuked;
 	short* m_paiNumTimesRobbedBy;
 	short* m_paiNumTimesIntrigueSharedBy;
+	short* m_paiCSUAPlunderedNeutralTradeRoute;
 
 	short* m_paiBrokenExpansionPromiseValue;
 	short* m_paiIgnoredExpansionPromiseValue;

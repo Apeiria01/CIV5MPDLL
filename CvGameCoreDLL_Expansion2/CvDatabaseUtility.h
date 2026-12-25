@@ -15,6 +15,8 @@
 #pragma once
 #ifndef CVDATABASEUTILITY_H
 
+class Lazy2DArray;
+
 class CvDatabaseUtility
 {
 public:
@@ -35,14 +37,18 @@ public:
 	void InitializeArray(int*& pArray, const size_t count, int iDefault = 0);
 	void InitializeArray(bool*& pArray, const size_t count, bool bDefault = false);
 	void InitializeArray(float*& pArray, const size_t count, float fDefault = 0.0f);
-	void Initialize2DArray(int**& ppArray, const size_t iCount1, const size_t iCount2, int iDefault = 0);
+	static void Initialize2DArray(int**& ppArray, const size_t iCount1, const size_t iCount2, int iDefault = 0);
 
 	//!Allocates an array to Count(szTableName) and zero's memory.
 	template<typename T>
-void InitializeArray(T*& pArray, const char* szTableName, T default = (T)0);
+void InitializeArray(T*& pArray, const char* szTableName, T defaultValue = (T)0);
 
 	bool Initialize2DArray(int**& pArray, const char* szTable1Name, const char* szTable2Name, int iDefault = 0);
 	static void SafeDelete2DArray(int**& pArray);
+
+	//! Points the table at the shared zero table of its shape; see Lazy2DArray (CvInfos.h)
+	void Initialize2DArray(Lazy2DArray& kArray, const char* szTable1Name, const char* szTable2Name);
+	void Initialize2DArray(Lazy2DArray& kArray, size_t iCount1, size_t iCount2);
 
 
 	//!Allocates an array to Count(szTypeTableName) and initializes to false.
@@ -56,6 +62,18 @@ void InitializeArray(T*& pArray, const char* szTableName, T default = (T)0);
 	//!Allocates an array to Count(szTypeTableName) and initializes to false.
 	//!Then assigns pArray[i++] = Type.ID for all resulting rows.
 	bool PopulateArrayByExistence(int*& pArray,	const char* szTypeTableName,
+	                              const char* szDataTableName,
+	                              const char* szTypeColumn,
+	                              const char* szFilterColumn,
+	                              const char* szFilterValue);
+
+	bool PopulateArrayByExistence(std::tr1::unordered_set<int>& set, const char* szTypeTableName,
+	                              const char* szDataTableName,
+	                              const char* szTypeColumn,
+	                              const char* szFilterColumn,
+	                              const char* szFilterValue);
+
+	bool PopulateArrayByExistence(std::vector<int>& vector, const char* szTypeTableName,
 	                              const char* szDataTableName,
 	                              const char* szTypeColumn,
 	                              const char* szFilterColumn,
@@ -100,6 +118,7 @@ void InitializeArray(T*& pArray, const char* szTableName, T default = (T)0);
 	const char* GetErrorMessage() const;
 
 private:
+
 	typedef stdext::hash_map<std::string, Database::Results*> ResultsMap;
 	ResultsMap m_storedResults;
 };
@@ -153,7 +172,7 @@ inline void CvDatabaseUtility::InitializeArray(float*& pArray, const size_t coun
 }
 //------------------------------------------------------------------------------
 template<typename T>
-inline void CvDatabaseUtility::InitializeArray(T*& pArray, const char* szTableName, T default)
+inline void CvDatabaseUtility::InitializeArray(T*& pArray, const char* szTableName, T defaultValue)
 {
 	size_t count = MaxRows(szTableName);
 
@@ -166,7 +185,7 @@ inline void CvDatabaseUtility::InitializeArray(T*& pArray, const char* szTableNa
 	if(count == 0)
 		count = 1;
 
-	InitializeArray(pArray, count, default);
+	InitializeArray(pArray, count, defaultValue);
 }
 
 #endif //CVDATABASEUTILITY_H

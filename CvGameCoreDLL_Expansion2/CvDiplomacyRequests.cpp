@@ -133,7 +133,7 @@ void CvDiplomacyRequests::Write(FDataStream& kStream) const
 	// need to serialize notification list
 	kStream << m_ePlayer;
 
-	kStream << m_aRequests.size();
+	kStream << static_cast<unsigned int>(m_aRequests.size());
 
 	for(RequestList::const_iterator i = m_aRequests.begin(); i != m_aRequests.end(); ++i)
 	{

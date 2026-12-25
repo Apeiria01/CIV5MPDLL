@@ -138,29 +138,42 @@ void CvDangerPlots::UpdateDanger(bool bPretendWarWithAllCivs, bool bIgnoreVisibi
 			AssignUnitDangerValue(pLoopUnit, pUnitPlot);
 			CvPlot* pLoopPlot = NULL;
 
-			for(int iDX = -(iRange); iDX <= iRange; iDX++)
+			// For range 1 the window is exactly the six hex neighbours, read from the map's table;
+			// larger ranges (extra moves, ranged units) still walk the square window and filter by range.
+			CvPlot** ppNeighbors = (iRange == 1) ? GC.getMap().getNeighborsUnchecked(pUnitPlot) : NULL;
+			const int iWindowWidth = iRange * 2 + 1;
+			const int iNumWindowPlots = (ppNeighbors != NULL) ? NUM_DIRECTION_TYPES : iWindowWidth * iWindowWidth;
+
+			for(int iWindowPlot = 0; iWindowPlot < iNumWindowPlots; iWindowPlot++)
 			{
-				for(int iDY = -(iRange); iDY <= iRange; iDY++)
+				if(ppNeighbors != NULL)
 				{
+					pLoopPlot = ppNeighbors[iWindowPlot];
+				}
+				else
+				{
+					const int iDX = iWindowPlot / iWindowWidth - iRange;
+					const int iDY = iWindowPlot % iWindowWidth - iRange;
 					pLoopPlot = plotXYWithRangeCheck(pUnitPlot->getX(), pUnitPlot->getY(), iDX, iDY, iRange);
-					if(!pLoopPlot || pLoopPlot == pUnitPlot)
-					{
-						continue;
-					}
+				}
+
+				if(!pLoopPlot || pLoopPlot == pUnitPlot)
+				{
+					continue;
+				}
 
 #if defined(MOD_AI_SMART_V3)
-					bool bContinue = !pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrikeAt(pLoopPlot->getX(),pLoopPlot->getY());
-					if (MOD_AI_SMART_V3) bContinue = !pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrike();
-					if(bContinue)
+				bool bContinue = !pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrikeAt(pLoopPlot->getX(),pLoopPlot->getY());
+				if (MOD_AI_SMART_V3) bContinue = !pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrike();
+				if(bContinue)
 #else
-					if(!pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrikeAt(pLoopPlot->getX(),pLoopPlot->getY()))
+				if(!pLoopUnit->canMoveOrAttackInto(*pLoopPlot) && !pLoopUnit->canRangeStrikeAt(pLoopPlot->getX(),pLoopPlot->getY()))
 #endif
-					{
-						continue;
-					}
-
-					AssignUnitDangerValue(pLoopUnit, pLoopPlot);
+				{
+					continue;
 				}
+
+				AssignUnitDangerValue(pLoopUnit, pLoopPlot);
 			}
 		}
 
@@ -181,18 +194,32 @@ void CvDangerPlots::UpdateDanger(bool bPretendWarWithAllCivs, bool bIgnoreVisibi
 			AssignCityDangerValue(pLoopCity, pCityPlot);
 			CvPlot* pLoopPlot = NULL;
 
-			for(int iDX = -(iRange); iDX <= iRange; iDX++)
-			{
-				for(int iDY = -(iRange); iDY <= iRange; iDY++)
-				{
-					pLoopPlot = plotXYWithRangeCheck(pCityPlot->getX(), pCityPlot->getY(), iDX, iDY, iRange);
-					if(!pLoopPlot)
-					{
-						continue;
-					}
+			// For range 1 the window is the six hex neighbours plus the city plot itself, which the
+			// square window also revisits; the neighbours come straight from the map's table.
+			CvPlot** ppNeighbors = (iRange == 1) ? GC.getMap().getNeighborsUnchecked(pCityPlot) : NULL;
+			const int iWindowWidth = iRange * 2 + 1;
+			const int iNumWindowPlots = (ppNeighbors != NULL) ? (NUM_DIRECTION_TYPES + 1) : iWindowWidth * iWindowWidth;
 
-					AssignCityDangerValue(pLoopCity, pLoopPlot);
+			for(int iWindowPlot = 0; iWindowPlot < iNumWindowPlots; iWindowPlot++)
+			{
+				if(ppNeighbors != NULL)
+				{
+					// slot 0 is the city plot itself
+					pLoopPlot = (iWindowPlot == 0) ? pCityPlot : ppNeighbors[iWindowPlot - 1];
 				}
+				else
+				{
+					const int iDX = iWindowPlot / iWindowWidth - iRange;
+					const int iDY = iWindowPlot % iWindowWidth - iRange;
+					pLoopPlot = plotXYWithRangeCheck(pCityPlot->getX(), pCityPlot->getY(), iDX, iDY, iRange);
+				}
+
+				if(!pLoopPlot)
+				{
+					continue;
+				}
+
+				AssignCityDangerValue(pLoopCity, pLoopPlot);
 			}
 		}
 	}
@@ -212,9 +239,10 @@ void CvDangerPlots::UpdateDanger(bool bPretendWarWithAllCivs, bool bIgnoreVisibi
 			{
 				if(!ShouldIgnoreCitadel(pPlot, bIgnoreVisibility))
 				{
+					CvPlot** ppNeighbors = GC.getMap().getNeighborsUnchecked(pPlot);
 					for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 					{
-						pAdjacentPlot = plotDirection(pPlot->getX(), pPlot->getY(), ((DirectionTypes)iI));
+						pAdjacentPlot = ppNeighbors[iI];
 
 						if(pAdjacentPlot != NULL)
 						{
@@ -728,10 +756,9 @@ void CvDangerPlots::Read(FDataStream& kStream)
 	kStream >> iGridSize;
 
 	m_DangerPlots.resize(iGridSize);
-	for(int i = 0; i < iGridSize; i++)
-	{
-		kStream >> m_DangerPlots[i];
-	}
+	// vp64: one stream read per map instead of one per plot (10240 reads per player)
+	if(iGridSize > 0)
+		FDataStreamReadBlock(kStream, &m_DangerPlots[0], (uint)iGridSize);
 
 	m_bDirty = false;
 }

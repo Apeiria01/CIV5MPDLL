@@ -46,6 +46,10 @@ public:
 	int GetCombatModifierFriendlyCities() const;
 	int GetFriendlyHealChange() const;
 	int GetCityStateFriendshipModifier() const;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// One-time diplomatic prestige granted to the player who picks this belief
+	int GetDiplomaticPrestige() const;
+#endif
 	int GetLandBarbarianConversionPercent() const;
 	int GetWonderProductionModifier() const;
 	int GetPlayerHappiness() const;
@@ -98,9 +102,21 @@ public:
 	int GetHolyCityYieldPerNativeFollowers(int i) const;
 	int GetCityYieldPerOtherReligion(int i) const;
 	int GetYieldPerOtherReligionFollower(int i) const;
+	int GetCuttingInstantYieldModifier(int i) const;
+	int GetCuttingInstantYield(int i) const;
 #endif
 	int GetResourceQuantityModifier(int i) const;
 	int GetImprovementYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2) const;
+	int GetImprovementAdjacentCityYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2) const;
+
+	// AdjacentImprovementYieldChanges
+	struct AdjacentImprovementYieldChange {
+		int m_iImprovementType;
+		int m_iOtherImprovementType;
+		int m_iYieldType;
+		int m_iYield;
+	};
+	const std::vector<AdjacentImprovementYieldChange>& GetAdjacentImprovementYieldChanges() const { return m_vAdjacentImprovementYieldChanges; }
 	int GetBuildingClassYieldChange(int i, int j) const;
 	int GetBuildingClassHappiness(int i) const;
 	int GetBuildingClassTourism(int i) const;
@@ -120,6 +136,7 @@ public:
 	int GetGoldenAgeGreatPersonRateModifier(int i) const;
 	int GetCapitalYieldChange(int i) const;
 	int GetCoastalCityYieldChange(int i) const;
+	int GetRiverCityYieldChange(int i) const;
 	int GetGreatWorkYieldChange(int i) const;
 	int GetYieldFromKills(YieldTypes eYield) const;
 	int GetYieldFromBarbarianKills(YieldTypes eYield) const;
@@ -130,22 +147,39 @@ public:
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	int GetGoldenAgeModifier() const;
 	int GetExtraSpies() const;
+	int GetSpyPoints() const;
+	int GetSpyPointsPerCity() const;
 	bool IsGreatPersonPointsCapital() const;
 	bool IsGreatPersonPointsPerCity() const;
 	bool IsGreatPersonPointsHolyCity() const;
+	bool IsInquisitorProhibitSpreadInAlly() const;
 	int GetGreatPersonPoints(int i, bool bCapital, bool bHolyCity) const;
 	int GetTerrainCityFoodConsumption(int i) const;
 	int GetFreePromotionForProphet() const;
+	int GetFounderFreePromotion() const;
+	int GetFollowingCityFreePromotion() const;
 	int GetLandmarksTourismPercent() const;
 	int GetHolyCityUnitExperence() const;
 	int GetHolyCityPressureModifier() const;
 	int GetSameReligionMinorRecoveryModifier() const;
+	int GetInquisitionFervorTimeModifier() const;
+	int GetCuttingBonusModifier() const;
+	int GetCityCorruptionScoreChange() const;
+	int GetFirstConversionCitiesPerGoldenAge() const;
+	int GetFirstConversionCitiesPerPop() const;
+	int GetLocalHappinessYieldRate(int i) const;
+	int GetCorruptionScoreYieldRate(int i) const;
+	int GetTradeRouteToHolyCityYield(int i) const;
+	int GetTradeRouteToHolyCityDestYield(int i) const;
+	int GetTradeRouteSameReligionYieldModifier(int i) const;
 	int GetCityExtraMissionarySpreads() const;
 	bool AllowYieldPerBirth() const;
 	int GetYieldPerBirth(int i) const;
 	int GetLakePlotYieldChange(int i) const;
 	int GetRiverPlotYieldChange(int i) const;
 #endif
+	int GetExtraFlavorValue(int i) const;
+	int GetCivilizationFlavorValue(int i) const;
 	int GetResourceHappiness(int i) const;
 	int GetYieldChangeAnySpecialist(int i) const;
 	int GetYieldChangeTradeRoute(int i) const;
@@ -153,6 +187,7 @@ public:
 	int GetYieldChangeWorldWonder(int i) const;
 	int GetYieldModifierNaturalWonder(int i) const;
 	int GetMaxYieldModifierPerFollower(int i) const;
+	int GetYieldModifierPerFollowerTimes100(int i) const;
 	bool IsFaithUnitPurchaseEra(int i) const;
 	bool IsBuildingClassEnabled(int i) const;
 
@@ -174,6 +209,9 @@ protected:
 	int m_iCombatModifierFriendlyCities;
 	int m_iFriendlyHealChange;
 	int m_iCityStateFriendshipModifier;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	int m_iDiplomaticPrestige;
+#endif
 	int m_iLandBarbarianConversionPercent;
 	int m_iWonderProductionModifier;
 	int m_iPlayerHappiness;
@@ -202,21 +240,36 @@ protected:
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	int m_iGoldenAgeModifier;
 	int m_iExtraSpies;
+	int m_iSpyPoints;
+	int m_iSpyPointsPerCity;
 	bool m_bGreatPersonPointsCapital;
 	bool m_bGreatPersonPointsPerCity;
 	bool m_bGreatPersonPointsHolyCity;
+	bool m_bInquisitorProhibitSpreadInAlly;
 	int* m_piGreatPersonPoints;
 	int* m_piTerrainCityFoodConsumption;
 	int m_iFreePromotionForProphet;
+	int m_iFounderFreePromotion;
+	int m_iFollowingCityFreePromotion;
 	int m_iLandmarksTourismPercent;
 	int m_iHolyCityUnitExperence;
 	int m_iHolyCityPressureModifier;
 	int m_iSameReligionMinorRecoveryModifier;
+	int m_iInquisitionFervorTimeModifier;
+	int m_iCuttingBonusModifier;
+	int m_iCityCorruptionScoreChange;
+	int m_iFirstConversionCitiesPerGoldenAge;
+	int m_iFirstConversionCitiesPerPop;
 	int m_iCityExtraMissionarySpreads;
 	bool m_bAllowYieldPerBirth;
+	int* m_piLocalHappinessYieldRate;
+	int* m_piCorruptionScoreYieldRate;
 	int* m_piYieldPerBirth;
 	int* m_piLakePlotYieldChange;
 	int* m_piRiverPlotYieldChange;
+	int* m_piTradeRouteToHolyCityYield;
+	int* m_piTradeRouteToHolyCityDestYield;
+	int* m_piTradeRouteSameReligionYieldModifier;
 #endif
 
 	bool m_bPantheon;
@@ -246,35 +299,41 @@ protected:
 	int* m_piHolyCityYieldPerNativeFollowers;
 	int* m_piCityYieldPerOtherReligion;
 	int* m_piYieldPerOtherReligionFollower;
+	int* m_piCuttingInstantYieldModifier;
+	int* m_piCuttingInstantYield;
 #endif
 	int* m_piResourceQuantityModifiers;
-	int** m_ppiImprovementYieldChanges;
-	int** m_ppiBuildingClassYieldChanges;
+	Lazy2DArray m_ppiImprovementYieldChanges;
+	Lazy2DArray m_ppiImprovementAdjacentCityYieldChanges;
+	Lazy2DArray m_ppiBuildingClassYieldChanges;
 	int* m_paiBuildingClassHappiness;
 	int* m_paiBuildingClassTourism;
-	int** m_ppaiFeatureYieldChange;
+	Lazy2DArray m_ppaiFeatureYieldChange;
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiCityYieldFromUnimprovedFeature;
-	int** m_ppiUnimprovedFeatureYieldChanges;
+	Lazy2DArray m_ppiCityYieldFromUnimprovedFeature;
+	Lazy2DArray m_ppiUnimprovedFeatureYieldChanges;
 #endif
-	int** m_ppaiResourceYieldChange;
-	int** m_ppaiTerrainYieldChange;
-	int** m_ppaiTerrainYieldChangeAdditive;
-	int** m_ppaiTerrainCityYieldChanges;
+	Lazy2DArray m_ppaiResourceYieldChange;
+	Lazy2DArray m_ppaiTerrainYieldChange;
+	Lazy2DArray m_ppaiTerrainYieldChangeAdditive;
+	Lazy2DArray m_ppaiTerrainCityYieldChanges;
 #if defined(MOD_API_UNIFIED_YIELDS)
-	int** m_ppiTradeRouteYieldChange;
-	int** m_ppiSpecialistYieldChange;
-	int** m_ppiGreatPersonExpendedYield;
+	Lazy2DArray m_ppiTradeRouteYieldChange;
+	Lazy2DArray m_ppiSpecialistYieldChange;
+	Lazy2DArray m_ppiGreatPersonExpendedYield;
 	int* m_piGoldenAgeGreatPersonRateModifier;
 	int* m_piCapitalYieldChange;
 	int* m_piCoastalCityYieldChange;
+	int* m_piRiverCityYieldChange;
 	int* m_piGreatWorkYieldChange;
 	int* m_piYieldFromKills;
 	int* m_piYieldFromBarbarianKills;
 #endif
 #if defined(MOD_RELIGION_PLOT_YIELDS)
-	int** m_ppiPlotYieldChange;
+	Lazy2DArray m_ppiPlotYieldChange;
 #endif
+	int* m_piExtraFlavorValue;
+	int* m_piCivilizationFlavorValue;
 
 	int* m_piResourceHappiness;
 	int* m_piYieldChangeAnySpecialist;
@@ -283,9 +342,13 @@ protected:
 	int* m_piYieldChangeWorldWonder;
 	int* m_piYieldModifierNaturalWonder;
 	int* m_piMaxYieldModifierPerFollower;
+	int* m_piYieldModifierPerFollowerTimes100;
 	bool* m_pbFaithPurchaseUnitEraEnabled;
     bool* m_pbBuildingClassEnabled;
 
+
+	// AdjacentImprovementYieldChanges
+	std::vector<AdjacentImprovementYieldChange> m_vAdjacentImprovementYieldChanges;
 private:
 	CvBeliefEntry(const CvBeliefEntry&);
 	CvBeliefEntry& operator=(const CvBeliefEntry&);
@@ -449,9 +512,21 @@ public:
 	{
 		return m_bGreatPersonPoints;
 	}
+	bool IsInquisitorProhibitSpreadInAlly() const
+	{
+		return m_iNumInquisitorProhibitSpreadInAlly > 0;
+	}
 	const std::vector<int>& GetFreePromotionForProphet() const
 	{
 		return m_vFreePromotionForProphet;
+	}
+	int GetFounderFreePromotion() const
+	{
+		return m_iFounderFreePromotion;
+	}
+	const std::tr1::unordered_set<int>& GetFollowingCityFreePromotion() const
+	{
+		return m_vFollowingCityFreePromotion;
 	}
 	int GetLandmarksTourismPercent() const
 	{
@@ -468,6 +543,30 @@ public:
 	int GetSameReligionMinorRecoveryModifier() const
 	{
 		return m_iSameReligionMinorRecoveryModifier;
+	}
+	int GetInquisitionFervorTimeModifier() const
+	{
+		return m_iInquisitionFervorTimeModifier;
+	}
+	int GetCuttingBonusModifier() const
+	{
+		return m_iCuttingBonusModifier;
+	}
+	int GetCityCorruptionScoreChange() const
+	{
+		return m_iCityCorruptionScoreChange;
+	}
+	int GetCorruptionEffectCount() const
+	{
+		return m_iCorruptionEffectCount;
+	}
+	int GetFirstConversionCitiesPerGoldenAge() const
+	{
+		return m_iFirstConversionCitiesPerGoldenAge;
+	}
+	int GetFirstConversionCitiesPerPop() const
+	{
+		return m_iFirstConversionCitiesPerPop;
 	}
 	int GetCityExtraMissionarySpreads() const
 	{
@@ -516,9 +615,13 @@ public:
 	int GetHolyCityYieldPerNativeFollowers(YieldTypes eYield) const;
 	int GetCityYieldPerOtherReligion(YieldTypes eYield) const;
 	int GetYieldPerOtherReligionFollower(YieldTypes eYield) const;
+	int GetCuttingInstantYieldModifier(YieldTypes eYield) const;
+	int GetCuttingInstantYield(YieldTypes eYield) const;
 #endif
 	int GetResourceQuantityModifier(ResourceTypes eResource) const;
 	int GetImprovementYieldChange(ImprovementTypes eImprovement, YieldTypes eYield) const;
+	int GetImprovementAdjacentCityYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2) const;
+	int GetAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const;
 	int GetBuildingClassYieldChange(BuildingClassTypes eBuildingClass, YieldTypes eYieldType, int iFollowers) const;
 	int GetBuildingClassHappiness(BuildingClassTypes eBuildingClass, int iFollowers) const;
 	int GetBuildingClassTourism(BuildingClassTypes eBuildingClass) const;
@@ -538,6 +641,7 @@ public:
 	int GetGoldenAgeGreatPersonRateModifier(GreatPersonTypes eGreatPerson) const;
 	int GetCapitalYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetCoastalCityYieldChange(int iPopulation, YieldTypes eYield) const;
+	int GetRiverCityYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetGreatWorkYieldChange(int iPopulation, YieldTypes eYield) const;
 	int GetYieldFromBarbarianKills(YieldTypes eYield) const;
 	int GetYieldFromKills(YieldTypes eYield) const;
@@ -549,8 +653,14 @@ public:
 	int GetGreatPersonPoints(GreatPersonTypes eGreatPersonTypes, bool bCapital, bool bHolyCity) const;
 	int GetTerrainCityFoodConsumption(TerrainTypes eTerrain) const;
 	int GetYieldPerBirth(YieldTypes eYieldType) const;
+	int GetSpyPointsPerCity() const;
 	int GetLakePlotYieldChange(YieldTypes eYieldType) const;
 	int GetRiverPlotYieldChange(YieldTypes eYieldType) const;
+	int GetLocalHappinessYieldRate(YieldTypes eYieldType) const;
+	int GetCorruptionScoreYieldRate(YieldTypes eYieldType) const;
+	int GetTradeRouteToHolyCityYield(YieldTypes eYieldType) const;
+	int GetTradeRouteToHolyCityDestYield(YieldTypes eYieldType) const;
+	int GetTradeRouteSameReligionYieldModifier(YieldTypes eYieldType) const;
 #endif
 	int GetResourceHappiness(ResourceTypes eResource) const;
 	int GetYieldChangeAnySpecialist(YieldTypes eYieldType) const;
@@ -559,6 +669,7 @@ public:
 	int GetYieldChangeWorldWonder(YieldTypes eYieldType) const;
 	int GetYieldModifierNaturalWonder(YieldTypes eYieldType) const;
 	int GetMaxYieldModifierPerFollower(YieldTypes eYieldType) const;
+	int GetYieldModifierPerFollowerTimes100(YieldTypes eYieldType) const;
 
 	bool IsBuildingClassEnabled(BuildingClassTypes eType) const;
 	bool IsFaithBuyingEnabled(EraTypes eEra) const;
@@ -600,13 +711,24 @@ private:
 	int m_iExtraSpies;
 	bool m_bGreatPersonPoints;
 	std::vector<int> m_vFreePromotionForProphet;
+	int m_iFounderFreePromotion;
+	std::tr1::unordered_set<int> m_vFollowingCityFreePromotion;
 	int m_iLandmarksTourismPercent;
 	int m_iHolyCityUnitExperence;
 	int m_iHolyCityPressureModifier;
 	int m_iSameReligionMinorRecoveryModifier;
+	int m_iInquisitionFervorTimeModifier;
+	int m_iNumInquisitorProhibitSpreadInAlly;
+	int m_iCuttingBonusModifier;
+	int m_iCityCorruptionScoreChange;
+	int m_iCorruptionEffectCount;
+	int m_iFirstConversionCitiesPerGoldenAge;
+	int m_iFirstConversionCitiesPerPop;
 	int m_iCityExtraMissionarySpreads;
 	bool m_bAllowYieldPerBirth;
 #endif
+	std::vector<std::vector<int>> m_vImprovementYieldChanges;
+	std::vector<std::vector<int>> m_vImprovementAdjacentCityYieldChanges;
 
 	EraTypes m_eObsoleteEra;
 	ResourceTypes m_eResourceRevealed;

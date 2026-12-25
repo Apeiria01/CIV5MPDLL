@@ -27,6 +27,7 @@
 #include "CvGlobals.h"
 #include "CvGame.h"
 #include "CvEnums.h"
+#include "CvTeam.h"
 
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
@@ -129,21 +130,19 @@ public:
 #if defined(MOD_PROMOTIONS_CROSS_ICE)
 	bool isAdjacentToIce() const;
 #endif
-	bool isCoastalLand(int iMinWaterSize = -1) const;
+	bool isCoastalLand(int iMinWaterSize = -1, bool bUseCachedValue = true) const;
 	bool isCoastalArea(int iMinWaterSize = -1) const;
 	int GetSizeLargestAdjacentWater() const;
 
 	bool isVisibleWorked() const;
 	bool isWithinTeamCityRadius(TeamTypes eTeam, PlayerTypes eIgnorePlayer = NO_PLAYER) const;
-#if defined(MOD_MORE_NATURAL_WONDER)
-	bool IsVolcano() const;
-	bool IsImmueVolcanoDamage() const;
-	int GetBreakTurns() const;
-	void ChangeBreakTurns(int iValue); //Set in plot::doturn
-	void SetBreakTurns(int iValue);
-#endif
-	bool isLake() const;
-	bool isFreshWater() const;
+
+	bool isLake(bool bUseCachedValue = true) const;
+	bool isFreshWater(bool bUseCachedValue = true) const;
+
+	// Cached water flags (lazily rebuilt, never serialized)
+	void invalidateWaterFlags();	// marks this plot and its neighbours for a rebuild
+	void dirtyWaterFlags();			// marks only this plot for a rebuild
 
 	bool isRiverCrossingFlowClockwise(DirectionTypes eDirection) const;
 	bool isRiverSide() const;
@@ -228,13 +227,7 @@ public:
 	{
 		if(bDebug && GC.getGame().isDebugMode())
 			return true;
-		else
-		{
-			if(eTeam == NO_TEAM)
-				return false;
-
-			return ((getVisibilityCount(eTeam) > 0));
-		}
+		return isVisible(eTeam);
 	}
 
 	bool isVisible(TeamTypes eTeam) const
@@ -242,7 +235,22 @@ public:
 		if(eTeam == NO_TEAM)
 			return false;
 
-		return ((getVisibilityCount(eTeam) > 0));
+		if (getVisibilityCount(eTeam) > 0)
+			return true;
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+		// Suzerain vision: an overlord sees what its vassals see, never the reverse.
+		if (MOD_GLOBAL_SUZERAIN)
+		{
+			const std::vector<int>& vSources = GET_TEAM(eTeam).GetVassalVisionSources();
+			for (size_t i = 0; i < vSources.size(); i++)
+			{
+				if (getVisibilityCount((TeamTypes)vSources[i]) > 0)
+					return true;
+			}
+		}
+#endif
+		return false;
 	}
 
 	bool isActiveVisible(bool bDebug) const;
@@ -593,7 +601,7 @@ public:
 	void SetPlayerThatClearedBarbCampHere(PlayerTypes eNewValue);
 
 	CvCity* GetResourceLinkedCity() const;
-	void SetResourceLinkedCity(const CvCity* pNewValue);
+	void SetResourceLinkedCity(const CvCity* pNewValue, ResourceTypes eResource = NO_RESOURCE);
 	bool IsResourceLinkedCityActive() const;
 	void SetResourceLinkedCityActive(bool bValue);
 	void DoFindCityToLinkResourceTo(CvCity* pCityToExclude = NULL);
@@ -624,7 +632,7 @@ public:
 
 	short* getYield();
 	int getYield(YieldTypes eIndex) const;
-	int calculateNatureYield(YieldTypes eIndex, TeamTypes eTeam, bool bIgnoreFeature = false) const;
+	int calculateNatureYield(YieldTypes eIndex, TeamTypes eTeam, bool bIgnoreFeature = false, bool bIgnoreResource = false) const;
 	int calculateBestNatureYield(YieldTypes eIndex, TeamTypes eTeam) const;
 	int calculateTotalBestNatureYield(TeamTypes eTeam) const;
 	int calculateImprovementYieldChange(ImprovementTypes eImprovement, YieldTypes eYield, PlayerTypes ePlayer, bool bOptimal = false, RouteTypes eAssumeThisRoute = NUM_ROUTE_TYPES) const;
@@ -632,7 +640,16 @@ public:
 	bool hasYield() const;
 	void updateYield();
 
+	// Bumped by every plot mutation that can change the plot yields. AI side caches store
+	// the value they were built with so that they can drop stale entries. Not serialized.
+	static unsigned sm_uiYieldStamp;
+	static unsigned GetYieldStamp() { return sm_uiYieldStamp; }
+
 	int getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer) const;
+	// Same as above but with the values that do not depend on eYield already resolved by the
+	// caller (see CvBuilderTaskingAI::UpdateProjectedPlotYields). The improvement has to have
+	// the NO_IMPROVEMENT fallback and the improvement creation replacement applied already.
+	int getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUpgrade, PlayerTypes ePlayer, CvCity* pOwningCity, bool bIgnoreFeature, bool bIgnoreResource, ImprovementTypes eImprovement, RouteTypes eRoute) const;
 
 	int countNumAirUnits(TeamTypes eTeam) const;
 
@@ -651,6 +668,8 @@ public:
 
 		return m_aiVisibilityCount[eTeam];
 	}
+
+	uint GetVisibilityHash(TeamTypes eTeam) const;
 
 #if defined(MOD_API_EXTENSIONS)
 	PlotVisibilityChangeResult changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes eSeeInvisible, bool bInformExplorationTracking, bool bAlwaysSeeInvisible, CvUnit* pUnit = NULL);
@@ -676,17 +695,32 @@ public:
 	{
 		if(bDebug && GC.getGame().isDebugMode())
 			return true;
-		CvAssertMsg(eTeam >= 0, "eTeam is expected to be non-negative (invalid Index)");
-		CvAssertMsg(eTeam < MAX_TEAMS, "eTeam is expected to be within maximum bounds (invalid Index)");
-		return m_bfRevealed.GetBit(eTeam);
+		return isRevealed(eTeam);
 	}
 
 	bool isRevealed(TeamTypes eTeam) const
 	{
 		CvAssertMsg(eTeam >= 0, "eTeam is expected to be non-negative (invalid Index)");
 		CvAssertMsg(eTeam < MAX_TEAMS, "eTeam is expected to be within maximum bounds (invalid Index)");
-		return m_bfRevealed.GetBit(eTeam);
+		if (m_bfRevealed.GetBit(eTeam))
+			return true;
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+		// Suzerain vision also reveals terrain the vassals have explored.
+		if (MOD_GLOBAL_SUZERAIN)
+		{
+			const std::vector<int>& vSources = GET_TEAM(eTeam).GetVassalVisionSources();
+			for (size_t i = 0; i < vSources.size(); i++)
+			{
+				if (m_bfRevealed.GetBit((TeamTypes)vSources[i]))
+					return true;
+			}
+		}
+#endif
+		return false;
 	}
+
+	TeamTypes getRevealedSourceTeam(TeamTypes eTeam) const;
 
 #if defined(MOD_API_EXTENSIONS)
 	bool setRevealed(TeamTypes eTeam, bool bNewValue, CvUnit* pUnit = NULL, bool bTerrainOnly = false, TeamTypes eFromTeam = NO_TEAM);
@@ -728,11 +762,16 @@ public:
 
 	int getInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInvisible) const;
 	bool isInvisibleVisible(TeamTypes eTeam, InvisibleTypes eInvisible) const;
+	// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL): visibility of units hidden by nearby-unit promotions
+	int getInvisibleVisibilityCountUnit(TeamTypes eTeam) const;
+	bool isInvisibleVisibleUnit(TeamTypes eTeam) const;
+	void changeInvisibleVisibilityCountUnit(TeamTypes eTeam, int iChange);
 	void changeInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInvisible, int iChange);
 
 	int getNumUnits() const;
 	int GetNumCombatUnits();
 	CvUnit* getUnitByIndex(int iIndex) const;
+	CvUnit* GetFortress() const;
 	int getUnitIndex(CvUnit* pUnit) const;
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
@@ -874,6 +913,9 @@ public:
 #if defined(MOD_API_VP_ADJACENT_YIELD_BOOST)
 	int CvPlot::ComputeYieldFromOtherAdjacentImprovement(CvImprovementEntry& kImprovement, YieldTypes eYield) const;
 	int CvPlot::ComputeYieldToOtherAdjacentImprovement(CvImprovementEntry& kImprovement, YieldTypes eYield) const;
+	// Same as ComputeYieldToOtherAdjacentImprovement() but fills every yield at once.
+	// Returns 0 (and leaves the array zeroed) when the adjacent yield boost is off.
+	int calcAdjacentImprovementYieldForAllYields(ImprovementTypes eImprovement, int (&aiYieldOut)[NUM_YIELD_TYPES]) const;
 #endif
 	
 #if defined(MOD_ROG_CORE)
@@ -886,6 +928,14 @@ public:
 	int CvPlot::ComputeYieldFromAdjacentFeature(CvImprovementEntry& kImprovement, YieldTypes eYield) const;
 #endif
 
+#if defined(MOD_VOLCANO_BREAK)
+	bool IsVolcano() const;
+	void doVolcanoBreak();
+	bool IsImmueVolcanoDamage() const;
+	int GetBreakTurns() const;
+	void ChangeBreakTurns(int iValue); //Set in plot::doturn
+	void SetBreakTurns(int iValue);
+#endif
 #ifdef MOD_IMPROVEMENTS_UPGRADE
 	int GetXP() const;
 	int GetXPGrowth() const;
@@ -999,11 +1049,10 @@ protected:
 	UnitHandle m_pCenterUnit;
 
 	short m_apaiInvisibleVisibilityCount[REALLY_MAX_TEAMS][NUM_INVISIBLE_TYPES];
+	short m_apaiInvisibleVisibilityUnitCount[REALLY_MAX_TEAMS];
 
 	int m_iArea;
 	int m_iLandmass;
-
-	int m_iBreakTurns;
 
 	// This is a variable that you can use for whatever nefarious deeds you need to do
 	// it will not be saved or loaded - you should assume that it is filled with garbage
@@ -1066,16 +1115,26 @@ protected:
 	bool m_bImprovedByGiftFromMajor:1;
 	bool m_bIsAdjacentToLand:1;				// Cached value, do not serialize
 	bool m_bIsImpassable:1;					// Cached value, do not serialize
+	mutable bool m_bIsAdjacentToWater:1;	// Cached value, do not serialize
+	mutable bool m_bIsLake:1;				// Cached value, do not serialize
+	mutable bool m_bIsFreshwater:1;			// Cached value, do not serialize
+	mutable bool m_bWaterFlagsValid:1;		// Cached value, do not serialize
 
 	CvArchaeologyData m_kArchaeologyData;
 
+#if defined(MOD_VOLCANO_BREAK)
+	short m_iBreakTurns = 0;
+#endif
 #ifdef MOD_IMPROVEMENTS_UPGRADE
-	int m_iXP = 0;
+	short m_iXP = 0;
 #endif
 
 	void processArea(CvArea* pArea, int iChange);
 	void doImprovementUpgrade();
 	void updateImpassable();
+
+	// Cached water flags (lazily rebuilt, never serialized)
+	void updateWaterFlags() const;
 
 
 	// added so under cheat mode we can access protected stuff

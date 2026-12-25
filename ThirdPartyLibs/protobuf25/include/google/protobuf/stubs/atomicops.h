@@ -162,7 +162,9 @@ Atomic64 Release_Load(volatile const Atomic64* ptr);
 
 // MSVC.
 #if defined(_MSC_VER)
-#if defined(GOOGLE_PROTOBUF_ARCH_IA32) || defined(GOOGLE_PROTOBUF_ARCH_X64)
+// SP64 ARM64 build: the MSVC implementation is Interlocked* and MemoryBarrier, both on ARM64 too; its plain volatile
+// loads and stores rely on x86 ordering, which the ARM64 build keeps with /volatile:ms (acquire/release volatiles).
+#if defined(GOOGLE_PROTOBUF_ARCH_IA32) || defined(GOOGLE_PROTOBUF_ARCH_X64) || defined(GOOGLE_PROTOBUF_ARCH_ARM64)
 #include <google/protobuf/stubs/atomicops_internals_x86_msvc.h>
 #else
 GOOGLE_PROTOBUF_ATOMICOPS_ERROR

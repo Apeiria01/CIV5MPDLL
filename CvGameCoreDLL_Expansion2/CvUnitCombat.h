@@ -26,10 +26,19 @@ struct InflictDamageContext
 	bool bRanged = false;
 	bool bMelee = false;
 	bool bAirCombat = false;
+	bool bMoveShot = false;
 
 	// output
 	int *piAttackInflictDamage = nullptr;
 	int *piDefenseInflictDamage = nullptr;
+
+	// Hanoi CS UA: fixed-damage scaling (percent, 0..100) applied to every fixed-damage contribution,
+	// keyed by the unit that owns the contribution (100 = unaffected). Computed once in
+	// CvUnitCombat::InterveneInflictDamage from the battle plot owner's CSUA effect. When the battle
+	// plot is inside the territory of an enemy holding this UA, the enemy unit's fixed damage and fixed
+	// damage reduction are scaled down (ally: 100% nullified -> scale 0, friend: 50% -> scale 50).
+	int iAttackerFixedDamageScale = 100;
+	int iDefenderFixedDamageScale = 100;
 };
 
 // Combat controller for CvUnits
@@ -51,7 +60,7 @@ public:
 	};
 
 	static void GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& kPlot, CvCombatInfo* pkCombatInfo);
-	static void GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& kPlot, CvCombatInfo* pkCombatInfo);
+	static void GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& kPlot, CvCombatInfo* pkCombatInfo, bool bMoveShot = false, bool bSupportFire = false);
 	static void GenerateRangedCombatInfo(CvCity& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo);
 	static void GenerateAirCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& kPlot, CvCombatInfo* pkCombatInfo);
 	static void GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& kPlot, CvCombatInfo* pkCombatInfo);
@@ -64,11 +73,13 @@ public:
 	static void ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID = 0);
 
 	static ATTACK_RESULT Attack(CvUnit& kAttacker, CvPlot& targetPlot, ATTACK_OPTION eOption);
-	static ATTACK_RESULT AttackRanged(CvUnit& kAttacker, int iX, int iY, ATTACK_OPTION eOption);
+	// bSupportFire: this is the free shot before a melee attack
+	static ATTACK_RESULT AttackRanged(CvUnit& kAttacker, int iX, int iY, ATTACK_OPTION eOption, bool bSupportFire = false);
 	static ATTACK_RESULT AttackAir(CvUnit& kAttacker, CvPlot& targetPlot, ATTACK_OPTION eOption);
 	static ATTACK_RESULT AttackAirSweep(CvUnit& kAttacker, CvPlot& targetPlot, ATTACK_OPTION eOption);
 	static ATTACK_RESULT AttackCity(CvUnit& kAttacker, CvPlot& plot, ATTACK_OPTION eOption);
 	static ATTACK_RESULT AttackNuclear(CvUnit& kAttacker, int iX, int iY, ATTACK_OPTION eOption);
+	static void DoMoveShot(CvUnit& kShooter);
 
 	//	Return a ranged unit that will defend the supplied location against the attacker at the specified location.
 	static CvUnit*		GetFireSupportUnit(PlayerTypes eDefender, int iDefendX, int iDefendY, int iAttackX, int iAttackY);
@@ -80,6 +91,7 @@ public:
 	static void DoNukeDamage(const CvCombatInfo& kInfo);
 	static void DoSplashDamage(const CvCombatInfo& kInfo);
 	static void DoCollateralDamage(const CvCombatInfo& kInfo);
+	static void DoPenetrationDamage(const CvCombatInfo& kInfo);
 	static void DoAddEnemyPromotions(const CvCombatInfo& kInfo);
 	static void DoDestroyBuildings(const CvCombatInfo& kInfo);
 	static void DoKillCitizens(const CvCombatInfo& kInfo);

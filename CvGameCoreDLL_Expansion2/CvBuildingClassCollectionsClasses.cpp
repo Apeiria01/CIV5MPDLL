@@ -31,6 +31,6 @@ bool CvBuildingClassCollectionsEntry::CacheResults(Database::Results &kResults, 
         }
         pResults->Reset();
     }
-}
+	return true;}
 
 #endif

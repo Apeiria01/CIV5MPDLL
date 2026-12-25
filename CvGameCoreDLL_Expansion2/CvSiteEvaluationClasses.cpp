@@ -174,7 +174,7 @@ DONE_bValid:
 	if(!bTestVisible)
 	{
 		// look at same land mass
-		iRange = GC.getMIN_CITY_RANGE();
+		iRange = GC.getMIN_CITY_RANGE() + GC.getMap().getWorldInfo().GetExtraCityDistance();
 
 		for(iDX = -(iRange); iDX <= iRange; iDX++)
 		{
@@ -609,6 +609,9 @@ int CvCitySiteEvaluator::PlotFoundValue(CvPlot* pPlot, CvPlayer* pPlayer, YieldT
 	else if (pPlayer->GetPlayerTraits()->GetNaturalWonderYieldModifier() > 0)	//ie: Spain
 	{
 		rtnValue += iNaturalWonderCount * m_iSpainMultiplier;	
+	}
+	else if (pPlayer->GetPlayerTraits()->GetNaturalWonderYieldModifierPerEra() > 0)	{
+		rtnValue += iNaturalWonderCount * m_iSpainMultiplier;
 	}
 
 	// Custom code for Brazil

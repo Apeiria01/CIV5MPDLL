@@ -16,9 +16,7 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_iProductionCost(0),
 	m_iFaithCost(0),
 	m_bRequiresFaithPurchaseEnabled(false),
-#if defined(MOD_GLOBAL_EXCLUDE_FROM_GIFTS)
 	m_bNoMinorGifts(false),
-#endif
 	m_bPurchaseOnly(false),
 	m_bMoveAfterPurchase(false),
 #if defined(MOD_GLOBAL_MOVE_AFTER_UPGRADE)
@@ -48,6 +46,7 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_iBaseGold(0),
 	m_iExtraNukeBlastRadius(0),
 	m_iNumGoldPerEra(0),
+	m_iNumInfluencePerEra(0),
 	m_bSpreadReligion(false),
 	m_bRemoveHeresy(false),
 	m_iReligionSpreads(0),
@@ -56,6 +55,10 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_bRequiresEnhancedReligion(false),
 	m_bProhibitsSpread(false),
 	m_bCanBuyCityState(false),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_bGainAllyCityStateUAOnBuy(false),
+	m_bGainFriendCityStateUAOnBuy(false),
+#endif
 #if defined(MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL)
 	m_bCanRepairFleet(false),
 	m_bCanChangePort(false),
@@ -67,6 +70,7 @@ CvUnitEntry::CvUnitEntry(void) :
 #if defined(MOD_UNITS_NO_SUPPLY)
 	m_bNoSupply(false),
 #endif
+	m_bExpansionUnit(false),
 #if defined(MOD_UNITS_MAX_HP)
 	m_iMaxHitPoints(100),
 #endif
@@ -81,10 +85,17 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_iBoundWaterImprovement(NO_IMPROVEMENT),
 #endif
 	m_iTrainPopulationConsume(0),
+	m_iNoSpreadTurnPopModifierAfterRemovingHeresy(0),
+	m_bNoAggressive(false),
+	m_bForbidRebase(false),
+	m_iFaithCostIncrease(false),
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_bNoTroops(false),
 	m_bCannotBeEstablishedCorps(false),
+#endif
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	m_iNuclearWinterProcess(0),
 #endif
 	m_iSpecialCargo(0),
 	m_iDomainCargo(0),
@@ -111,6 +122,7 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_iPrereqAndTech(NO_TECH),
 	m_iObsoleteTech(NO_TECH),
 	m_iPolicyType(NO_POLICY),
+	m_iPolicyBranchType(NO_POLICY_BRANCH_TYPE),
 	m_iGoodyHutUpgradeUnitClass(NO_UNITCLASS),
 	m_iGroupSize(0),
 	m_iGroupDefinitions(0),
@@ -131,6 +143,7 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_iFreePolicies(0),
 	m_iOneShotTourism(0),
 	m_iOneShotTourismPercentOthers(0),
+	m_iGoldFromTourismModifier(0),
 	m_bIgnoreBuildingDefense(false),
 	m_bPrereqResources(false),
 	m_bMechanized(false),
@@ -146,10 +159,10 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_pbBuilds(NULL),
 	m_pbGreatPeoples(NULL),
 	m_pbBuildings(NULL),
-	m_pbBuildingClassRequireds(NULL),
 	m_piTechCombatStrength(NULL),
 	m_piTechRangedCombatStrength(NULL),
 	m_bUnitTechUpgrade(false),
+	m_bPuppetPurchaseOverride(false),
 	m_piPrereqAndTechs(NULL),
 	m_piResourceQuantityRequirements(NULL),
 	m_piProductionTraits(NULL),
@@ -160,6 +173,7 @@ CvUnitEntry::CvUnitEntry(void) :
 	m_paszLateArtDefineTags(NULL),
 	m_paszMiddleArtDefineTags(NULL),
 	m_paszUnitNames(NULL),
+	m_piFreePromotions(NULL),
 	m_paeGreatWorks(NULL),
 	m_bUnitArtInfoEraVariation(false),
 	m_bUnitArtInfoCulturalVariation(false),
@@ -183,17 +197,23 @@ CvUnitEntry::~CvUnitEntry(void)
 	SAFE_DELETE_ARRAY(m_pbBuilds);
 	SAFE_DELETE_ARRAY(m_pbGreatPeoples);
 	SAFE_DELETE_ARRAY(m_pbBuildings);
-	SAFE_DELETE_ARRAY(m_pbBuildingClassRequireds);
 	SAFE_DELETE_ARRAY(m_piPrereqAndTechs);
 	SAFE_DELETE_ARRAY(m_piResourceQuantityRequirements);
 	SAFE_DELETE_ARRAY(m_piProductionTraits);
 	SAFE_DELETE_ARRAY(m_piFlavorValue);
 	SAFE_DELETE_ARRAY(m_piUnitGroupRequired);
+	SAFE_DELETE_ARRAY(m_piProductionModifierBuildings);
+	SAFE_DELETE_ARRAY(m_piYieldFromKills);
+#if defined(MOD_API_UNIFIED_YIELDS)
+	SAFE_DELETE_ARRAY(m_piYieldFromBarbarianKills);
+#endif
+	SAFE_DELETE_ARRAY(m_piInstantYieldFromTrainings);
 	SAFE_DELETE_ARRAY(m_pbFreePromotions);
 	SAFE_DELETE_ARRAY(m_paszEarlyArtDefineTags);
 	SAFE_DELETE_ARRAY(m_paszLateArtDefineTags);
 	SAFE_DELETE_ARRAY(m_paszMiddleArtDefineTags);
 	SAFE_DELETE_ARRAY(m_paszUnitNames);
+	SAFE_DELETE_ARRAY(m_piFreePromotions);
 	SAFE_DELETE_ARRAY(m_paeGreatWorks);
 	SAFE_DELETE_ARRAY(m_piTechCombatStrength);
 	SAFE_DELETE_ARRAY(m_piTechRangedCombatStrength);
@@ -211,11 +231,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	m_iProductionCost = kResults.GetInt("Cost");
 	m_iFaithCost = kResults.GetInt("FaithCost");
 	m_bRequiresFaithPurchaseEnabled = kResults.GetBool("RequiresFaithPurchaseEnabled");
-#if defined(MOD_GLOBAL_EXCLUDE_FROM_GIFTS)
-	if (MOD_GLOBAL_EXCLUDE_FROM_GIFTS) {
-		m_bNoMinorGifts = kResults.GetBool("NoMinorGifts");
-	}
-#endif
+	m_bNoMinorGifts = kResults.GetBool("NoMinorGifts");
 	m_bPurchaseOnly = kResults.GetBool("PurchaseOnly");
 	m_bMoveAfterPurchase = kResults.GetBool("MoveAfterPurchase");
 #if defined(MOD_GLOBAL_MOVE_AFTER_UPGRADE)
@@ -249,6 +265,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	m_iBaseGold = kResults.GetInt("BaseGold");
 	m_iExtraNukeBlastRadius = kResults.GetInt("ExtraNukeBlastRadius");
 	m_iNumGoldPerEra = kResults.GetInt("NumGoldPerEra");
+	m_iNumInfluencePerEra = kResults.GetInt("NumInfluencePerEra");
 	m_bSpreadReligion = kResults.GetBool("SpreadReligion");
 	m_bRemoveHeresy = kResults.GetBool("RemoveHeresy");
 	m_iReligionSpreads = kResults.GetInt("ReligionSpreads");
@@ -257,6 +274,10 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	m_bRequiresEnhancedReligion = kResults.GetBool("RequiresEnhancedReligion");
 	m_bProhibitsSpread = kResults.GetBool("ProhibitsSpread");
 	m_bCanBuyCityState = kResults.GetBool("CanBuyCityState");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_bGainAllyCityStateUAOnBuy = kResults.GetBool("GainAllyCityStateUAOnBuy");
+	m_bGainFriendCityStateUAOnBuy = kResults.GetBool("GainFriendCityStateUAOnBuy");
+#endif
 #if defined(MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL)
 	if (MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL) {
 		m_bCanRepairFleet = kResults.GetBool("CanRepairFleet");
@@ -272,6 +293,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 		m_bNoSupply = (kResults.GetInt("NoSupply") != 0);
 	}
 #endif
+	m_bExpansionUnit = (kResults.GetInt("ExpansionUnit") != 0);
 #if defined(MOD_UNITS_MAX_HP)
 	if (MOD_UNITS_MAX_HP) {
 		m_iMaxHitPoints = kResults.GetInt("MaxHitPoints");
@@ -307,6 +329,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	m_iFreePolicies = kResults.GetInt("FreePolicies");
 	m_iOneShotTourism = kResults.GetInt("OneShotTourism");
 	m_iOneShotTourismPercentOthers = kResults.GetInt("OneShotTourismPercentOthers");
+	m_iGoldFromTourismModifier = kResults.GetInt("GoldFromTourismModifier");
 	m_bIgnoreBuildingDefense = kResults.GetBool("IgnoreBuildingDefense");
 	m_bPrereqResources = kResults.GetBool("PrereqResources");
 	m_bMechanized = kResults.GetBool("Mechanized");
@@ -345,10 +368,32 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	m_iBoundWaterImprovement = GC.getInfoTypeForString(szTextVal, true);
 #endif
 	m_iTrainPopulationConsume = kResults.GetInt("TrainPopulationConsume");
+	m_iNoSpreadTurnPopModifierAfterRemovingHeresy = kResults.GetInt("NoSpreadTurnPopModifierAfterRemovingHeresy");
+	m_bNoAggressive = kResults.GetBool("NoAggressive");
+	m_bForbidRebase = kResults.GetBool("ForbidRebase");
+	
+	if(m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_WRITER", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_ARTIST", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_MUSICIAN", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_SCIENTIST", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_ENGINEER", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_MERCHANT", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_GREAT_GENERAL", true /*bHideAssert*/)
+	|| m_iUnitClassType == GC.getInfoTypeForString("UNITCLASS_GREAT_ADMIRAL", true /*bHideAssert*/))
+	{
+		m_iFaithCostIncrease = 1;
+	}
+	else
+	{
+		m_iFaithCostIncrease = kResults.GetInt("FaithCostIncrease");
+	}
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_bNoTroops = kResults.GetBool("NoTroopConsume");
 	m_bCannotBeEstablishedCorps = kResults.GetBool("CannotBeEstablishedCorps");
+#endif
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	m_iNuclearWinterProcess = kResults.GetInt("NuclearWinterProcess");
 #endif
 
 #if defined(MOD_GLOBAL_PROMOTION_CLASSES)
@@ -365,6 +410,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 #if defined(MOD_EVENTS_CAN_MOVE_INTO)
 	m_bSendCanMoveIntoEvent = kResults.GetBool("SendCanMoveIntoEvent");
 #endif
+	m_bPuppetPurchaseOverride = kResults.GetBool("PuppetPurchaseOverride");
 	m_bUnitTechUpgrade = kResults.GetBool("UnitTechUpgrade");
 	szTextVal = kResults.GetText("Domain");
 	m_iDomainType = GC.getInfoTypeForString(szTextVal, true);
@@ -386,6 +432,9 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 
 	szTextVal = kResults.GetText("PolicyType");
 	m_iPolicyType = GC.getInfoTypeForString(szTextVal, true);
+
+	szTextVal = kResults.GetText("PolicyBranchType");
+	m_iPolicyBranchType = GC.getInfoTypeForString(szTextVal, true);
 
 	szTextVal = kResults.GetText("GoodyHutUpgradeUnitClass");
 	m_iGoodyHutUpgradeUnitClass = GC.getInfoTypeForString(szTextVal, true);
@@ -429,7 +478,7 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	kUtility.PopulateArrayByExistence(m_pbBuilds, "Builds", "Unit_Builds", "BuildType", "UnitType", szUnitType);
 	kUtility.PopulateArrayByExistence(m_pbGreatPeoples, "Specialists", "Unit_GreatPersons", "GreatPersonType", "UnitType", szUnitType);
 	kUtility.PopulateArrayByExistence(m_pbBuildings, "Buildings", "Unit_Buildings", "BuildingType", "UnitType", szUnitType);
-	kUtility.PopulateArrayByExistence(m_pbBuildingClassRequireds, "BuildingClasses", "Unit_BuildingClassRequireds", "BuildingClassType", "UnitType", szUnitType);
+	kUtility.PopulateArrayByExistence(m_vBuildingClassRequireds, "BuildingClasses", "Unit_BuildingClassRequireds", "BuildingClassType", "UnitType", szUnitType);
 
 	kUtility.PopulateArrayByValue(m_piTechCombatStrength, "Technologies", "Unit_TechCombatStrength", "TechType", "UnitType", szUnitType, "CombatStrength");
 	kUtility.PopulateArrayByValue(m_piTechRangedCombatStrength, "Technologies", "Unit_TechRangedCombatStrength", "TechType", "UnitType", szUnitType, "RangedCombatStrength");
@@ -487,12 +536,13 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 		{
 			m_paszUnitNames = FNEW(CvString[m_iNumUnitNames], c_eCiv5GameplayDLL, 0);
 			m_paeGreatWorks = FNEW(GreatWorkType[m_iNumUnitNames], c_eCiv5GameplayDLL, 0);
+			m_piFreePromotions = FNEW(int[m_iNumUnitNames], c_eCiv5GameplayDLL, 0);
 
 			std::string strKey = "Units - UniqueNames";
 			Database::Results* pResults = kUtility.GetResults(strKey);
 			if(pResults == NULL)
 			{
-				pResults = kUtility.PrepareResults(strKey, "select UniqueName, GreatWorkType from Unit_UniqueNames where UnitType = ? ORDER BY rowid");
+				pResults = kUtility.PrepareResults(strKey, "select UniqueName, GreatWorkType, FreePromotion from Unit_UniqueNames where UnitType = ? ORDER BY rowid");
 			}
 
 			pResults->Bind(1, szUnitType, -1, false);
@@ -512,6 +562,18 @@ bool CvUnitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 					m_paeGreatWorks[i] = static_cast<GreatWorkType>(GC.getInfoTypeForString(szGreatWorkType, true));
 				}
 
+				const char* szFreePromotion = pResults->GetText(2);
+				int iFreePromotion = NO_PROMOTION;
+				if (szFreePromotion != NULL)
+				{
+					iFreePromotion = GC.getInfoTypeForString(szFreePromotion, true);
+					if (iFreePromotion < 0 || iFreePromotion >= GC.getNumPromotionInfos())
+					{
+						iFreePromotion = NO_PROMOTION;
+						CvAssertMsg(false, "Invalid FreePromotion in Unit_UniqueNames");
+					}
+				}
+				m_piFreePromotions[i] = iFreePromotion;
 				i++;
 			}
 
@@ -579,13 +641,11 @@ bool CvUnitEntry::IsRequiresFaithPurchaseEnabled() const
 	return m_bRequiresFaithPurchaseEnabled;
 }
 
-#if defined(MOD_GLOBAL_EXCLUDE_FROM_GIFTS)
 /// Can City States gift this unit?
 bool CvUnitEntry::IsNoMinorGifts() const
 {
 	return m_bNoMinorGifts;
 }
-#endif
 
 /// Do we need to purchase this unit (i.e. can't be built)?
 bool CvUnitEntry::IsPurchaseOnly() const
@@ -741,6 +801,12 @@ int CvUnitEntry::GetNumGoldPerEra() const
 	return m_iNumGoldPerEra;
 }
 
+/// Era boost to influence (for great people)
+int CvUnitEntry::GetNumInfluencePerEra() const
+{
+	return m_iNumInfluencePerEra;
+}
+
 /// Can this Unit Spread Religion to a City?
 bool CvUnitEntry::IsSpreadReligion() const
 {
@@ -788,6 +854,20 @@ bool CvUnitEntry::IsCanBuyCityState() const
 {
 	return m_bCanBuyCityState;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+/// Buying a city state out with this unit permanently grants us the ally-tier UA of that city state
+bool CvUnitEntry::IsGainAllyCityStateUAOnBuy() const
+{
+	return m_bGainAllyCityStateUAOnBuy;
+}
+
+/// Buying a city state out with this unit permanently grants us the friend-tier UA of that city state
+bool CvUnitEntry::IsGainFriendCityStateUAOnBuy() const
+{
+	return m_bGainFriendCityStateUAOnBuy;
+}
+#endif
 
 #if defined(MOD_GLOBAL_SEPARATE_GREAT_ADMIRAL)
 bool CvUnitEntry::IsCanRepairFleet() const
@@ -838,6 +918,12 @@ bool CvUnitEntry::IsNoSupply() const
 	return m_bNoSupply;
 }
 #endif
+
+/// Expansion unit (settler, merchant) that can be blocked by foreign regular military
+bool CvUnitEntry::IsExpansionUnit() const
+{
+	return m_bExpansionUnit;
+}
 
 #if defined(MOD_UNITS_MAX_HP)
 /// Maximum hit points, usually 100
@@ -890,6 +976,30 @@ int CvUnitEntry::GetTrainPopulationConsume() const
 	return m_iTrainPopulationConsume;
 }
 
+int CvUnitEntry::GetNoSpreadTurnPopModifierAfterRemovingHeresy() const
+{
+	return m_iNoSpreadTurnPopModifierAfterRemovingHeresy;
+}
+
+bool CvUnitEntry::IsNoAggressive() const
+{
+	return m_bNoAggressive;
+}
+
+bool CvUnitEntry::IsForbidRebase() const
+{
+	return m_bForbidRebase;
+}
+
+bool CvUnitEntry::IsFaithCostIncrease() const
+{
+	return m_iFaithCostIncrease > 0;
+}
+int CvUnitEntry::GetFaithCostIncrease() const
+{
+	return m_iFaithCostIncrease;
+}
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 bool CvUnitEntry::IsNoTroops() const
 {
@@ -898,6 +1008,13 @@ bool CvUnitEntry::IsNoTroops() const
 bool CvUnitEntry::IsCannotBeEstablishedCorps() const
 {
 	return m_bCannotBeEstablishedCorps;
+}
+#endif
+
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+int CvUnitEntry::GetNuclearWinterProcess() const
+{
+	return m_iNuclearWinterProcess;
 }
 #endif
 
@@ -1026,6 +1143,10 @@ int CvUnitEntry::GetPolicyType() const
 {
 	return m_iPolicyType;
 }
+int CvUnitEntry::GetPolicyBranchType() const
+{
+	return m_iPolicyBranchType;
+}
 
 /// Unitclass that replaces this Unit if the appropriate Goody is received from a Hut
 int CvUnitEntry::GetGoodyHutUpgradeUnitClass() const
@@ -1140,6 +1261,12 @@ int CvUnitEntry::GetOneShotTourismPercentOthers() const
 {
 	return m_iOneShotTourismPercentOthers;
 }
+/// Gold from one-shot tourism
+int CvUnitEntry::GetGoldFromTourismModifier() const
+{
+	return m_iGoldFromTourismModifier;
+}
+
 
 /// Not affected by walls?
 bool CvUnitEntry::IsIgnoreBuildingDefense() const
@@ -1168,6 +1295,12 @@ bool CvUnitEntry::IsSuicide() const
 bool CvUnitEntry::IsNoFallout() const
 {
 	return m_bNoFallout;
+}
+
+/// Can be bough in a puppet city.
+bool CvUnitEntry::IsPuppetPurchaseOverride() const
+{
+	return m_bPuppetPurchaseOverride;
 }
 
 /// Capture this unit even if he's embarked?
@@ -1329,11 +1462,9 @@ bool CvUnitEntry::GetBuildings(int i) const
 }
 
 /// Does this Unit need a certain BuildingClass in this City to train?
-bool CvUnitEntry::GetBuildingClassRequireds(int i) const
+const std::vector<int> CvUnitEntry::GetBuildingClassRequireds() const
 {
-	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_pbBuildingClassRequireds ? m_pbBuildingClassRequireds[i] : false;
+	return m_vBuildingClassRequireds;
 }
 
 /// Does this Unit get a new combat strength when reaching a new Era?
@@ -1363,6 +1494,13 @@ bool CvUnitEntry::GetFreePromotions(int i) const
 	CvAssertMsg(i < GC.getNumPromotionInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_pbFreePromotions ? m_pbFreePromotions[i] : false;
+}
+
+int CvUnitEntry::GetUnitNameFreePromotion(int iIndex) const
+{
+	CvAssertMsg(iIndex < m_iNumUnitNames, "Index out of bounds");
+	CvAssertMsg(iIndex >= 0, "Index out of bounds");
+	return m_piFreePromotions ? m_piFreePromotions[iIndex] : NO_PROMOTION;
 }
 
 /// Project required to train this unit?

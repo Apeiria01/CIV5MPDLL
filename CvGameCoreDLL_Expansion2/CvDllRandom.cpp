@@ -111,7 +111,7 @@ float CvDllRandom::GetFloat()
 	return m_pRandom->getFloat();
 }
 //------------------------------------------------------------------------------
-unsigned long CvDllRandom::GetSeed() const
+unsigned long long CvDllRandom::GetSeed() const
 {
 	return m_pRandom->getSeed();
 }

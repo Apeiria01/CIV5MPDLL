@@ -7,13 +7,17 @@
 	------------------------------------------------------------------------------------------------------- */
 #include "CvCity.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvUnit.h"
 #include "CvUnitCombat.h"
+#include "CvPromotionRank.h"
+#include "CvUnitPromotionEffects.h"
 #include "CvUnitMission.h"
 #include "CvGameCoreUtils.h"
 #include "ICvDLLUserInterface.h"
 #include "CvDiplomacyAI.h"
 #include "CvTypes.h"
+#include "CvCityStateUAClasses.h"
 
 #include "CvDllCity.h"
 #include "CvDllUnit.h"
@@ -122,7 +126,13 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 		int iMaxCityHP = pkCity->GetMaxHitPoints();
 
 		int iAttackerStrength = kAttacker.GetMaxAttackStrength(kAttacker.plot(), &plot, NULL);
-		int iDefenderStrength = pkCity->getStrengthValue();
+		// Sidon UA: attackers of an allied player bypass part of the defended city's building defense
+		int iIgnoreBuildingDefense = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		if (MOD_SP_UNIQUE_CITYSTATE)
+			iIgnoreBuildingDefense = GET_PLAYER(kAttacker.getOwner()).GetCSACityAttackIgnoreBuildingDefensePercent();
+#endif
+		int iDefenderStrength = pkCity->getStrengthValue(false, iIgnoreBuildingDefense);
 
 		int iAttackerDamageInflicted = kAttacker.getCombatDamage(iAttackerStrength, iDefenderStrength, kAttacker.getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ true);
 		int iDefenderDamageInflicted = kAttacker.getCombatDamage(iDefenderStrength, iAttackerStrength, pkCity->getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ true, /*bDefenderIsCity*/ false);
@@ -139,7 +149,7 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 
 		if (kAttacker.GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e01).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= kAttacker.GetIgnoreDamageChance())
 			{
 				iDefenderDamageInflicted = 0;
@@ -252,7 +262,7 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 
 		if (kAttacker.GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e02).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= kAttacker.GetIgnoreDamageChance())
 			{
 				iDefenderDamageInflicted = 0;
@@ -261,7 +271,7 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e03).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iAttackerDamageInflicted = 0;
@@ -381,13 +391,18 @@ void CvUnitCombat::GenerateMeleeCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender
 		{
 			bAdvance = false;
 		}
+		// A beaten king surrenders where he stands (CvBarbarianTribes::DoSurrenders), so the winner leaves him room
+		else if (CvBarbarianTribes::IsKing(pkDefender))
+		{
+			bAdvance = false;
+		}
 #if defined(MOD_UNITS_MAX_HP)
 		else if (iAttackerTotalDamageInflicted >= iDefenderMaxHP && kAttacker.IsCaptureDefeatedEnemy() && kAttacker.AreUnitsOfSameType(*pkDefender) && !GET_PLAYER(kAttacker.getOwner()).IsLackingTroops())
 #else
 		else if (iAttackerTotalDamageInflicted >= iMaxHP && kAttacker.IsCaptureDefeatedEnemy() && kAttacker.AreUnitsOfSameType(*pkDefender) && !GET_PLAYER(kAttacker.getOwner()).IsLackingTroops())
 #endif
 		{
-			int iCaptureRoll = GC.getGame().getJonRandNum(100, "Capture Enemy Roll");
+			int iCaptureRoll = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x3b80ed93).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 
 			if (iCaptureRoll < kAttacker.GetCaptureChance(pkDefender))
 			{
@@ -736,7 +751,9 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bDefenderDead);
 	}
 
+	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead || kCombatInfo.getDefenderCaptured());
 	BATTLE_FINISHED(kCombatInfo.getDefenderCaptured());
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_MELEE);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 }
 
@@ -750,7 +767,7 @@ void CvUnitCombat::ResolveMeleeCombat(const CvCombatInfo& kCombatInfo, uint uiPa
 //		plot         	-	The plot of the defending unit/city
 //		pkCombatInfo 	-	Output combat info
 //	---------------------------------------------------------------------------
-void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo)
+void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, CvPlot& plot, CvCombatInfo* pkCombatInfo, bool bMoveShot, bool bSupportFire)
 {
 	BATTLE_STARTED(BATTLE_TYPE_RANGED, plot);
 	pkCombatInfo->setBattleType(BATTLE_TYPE_RANGED);
@@ -785,20 +802,21 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefende
 
 		//CvAssert(pkDefender->IsCanDefend());
 
-		iDamage = kAttacker.GetRangeCombatDamage(pkDefender, /*pCity*/ NULL, /*bIncludeRand*/ true);
+		iDamage = kAttacker.GetRangeCombatDamage(pkDefender, /*pCity*/ NULL, /*bIncludeRand*/ true, 0, bSupportFire);
 
 #if defined(MOD_ROG_CORE)
 		InflictDamageContext ctx;
 		ctx.pDefenderUnit = pkDefender;
 		ctx.pAttackerUnit = &kAttacker;
 		ctx.piAttackInflictDamage = &iDamage;
+		ctx.bMoveShot = bMoveShot;
 		ctx.bRanged = true;
 		ctx.pCombatInfo = pkCombatInfo;
 		InterveneInflictDamage(&ctx);
 
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e04).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iDamage = 0;
@@ -832,7 +850,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvUnit& kAttacker, CvUnit* pkDefende
 	}
 	else // plot.isCity()
 	{
-		if (kAttacker.isRangedSupportFire()) return; // can't attack cities with this
+		if (kAttacker.IsSupportShot(bSupportFire)) return; // can't attack cities with this
 
 		CvCity* pCity = plot.getPlotCity();
 		CvAssert(pCity != NULL);
@@ -990,7 +1008,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvCity& kAttacker, CvUnit* pkDefende
 
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e05).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iDamage = 0;
@@ -1057,7 +1075,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvCity& kAttacker, CvUnit* pkDefende
 
 							if (loopUnit->GetIgnoreDamageChance() > 0)
 							{
-								int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+								int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e06).mix(loopUnit->GetID()).mix(plot.GetPseudoRandomSeed()));
 								if (iRand <= loopUnit->GetIgnoreDamageChance())
 								{
 									CityDamage = 0;
@@ -1090,7 +1108,7 @@ void CvUnitCombat::GenerateRangedCombatInfo(CvCity& kAttacker, CvUnit* pkDefende
 
 							if (loopUnit->GetIgnoreDamageChance() > 0)
 							{
-								int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+								int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e07).mix(loopUnit->GetID()).mix(plot.GetPseudoRandomSeed()));
 								if (iRand <= loopUnit->GetIgnoreDamageChance())
 								{
 									CityDamage = 0;
@@ -1295,20 +1313,20 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 								if (pNotifications)
 								{
 									Localization::String strMessage = Localization::Lookup("TXT_KEY_UNIT_MORALE_FALL_BACK");
-									strMessage << pkAttacker->getUnitInfo().GetTextKey();
-									strMessage << pkDefender->getUnitInfo().GetTextKey();
+									strMessage << pkAttacker->GetKingOrTypeNameKey();
+									strMessage << pkDefender->GetKingOrTypeNameKey();
 									Localization::String strSummary = Localization::Lookup("TXT_KEY_UNIT_MORALE_FALL_BACK_S");
-									strSummary << pkDefender->getUnitInfo().GetTextKey();
+									strSummary << pkDefender->GetKingOrTypeNameKey();
 									pNotifications->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), pkDefender->getX(), pkDefender->getY(), (int)pkDefender->getUnitType(), pkDefender->getOwner());
 								}
 								CvNotifications* pNotificationsOther = GET_PLAYER(pkAttacker->getOwner()).GetNotifications();
 								if (pNotificationsOther)
 								{
 									Localization::String strMessage = Localization::Lookup("TXT_KEY_UNIT_MORALE_FALL_BACK_THEM");
-									strMessage << pkAttacker->getUnitInfo().GetTextKey();
-									strMessage << pkDefender->getUnitInfo().GetTextKey();
+									strMessage << pkAttacker->GetKingOrTypeNameKey();
+									strMessage << pkDefender->GetKingOrTypeNameKey();
 									Localization::String strSummary = Localization::Lookup("TXT_KEY_UNIT_MORALE_FALL_BACK_S");
-									strSummary << pkDefender->getUnitInfo().GetTextKey();
+									strSummary << pkDefender->GetKingOrTypeNameKey();
 									pNotificationsOther->Add(NOTIFICATION_GENERIC, strMessage.toUTF8(), strSummary.toUTF8(), pkDefender->getX(), pkDefender->getY(), (int)pkDefender->getUnitType(), pkDefender->getOwner());
 								}
 							}
@@ -1371,6 +1389,7 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 					}
 					bBarbarian = pCity->isBarbarian();
 					pCity->changeDamage(iDamage);
+					pkAttacker->DoCityAttackEffects(*pCity, iDamage);
 
 					if(pCity->getOwner() == GC.getGame().getActivePlayer())
 					{
@@ -1419,7 +1438,9 @@ void CvUnitCombat::ResolveRangedUnitVsCombat(const CvCombatInfo& kCombatInfo, ui
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bTargetDied);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, false, bTargetDied);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_RANGED);
 
 	DoNewBattleEffects(kCombatInfo, iDamage);
 }
@@ -1518,6 +1539,7 @@ void CvUnitCombat::ResolveRangedCityVsUnitCombat(const CvCombatInfo& kCombatInfo
 #else
 					pkDefender->changeDamage(iDamage, pkAttacker->getOwner());
 #endif
+					CvBarbarianTribes::DoUnitKilledByCity(*pkDefender, *pkAttacker);
 
 					// Update experience
 #if defined(MOD_UNITS_XP_TIMES_100)
@@ -1598,7 +1620,9 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 #else
 		pkAttacker->changeDamage(iDefenderDamageInflicted, pkDefender->getOwner());
 #endif
+		CvBarbarianTribes::DoUnitKilledByCity(*pkAttacker, *pkDefender);
 		pkDefender->changeDamage(iAttackerDamageInflicted);
+		pkAttacker->DoCityAttackEffects(*pkDefender, iAttackerDamageInflicted);
 
 #if defined(MOD_ROG_CORE)
 		pkDefender->ChangeNumTimesAttackedThisTurn(pkAttacker->getOwner(), 1);
@@ -1637,10 +1661,10 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 	CvString strBuffer;
 	int iActivePlayerID = GC.getGame().getActivePlayer();
 
-	// Barbarians don't capture Cities
+	// Barbarians don't capture Cities, unless they belong to the tribe of a king
 	if(pkAttacker && pkDefender)
 	{
-		if(pkAttacker->isBarbarian() && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
+		if(pkAttacker->isBarbarian() && !CvBarbarianTribes::CanCapture(*pkAttacker) && (pkDefender->getDamage() >= pkDefender->GetMaxHitPoints()))
 		{
 			// 1 HP left
 			pkDefender->setDamage(pkDefender->GetMaxHitPoints() - 1);
@@ -1669,8 +1693,9 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 			}
 #endif
 
-			// Barb goes away after ransom
-			pkAttacker->kill(true, NO_PLAYER);
+			// Barb goes away after ransom, unless he is a king
+			if(!CvBarbarianTribes::IsKing(pkAttacker))
+				pkAttacker->kill(true, NO_PLAYER);
 
 			// Treat this as a conquest
 			bCityConquered = true;
@@ -1761,7 +1786,9 @@ void CvUnitCombat::ResolveCityMeleeCombat(const CvCombatInfo& kCombatInfo, uint 
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bCityConquered);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, pkAttacker != NULL && pkAttacker->IsDead(), false);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_MELEE);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 }
 
@@ -1795,10 +1822,10 @@ void CvUnitCombat::GenerateAirCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, 
 	{
 		pkCombatInfo->setUnit(BATTLE_UNIT_INTERCEPTOR, pInterceptor);
 		// Does the attacker evade?
-		if(GC.getGame().getJonRandNum(100, "Evasion Rand") >= kAttacker.evasionProbability())
+		if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e08).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed())) >= kAttacker.evasionProbability())
 		{
 			// Is the interception successful?
-			if(GC.getGame().getJonRandNum(100, "Intercept Rand (Air)") < pInterceptor->currInterceptionProbability())
+			if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e09).mix(pInterceptor->GetID()).mix(plot.GetPseudoRandomSeed())) < pInterceptor->currInterceptionProbability())
 			{
 				iInterceptionDamage = pInterceptor->GetInterceptionDamage(&kAttacker);
 			}
@@ -1856,7 +1883,7 @@ void CvUnitCombat::GenerateAirCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, 
 
 		if (kAttacker.GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0a).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= kAttacker.GetIgnoreDamageChance())
 			{
 				iDefenderDamageInflicted = 0;
@@ -1865,7 +1892,7 @@ void CvUnitCombat::GenerateAirCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, 
 
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0b).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iAttackerDamageInflicted = 0;
@@ -1953,7 +1980,7 @@ void CvUnitCombat::GenerateAirCombatInfo(CvUnit& kAttacker, CvUnit* pkDefender, 
 
 		if (kAttacker.GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0c).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= kAttacker.GetIgnoreDamageChance())
 			{
 				iDefenderDamageInflicted = 0;
@@ -2309,6 +2336,7 @@ void CvUnitCombat::ResolveAirUnitVsCombat(const CvCombatInfo& kCombatInfo, uint 
 #else
 					pkAttacker->changeDamage(iDefenderDamageInflicted, pCity->getOwner());
 #endif
+					pkAttacker->DoCityAttackEffects(*pCity, iAttackerDamageInflicted);
 
 #if defined(MOD_GLOBAL_RANGE_ATTACK_KILL_POPULATION_OF_HEAVY)
 					DoKillHeavilyDamagedCityPopulation(kCombatInfo);
@@ -2388,7 +2416,9 @@ void CvUnitCombat::ResolveAirUnitVsCombat(const CvCombatInfo& kCombatInfo, uint 
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bTargetDied);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, pkAttacker != NULL && pkAttacker->IsDead(), bTargetDied);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_AIR);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	DoGiveEXPToCarrier(kCombatInfo);
@@ -2413,11 +2443,7 @@ void CvUnitCombat::GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefen
 	// Unit vs. Unit
 	CvAssert(pkDefender != NULL);
 
-	int iAttackerStrength = kAttacker.GetMaxRangedCombatStrength(pkDefender, /*pCity*/ NULL, true, false);
-
-	// Mod to air sweep strength
-	iAttackerStrength *= (100 + kAttacker.GetAirSweepCombatModifier());
-	iAttackerStrength /= 100;
+	int iAttackerStrength = kAttacker.GetAirSweepCombatStrength(pkDefender);
 
 	int iDefenderStrength = 0;
 
@@ -2426,17 +2452,38 @@ void CvUnitCombat::GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefen
 	// Ground AA interceptor
 	if(pkDefender->getDomainType() != DOMAIN_AIR)
 	{
-		int iInterceptionDamage = pkDefender->GetInterceptionDamage(&kAttacker);
+		// Symmetric ranged exchange, exactly like any normal combat: the sweeping aircraft and the
+		// ground interceptor each deal plain combat damage to the other, and then each side's damage
+		// taken is scaled by its own "damage taken" modifier.
+		int iDefenderSweepStrength = pkDefender->GetInterceptionCombatStrength(&kAttacker);
 
-		// Reduce damage for performing a sweep
-		iInterceptionDamage *= /*75*/ GC.getAIR_SWEEP_INTERCEPTION_DAMAGE_MOD();
-		iInterceptionDamage /= 100;
+		// Damage the sweeping aircraft takes from the interceptor
+		int iInterceptionDamage = pkDefender->getCombatDamage(iDefenderSweepStrength, iAttackerStrength, pkDefender->getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ false);
 
+		// A sweeping aircraft takes reduced damage (50 = -50%)
+		iInterceptionDamage = iInterceptionDamage * GC.getAIR_SWEEP_INTERCEPTION_DAMAGE_MOD() / 100;
+
+		// Air sweep damage modifier of the sweeping aircraft scales the damage it takes
+		int iSweepDamageMod = 100 + kAttacker.GetAirSweepDamageMod();
+		if(iSweepDamageMod <= 0)
+			iInterceptionDamage = 0;
+		else
+			iInterceptionDamage = iInterceptionDamage * iSweepDamageMod / 100;
+
+		// The sweeping aircraft strikes back at the interceptor
+		int iAttackerDamageInflicted = kAttacker.getCombatDamage(iAttackerStrength, iDefenderSweepStrength, kAttacker.getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ false);
+
+		// Interception damage modifier of the interceptor scales the damage it takes
+		int iDefenderDamageMod = 100 + pkDefender->GetInterceptionDamageMod();
+		if(iDefenderDamageMod <= 0)
+			iAttackerDamageInflicted = 0;
+		else
+			iAttackerDamageInflicted = iAttackerDamageInflicted * iDefenderDamageMod / 100;
 
 #if defined(MOD_ROG_CORE)
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0d).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iInterceptionDamage = 0;
@@ -2444,15 +2491,43 @@ void CvUnitCombat::GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefen
 		}
 #endif
 
-		//this code is no work! Ground interceptor's experence is counted elsewhere
+		// Vanilla never applied this value in the ground branch (hence the old "this code is no
+		// work" note); MOD_BUGFIX_INTERCEPTOR_STRENGTH now grants it to the interceptor below.
 		iDefenderExperience = /*2*/ GC.getEXPERIENCE_DEFENDING_AIR_SWEEP_GROUND();
 
+		if (MOD_BUGFIX_INTERCEPTOR_STRENGTH)
+		{
+			// Experience for the sweep. The removed NewCombatRules.lua patch granted experience to
+			// both sides; each entry needs a matching max allowed value, otherwise
+			// changeExperience() in ResolveAirSweep() is a no-op (the default max is 0).
+			// Same source as the other two air sweep paths (vs air interceptor / vs ground target).
+			// The value comes from the EXPERIENCE_ATTACKING_AIR_SWEEP define, so usage mods can tune it.
+			pkCombatInfo->setExperience(BATTLE_UNIT_ATTACKER, GC.getEXPERIENCE_ATTACKING_AIR_SWEEP());
+			pkCombatInfo->setMaxExperienceAllowed(BATTLE_UNIT_ATTACKER, pkDefender->maxXPValue());
+			pkCombatInfo->setInBorders(BATTLE_UNIT_ATTACKER, plot.getOwner() == kAttacker.getOwner());
+#if defined(MOD_TRAITS_GG_FROM_BARBARIANS) || defined(MOD_PROMOTIONS_GG_FROM_BARBARIANS)
+			pkCombatInfo->setUpdateGlobal(BATTLE_UNIT_ATTACKER, kAttacker.isGGFromBarbarians() || !pkDefender->isBarbarian());
+#else
+			pkCombatInfo->setUpdateGlobal(BATTLE_UNIT_ATTACKER, !pkDefender->isBarbarian());
+#endif
+
+			pkCombatInfo->setExperience(BATTLE_UNIT_DEFENDER, iDefenderExperience);
+			pkCombatInfo->setMaxExperienceAllowed(BATTLE_UNIT_DEFENDER, kAttacker.maxXPValue());
+			pkCombatInfo->setInBorders(BATTLE_UNIT_DEFENDER, plot.getOwner() == pkDefender->getOwner());
+#if defined(MOD_TRAITS_GG_FROM_BARBARIANS) || defined(MOD_PROMOTIONS_GG_FROM_BARBARIANS)
+			pkCombatInfo->setUpdateGlobal(BATTLE_UNIT_DEFENDER, pkDefender->isGGFromBarbarians() || !kAttacker.isBarbarian());
+#else
+			pkCombatInfo->setUpdateGlobal(BATTLE_UNIT_DEFENDER, !kAttacker.isBarbarian());
+#endif
+		}
+
+		pkCombatInfo->setDamageInflicted(BATTLE_UNIT_ATTACKER, iAttackerDamageInflicted);	// Damage inflicted this round
 		pkCombatInfo->setDamageInflicted(BATTLE_UNIT_DEFENDER, iInterceptionDamage);		// Damage inflicted this round
 	}
 	// Air interceptor
 	else
 	{
-		iDefenderStrength = pkDefender->GetMaxRangedCombatStrength(&kAttacker, /*pCity*/ NULL, false, false);
+		iDefenderStrength = pkDefender->GetInterceptionCombatStrength(&kAttacker);
 #if defined(MOD_UNITS_MAX_HP)
 		int iDefenderMaxHP = pkDefender->GetMaxHitPoints();
 #endif
@@ -2460,10 +2535,27 @@ void CvUnitCombat::GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefen
 		int iAttackerDamageInflicted = kAttacker.getCombatDamage(iAttackerStrength, iDefenderStrength, kAttacker.getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ false);
 		int iDefenderDamageInflicted = pkDefender->getCombatDamage(iDefenderStrength, iAttackerStrength, pkDefender->getDamage(), /*bIncludeRand*/ true, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ false);
 
+		// A sweeping aircraft takes reduced damage (50 = -50%)
+		iDefenderDamageInflicted = iDefenderDamageInflicted * GC.getAIR_SWEEP_INTERCEPTION_DAMAGE_MOD() / 100;
+
+		// Air sweep damage modifier of the sweeping aircraft scales the damage it takes
+		int iSweepDamageMod = 100 + kAttacker.GetAirSweepDamageMod();
+		if(iSweepDamageMod <= 0)
+			iDefenderDamageInflicted = 0;
+		else
+			iDefenderDamageInflicted = iDefenderDamageInflicted * iSweepDamageMod / 100;
+
+		// Interception damage modifier of the interceptor scales the damage it takes
+		int iDefenderDamageMod = 100 + pkDefender->GetInterceptionDamageMod();
+		if(iDefenderDamageMod <= 0)
+			iAttackerDamageInflicted = 0;
+		else
+			iAttackerDamageInflicted = iAttackerDamageInflicted * iDefenderDamageMod / 100;
+
 #if defined(MOD_ROG_CORE)
 		if (kAttacker.GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0e).mix(kAttacker.GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= kAttacker.GetIgnoreDamageChance())
 			{
 				iDefenderDamageInflicted = 0;
@@ -2472,7 +2564,7 @@ void CvUnitCombat::GenerateAirSweepCombatInfo(CvUnit& kAttacker, CvUnit* pkDefen
 
 		if (pkDefender->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e0f).mix(pkDefender->GetID()).mix(plot.GetPseudoRandomSeed()));
 			if (iRand <= pkDefender->GetIgnoreDamageChance())
 			{
 				iAttackerDamageInflicted = 0;
@@ -2682,17 +2774,70 @@ void CvUnitCombat::ResolveAirSweep(const CvCombatInfo& kCombatInfo, uint uiParen
 
 					if(iActivePlayerID == pkAttacker->getOwner())
 					{
-						strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_DIED_ATTACKING", pkAttacker->getNameKey(), pkDefender->getNameKey(), iAttackerDamageInflicted, 0);
-						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkAttacker->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, GC.getEraInfo(GC.getGame().getCurrentEra())->getAudioUnitDefeatScript(), MESSAGE_TYPE_INFO, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_RED"), pkTargetPlot->getX(), pkTargetPlot->getY()*/);
+						// Air-sweep text: {1} = my sweeping aircraft, {2} = the enemy AA unit
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_KILLED_BY_ENEMY", pkAttacker->getNameKey(), pkDefender->getNameKey());
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkAttacker->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
 						MILITARYLOG(pkAttacker->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkDefender->getOwner());
 					}
 					if(iActivePlayerID == pkDefender->getOwner())
 					{
-						strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_KILLED_ENEMY_UNIT", pkDefender->getNameKey(), iAttackerDamageInflicted, 0, pkAttacker->getNameKey(), pkAttacker->getVisualCivAdjective(pkDefender->getTeam()));
-						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkDefender->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer/*, GC.getEraInfo(GC.getGame().getCurrentEra())->getAudioUnitVictoryScript(), MESSAGE_TYPE_INFO, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pkTargetPlot->getX(), pkTargetPlot->getY()*/);
+						// {1} = the enemy sweeping aircraft, {2} = my AA unit
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_KILLED_ENEMY_FIGHTER", pkAttacker->getNameKey(), pkDefender->getNameKey());
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkDefender->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
 						MILITARYLOG(pkDefender->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkAttacker->getOwner());
 					}
 					pkDefender->testPromotionReady();
+				}
+				// Defender died (the sweeping aircraft destroyed the AA unit)
+				else if(bDefenderDead)
+				{
+					auto_ptr<ICvUnit1> pDefender = GC.WrapUnitPointer(pkDefender);
+					gDLL->GameplayUnitDestroyedInCombat(pDefender.get());
+
+					if(iActivePlayerID == pkAttacker->getOwner())
+					{
+						// {1} = my sweeping aircraft, {2} = the enemy AA unit
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_KILLED_ENEMY_AA", pkAttacker->getNameKey(), pkDefender->getNameKey());
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkAttacker->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+						MILITARYLOG(pkAttacker->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkDefender->getOwner());
+					}
+					if(iActivePlayerID == pkDefender->getOwner())
+					{
+						// {1} = the enemy sweeping aircraft, {2} = my AA unit
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_AA_KILLED_BY_ENEMY", pkAttacker->getNameKey(), pkDefender->getNameKey());
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkDefender->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+						MILITARYLOG(pkDefender->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkAttacker->getOwner());
+					}
+
+					CvNotifications* pNotification = GET_PLAYER(pkDefender->getOwner()).GetNotifications();
+					if(pNotification)
+					{
+						strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_UNIT_WAS_DESTROYED", pkDefender->getNameKey(), pkAttacker->getNameKey(), pkAttacker->getVisualCivAdjective(pkDefender->getTeam()), iDefenderDamageInflicted);
+						Localization::String strSummary = Localization::Lookup("TXT_KEY_UNIT_LOST");
+						pNotification->Add(NOTIFICATION_UNIT_DIED, strBuffer, strSummary.toUTF8(), pkDefender->getX(), pkDefender->getY(), (int) pkDefender->getUnitType(), pkDefender->getOwner());
+					}
+
+					pkAttacker->testPromotionReady();
+
+					ApplyPostCombatTraitEffects(pkAttacker, pkDefender);
+				}
+				// Neither died: report the damage the sweep dealt (both sides see the same figure)
+				else if(iAttackerDamageInflicted > 0)
+				{
+					if(iActivePlayerID == pkAttacker->getOwner())
+					{
+						// {1} = my sweeping aircraft, {2} = the enemy AA unit, {3} = damage dealt
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_TO_ENEMY", pkAttacker->getNameKey(), pkDefender->getNameKey(), iAttackerDamageInflicted);
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkAttacker->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+						MILITARYLOG(pkAttacker->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkDefender->getOwner());
+					}
+					if(iActivePlayerID == pkDefender->getOwner())
+					{
+						// {1} = the enemy sweeping aircraft, {2} = my AA unit, {3} = damage taken
+						strBuffer = GetLocalizedText("TXT_KEY_AIRSWEEP_BY_ENEMY", pkAttacker->getNameKey(), pkDefender->getNameKey(), iAttackerDamageInflicted);
+						GC.GetEngineUserInterface()->AddMessage(uiParentEventID, pkDefender->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+						MILITARYLOG(pkDefender->getOwner(), strBuffer.c_str(), pkDefender->plot(), pkAttacker->getOwner());
+					}
 				}
 			}
 			// Air AA interceptor
@@ -2816,7 +2961,9 @@ void CvUnitCombat::ResolveAirSweep(const CvCombatInfo& kCombatInfo, uint uiParen
 		GET_PLAYER(pkAttacker->getOwner()).GetTacticalAI()->CombatResolved(pkAttacker, bDefenderDead);
 	}
 	
+	PromotionRank::OnBattleResolved(kCombatInfo, bAttackerDead, bDefenderDead);
 	BATTLE_FINISHED(false);
+	UnitPromotionEffects::OnBattleResolved(kCombatInfo, BATTLE_TYPE_SWEEP);
 	DoNewBattleEffects(kCombatInfo, iAttackerDamageInflicted);
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	DoGiveEXPToCarrier(kCombatInfo);
@@ -3070,7 +3217,7 @@ void CvUnitCombat::GenerateNuclearCombatInfo(CvUnit& kAttacker, CvPlot& plot, Cv
 
 			return;
 		}
-		}
+	}
 
 	int iNukeDamageLevel = bPartialInterception ? 1 : kAttacker.GetNukeDamageLevel();
 
@@ -3087,7 +3234,10 @@ void CvUnitCombat::GenerateNuclearCombatInfo(CvUnit& kAttacker, CvPlot& plot, Cv
 	pkCombatInfo->setDamageMemberCount(iDamageMembers);
 
 	GC.GetEngineUserInterface()->setDirty(UnitInfo_DIRTY_BIT, true);
-	}
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	GC.getGame().ChangeNuclearWinterProcess(kAttacker.getUnitInfo().GetNuclearWinterProcess(), true, false);
+#endif
+}
 
 //	-------------------------------------------------------------------------------------
 uint CvUnitCombat::ApplyNuclearExplosionDamage(CvPlot* pkTargetPlot, int iDamageLevel, CvUnit* /* pkAttacker = NULL*/)
@@ -3134,13 +3284,21 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 					pkUnit->kill(false, eAttackerOwner);
 				}
 
-				GET_PLAYER(kEntry.GetPlayer()).GetDiplomacyAI()->ChangeNumTimesNuked(pkAttacker->getOwner(), 1);
+				// The attacker is optional here (a meltdown passes none), so it cannot be read unguarded
+				if (pkAttacker != NULL)
+				{
+					GET_PLAYER(kEntry.GetPlayer()).GetDiplomacyAI()->ChangeNumTimesNuked(eAttackerOwner, 1);
+				}
 			}
 		}
 	}
 
 	// Then the terrain effects
-	int iBlastRadius = GC.getNUKE_BLAST_RADIUS() + pkAttacker->GetExtraNukeBlastRadius();
+	int iBlastRadius = GC.getNUKE_BLAST_RADIUS();
+	if (pkAttacker != NULL)
+	{
+		iBlastRadius += pkAttacker->GetExtraNukeBlastRadius();
+	}
 
 	for (int iDX = -(iBlastRadius); iDX <= iBlastRadius; iDX++)
 	{
@@ -3169,7 +3327,7 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 										pLoopPlot->SetImprovementPillaged(true);
 									}
 
-									if (!pkAttacker->isNoFallout())
+									if (pkAttacker == NULL || !pkAttacker->isNoFallout())
 									{
 									 pLoopPlot->setFeatureType((FeatureTypes)(GC.getNUKE_FEATURE()));
 									}
@@ -3185,7 +3343,7 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 									pLoopPlot->SetImprovementPillaged(true);
 								}
 
-								if (!pkAttacker->isNoFallout())
+								if (pkAttacker == NULL || !pkAttacker->isNoFallout())
 								{
 									pLoopPlot->setFeatureType((FeatureTypes)(GC.getNUKE_FEATURE()));
 								}
@@ -3230,7 +3388,10 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 					pkCity->kill();
 
 					// slewis - check for killing a player
-					GET_PLAYER(pkAttacker->getOwner()).CheckForMurder(eOldOwner);
+					if (pkAttacker != NULL)
+					{
+						GET_PLAYER(pkAttacker->getOwner()).CheckForMurder(eOldOwner);
+					}
 				}
 				else
 				{
@@ -3266,7 +3427,10 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 					// Add damage to the city
 					pkCity->setDamage(kEntry.GetFinalDamage());
 
-					GET_PLAYER(pkCity->getOwner()).GetDiplomacyAI()->ChangeNumTimesNuked(pkAttacker->getOwner(), 1);
+					if (pkAttacker != NULL)
+					{
+						GET_PLAYER(pkCity->getOwner()).GetDiplomacyAI()->ChangeNumTimesNuked(eAttackerOwner, 1);
+					}
 					}
 				}
 			}
@@ -3279,7 +3443,12 @@ uint CvUnitCombat::ApplyNuclearExplosionDamage(const CvCombatMemberEntry* pkDama
 //	The attacker is optional, this is also called for a meltdown
 void CvUnitCombat::GenerateNuclearExplosionDamage(CvPlot* pkTargetPlot, int iDamageLevel, CvUnit* pkAttacker, CvCombatMemberEntry* pkDamageArray, int* piDamageMembers, int iMaxDamageMembers)
 {
-	int iBlastRadius = GC.getNUKE_BLAST_RADIUS()+ pkAttacker->GetExtraNukeBlastRadius();
+	// The attacker is optional (a meltdown passes none), so the extra radius must not be read from it
+	int iBlastRadius = GC.getNUKE_BLAST_RADIUS();
+	if (pkAttacker != NULL)
+	{
+		iBlastRadius += pkAttacker->GetExtraNukeBlastRadius();
+	}
 
 	for (int iDX = -(iBlastRadius); iDX <= iBlastRadius; iDX++)
 	{
@@ -3301,7 +3470,7 @@ void CvUnitCombat::GenerateNuclearExplosionDamage(CvPlot* pkTargetPlot, int iDam
 						{
 							if (iDamageLevel > 3)
 							{
-								pLoopUnit->changeDamage(pLoopUnit->GetMaxHitPoints(), pkAttacker->getOwner(), pkAttacker->GetID());
+								pLoopUnit->changeDamage(pLoopUnit->GetMaxHitPoints(), pkAttacker != NULL ? pkAttacker->getOwner() : NO_PLAYER, pkAttacker != NULL ? pkAttacker->GetID() : -1);
 								if (pkAttacker)
 									pLoopUnit->setCombatUnit(pkAttacker);
 							}
@@ -3314,7 +3483,7 @@ void CvUnitCombat::GenerateNuclearExplosionDamage(CvPlot* pkTargetPlot, int iDam
 									// How much destruction is unleashed on nearby Units?
 									if (iDamageLevel == 1 && pLoopPlot != pkTargetPlot)	// Nuke level 1, but NOT the plot that got hit directly (units there are killed)
 									{
-										iNukeDamage = (/*3*/ GC.getNUKE_UNIT_DAMAGE_BASE() + /*4*/ GC.getGame().getJonRandNum(GC.getNUKE_UNIT_DAMAGE_RAND_1(), "Nuke Damage 1") + /*4*/ GC.getGame().getJonRandNum(GC.getNUKE_UNIT_DAMAGE_RAND_2(), "Nuke Damage 2"));
+										iNukeDamage = (/*3*/ GC.getNUKE_UNIT_DAMAGE_BASE() + /*4*/ GC.getGame().randRangeExclusive(0, GC.getNUKE_UNIT_DAMAGE_RAND_1(), CvSeeder::fromRaw(0x1a5c9e10).mix(pLoopUnit->GetID()).mix(pLoopPlot->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) + /*4*/ GC.getGame().randRangeExclusive(0, GC.getNUKE_UNIT_DAMAGE_RAND_2(), CvSeeder::fromRaw(0x1a5c9e11).mix(pLoopUnit->GetID()).mix(pLoopPlot->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())));
 									}
 									// Wipe everything out
 									else
@@ -3327,7 +3496,7 @@ void CvUnitCombat::GenerateNuclearExplosionDamage(CvPlot* pkTargetPlot, int iDam
 										iNukeDamage *= std::max(0, (pLoopCity->getNukeModifier() + 100));
 										iNukeDamage /= 100;
 									}
-									pLoopUnit->changeDamage(iNukeDamage, pkAttacker->getOwner(), pkAttacker->GetID());
+									pLoopUnit->changeDamage(iNukeDamage, pkAttacker != NULL ? pkAttacker->getOwner() : NO_PLAYER, pkAttacker != NULL ? pkAttacker->GetID() : -1);
 									if (pkAttacker)
 										pLoopUnit->setCombatUnit(pkAttacker);
 								}
@@ -3490,7 +3659,7 @@ bool CvUnitCombat::ParadropIntercept(CvUnit& pParaUnit, CvPlot& pDropPlot) {
 		int iInterceptionDamage = 0;
 
 		// Is the interception successful?
-		if(GC.getGame().getJonRandNum(100, "Intercept Rand (Paradrop)") < pInterceptor->currInterceptionProbability())
+		if(GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e12).mix(pInterceptor->GetID()).mix(pDropPlot.GetPseudoRandomSeed())) < pInterceptor->currInterceptionProbability())
 		{
 			iInterceptionDamage = pInterceptor->GetParadropInterceptionDamage(&pParaUnit);
 		}
@@ -3578,10 +3747,12 @@ void CvUnitCombat::ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID
 	CvUnit* pAttacker = kInfo.getUnit(BATTLE_UNIT_ATTACKER);
 
 	const TeamTypes eActiveTeam = GC.getGame().getActiveTeam();
+	IDInfo kAttackerID;
 
 	if(pAttacker)
 	{
 		eAttackingPlayer = pAttacker->getOwner();
+		kAttackerID = pAttacker->GetIDInfo();
 		auto_ptr<ICvUnit1> pDllUnit(new CvDllUnit(pAttacker));
 		gDLL->GameplayUnitVisibility(pDllUnit.get(), !pAttacker->isInvisible(eActiveTeam, false));
 	}
@@ -3661,6 +3832,11 @@ void CvUnitCombat::ResolveCombat(const CvCombatInfo& kInfo, uint uiParentEventID
 		}
 	}
 
+	// The attacker can be gone by now, so look him up again
+	pAttacker = ::getUnit(kAttackerID);
+	if(pAttacker != NULL)
+		pAttacker->RecordAttack();
+
 	// Clear popup blocking after combat resolves
 	if(eAttackingPlayer == GC.getGame().getActivePlayer())
 	{
@@ -3718,14 +3894,17 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::Attack(CvUnit& kAttacker, CvPlot& targ
 	ATTACK_RESULT eFireSupportResult = ATTACK_ABORTED;
 	if (kAttacker.isRangedSupportFire() && pDefender->IsCanDefend())
 	{
-		eFireSupportResult = AttackRanged(kAttacker, pDefender->getX(), pDefender->getY(), CvUnitCombat::ATTACK_OPTION_NO_DEFENSIVE_SUPPORT);
+		eFireSupportResult = AttackRanged(kAttacker, pDefender->getX(), pDefender->getY(), CvUnitCombat::ATTACK_OPTION_NO_DEFENSIVE_SUPPORT, /*bSupportFire*/ true);
 		if (pDefender->isDelayedDeath())
 		{
 			// Killed him, move to the plot if we can.
 			if(targetPlot.getNumVisibleEnemyDefenders(&kAttacker) == 0)
 			{
-				if (kAttacker.UnitMove(&targetPlot, true, &kAttacker, true) && !kAttacker.canMoveAfterAttacking())
-					kAttacker.finishMoves();	// Burn all the moves we have
+				if (kAttacker.UnitMove(&targetPlot, true, &kAttacker, true))
+				{
+					if(!kAttacker.canMoveAfterAttacking()) kAttacker.finishMoves();	// Burn all the moves we have
+					else if(GC.getRANGED_ATTACKS_USE_MOVES() == 0) kAttacker.setMadeAttack(true);
+				}
 			}
 			return eFireSupportResult;
 		}
@@ -3795,7 +3974,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::Attack(CvUnit& kAttacker, CvPlot& targ
 		Localization::String strSummary;
 
 		// Some units can't capture civilians. Embarked units are also not captured, they're simply killed. And some aren't a type that gets captured.
-		if(!kAttacker.isNoCapture() && (!pDefender->isEmbarked() || pDefender->getUnitInfo().IsCaptureWhileEmbarked()) && pDefender->getCaptureUnitType(GET_PLAYER(pDefender->getOwner()).getCivilizationType()) != NO_UNIT)
+		if(!kAttacker.isNoCapture() && (!pDefender->isEmbarked() || pDefender->getUnitInfo().IsCaptureWhileEmbarked()) && pDefender->getCaptureUnitType(pDefender->getOwner()) != NO_UNIT)
 		{
 			pDefender->setCapturingPlayer(kAttacker.getOwner());
 #ifdef MOD_BATTLE_CAPTURE_NEW_RULE
@@ -3905,7 +4084,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::Attack(CvUnit& kAttacker, CvPlot& targ
 }
 
 //	---------------------------------------------------------------------------
-CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX, int iY, CvUnitCombat::ATTACK_OPTION /* eOption */)
+CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX, int iY, CvUnitCombat::ATTACK_OPTION /* eOption */, bool bSupportFire)
 {
 	//VALIDATE_OBJECT
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
@@ -3918,7 +4097,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 		return eResult;
 	}
 
-	if (!kAttacker.isRangedSupportFire())
+	if (!kAttacker.IsSupportShot(bSupportFire))
 	{
 		if(!kAttacker.canRangeStrikeAt(iX, iY))
 		{
@@ -3937,7 +4116,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	kAttacker.setFortifyTurns(0);
 
 	// New test feature - attacking/range striking uses up all moves for most Units
-	if(!kAttacker.canMoveAfterAttacking() && !kAttacker.isRangedSupportFire())
+	if(!kAttacker.canMoveAfterAttacking() && !kAttacker.IsSupportShot(bSupportFire))
 	{
 		kAttacker.finishMoves();
 		GC.GetEngineUserInterface()->changeCycleSelectionCounter(1);
@@ -3950,6 +4129,9 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	if(!pPlot->isCity())
 	{
 		CvUnit* pDefender = kAttacker.airStrikeTarget(*pPlot, true);
+		if (!pDefender && UnitPromotionEffects::OnRangeAttackAt(kAttacker, iX, iY)) {
+			return CvUnitCombat::ATTACK_COMPLETED;
+		}
 
 #if defined(MOD_EVENTS_UNIT_RANGEATTACK)
 		if (!pDefender) {
@@ -3977,7 +4159,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 #endif
 
 		CvCombatInfo kCombatInfo;
-		CvUnitCombat::GenerateRangedCombatInfo(kAttacker, pDefender, *pPlot, &kCombatInfo);
+		CvUnitCombat::GenerateRangedCombatInfo(kAttacker, pDefender, *pPlot, &kCombatInfo, false, bSupportFire);
 		CvAssertMsg(!kAttacker.isDelayedDeath() && !pDefender->isDelayedDeath(), "Trying to battle and one of the units is already dead!");
 
 		uint uiParentEventID = 0;
@@ -4008,7 +4190,7 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackRanged(CvUnit& kAttacker, int iX
 	// Range-striking a City
 	else
 	{
-		if (kAttacker.isRangedSupportFire())
+		if (kAttacker.IsSupportShot(bSupportFire))
 		{
 			return eResult;
 		}
@@ -4070,6 +4252,9 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackAir(CvUnit& kAttacker, CvPlot& t
 	if(!targetPlot.isCity())
 	{
 		CvUnit* pDefender = kAttacker.airStrikeTarget(targetPlot, true);
+		if (!pDefender && UnitPromotionEffects::OnRangeAttackAt(kAttacker, targetPlot.getX(), targetPlot.getY())) {
+			return CvUnitCombat::ATTACK_COMPLETED;
+		}
 
 #if defined(MOD_EVENTS_UNIT_RANGEATTACK)
 		if (!pDefender) {
@@ -4112,7 +4297,22 @@ CvUnitCombat::ATTACK_RESULT CvUnitCombat::AttackAir(CvUnit& kAttacker, CvPlot& t
 			}
 			kCombatInfo.setVisualizeCombat(isTargetVisibleToActivePlayer);
 
-			auto_ptr<ICvCombatInfo1> pDllCombatInfo(new CvDllCombatInfo(&kCombatInfo));
+			// Visual only. When the air unit takes damage, the engine's combat animation has the defender fire back
+			// with its anti-air animation. The submarine models have no transition to that animation, so the strike
+			// waits for a return shot that never comes and plays until the engine's 20-second combat limit (during
+			// AI turns the game waits for it). For a submarine the engine is told that the defender does not fire
+			// back and deals no damage in this combat; the game result below still uses the real values, and the
+			// attacker's final damage is shown as usual.
+			CvCombatInfo kEngineCombatInfo;
+			kEngineCombatInfo = kCombatInfo;
+			const UnitCombatTypes eSubmarineCombat = (UnitCombatTypes)GC.getInfoTypeForString("UNITCOMBAT_SUBMARINE", true);
+			if (eSubmarineCombat != NO_UNITCOMBAT && pDefender->getUnitCombatType() == eSubmarineCombat)
+			{
+				kEngineCombatInfo.setDamageInflicted(BATTLE_UNIT_DEFENDER, 0);
+				kEngineCombatInfo.setDefenderRetaliates(false);
+			}
+
+			auto_ptr<ICvCombatInfo1> pDllCombatInfo(new CvDllCombatInfo(&kEngineCombatInfo));
 			uiParentEventID = gDLL->GameplayUnitCombat(pDllCombatInfo.get());
 
 			// Set the combat units so that other missions do not continue until combat is over.
@@ -4517,13 +4717,9 @@ void CvUnitCombat::ApplyPostCombatTraitEffects(CvUnit* pkWinner, CvUnit* pkLoser
 			int iValue = iCombatStrength * pkWinner->GetGoldenAgeValueFromKills() / 100;
 			kPlayer.ChangeGoldenAgeProgressMeter(iValue);
 
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			CvYieldInfo* pYieldInfo = GC.getYieldInfo(YIELD_GOLDEN_AGE_POINTS);
 			CvString yieldString;
 			yieldString.Format("%s+%%d[ENDCOLOR]%s", pYieldInfo->getColorString(), pYieldInfo->getIconString());
-#else
-			CvString yieldString = "[COLOR_WHITE]+%d[ENDCOLOR][ICON_GOLDEN_AGE]";
-#endif
 
 			if(pkWinner->getOwner() == GC.getGame().getActivePlayer())
 			{
@@ -4698,25 +4894,28 @@ inline static CvPlayerAI& getDefenderPlayer(const CvCombatInfo& kCombatInfo)
 }
 
 #ifdef MOD_ROG_CORE
-void UnitDamageChangeInterveneNoCondition(CvUnit* thisUnit, int* enemyInflictDamage)
+void UnitDamageChangeInterveneNoCondition(CvUnit* thisUnit, int* enemyInflictDamage, int iScale)
 {
 	if (!thisUnit || !enemyInflictDamage) return;
 	if (thisUnit->getForcedDamageValue() != 0)
 	{
-		*enemyInflictDamage = thisUnit->getForcedDamageValue();
+		*enemyInflictDamage = thisUnit->getForcedDamageValue() * iScale / 100;
 	}
 	if (thisUnit->getChangeDamageValue() != 0)
 	{
-		*enemyInflictDamage += thisUnit->getChangeDamageValue();
+		*enemyInflictDamage += thisUnit->getChangeDamageValue() * iScale / 100;
 	}
 }
 
 void UnitDamageChangeIntervene(InflictDamageContext* ctx)
 {
-	UnitDamageChangeInterveneNoCondition(ctx->pAttackerUnit, ctx->piDefenseInflictDamage);
-	UnitDamageChangeInterveneNoCondition(ctx->pDefenderUnit, ctx->piAttackInflictDamage);
+	// Hanoi CS UA: each side's forced/change damage is scaled by that side's fixed-damage scale.
+	UnitDamageChangeInterveneNoCondition(ctx->pAttackerUnit, ctx->piDefenseInflictDamage, ctx->iAttackerFixedDamageScale);
+	UnitDamageChangeInterveneNoCondition(ctx->pDefenderUnit, ctx->piAttackInflictDamage, ctx->iDefenderFixedDamageScale);
 }
 
+// Hanoi CS UA: cities are the territory itself, never scaled. A city cannot be "inside an ally's
+// borders yet enemy-owned", so the Hanoi fixed-damage scaling never applies to a city's own damage.
 void CityDamageChangeInterveneNoCondition(CvCity* thisCity, int* enemyInflictDamage)
 {
 	if (!thisCity || !enemyInflictDamage) return;
@@ -4729,59 +4928,178 @@ void CityDamageChangeInterveneNoCondition(CvCity* thisCity, int* enemyInflictDam
 	{
 		*enemyInflictDamage += thisCity->getReduceDamageValue();
 	}
+#if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
+	if (thisCity->getFollowerCountDamageModifier() != 0 || thisCity->getFollowingCityCountDamageModifier() != 0)
+	{
+		ReligionTypes eReligion = thisCity->GetCityReligions()->GetReligiousMajority();
+		if (eReligion != NO_RELIGION && thisCity->GetCityReligions()->IsHolyCityForReligion(eReligion))
+		{
+			if (thisCity->getFollowerCountDamageModifier() != 0)
+			{
+				int iFollowers = GC.getGame().GetGameReligions()->GetNumFollowers(eReligion);
+				*enemyInflictDamage += thisCity->getFollowerCountDamageModifier() * iFollowers / 100;
+			}
+			if (thisCity->getFollowingCityCountDamageModifier() != 0)
+			{
+				int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eReligion);
+				*enemyInflictDamage += thisCity->getFollowingCityCountDamageModifier() * iCities / 100;
+			}
+		}
+	}
+#endif
 }
 
 void CityDamageChangeIntervene(InflictDamageContext* ctx)
 {
+	// Hanoi CS UA: no scale is passed here on purpose (see the note above CityDamageChangeInterveneNoCondition).
 	CityDamageChangeInterveneNoCondition(ctx->pDefenderCity, ctx->piAttackInflictDamage);
+	CityDamageChangeInterveneNoCondition(ctx->pAttackerCity, ctx->piAttackInflictDamage);
 }
 
 void UnitAttackInflictDamageIntervene(InflictDamageContext* ctx)
 {
+	const int iScale = ctx->iAttackerFixedDamageScale; // Hanoi CS UA: attacker's fixed-damage scale
 	// Unit VS Unit
 	if (ctx->pAttackerUnit != nullptr && ctx->piAttackInflictDamage != nullptr && ctx->pDefenderCity == nullptr)
 	{
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
-		if(MOD_PROMOTION_NEW_EFFECT_FOR_SP && ctx->pAttackerUnit->GetOriginalCapitalDamageFix() !=0)
-		{
-			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalDamageFixTotal();
-		}
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalDamageFixTotal() * iScale / 100;
 #endif
-		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetAttackInflictDamageChange();
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetAttackInflictDamageChange() * iScale / 100;
+		if(!ctx->bMoveShot) // Free shots neither use nor benefit from a first attack.
+			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFeatureFirstAttackDamage() * iScale / 100;
 		if (ctx->pDefenderUnit != nullptr)
 		{
-			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetAttackInflictDamageChangeMaxHPPercent() * ctx->pDefenderUnit->GetMaxHitPoints() / 100;
+#if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
+			int iSpecialDamageFix = ctx->pAttackerUnit->GetOriginalCapitalSpecialDamageFixTotal();
+			*ctx->piAttackInflictDamage += (ctx->pDefenderUnit->getDomainType() == DOMAIN_LAND ? iSpecialDamageFix : iSpecialDamageFix / 2) * iScale / 100;
+#endif
+			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetAttackInflictDamageChangeMaxHPPercent() * ctx->pDefenderUnit->GetMaxHitPoints() * iScale / 10000;
 		}
 	}
 }
 
 void UnitDefenseInflictDamageIntervene(InflictDamageContext* ctx)
 {
+	const int iScale = ctx->iDefenderFixedDamageScale; // Hanoi CS UA: defender's fixed-damage scale
 	// Unit VS Unit
 	if (ctx->pDefenderUnit != nullptr && ctx->piDefenseInflictDamage != nullptr && ctx->pAttackerCity == nullptr)
 	{
-		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetDefenseInflictDamageChange();
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetDefenseInflictDamageChange() * iScale / 100;
 		if (ctx->pAttackerUnit != nullptr)
 		{
-			*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetDefenseInflictDamageChangeMaxHPPercent() * ctx->pAttackerUnit->GetMaxHitPoints() / 100;
+			*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetDefenseInflictDamageChangeMaxHPPercent() * ctx->pAttackerUnit->GetMaxHitPoints() * iScale / 10000;
 		}
 	}
 }
 
+void FixReduceDamageIntervene(InflictDamageContext* ctx)
+{
+	// Hanoi CS UA: the attacker's fixed damage reduction affects the damage the attacker takes, so it
+	// is scaled by the attacker's scale; likewise the defender's by the defender's scale.
+	if (ctx->pAttackerUnit != nullptr && ctx->piDefenseInflictDamage != nullptr)
+	{
+		const int iScale = ctx->iAttackerFixedDamageScale;
+		const int iFixReducePerPromotion = ctx->pAttackerUnit->GetFixReducePerPromotionTotal();
+		if (iFixReducePerPromotion != 0)
+		{
+			*ctx->piDefenseInflictDamage -= ctx->pAttackerUnit->GetNumPromotions() * iFixReducePerPromotion * iScale / 10000;
+		}
+		// Per Kill stacking fixed damage reduction (both directions)
+		const int iPerKillDefenseReduceAtk = ctx->pAttackerUnit->GetPerKillDefenseDamageChangeValue();
+		if (iPerKillDefenseReduceAtk != 0)
+		{
+			*ctx->piDefenseInflictDamage -= iPerKillDefenseReduceAtk * iScale / 100;
+		}
+	}
+
+	if (ctx->pDefenderUnit != nullptr && ctx->piAttackInflictDamage != nullptr)
+	{
+		const int iScale = ctx->iDefenderFixedDamageScale;
+		const int iFixReducePerPromotion = ctx->pDefenderUnit->GetFixReducePerPromotionTotal();
+		if (iFixReducePerPromotion != 0)
+		{
+			*ctx->piAttackInflictDamage -= ctx->pDefenderUnit->GetNumPromotions() * iFixReducePerPromotion * iScale / 10000;
+		}
+		// Per Kill stacking fixed damage reduction (both directions)
+		const int iPerKillDefenseReduceDef = ctx->pDefenderUnit->GetPerKillDefenseDamageChangeValue();
+		if (iPerKillDefenseReduceDef != 0)
+		{
+			*ctx->piAttackInflictDamage -= iPerKillDefenseReduceDef * iScale / 100;
+		}
+	}
+}
+
+void FixAddDamageIntervene(InflictDamageContext* ctx)
+{
+	// Hanoi CS UA: each side's fixed damage is scaled by that side's fixed-damage scale.
+	if (ctx->pAttackerUnit != nullptr && ctx->piAttackInflictDamage != nullptr)
+	{
+		const int iScale = ctx->iAttackerFixedDamageScale;
+		const int iFixDamagePerPromotion = ctx->pAttackerUnit->GetFixDamagePerPromotionTotal();
+		if (iFixDamagePerPromotion != 0)
+		{
+			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetNumPromotions() * iFixDamagePerPromotion * iScale / 10000;
+		}
+		// Per Kill stacking fixed damage (both directions)
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetPerKillInflictDamageChangeValue() * iScale / 100;
+	}
+
+	if (ctx->pDefenderUnit != nullptr && ctx->piDefenseInflictDamage != nullptr && ctx->pAttackerCity == nullptr)
+	{
+		const int iScale = ctx->iDefenderFixedDamageScale;
+		const int iFixDamagePerPromotion = ctx->pDefenderUnit->GetFixDamagePerPromotionTotal();
+		if (iFixDamagePerPromotion != 0)
+		{
+			*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetNumPromotions() * iFixDamagePerPromotion * iScale / 10000;
+		}
+		// Per Kill stacking fixed damage (both directions)
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetPerKillInflictDamageChangeValue() * iScale / 100;
+	}
+}
+
+// Budapest UA: the ally's units deal extra flat HP damage against a wounded target, both when
+// attacking (piAttackInflictDamage) and when defending (piDefenseInflictDamage). The judgement is
+// on the receiving side: the target must already be wounded (getDamage() > 0). Unit vs unit only.
+void BudapestWoundedFixedDamageIntervene(InflictDamageContext* ctx)
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE) return;
+
+	// Hanoi CS UA: this is also fixed damage, so it is scaled by the owning unit's fixed-damage scale.
+	if (ctx->pAttackerUnit != nullptr && ctx->pDefenderUnit != nullptr && ctx->piAttackInflictDamage != nullptr
+		&& ctx->pDefenderUnit->getDamage() > 0)
+	{
+		CvPlayerCityStateUA* pCSUA = GET_PLAYER(ctx->pAttackerUnit->getOwner()).GetPlayerCityStateUA();
+		if (pCSUA != nullptr && pCSUA->GetWoundedFixedDamage() != 0)
+		{
+			*ctx->piAttackInflictDamage += pCSUA->GetWoundedFixedDamage() * ctx->iAttackerFixedDamageScale / 100;
+		}
+	}
+
+	if (ctx->pDefenderUnit != nullptr && ctx->pAttackerUnit != nullptr && ctx->piDefenseInflictDamage != nullptr
+		&& ctx->pAttackerUnit->getDamage() > 0)
+	{
+		CvPlayerCityStateUA* pCSUA = GET_PLAYER(ctx->pDefenderUnit->getOwner()).GetPlayerCityStateUA();
+		if (pCSUA != nullptr && pCSUA->GetWoundedFixedDamage() != 0)
+		{
+			*ctx->piDefenseInflictDamage += pCSUA->GetWoundedFixedDamage() * ctx->iDefenderFixedDamageScale / 100;
+		}
+	}
+}
 void SiegeInflictDamageIntervene(InflictDamageContext* ctx)
 {
+	const int iScale = ctx->iAttackerFixedDamageScale; // Hanoi CS UA: attacker's fixed-damage scale
 	// Unit VS City
 	if (ctx->pAttackerUnit != nullptr && ctx->piAttackInflictDamage != nullptr && ctx->pDefenderCity != nullptr)
 	{
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
-		if(MOD_PROMOTION_NEW_EFFECT_FOR_SP && ctx->pAttackerUnit->GetOriginalCapitalDamageFix() !=0)
-		{
-			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalDamageFixTotal();
-		}
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalDamageFixTotal() * iScale / 100;
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOriginalCapitalSpecialDamageFixTotal() / 2 * iScale / 100;
 #endif
-		
-		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChange();
-		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChangeMaxHPPercent() * ctx->pDefenderCity->GetMaxHitPoints() / 100;
+
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChange() * iScale / 100;
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFeatureFirstAttackDamage() * iScale / 100;
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetSiegeInflictDamageChangeMaxHPPercent() * ctx->pDefenderCity->GetMaxHitPoints() * iScale / 10000;
 	}
 }
 
@@ -4792,22 +5110,26 @@ static void DamageInterveneFromTraitReligion(InflictDamageContext* ctx)
 
 	if (ctx->pAttackerUnit)
 	{
+		// Hanoi CS UA: the attacker's religion/trait fixed damage is scaled by the attacker's scale.
+		const int iScale = ctx->iAttackerFixedDamageScale;
 		CvPlayerAI& kAttacker = GET_PLAYER(ctx->pAttackerUnit->getOwner());
 		const int iHolyCityCount = kAttacker.GetCachedCapturedHolyCity();
 		if (ctx->piAttackInflictDamage)
-			*ctx->piAttackInflictDamage += kAttacker.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity() * iHolyCityCount;
+			*ctx->piAttackInflictDamage += kAttacker.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity() * iHolyCityCount * iScale / 100;
 		if (ctx->piDefenseInflictDamage)
-			*ctx->piDefenseInflictDamage += kAttacker.GetPlayerTraits()->GetDamageChangePerCapturedHolyCity() * iHolyCityCount;
+			*ctx->piDefenseInflictDamage += kAttacker.GetPlayerTraits()->GetDamageChangePerCapturedHolyCity() * iHolyCityCount * iScale / 100;
 	}
 
 	if (ctx->pDefenderUnit)
 	{
+		// Hanoi CS UA: the defender's religion/trait fixed damage is scaled by the defender's scale.
+		const int iScale = ctx->iDefenderFixedDamageScale;
 		CvPlayerAI& kDefender = GET_PLAYER(ctx->pDefenderUnit->getOwner());
 		const int iHolyCityCount = kDefender.GetCachedCapturedHolyCity();
 		if (ctx->piAttackInflictDamage)
-			*ctx->piAttackInflictDamage += kDefender.GetPlayerTraits()->GetDamageChangePerCapturedHolyCity() * iHolyCityCount;
+			*ctx->piAttackInflictDamage += kDefender.GetPlayerTraits()->GetDamageChangePerCapturedHolyCity() * iHolyCityCount * iScale / 100;
 		if (ctx->piDefenseInflictDamage)
-			*ctx->piDefenseInflictDamage += kDefender.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity() * iHolyCityCount;
+			*ctx->piDefenseInflictDamage += kDefender.GetPlayerTraits()->GetInflictDamageChangePerCapturedHolyCity() * iHolyCityCount * iScale / 100;
 	}
 }
 #endif
@@ -4823,7 +5145,7 @@ static void SiegeDamageInterveneIfSameReligion(InflictDamageContext* ctx)
 		if (kReligion != NO_RELIGION && kReligion != RELIGION_PANTHEON && kAttacker.GetPlayerTraits()->GetSiegeDamagePercentIfSameReligion() != 0 && ctx->pDefenderCity->GetCityReligions()->GetReligiousMajority() == kReligion)
 		{
 			if (ctx->piAttackInflictDamage)
-				*ctx->piAttackInflictDamage += kAttacker.GetPlayerTraits()->GetSiegeDamagePercentIfSameReligion() * ctx->pDefenderCity->GetMaxHitPoints() / 100;
+				*ctx->piAttackInflictDamage += kAttacker.GetPlayerTraits()->GetSiegeDamagePercentIfSameReligion() * ctx->pDefenderCity->GetMaxHitPoints() * ctx->iAttackerFixedDamageScale / 10000;
 		}
 	}
 }
@@ -4841,27 +5163,122 @@ static void OutsideFriendlyLandsDamageIntervene(InflictDamageContext* ctx)
 	{
 		if (!targetPlot->IsFriendlyTerritory(ctx->pAttackerUnit->getOwner()))
 		{
-			*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			// Hanoi CS UA: scaled by the attacker's fixed-damage scale.
+			int iDamage = ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			iDamage += ctx->pAttackerUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
+			*ctx->piAttackInflictDamage += iDamage * ctx->iAttackerFixedDamageScale / 100;
 		}
 	}
 	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
 	{
 		if (!targetPlot->IsFriendlyTerritory(ctx->pDefenderUnit->getOwner()))
 		{
-			*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			// Hanoi CS UA: scaled by the defender's fixed-damage scale.
+			int iDamage = ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageChange();
+			iDamage += ctx->pDefenderUnit->GetOutsideFriendlyLandsInflictDamageBonusFromPromotions();
+			*ctx->piDefenseInflictDamage += iDamage * ctx->iDefenderFixedDamageScale / 100;
 		}
 	}
+}
+
+// Han A5: bonus fixed damage based on the unit's fortify turns.
+// Applies to both attacker and defender units, matching the wider fixed-damage scope.
+static void FortifyTurnsDamageIntervene(InflictDamageContext* ctx)
+{
+	if (ctx->pAttackerUnit && ctx->piAttackInflictDamage)
+	{
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetFortifyTurnsInflictDamageChange() * ctx->iAttackerFixedDamageScale / 100;
+	}
+	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
+	{
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetFortifyTurnsInflictDamageChange() * ctx->iDefenderFixedDamageScale / 100;
+	}
+}
+
+// Han A4: per-building fixed damage granted by promotions.
+static void BuildingInflictDamageIntervene(InflictDamageContext* ctx)
+{
+	if (ctx->pAttackerUnit && ctx->piAttackInflictDamage)
+	{
+		*ctx->piAttackInflictDamage += ctx->pAttackerUnit->GetBuildingInflictDamageFromPromotions() * ctx->iAttackerFixedDamageScale / 100;
+	}
+	if (ctx->pDefenderUnit && ctx->piDefenseInflictDamage)
+	{
+		*ctx->piDefenseInflictDamage += ctx->pDefenderUnit->GetBuildingInflictDamageFromPromotions() * ctx->iDefenderFixedDamageScale / 100;
+	}
+}
+
+static void MilanDamageReductionIntervene(InflictDamageContext* ctx)
+{
+	// Milan CS UA: a unit takes Percent% less damage when the opposing side's team lacks the configured
+	// tech. Runs last so it scales the FINAL damage after every flat add/subtract above.
+	if (ctx->pDefenderUnit && ctx->piAttackInflictDamage)
+	{
+		const int iScale = ctx->pDefenderUnit->GetCSUADamageTakenScale(ctx->pAttackerUnit, ctx->pAttackerCity);
+		if (iScale != 100)
+			*ctx->piAttackInflictDamage = *ctx->piAttackInflictDamage * iScale / 100;
+	}
+	if (ctx->pAttackerUnit && ctx->piDefenseInflictDamage)
+	{
+		const int iScale = ctx->pAttackerUnit->GetCSUADamageTakenScale(ctx->pDefenderUnit, ctx->pDefenderCity);
+		if (iScale != 100)
+			*ctx->piDefenseInflictDamage = *ctx->piDefenseInflictDamage * iScale / 100;
+	}
+}
+
+static void MeleeAttackerReduceDamageIntervene(InflictDamageContext* ctx)
+{
+	// Promotion effect: a melee attacker takes Percent less counter damage. Values above 100 are
+	// clamped, so 9999 means "immune to the counter damage".
+	// Hanoi CS UA outranks this promotion: the attacker's fixed-damage scale also scales the
+	// reduction (scale 0 = no effect, 50 = half effect).
+	if (!ctx->bMelee || ctx->pAttackerUnit == nullptr || ctx->piDefenseInflictDamage == nullptr)
+		return;
+
+	int iReduce = 0;
+	if (ctx->pDefenderCity != nullptr)
+		iReduce = ctx->pAttackerUnit->GetMeleeAttackCityReduceDamage();
+	else if (ctx->pDefenderUnit != nullptr)
+		iReduce = ctx->pAttackerUnit->GetMeleeAttackUnitReduceDamage();
+	else
+		return;
+
+	if (iReduce <= 0)
+		return;
+	if (iReduce > 100)
+		iReduce = 100;
+
+	const int iScale = ctx->iAttackerFixedDamageScale;
+	if (iScale <= 0)
+		return;
+
+	*ctx->piDefenseInflictDamage -= *ctx->piDefenseInflictDamage * iReduce * iScale / 10000;
 }
 
 void CvUnitCombat::InterveneInflictDamage(InflictDamageContext* ctx)
 {
 	if (ctx == nullptr) return;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Hanoi CS UA: precompute the fixed-damage scale for the attacker and defender units from the
+	// battle plot owner's CSUA effect. Every fixed-damage contribution below is then scaled by the
+	// scale of the unit that owns it (100 = unaffected, so non-Hanoi games are unchanged).
+	{
+		const CvPlot* pCSUABattlePlot = ctx->pCombatInfo ? ctx->pCombatInfo->getPlot() : nullptr;
+		ctx->iAttackerFixedDamageScale = ctx->pAttackerUnit ? ctx->pAttackerUnit->GetCSUAFixedDamageScale(pCSUABattlePlot) : 100;
+		ctx->iDefenderFixedDamageScale = ctx->pDefenderUnit ? ctx->pDefenderUnit->GetCSUAFixedDamageScale(pCSUABattlePlot) : 100;
+	}
+#endif
 	UnitDamageChangeIntervene(ctx);
 	CityDamageChangeIntervene(ctx);
 	UnitAttackInflictDamageIntervene(ctx);
 	UnitDefenseInflictDamageIntervene(ctx);
+	FixReduceDamageIntervene(ctx);
+	FixAddDamageIntervene(ctx);
+	BudapestWoundedFixedDamageIntervene(ctx);
 	SiegeInflictDamageIntervene(ctx);
 	OutsideFriendlyLandsDamageIntervene(ctx);
+	FortifyTurnsDamageIntervene(ctx);
+	BuildingInflictDamageIntervene(ctx);
 
 #ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
 	DamageInterveneFromTraitReligion(ctx);
@@ -4870,6 +5287,13 @@ void CvUnitCombat::InterveneInflictDamage(InflictDamageContext* ctx)
 #ifdef MOD_TRAITS_SIEGE_BONUS_IF_SAME_RELIGION
 	SiegeDamageInterveneIfSameReligion(ctx);
 #endif
+
+	// Milan CS UA: scales the final damage; must run after every flat add/subtract above.
+	MilanDamageReductionIntervene(ctx);
+
+	// Percent counter-damage reduction from promotions. Runs after every flat add/subtract,
+	// so a grant of 100 or more really zeroes the damage the attacker takes.
+	MeleeAttackerReduceDamageIntervene(ctx);
 
 	if (ctx->piAttackInflictDamage && *ctx->piAttackInflictDamage <= 0)
 	{
@@ -4918,6 +5342,7 @@ void CvUnitCombat::DoNewBattleEffects(const CvCombatInfo& kCombatInfo, int iAtta
 	DoNukeDamage(kCombatInfo);
 	DoSplashDamage(kCombatInfo);
 	DoCollateralDamage(kCombatInfo);
+	DoPenetrationDamage(kCombatInfo);
 	DoAddEnemyPromotions(kCombatInfo);
 	DoDestroyBuildings(kCombatInfo);
 	DoKillCitizens(kCombatInfo);
@@ -5005,7 +5430,7 @@ void CvUnitCombat::DoNukeDamage(const CvCombatInfo& kCombatInfo)
 								int iNukeDamage;
 								// How much destruction is unleashed on nearby Units?
 
-								iNukeDamage = (/*3*/ GC.getNUKE_UNIT_DAMAGE_BASE() + /*4*/ GC.getGame().getJonRandNum(GC.getNUKE_UNIT_DAMAGE_RAND_1(), "Nuke Damage 1") + /*4*/ GC.getGame().getJonRandNum(GC.getNUKE_UNIT_DAMAGE_RAND_2(), "Nuke Damage 2"));
+								iNukeDamage = (/*3*/ GC.getNUKE_UNIT_DAMAGE_BASE() + /*4*/ GC.getGame().randRangeExclusive(0, GC.getNUKE_UNIT_DAMAGE_RAND_1(), CvSeeder::fromRaw(0x1a5c9e13).mix(pLoopUnit->GetID()).mix(pLoopPlot->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())) + /*4*/ GC.getGame().randRangeExclusive(0, GC.getNUKE_UNIT_DAMAGE_RAND_2(), CvSeeder::fromRaw(0x1a5c9e14).mix(pLoopUnit->GetID()).mix(pLoopPlot->GetPseudoRandomSeed()).mix(GC.getGame().getGameTurn())));
 
 								if (pLoopCity != NULL)
 								{
@@ -5015,7 +5440,7 @@ void CvUnitCombat::DoNukeDamage(const CvCombatInfo& kCombatInfo)
 
 								if (pLoopUnit->GetIgnoreDamageChance() > 0)
 								{
-									int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+									int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e15).mix(pLoopUnit->GetID()).mix(pLoopPlot->GetPseudoRandomSeed()));
 									if (iRand <= pLoopUnit->GetIgnoreDamageChance())
 									{
 										iNukeDamage = 0;
@@ -5149,6 +5574,7 @@ void CvUnitCombat::DoSplashDamage(const CvCombatInfo& kCombatInfo)
 	}
 
 	ICvUserInterface2* pkDLLInterface = GC.GetEngineUserInterface();
+	int iNumAOEKill = 0;
 	for (auto iter = mUnitDamageSumMap.begin(); iter != mUnitDamageSumMap.end(); iter++)
 	{
 		CvUnit* pAOEUnit = iter->first;
@@ -5168,7 +5594,7 @@ void CvUnitCombat::DoSplashDamage(const CvCombatInfo& kCombatInfo)
 
 		if (pAOEUnit->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e16).mix(pAOEUnit->GetID()).mix(pAOEUnit->plot()->GetPseudoRandomSeed()));
 			if (iRand <= pAOEUnit->GetIgnoreDamageChance())
 			{
 				iAOEDamage = 0;
@@ -5194,6 +5620,7 @@ void CvUnitCombat::DoSplashDamage(const CvCombatInfo& kCombatInfo)
 		{
 			if (bAOEKill)
 			{
+				iNumAOEKill++;
 				CvString strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_SPLASH_DAMAGE_ENEMY_DEATH", pAttackerUnit->getNameKey(), pAOEUnit->getNameKey());
 				pkDLLInterface->AddMessage(0, kAttackPlayer.GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer /*, "AS2D_COMBAT", MESSAGE_TYPE_INFO, pkDefender->getUnitInfo().GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pkTargetPlot->getX(), pkTargetPlot->getY()*/);
 			}
@@ -5207,6 +5634,7 @@ void CvUnitCombat::DoSplashDamage(const CvCombatInfo& kCombatInfo)
 		{
 			if (bAOEKill)
 			{
+				iNumAOEKill++;
 				CvString strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_SPLASH_DAMAGE_DEATH", pAttackerUnit->getNameKey(), pAOEUnit->getNameKey());
 				pkDLLInterface->AddMessage(0, kDefensePlayer.GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer /*, "AS2D_COMBAT", MESSAGE_TYPE_INFO, pkDefender->getUnitInfo().GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pkTargetPlot->getX(), pkTargetPlot->getY()*/);
 			}
@@ -5216,6 +5644,10 @@ void CvUnitCombat::DoSplashDamage(const CvCombatInfo& kCombatInfo)
 				pkDLLInterface->AddMessage(0, kDefensePlayer.GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer /*, "AS2D_COMBAT", MESSAGE_TYPE_INFO, pkDefender->getUnitInfo().GetButton(), (ColorTypes)GC.getInfoTypeForString("COLOR_GREEN"), pkTargetPlot->getX(), pkTargetPlot->getY()*/);
 			}
 		}
+	}
+	if (pAttackerUnit->IsTriggerSplashFinish())
+	{
+		GAMEEVENTINVOKE_HOOK(GAMEEVENT_OnTriggerSplashFinish, kAttackPlayer.GetID(), pAttackerUnit->GetID(), kDefensePlayer.GetID(), iNumAOEKill, bRangedAttack);
 	}
 }
 #endif
@@ -5308,7 +5740,7 @@ void CvUnitCombat::DoCollateralDamage(const CvCombatInfo& kCombatInfo)
 
 		if (pAffectedUnit->GetIgnoreDamageChance() > 0)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e17).mix(pAffectedUnit->GetID()).mix(pAffectedUnit->plot()->GetPseudoRandomSeed()));
 			if (iRand <= pAffectedUnit->GetIgnoreDamageChance())
 			{
 				iDamage = 0;
@@ -5359,6 +5791,124 @@ void CvUnitCombat::DoCollateralDamage(const CvCombatInfo& kCombatInfo)
 	}
 }
 #endif
+
+void CvUnitCombat::DoPenetrationDamage(const CvCombatInfo& kCombatInfo)
+{
+	CvUnit* pAttackerUnit = kCombatInfo.getUnit(BATTLE_UNIT_ATTACKER);
+	if (pAttackerUnit == nullptr) return;
+
+
+	bool bRangedAttack = kCombatInfo.getAttackIsRanged() || kCombatInfo.getAttackIsBombingMission();
+	if (bRangedAttack) return;
+
+	int iRange = pAttackerUnit->GetPenetrationRange();
+	if (iRange <= 0) return;
+
+	int iPenMod = pAttackerUnit->GetPenetrationDamage();
+	if (iPenMod <= 0)
+		return;
+
+	CvPlot* pFromPlot = pAttackerUnit->plot();
+	CvPlot* pTargetPlot = kCombatInfo.getPlot();
+	if (pFromPlot == nullptr || pTargetPlot == nullptr || pFromPlot == pTargetPlot) return;
+
+	if (plotDistance(pFromPlot->getX(), pFromPlot->getY(), pTargetPlot->getX(), pTargetPlot->getY()) != 1) return;
+
+	DirectionTypes eDir = directionXY(pFromPlot, pTargetPlot);
+	if (eDir == NO_DIRECTION) return;
+
+	CvPlayerAI& kAttackPlayer = getAttackerPlayer(kCombatInfo);
+	ICvUserInterface2* pkDLLInterface = GC.GetEngineUserInterface();
+
+	std::tr1::unordered_map<CvUnit*, int> mUnitDamageBaseMap;
+
+	CvPlot* pLoopPlot = pTargetPlot;
+	for (int i = 1; i <= iRange; i++)
+	{
+		pLoopPlot = plotDirection(pLoopPlot->getX(), pLoopPlot->getY(), eDir);
+		if (pLoopPlot == nullptr) break;
+
+		for (int iUnitIndex = 0; iUnitIndex < pLoopPlot->getNumUnits(); iUnitIndex++)
+		{
+			CvUnit* pAffectedUnit = pLoopPlot->getUnitByIndex(iUnitIndex);
+			if (pAffectedUnit == nullptr) continue;
+			if (pAffectedUnit == pAttackerUnit) continue;
+			if (pAffectedUnit->getDomainType() != pAttackerUnit->getDomainType()) continue;
+			if (!kAttackPlayer.IsAtWarWith(pAffectedUnit->getOwner())) continue;
+			if (pAffectedUnit->isDelayedDeath() || pAffectedUnit->IsDead()) continue;
+
+			int iDamage = calcOrCacheDamage(pAttackerUnit, pFromPlot, pAffectedUnit, pLoopPlot, /*bRangedAttack*/ false, mUnitDamageBaseMap);
+			if (iDamage > 0)
+				iDamage = (int)((int64)iDamage * iPenMod / 100);
+#if defined(MOD_ROG_CORE)
+			if (pAffectedUnit->getForcedDamageValue() != 0)
+			{
+				iDamage = pAffectedUnit->getForcedDamageValue();
+			}
+			if (pAffectedUnit->getChangeDamageValue() != 0)
+			{
+				iDamage += pAffectedUnit->getChangeDamageValue();
+				if (iDamage <= 0)
+					iDamage = 0;
+			}
+
+			if (pAffectedUnit->GetIgnoreDamageChance() > 0)
+			{
+				int iRand = GC.getGame().getJonRandNum(100, "Ignore Damage Chance");
+				if (iRand <= pAffectedUnit->GetIgnoreDamageChance())
+				{
+					iDamage = 0;
+				}
+			}
+#endif
+			if (iDamage <= 0) continue;
+
+			bool bKill = iDamage >= pAffectedUnit->GetCurrHitPoints();
+			pAffectedUnit->changeDamage(iDamage, kAttackPlayer.GetID(), pAttackerUnit->GetID());
+			pAffectedUnit->ShowDamageDeltaText(iDamage, pAffectedUnit->plot());
+
+			if (kAttackPlayer.isHuman())
+			{
+				CvString strBuffer = bKill
+					? GetLocalizedText("TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY_DEATH", pAttackerUnit->getNameKey(), pAffectedUnit->getNameKey())
+					: GetLocalizedText("TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_ENEMY", pAttackerUnit->getNameKey(), pAffectedUnit->getNameKey(), iDamage);
+				pkDLLInterface->AddMessage(0, kAttackPlayer.GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+			}
+			if (GET_PLAYER(pAffectedUnit->getOwner()).isHuman())
+			{
+				CvString strBuffer = bKill
+					? GetLocalizedText("TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE_DEATH", pAttackerUnit->getNameKey(), pAffectedUnit->getNameKey())
+					: GetLocalizedText("TXT_KEY_NOTIFICATION_PENETRATION_DAMAGE", pAttackerUnit->getNameKey(), pAffectedUnit->getNameKey(), iDamage);
+				pkDLLInterface->AddMessage(0, pAffectedUnit->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+			}
+		}
+
+		CvCity* pAffectedCity = pLoopPlot->getPlotCity();
+		if (pAffectedCity != nullptr && kAttackPlayer.IsAtWarWith(pAffectedCity->getOwner()))
+		{
+			int iAttackerStrength = pAttackerUnit->GetMaxAttackStrength(pFromPlot, pLoopPlot, NULL);
+			int iDefenderStrength = pAffectedCity->getStrengthValue(/*bForRangeStrike*/ false);
+			int iCityDamage = pAttackerUnit->getCombatDamage(iAttackerStrength, iDefenderStrength, pAttackerUnit->getDamage(),
+				/*bIncludeRand*/ false, /*bAttackerIsCity*/ false, /*bDefenderIsCity*/ true);
+			if (iCityDamage > 0)
+				iCityDamage = (int)((int64)iCityDamage * iPenMod / 100);
+			if (iCityDamage > 0)
+			{
+				pAffectedCity->changeDamage(iCityDamage);
+
+				if (kAttackPlayer.isHuman() || GET_PLAYER(pAffectedCity->getOwner()).isHuman())
+				{
+					CvString strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_PENETRATION_CITY_DAMAGE", pAttackerUnit->getNameKey(), pAffectedCity->getNameKey(), iCityDamage);
+					pkDLLInterface->AddMessage(0, kAttackPlayer.GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+					if (pAffectedCity->getOwner() != kAttackPlayer.GetID())
+					{
+						pkDLLInterface->AddMessage(0, pAffectedCity->getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+					}
+				}
+			}
+		}
+	}
+}
 
 #ifdef MOD_PROMOTION_ADD_ENEMY_PROMOTIONS
 static void DoAddEnemyPromotionsInner(CvUnit* thisUnit, CvUnit* thatUnit, BattleUnitTypes thisBattleType, const CvCombatInfo& kCombatInfo)
@@ -5455,6 +6005,87 @@ void CvUnitCombat::DoAddEnemyPromotions(const CvCombatInfo& kCombatInfo)
 }
 #endif
 
+//	---------------------------------------------------------------------------
+/// After every tile it moves, a unit with MoveShotDamagePercent hits a random enemy next to it with part of its ranged damage.
+/// This is not one of its attacks: it costs nothing and gives no experience.
+void CvUnitCombat::DoMoveShot(CvUnit& kShooter)
+{
+	if(kShooter.isDelayedDeath() || kShooter.IsDead() || kShooter.isEmbarked() || !kShooter.IsCanAttackRanged())
+		return;
+
+	std::vector<CvUnit*> vpTargets;
+	for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
+	{
+		CvPlot* pLoopPlot = plotDirection(kShooter.getX(), kShooter.getY(), (DirectionTypes)iI);
+		if(pLoopPlot == NULL || pLoopPlot->isCity() || !kShooter.canEverRangeStrikeAt(pLoopPlot->getX(), pLoopPlot->getY()))
+			continue;
+		CvUnit* pLoopTarget = kShooter.airStrikeTarget(*pLoopPlot, false);
+#if defined(MOD_API_UNIT_CANNOT_BE_RANGED_ATTACKED)
+		if(pLoopTarget != NULL && pLoopTarget->IsCannotBeRangedAttacked())
+			continue;
+#endif
+		if(pLoopTarget != NULL)
+			vpTargets.push_back(pLoopTarget);
+	}
+	if(vpTargets.empty())
+		return;
+
+	CvGame& kGame = GC.getGame();
+	CvPlot* pShooterPlot = kShooter.plot();
+	CvUnit* pTarget = vpTargets[kGame.randRangeExclusive(0, vpTargets.size(), CvSeeder::fromRaw(0x1a5c9e27).mix(kShooter.GetID()).mix(pShooterPlot->GetPseudoRandomSeed()).mix(kShooter.getMoves()))];
+	CvPlot* pTargetPlot = pTarget->plot();
+
+	CvCombatInfo kCombatInfo;
+	GenerateRangedCombatInfo(kShooter, pTarget, *pTargetPlot, &kCombatInfo, true);
+	const int iDamage = kCombatInfo.getDamageInflicted(BATTLE_UNIT_ATTACKER) * kShooter.GetMoveShotDamagePercent() / 100;
+	const bool bKilled = iDamage >= pTarget->GetCurrHitPoints();
+
+	if(kShooter.getOwner() == kGame.getActivePlayer())
+	{
+		CvString strBuffer;
+		if(bKilled)
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ATTACK_BY_AIR_AND_DEATH", kShooter.getNameKey(), pTarget->getNameKey());
+		else
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ATTACK_BY_AIR", kShooter.getNameKey(), pTarget->getNameKey(), iDamage);
+		GC.GetEngineUserInterface()->AddMessage(0, kShooter.getOwner(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+		MILITARYLOG(kShooter.getOwner(), strBuffer.c_str(), pTargetPlot, pTarget->getOwner());
+	}
+	if(pTarget->getOwner() == kGame.getActivePlayer())
+	{
+		CvString strBuffer;
+		if(bKilled)
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ARE_ATTACKED_BY_AIR_AND_DEATH", pTarget->getNameKey(), kShooter.getNameKey());
+		else
+			strBuffer = GetLocalizedText("TXT_KEY_MISC_YOU_ARE_ATTACKED_BY_AIR", pTarget->getNameKey(), kShooter.getNameKey(), iDamage);
+		GC.GetEngineUserInterface()->AddMessage(0, pTarget->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), strBuffer);
+		MILITARYLOG(pTarget->getOwner(), strBuffer.c_str(), pTargetPlot, kShooter.getOwner());
+	}
+
+	if(bKilled)
+	{
+#if defined(MOD_ROG_CORE)
+		pTarget->DoAdjacentPlotDamage(pTargetPlot, pTarget->getAOEDamageOnKill());
+#endif
+		ApplyPostCombatTraitEffects(&kShooter, pTarget);
+		if(pTarget->isBarbarian())
+			pTarget->DoTestBarbarianThreatToMinorsWithThisUnitsDeath(kShooter.getOwner());
+	}
+	else if(!CvUnitMission::IsHeadMission(pTarget, CvTypes::getMISSION_WAIT_FOR()))
+		pTarget->ClearMissionQueue();
+
+#if defined(MOD_API_UNIT_STATS)
+	pTarget->changeDamage(iDamage, kShooter.getOwner(), kShooter.GetID());
+#else
+	pTarget->changeDamage(iDamage, kShooter.getOwner());
+#endif
+	BATTLE_FINISHED(false);
+
+#ifdef MOD_PROMOTION_ADD_ENEMY_PROMOTIONS
+	if(MOD_PROMOTION_ADD_ENEMY_PROMOTIONS && !bKilled && ShouldDoNewBattleEffects(kCombatInfo))
+		DoAddEnemyPromotionsInner(&kShooter, pTarget, BATTLE_UNIT_ATTACKER, kCombatInfo);
+#endif
+}
+
 #ifdef MOD_PROMOTION_CITY_DESTROYER
 void CvUnitCombat::DoDestroyBuildings(const CvCombatInfo& kInfo)
 {
@@ -5477,7 +6108,9 @@ void CvUnitCombat::DoDestroyBuildings(const CvCombatInfo& kInfo)
 	{
 		for (int i = 0; i < iter->second.m_iDestroyBuildingNumLimit; i++)
 		{
-			int iRand = GC.getGame().getJonRandNum(100, "destroy chance");
+			// The loop index is part of the seed: without it every attempt would repeat the same roll
+			// and the city would lose either none or all of its buildings.
+			int iRand = GC.getGame().randRangeExclusive(0, 100, CvSeeder::fromRaw(0x1a5c9e18).mix(pDefenderCity->GetID()).mix(kAttackPlayer.GetID()).mix(i));
 			if (iRand >= iter->second.m_iDestroyBuildingProbability) continue;
 
 			auto* collection = GC.GetBuildingClassCollection(iter->second.m_iDestroyBuildingCollection);
@@ -5556,6 +6189,13 @@ void CvUnitCombat::DoStackingFightBack(const CvCombatInfo & kCombatInfo)
 	CvUnit *pDefenderUnit = kCombatInfo.getUnit(BATTLE_UNIT_DEFENDER);
 	if (pAttackerUnit == nullptr || pDefenderUnit == nullptr)
 		return;
+	// Air units report their home base as their coordinates (a carrier for carrier aircraft, a
+	// city or airbase for land-based aircraft), so a ground stacking counter-attack would shell
+	// the base instead of the aircraft itself. Air attacks (air sweep / air strike) must never
+	// trigger the ground stacking fight-back, otherwise e.g. an air-sweeping carrier aircraft
+	// would get its own carrier bombarded by a stacked AA gun.
+	if (pAttackerUnit->getDomainType() == DOMAIN_AIR)
+		return;
 	if (pAttackerUnit->IsDead() || pAttackerUnit->isDelayedDeath() || pDefenderUnit->IsDead() || pDefenderUnit->isDelayedDeath() || !pDefenderUnit->IsCombatUnit())
 		return;
 	CvPlot *pTargetPlot = kCombatInfo.getPlot();
@@ -5568,7 +6208,7 @@ void CvUnitCombat::DoStackingFightBack(const CvCombatInfo & kCombatInfo)
 	for (int iUnitIndex = 0; iUnitIndex < pTargetPlot->getNumUnits(); iUnitIndex++)
 	{
 		CvUnit *pFoundUnit = pTargetPlot->getUnitByIndex(iUnitIndex);
-		if (pFoundUnit == nullptr || pFoundUnit == pDefenderUnit)
+		if (pFoundUnit == nullptr || (pFoundUnit == pDefenderUnit && !pDefenderUnit->IsRangeBackWhenDefense()))
 			continue;
 		if (!pFoundUnit->canRangeStrike())
 			continue;

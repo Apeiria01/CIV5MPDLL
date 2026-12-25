@@ -90,10 +90,9 @@ public:
 	int CalculatePreInflatedCosts();
 	int CalculateInflationRate();
 	int CalculateInflatedCosts();
-	int GetExpensePerTurnUnitMaintenance()
-	{
-		return m_iExpensePerTurnUnitMaintenance;
-	}
+	// Unit maintenance for the turn, computed from the current state on each call (bug 0116: a read of the gold
+	// rate must not decide what the AI reads later in the turn).
+	int GetExpensePerTurnUnitMaintenance();
 	int GetExpensePerTurnUnitSupply()
 	{
 		return m_iExpensePerTurnUnitSupply;

@@ -16,7 +16,7 @@
 #include "CvGameCoreDLLPCH.h"
 #include "CvLuaArgsHandle.h"
 
-CvLuaArgsHandle::CvLuaArgsHandle()
+CvLuaArgsHandle::CvLuaArgsHandle() : m_Ptr(NULL)
 {
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
@@ -24,7 +24,7 @@ CvLuaArgsHandle::CvLuaArgsHandle()
 		m_Ptr = pkScriptSystem->CreateArgs();
 	}
 }
-CvLuaArgsHandle::CvLuaArgsHandle(uint uiReserve)
+CvLuaArgsHandle::CvLuaArgsHandle(uint uiReserve) : m_Ptr(NULL)
 {
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)

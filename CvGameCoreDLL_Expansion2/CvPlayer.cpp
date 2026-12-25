@@ -8,6 +8,15 @@
 
 #include "CustomMods.h"
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
+#include "CvPromotionRank.h"
+#include "CvPolicySlots.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerChronicle.h"
+#include "CvPlayerFief.h"
+#include "CvPlayerRelic.h"
+#include "CvModEvents.h"
+#include "CvUnitActions.h"
 #include "CvGlobals.h"
 #include "CvArea.h"
 #include "CvMap.h"
@@ -17,6 +26,7 @@
 #include "CvGameCoreUtils.h"
 #include "CvPlayerAI.h"
 #include "CvPlayer.h"
+#include "CvCityStateUAClasses.h"
 #include "CvGameCoreUtils.h"
 #include "CvInfos.h"
 #include "CvAStar.h"
@@ -32,6 +42,10 @@
 #include "CvTechAI.h"
 #include "CvFlavorManager.h"
 #include "CvHomelandAI.h"
+#include "CvNationalMilitaryDispatcher.h"
+#include "CvProvinceProductionAI.h"
+#include "CvCentralTreasury.h"
+#include "CvProvinceChronicle.h"
 #include "CvMinorCivAI.h"
 #include "CvDealAI.h"
 #include "CvImprovementClasses.h"
@@ -69,13 +83,14 @@
 #include "LintFree.h"
 #include "NetworkMessageUtil.h"
 #include "CvLuaPlayer.h"
+#include "CvLuaSupport.h"
 
 //------------------------------------------------------------------------------
 // CvPlayer Version History
 // Version 1 
 //	 * CvPlayer save version reset for expansion pack 2.
 //------------------------------------------------------------------------------
-const int g_CurrentCvPlayerVersion = 16;
+const int g_CurrentCvPlayerVersion = 22;
 
 //Simply empty check utility.
 bool isEmpty(const char* szString)
@@ -91,6 +106,8 @@ void SyncPlayer()
 {
 	if(GC.getGame().isNetworkMultiPlayer())
 	{
+		if (GC.getMap().IsVisibilityHashesDirty())
+			GC.getMap().RecomputeVisibilityHashes();
 		PlayerTypes eAuthoritativePlayerID = GC.getGame().getActivePlayer();
 		CvPlayer& authoritativePlayer = GET_PLAYER(eAuthoritativePlayerID);
 		const FAutoArchive& archive = authoritativePlayer.getSyncArchive();
@@ -166,6 +183,7 @@ CvPlayerAI* CvPlayer::Provide(PlayerTypes player) {
 CvPlayer::CvPlayer() :
 	m_syncArchive(*this)
 	, m_iStartingX("CvPlayer::m_iStartingX", m_syncArchive)
+	, m_iTeamVisibilityHash("CvPlayer::m_iTeamVisibilityHash", m_syncArchive)
 	, m_iStartingY("CvPlayer::m_iStartingY", m_syncArchive)
 	, m_iTotalPopulation("CvPlayer::m_iTotalPopulation", m_syncArchive, true)
 	, m_iTotalLand("CvPlayer::m_iTotalLand", m_syncArchive)
@@ -188,6 +206,8 @@ CvPlayer::CvPlayer() :
 	, m_iUnhappinessFromUnitsMod("CvPlayer::m_iUnhappinessFromUnitsMod", m_syncArchive)
 	, m_iUnhappinessMod("CvPlayer::m_iUnhappinessMod", m_syncArchive)
 	, m_iCityCountUnhappinessMod("CvPlayer::m_iCityCountUnhappinessMod", m_syncArchive)
+	, m_iLocalHappinessCapModifier("CvPlayer::m_iLocalHappinessCapModifier", m_syncArchive)
+	, m_iCorruptionUnhappinessModifier("CvPlayer::m_iCorruptionUnhappinessModifier", m_syncArchive)
 	, m_iOccupiedPopulationUnhappinessMod("CvPlayer::m_iOccupiedPopulationUnhappinessMod", m_syncArchive)
 	, m_iCapitalUnhappinessMod("CvPlayer::m_iCapitalUnhappinessMod", m_syncArchive)
 	, m_iCityRevoltCounter("CvPlayer::m_iCityRevoltCounter", m_syncArchive)
@@ -196,15 +216,17 @@ CvPlayer::CvPlayer() :
 	, m_iHappinessPerXPopulation(0)
 	, m_iHappinessFromLeagues(0)
 	, m_iEspionageModifier(0)
+	, m_iEspionageSpeedModifier(0)
 	, m_iSpyStartingRank(0)
-	, m_iSpyLevelUpWhenRiggingCount(0)
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 	, m_iConversionModifier(0)
 #endif
 	, m_iExtraLeagueVotes(0)
+	, m_uiAidPointPermanentVoteMask(0)
 	, m_iSpecialPolicyBuildingHappiness("CvPlayer::m_iSpecialPolicyBuildingHappiness", m_syncArchive)
 	, m_iWoundedUnitDamageMod("CvPlayer::m_iWoundedUnitDamageMod", m_syncArchive)
 	, m_iUnitUpgradeCostMod("CvPlayer::m_iUnitUpgradeCostMod", m_syncArchive)
+	, m_iAllowPuppetPurchase("CvPlayer::m_iAllowPuppetPurchase", m_syncArchive)
 	, m_iBarbarianCombatBonus("CvPlayer::m_iBarbarianCombatBonus", m_syncArchive)
 	, m_iAlwaysSeeBarbCampsCount("CvPlayer::m_iAlwaysSeeBarbCampsCount", m_syncArchive)
 	, m_iHappinessFromBuildings("CvPlayer::m_iHappinessFromBuildings", m_syncArchive)
@@ -214,6 +236,11 @@ CvPlayer::CvPlayer() :
 	, m_iAttackBonusTurns("CvPlayer::m_iAttackBonusTurns", m_syncArchive)
 	, m_iCultureBonusTurns(0)
 	, m_iTourismBonusTurns(0)
+	, m_iSpyPoints(0)
+	, m_iSpyPointsTotal(0)
+	, m_iSpyPointsThresholdModifier(0)
+	, m_iSpyPointsCreated(0)
+	, m_iSpyPointsPerTurn(0)
 	, m_iGoldenAgeProgressMeter("CvPlayer::m_iGoldenAgeProgressMeter", m_syncArchive, true)
 	, m_iGoldenAgeMeterMod("CvPlayer::m_iGoldenAgeMeterMod", m_syncArchive)
 	, m_iGoldenAgeUnitCombatModifier("CvPlayer::m_iGoldenAgeUnitCombatModifier", m_syncArchive)
@@ -235,8 +262,8 @@ CvPlayer::CvPlayer() :
 	, m_iFreeGreatArtistsCreated(0)
 	, m_iFreeGreatMusiciansCreated(0)
 
-	, m_iGreatPeopleCreated("CvPlayer::m_iGreatPeopleCreated", m_syncArchive)
-	, m_iGreatGeneralsCreated("CvPlayer::m_iGreatGeneralsCreated", m_syncArchive)
+	, m_iGreatPeopleCreated(0)
+	, m_iGreatGeneralsCreated(0)
 	, m_iGreatAdmiralsCreated(0)
 #if defined(MOD_GLOBAL_SEPARATE_GP_COUNTERS)
 	, m_iGreatMerchantsCreated(0)
@@ -246,20 +273,16 @@ CvPlayer::CvPlayer() :
 	, m_iGreatWritersCreated(0)
 	, m_iGreatArtistsCreated(0)
 	, m_iGreatMusiciansCreated(0)
-	, m_iMerchantsFromFaith(0)
-	, m_iScientistsFromFaith(0)
-	, m_iWritersFromFaith(0)
-	, m_iArtistsFromFaith(0)
-	, m_iMusiciansFromFaith(0)
-	, m_iGeneralsFromFaith(0)
-	, m_iAdmiralsFromFaith(0)
-	, m_iEngineersFromFaith(0)
+	, m_mUnitClassesFromFaith()
 	, m_iGreatPeopleThresholdModifier("CvPlayer::m_iGreatPeopleThresholdModifier", m_syncArchive)
 	, m_iGreatGeneralsThresholdModifier("CvPlayer::m_iGreatGeneralsThresholdModifier", m_syncArchive)
 	, m_iGreatAdmiralsThresholdModifier(0)
 	, m_iAlwaysWeLoveKindDayInGoldenAge()
 	, m_iNoResistance()
+	, m_iTechBoostFromCityWonderBuildings(0)
 	, m_iUpgradeAllTerritory()
+	, m_iNoTechForWonder()
+	, m_iNoTechForProject()
 	, m_iCityCaptureHealGlobal(0)
 	, m_iOriginalCapitalCaptureTech(0)
 	, m_iOriginalCapitalCapturePolicy(0)
@@ -275,6 +298,12 @@ CvPlayer::CvPlayer() :
 	, m_iDomesticGreatGeneralRateModFromBldgs("CvPlayer::m_iDomesticGreatGeneralRateModFromBldgs", m_syncArchive)
 	, m_iGreatScientistBeakerModifier(0)
 	, m_iGreatScientistBeakerPolicyModifier(0)
+	, m_iInstantTourismBombWhenFirstConquerMajorCapital(0)
+	, m_iNaturalWonderFirstFinderTech(0)
+	, m_iNaturalWonderFirstFinderPolicies(0)
+	, m_iNaturalWonderSubsequentFinderTech(0)
+	, m_iNaturalWonderSubsequentFinderPolicies(0)
+
 	, m_iProductionBeakerMod(0)
 	, m_iGreatPersonExpendGold(0)
 	, m_iMaxGlobalBuildingProductionModifier("CvPlayer::m_iMaxGlobalBuildingProductionModifier", m_syncArchive)
@@ -292,15 +321,14 @@ CvPlayer::CvPlayer() :
 	, m_iDifferentIdeologyTourismModifier(0)
 	, m_iHappinessPerPolicy(0)
 	, m_iWaterBuildSpeedModifier(0)
-	, m_iSettlerProductionEraModifier(0)
-	, m_iSettlerProductionStartEra(0)
+	, m_vSettlerProductionEraModifier()
+	, m_vBuildSpeedModifier()
 #endif
 	, m_iNullifyInfluenceModifier(0)
 	, m_iNumTradeRouteBonus(0)
 	, m_viTradeRouteDomainExtraRange("CvPlayer::m_viTradeRouteDomainExtraRange", m_syncArchive)
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
 	, m_iCityDefenseModifierGlobal(0)
-	, m_iCityStateTradeRouteProductionModifierGlobal(0)
 	, m_iLandmarksTourismPercentGlobal(0)
 	, m_iGreatWorksTourismModifierGlobal(0)
 	, m_iTradeRouteSeaGoldBonusGlobal(0)
@@ -315,6 +343,10 @@ CvPlayer::CvPlayer() :
 	, m_iUnitFortificationModifier("CvPlayer::m_iUnitFortificationModifier", m_syncArchive)
 	, m_iUnitBaseHealModifier("CvPlayer::m_iUnitBaseHealModifier", m_syncArchive)
 	, m_iWonderProductionModifier("CvPlayer::m_iWonderProductionModifier", m_syncArchive)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	, m_iTotalGoldDonated("CvPlayer::m_iTotalGoldDonated", m_syncArchive)
+
+#endif
 	, m_iSettlerProductionModifier("CvPlayer::m_iSettlerProductionModifier", m_syncArchive)
 	, m_iCapitalSettlerProductionModifier("CvPlayer::m_iCapitalSettlerProductionModifier", m_syncArchive)
 	, m_iUnitProductionMaintenanceMod("CvPlayer::m_iUnitProductionMaintenanceMod", m_syncArchive)
@@ -390,15 +422,129 @@ CvPlayer::CvPlayer() :
 #if defined(MOD_ROG_CORE)
 	, m_aiYieldFromPillageGlobal()
 	, m_aiYieldFromPillage()
-	, m_iGlobalCityStrengthMod("CvPlayer::m_iGlobalCityStrengthMod", m_syncArchive)
-	, m_iGlobalRangedStrikeModifier("CvPlayer::m_iGlobalRangedStrikeModifier", m_syncArchive)
-	, m_iLiberatedInfluence("CvPlayer::m_iLiberatedInfluence", m_syncArchive)
-	, m_iWaterTileDamageGlobal("CvPlayer::m_iWaterTileDamageGlobal", m_syncArchive)
-	, m_iWaterTileMovementReduceGlobal("CvPlayer::m_iWaterTileMovementReduceGlobal", m_syncArchive)
-	, m_iWaterTileTurnDamageGlobal("CvPlayer::m_iWaterTileTurnDamageGlobal", m_syncArchive)
-	, m_iLandTileDamageGlobal("CvPlayer::m_iLandTileDamageGlobal", m_syncArchive)
-	, m_iLandTileMovementReduceGlobal("CvPlayer::m_iLandTileMovementReduceGlobal", m_syncArchive)
-	, m_iLandTileTurnDamageGlobal("CvPlayer::m_iLandTileTurnDamageGlobal", m_syncArchive)
+	, m_iGlobalCityStrengthMod(0)
+	, m_iGlobalRangedStrikeModifier(0)
+	, m_iResearchTotalCostModifier(0)
+	, m_iResearchTotalCostModifierGoldenAge(0)
+	, m_iImmigrationRegressandModifier(0)
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	, m_iTotalImmigrantsReceived(0)
+	, m_iTotalImmigrantsEmigrated(0)
+#endif
+	, m_iLiberatedInfluence(0)
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	, m_iExtraDiplomaticPrestige(0)
+	, m_iCityStateAllyCount(0)
+	, m_iMinorCivAlliesThresholdModifier(0)
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	, m_eOverlord(NO_PLAYER)
+	, m_aiVassalLoyalty("CvPlayer::m_aiVassalLoyalty", m_syncArchive)
+	, m_aiVassalRank("CvPlayer::m_aiVassalRank", m_syncArchive)
+	, m_aiVassalRankTurn("CvPlayer::m_aiVassalRankTurn", m_syncArchive)
+	, m_aiVassalGiftCount("CvPlayer::m_aiVassalGiftCount", m_syncArchive)
+	, m_aiVassalProtectHandled("CvPlayer::m_aiVassalProtectHandled", m_syncArchive)
+	, m_aiVassalMemorials("CvPlayer::m_aiVassalMemorials", m_syncArchive)
+	, m_iVassalCourtPolicy("CvPlayer::m_iVassalCourtPolicy", m_syncArchive)
+	, m_iCourtPolicyRewardTurn("CvPlayer::m_iCourtPolicyRewardTurn", m_syncArchive)
+	, m_iPrayerSubmissionTurn("CvPlayer::m_iPrayerSubmissionTurn", m_syncArchive)
+	, m_iPrayerSubmissions("CvPlayer::m_iPrayerSubmissions", m_syncArchive)
+	, m_iPendingInviteFrom("CvPlayer::m_iPendingInviteFrom", m_syncArchive)
+	, m_iPendingInviteTurn("CvPlayer::m_iPendingInviteTurn", m_syncArchive)
+	, m_iPendingWarOrderFrom("CvPlayer::m_iPendingWarOrderFrom", m_syncArchive)
+	, m_iPendingWarOrderTarget("CvPlayer::m_iPendingWarOrderTarget", m_syncArchive)
+	, m_iPendingWarOrderTurn("CvPlayer::m_iPendingWarOrderTurn", m_syncArchive)
+	, m_aiPendingDecrees("CvPlayer::m_aiPendingDecrees", m_syncArchive)
+	, m_aiVassalTitle("CvPlayer::m_aiVassalTitle", m_syncArchive)
+	, m_aiTributeRelief("CvPlayer::m_aiTributeRelief", m_syncArchive)
+	, m_aiLoanDueTurn("CvPlayer::m_aiLoanDueTurn", m_syncArchive)
+	, m_aiLoanAmount("CvPlayer::m_aiLoanAmount", m_syncArchive)
+	, m_aiConcubines("CvPlayer::m_aiConcubines", m_syncArchive)
+	, m_aiConcubineFavor("CvPlayer::m_aiConcubineFavor", m_syncArchive)
+	, m_iEmpress("CvPlayer::m_iEmpress", m_syncArchive)
+	, m_aiConcubineKind("CvPlayer::m_aiConcubineKind", m_syncArchive)
+	, m_aiOfficials("CvPlayer::m_aiOfficials", m_syncArchive)
+	, m_aiOfficialCandidates("CvPlayer::m_aiOfficialCandidates", m_syncArchive)
+	, m_iOfficialAdvicePost("CvPlayer::m_iOfficialAdvicePost", m_syncArchive)
+	, m_iOfficialAdviceTurn("CvPlayer::m_iOfficialAdviceTurn", m_syncArchive)
+	, m_iOfficialExamStart("CvPlayer::m_iOfficialExamStart", m_syncArchive)
+	, m_iOfficialExamTurn("CvPlayer::m_iOfficialExamTurn", m_syncArchive)
+	, m_aiProvinces("CvPlayer::m_aiProvinces", m_syncArchive)
+	, m_aiProvinceCity("CvPlayer::m_aiProvinceCity", m_syncArchive)
+	, m_aiProvinceTreasury("CvPlayer::m_aiProvinceTreasury", m_syncArchive)
+	, m_aiProvinceAutonomy("CvPlayer::m_aiProvinceAutonomy", m_syncArchive)
+	, m_aiOfficialAutonomy("CvPlayer::m_aiOfficialAutonomy", m_syncArchive)
+	, m_aiProvinceWar("CvPlayer::m_aiProvinceWar", m_syncArchive)
+	, m_aiProvinceBorder("CvPlayer::m_aiProvinceBorder", m_syncArchive)
+	, m_aiProvinceReport("CvPlayer::m_aiProvinceReport", m_syncArchive)
+	, m_aiProvinceChronicle("CvPlayer::m_aiProvinceChronicle", m_syncArchive)
+	, m_iLastBackstabWarnTurn("CvPlayer::m_iLastBackstabWarnTurn", m_syncArchive)
+	, m_aiProvinceQueue("CvPlayer::m_aiProvinceQueue", m_syncArchive)
+	, m_aiProvinceMission("CvPlayer::m_aiProvinceMission", m_syncArchive)
+	, m_aiChronicle("CvPlayer::m_aiChronicle", m_syncArchive)
+	, m_aiEmpireSnapshot("CvPlayer::m_aiEmpireSnapshot", m_syncArchive)
+	, m_iProvinceUnhappinessMod("CvPlayer::m_iProvinceUnhappinessMod", m_syncArchive)
+	, m_iProvinceMobilization("CvPlayer::m_iProvinceMobilization", m_syncArchive)
+	, m_iNationalStrategy("CvPlayer::m_iNationalStrategy", m_syncArchive)
+	, m_iFavourBonusTurn("CvPlayer::m_iFavourBonusTurn", m_syncArchive)
+	, m_aiVassalBreachCount("CvPlayer::m_aiVassalBreachCount", m_syncArchive)
+	, m_aiVassalBreachTurn("CvPlayer::m_aiVassalBreachTurn", m_syncArchive)
+	, m_iMandate("CvPlayer::m_iMandate", m_syncArchive)
+	, m_iDaoPoints(0)
+	, m_iDaoPerks(0)
+	, m_iDaoUCPicks(0)
+	, m_iFengshanEra("CvPlayer::m_iFengshanEra", m_syncArchive)
+	, m_iChronicleEra("CvPlayer::m_iChronicleEra", m_syncArchive)
+	, m_iBlessingFood("CvPlayer::m_iBlessingFood", m_syncArchive)
+	, m_iBlessingProduction("CvPlayer::m_iBlessingProduction", m_syncArchive)
+	, m_iBlessingCulture("CvPlayer::m_iBlessingCulture", m_syncArchive)
+	, m_iBlessingEndTurn("CvPlayer::m_iBlessingEndTurn", m_syncArchive)
+	, m_iPrayerBlessingEndTurn(0)
+	, m_iPrayerThresholdTurns(0)
+	, m_iPrayerResearchCostModifier(0)
+	, m_iPrayerPolicyCostModifier(0)
+	, m_iPrayerHappinessEndTurn(0)
+	, m_iPrayerCorruptionTurns(0)
+	, m_iPrayerFreeTechs(0)
+	, m_iPunishEndTurn("CvPlayer::m_iPunishEndTurn", m_syncArchive)
+	, m_iPunishBy("CvPlayer::m_iPunishBy", m_syncArchive)
+	, m_iPunishUnhappiness("CvPlayer::m_iPunishUnhappiness", m_syncArchive)
+	, m_iPunishFood("CvPlayer::m_iPunishFood", m_syncArchive)
+	, m_iPunishProduction("CvPlayer::m_iPunishProduction", m_syncArchive)
+	, m_aiWonderPool("CvPlayer::m_aiWonderPool", m_syncArchive)
+	, m_iWonderPoolEra("CvPlayer::m_iWonderPoolEra", m_syncArchive)
+	, m_iWonderRequest("CvPlayer::m_iWonderRequest", m_syncArchive)
+	, m_iWonderConditionType(0)
+	, m_iWonderConditionValue(0)
+	, m_iWonderConditionTarget(NO_PLAYER)
+	, m_iWonderConditionDeadline(0)
+	, m_aiVassalWonderApproval("CvPlayer::m_aiVassalWonderApproval", m_syncArchive)
+	, m_aiMonopolyResources("CvPlayer::m_aiMonopolyResources", m_syncArchive)
+	, m_aiMonopolyYieldBonuses("CvPlayer::m_aiMonopolyYieldBonuses", m_syncArchive)
+	, m_iMonopolyHappiness("CvPlayer::m_iMonopolyHappiness", m_syncArchive)
+	, m_aiEmbargoedResources("CvPlayer::m_aiEmbargoedResources", m_syncArchive)
+	, m_iEmbargoEndTurn("CvPlayer::m_iEmbargoEndTurn", m_syncArchive)
+	, m_iEmbargoBy("CvPlayer::m_iEmbargoBy", m_syncArchive)
+	, m_aScienceTimes100FromVassals()
+	, m_aCultureFromVassals()
+	, m_aFaithFromVassals()
+	, m_aGoldFromVassals()
+	, m_iScienceTimes100ToOverlord(0)
+	, m_iCultureToOverlord(0)
+	, m_iFaithToOverlord(0)
+	, m_iGoldToOverlord(0)
+	, m_iGoldFromVassalDeals(0)
+	, m_iGoldPerTurnFromVassalDeals(0)
+#endif
+	, m_vecPermanentAllies("CvPlayer::m_vecPermanentAllies", m_syncArchive)
+	, m_iExtraUnitPlayerInstances(0)
+	, m_iConquestCasualtiesModifier(0)
+	, m_iWaterTileDamageGlobal(0)
+	, m_iWaterTileMovementReduceGlobal(0)
+	, m_iWaterTileTurnDamageGlobal(0)
+	, m_iLandTileDamageGlobal(0)
+	, m_iLandTileMovementReduceGlobal(0)
+	, m_iLandTileTurnDamageGlobal(0)
 #endif
 
 	, m_iPopRushHurryCount("CvPlayer::m_iPopRushHurryCount", m_syncArchive)
@@ -459,25 +605,31 @@ CvPlayer::CvPlayer() :
 	, m_aiCityYieldChange("CvPlayer::m_aiCityYieldChange", m_syncArchive)
 
 #if defined(MOD_ROG_CORE)
-	, m_aiDomainFreeExperiencePerGreatWorkGlobal("CvPlayer::m_aiDomainFreeExperiencePerGreatWorkGlobal", m_syncArchive)
+	, m_aiDomainFreeExperiencePerGreatWorkGlobal()
+	, m_aiDomainFreeExperiencesPerTurnGlobal()
+	, m_aiDomainEnemyCombatModifierGlobal()
+	, m_aiDomainFriendsCombatModifierGlobal()
 	, m_piDomainFreeExperience()
 	, m_piUnitTypePrmoteHealGlobal()
 #endif
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
-	, m_aiDomainTroopsTotal("CvPlayer::m_aiDomainTroopsTotal", m_syncArchive)
-	, m_aiDomainTroopsUsed("CvPlayer::m_aiDomainTroopsUsed", m_syncArchive)
+	, m_aiDomainTroopsTotal()
+	, m_aiDomainTroopsUsed()
 #endif
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
-	, m_aiImmigrationCounter("CvPlayer::m_aiImmigrationCounter", m_syncArchive)
+	, m_aiImmigrationCounter()
 #endif
-	, m_aiNegateWarmongerTurn("CvPlayer::m_aiNegateWarmongerTurn", m_syncArchive)
+	, m_aiNegateWarmongerTurn()
+	, m_iPlotFoundValuesUpdateTurn(-1)
 	, m_aiPolicyModifiers("CvPlayer::m_aiPolicyModifiers", m_syncArchive)
 
 	, m_aiCoastalCityYieldChange("CvPlayer::m_aiCoastalCityYieldChange", m_syncArchive)
 	, m_aiCapitalYieldChange("CvPlayer::m_aiCapitalYieldChange", m_syncArchive)
 	, m_aiCapitalYieldPerPopChange("CvPlayer::m_aiCapitalYieldPerPopChange", m_syncArchive)
+	, m_aiYieldPerPopChange("CvPlayer::m_aiYieldPerPopChange", m_syncArchive)
 	, m_aiSeaPlotYield("CvPlayer::m_aiSeaPlotYield", m_syncArchive)
+	, m_aiRiverPlotYield("CvPlayer::m_aiRiverPlotYield", m_syncArchive)
 	, m_aiYieldFromProcessModifierGlobal("CvPlayer::m_aiYieldFromProcessModifierGlobal", m_syncArchive)
 	, m_aiCityLoveKingDayYieldMod("CvPlayer::m_aiCityLoveKingDayYieldMod", m_syncArchive)
 	, m_aiYieldRateModifier("CvPlayer::m_aiYieldRateModifier", m_syncArchive)
@@ -544,6 +696,7 @@ CvPlayer::CvPlayer() :
 	, m_ownedNaturalWonders()
 	, m_iMaxEffectiveCities(1)
 	, m_iLastSliceMoved(0)
+	, m_iNoProgressCount(0)
 	, m_eEndTurnBlockingType(NO_ENDTURN_BLOCKING_TYPE)
 	, m_iEndTurnBlockingNotificationIndex(0)
 	, m_activeWaitingForEndTurnMessage(false)
@@ -557,6 +710,12 @@ CvPlayer::CvPlayer() :
 	, m_iFaithPurchaseIndex(0)
 	, m_bProcessedAutoMoves(false)
 	, m_kPlayerAchievements(*this)
+	, m_strPromotionRankState("CvPlayer::m_strPromotionRankState", m_syncArchive)
+	, m_strPlayerChronicleState("CvPlayer::m_strPlayerChronicleState", m_syncArchive)
+	, m_strPolicySlotState("CvPlayer::m_strPolicySlotState", m_syncArchive)
+	, m_strPlayerFiefState("CvPlayer::m_strPlayerFiefState", m_syncArchive)
+	, m_strPlayerRelicState("CvPlayer::m_strPlayerRelicState", m_syncArchive)
+	, m_strPlayerEventState("CvPlayer::m_strPlayerEventState", m_syncArchive)
 {
 	m_pPlayerPolicies = FNEW(CvPlayerPolicies, c_eCiv5GameplayDLL, 0);
 	m_pEconomicAI = FNEW(CvEconomicAI, c_eCiv5GameplayDLL, 0);
@@ -571,6 +730,10 @@ CvPlayer::CvPlayer() :
 	m_pFlavorManager = FNEW(CvFlavorManager, c_eCiv5GameplayDLL, 0);
 	m_pTacticalAI = FNEW(CvTacticalAI, c_eCiv5GameplayDLL, 0);
 	m_pHomelandAI = FNEW(CvHomelandAI, c_eCiv5GameplayDLL, 0);
+	m_pNationalMilitaryDispatcher = FNEW(CvNationalMilitaryDispatcher, c_eCiv5GameplayDLL, 0);
+	m_pProvinceProductionAI = FNEW(CvProvinceProductionAI, c_eCiv5GameplayDLL, 0);
+	m_pCentralTreasury = FNEW(CvCentralTreasury, c_eCiv5GameplayDLL, 0);
+	m_pProvinceChronicle = FNEW(CvProvinceChronicle, c_eCiv5GameplayDLL, 0);
 	m_pMinorCivAI = FNEW(CvMinorCivAI, c_eCiv5GameplayDLL, 0);
 	m_pDealAI = FNEW(CvDealAI, c_eCiv5GameplayDLL, 0);
 	m_pBuilderTaskingAI = FNEW(CvBuilderTaskingAI, c_eCiv5GameplayDLL, 0);
@@ -578,6 +741,9 @@ CvPlayer::CvPlayer() :
 	m_pCityConnections = FNEW(CvCityConnections, c_eCiv5GameplayDLL, 0);
 	m_pTreasury = FNEW(CvTreasury, c_eCiv5GameplayDLL, 0);
 	m_pTraits = FNEW(CvPlayerTraits, c_eCiv5GameplayDLL, 0);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_pCityStateUA = FNEW(CvPlayerCityStateUA, c_eCiv5GameplayDLL, 0);
+#endif
 	m_pEspionage = FNEW(CvPlayerEspionage, c_eCiv5GameplayDLL, 0);
 	m_pEspionageAI = FNEW(CvEspionageAI, c_eCiv5GameplayDLL, 0);
 	m_pTrade = FNEW(CvPlayerTrade, c_eCiv5GameplayDLL, 0);
@@ -593,6 +759,14 @@ CvPlayer::CvPlayer() :
 	m_pDiplomacyRequests = NULL;
 	m_iNextOperationID = 0;
 	m_aiPlots.clear();
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	memset(m_abConqueredCityStateUA, 0, sizeof(m_abConqueredCityStateUA));
+	memset(m_abBoughtCityStateAllyUA, 0, sizeof(m_abBoughtCityStateAllyUA));
+	memset(m_abBoughtCityStateFriendUA, 0, sizeof(m_abBoughtCityStateFriendUA));
+#endif
 	m_bfEverConqueredBy.ClearAll();
 	m_aiGreatWorkYieldChange.clear();
 	m_aiSiphonLuxuryCount.clear();
@@ -619,6 +793,10 @@ CvPlayer::~CvPlayer()
 	delete m_pFlavorManager;
 	delete m_pTacticalAI;
 	delete m_pHomelandAI;
+	delete m_pNationalMilitaryDispatcher;
+	delete m_pProvinceProductionAI;
+	delete m_pCentralTreasury;
+	delete m_pProvinceChronicle;
 	delete m_pMinorCivAI;
 	delete m_pDealAI;
 	delete m_pBuilderTaskingAI;
@@ -631,6 +809,9 @@ CvPlayer::~CvPlayer()
 	SAFE_DELETE(m_pDiplomacyRequests);
 	SAFE_DELETE(m_pTreasury);
 	SAFE_DELETE(m_pTraits);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	SAFE_DELETE(m_pCityStateUA);
+#endif
 	SAFE_DELETE(m_pEspionage);
 	SAFE_DELETE(m_pEspionageAI);
 	SAFE_DELETE(m_pTrade);
@@ -726,6 +907,11 @@ void CvPlayer::init(PlayerTypes eID)
 
 		CvAssert(m_pTraits);
 		m_pTraits->InitPlayerTraits();
+		// Trait-derived player counters are applied here on a new game and restored from the save on a load,
+		// like ChangeExtraUnitPlayerInstances below (never recomputed during CvPlayer::Read).
+		RecomputeLocalHappinessCapModifier();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints());
+		GetBuilderTaskingAI()->UpdateKeepFeatures(this);
 
 		// Special handling for the Polynesian trait's overriding of embarked unit graphics
 		if(m_pTraits->IsEmbarkedAllWater())
@@ -740,12 +926,6 @@ void CvPlayer::init(PlayerTypes eID)
 		changeGoldPerUnitTimes100(GC.getINITIAL_GOLD_PER_UNIT_TIMES_100());
 
 		ChangeMaxNumBuilders(GC.getDEFAULT_MAX_NUM_BUILDERS());
-#ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
-		for (int i = 0; i < NUM_YIELD_TYPES; i++)
-		{
-			ChangePerMajorReligionFollowerYieldModifier(static_cast<YieldTypes>(i), GetPlayerTraits()->GetPerMajorReligionFollowerYieldModifier(static_cast<YieldTypes>(i)));
-		}
-#endif
 		changeLevelExperienceModifier(GetPlayerTraits()->GetLevelExperienceModifier());
 		changeMaxGlobalBuildingProductionModifier(GetPlayerTraits()->GetMaxGlobalBuildingProductionModifier());
 		changeMaxTeamBuildingProductionModifier(GetPlayerTraits()->GetMaxTeamBuildingProductionModifier());
@@ -761,15 +941,21 @@ void CvPlayer::init(PlayerTypes eID)
 		GetTreasury()->ChangeCityConnectionTradeRouteGoldChange(GetPlayerTraits()->GetCityConnectionTradeRouteChange());
 		changeWonderProductionModifier(GetPlayerTraits()->GetWonderProductionModifier());
 		ChangeRouteGoldMaintenanceMod(GetPlayerTraits()->GetImprovementMaintenanceModifier());
-
+		ChangeExtraUnitPlayerInstances(GetPlayerTraits()->GetExtraUnitPlayerInstances());
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Trait diplomatic prestige is applied here reload-safely (after CvPlayer::Reset zeroes this
+		// counter each (re)start), mirroring ChangeExtraUnitPlayerInstances. Traits no longer do a
+		// symmetric add/remove, which avoided the hot-restart garbage-read bug in CvPlayerTraits::Reset.
+		ChangeExtraDiplomaticPrestige(GetPlayerTraits()->GetDiplomaticPrestige());
+#endif
+		ChangeConquestCasualtiesModifier(GetPlayerTraits()->GetConquestCasualtiesModifier());
 		for(iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 		{
 			ChangeCityYieldChangeTimes100((YieldTypes)iJ, 100 * GetPlayerTraits()->GetFreeCityYield((YieldTypes)iJ));
 
 			changeYieldRateModifier((YieldTypes)iJ, GetPlayerTraits()->GetYieldRateModifier((YieldTypes)iJ));
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
+
 			changeGoldenAgeYieldRateModifier((YieldTypes)iJ, GetPlayerTraits()->GetGoldenAgeYieldRateModifier((YieldTypes)iJ));
-#endif
 		}
 
 		recomputeGreatPeopleModifiers();
@@ -818,6 +1004,11 @@ void CvPlayer::init(PlayerTypes eID)
 //	--------------------------------------------------------------------------------
 void CvPlayer::uninit()
 {
+	// Derived policy cache, rebuilt on first use
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_iLocalHappinessFromFaithPercentCache = 0;
+	m_bAidPointPolicyCacheValid = false;
+
 	m_paiNumResourceUsed.clear();
 	m_paiNumResourceAvailableCache.clear();
 	m_paiNumResourceTotal.clear();
@@ -864,6 +1055,22 @@ void CvPlayer::uninit()
 	m_pFlavorManager->Uninit();
 	m_pTacticalAI->Uninit();
 	m_pHomelandAI->Uninit();
+	if (m_pNationalMilitaryDispatcher != NULL)
+	{
+		m_pNationalMilitaryDispatcher->Uninit();
+	}
+	if (m_pProvinceProductionAI != NULL)
+	{
+		m_pProvinceProductionAI->Uninit();
+	}
+	if (m_pCentralTreasury != NULL)
+	{
+		m_pCentralTreasury->Uninit();
+	}
+	if (m_pProvinceChronicle != NULL)
+	{
+		m_pProvinceChronicle->Uninit();
+	}
 	m_pMinorCivAI->Uninit();
 	m_pDealAI->Uninit();
 	m_pBuilderTaskingAI->Uninit();
@@ -920,6 +1127,9 @@ void CvPlayer::uninit()
 #endif
 
 	m_ppaaiImprovementYieldChange.clear();
+	m_paiImprovementHappinessFromPolicies.clear();
+	m_aiGreatPersonPointsFromPolicies.clear();
+	m_aiYieldPerGlobalPop.clear();
 	m_ppaaiBuildingClassYieldMod.clear();
 
 	m_UnitCycle.Clear();
@@ -973,6 +1183,8 @@ void CvPlayer::uninit()
 	m_iUnhappinessFromUnitsMod = 0;
 	m_iUnhappinessMod = 0;
 	m_iCityCountUnhappinessMod = 0;
+	m_iLocalHappinessCapModifier = 0;
+	m_iCorruptionUnhappinessModifier = 0;
 	m_iOccupiedPopulationUnhappinessMod = 0;
 	m_iCapitalUnhappinessMod = 0;
 	m_iCityRevoltCounter = 0;
@@ -981,8 +1193,8 @@ void CvPlayer::uninit()
 	m_iHappinessPerXPopulation = 0;
 	m_iHappinessFromLeagues = 0;
 	m_iEspionageModifier = 0;
+	m_iEspionageSpeedModifier = 0;
 	m_iSpyStartingRank = 0;
-	m_iSpyLevelUpWhenRiggingCount = 0;
 
 	m_iCSAllies = 0;
 	m_iCSFriends = 0;
@@ -990,15 +1202,17 @@ void CvPlayer::uninit()
 	m_piDomainFreeExperience.clear();
 	m_piUnitTypePrmoteHealGlobal.clear();
 #endif
-
+	m_mapEraUnitClassMaxInstances.clear();
 
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 	m_iConversionModifier = 0;
 #endif
 	m_iExtraLeagueVotes = 0;
+	m_uiAidPointPermanentVoteMask = 0;
 	m_iSpecialPolicyBuildingHappiness = 0;
 	m_iWoundedUnitDamageMod = 0;
 	m_iUnitUpgradeCostMod = 0;
+	m_iAllowPuppetPurchase = 0;
 	m_iBarbarianCombatBonus = 0;
 	m_iAlwaysSeeBarbCampsCount = 0;
 	m_iHappinessFromBuildings = 0;
@@ -1040,20 +1254,16 @@ void CvPlayer::uninit()
 	m_iGreatWritersCreated = 0;
 	m_iGreatArtistsCreated = 0;
 	m_iGreatMusiciansCreated = 0;
-	m_iMerchantsFromFaith = 0;
-	m_iScientistsFromFaith = 0;
-	m_iWritersFromFaith = 0;
-	m_iArtistsFromFaith = 0;
-	m_iMusiciansFromFaith = 0;
-	m_iGeneralsFromFaith = 0;
-	m_iAdmiralsFromFaith = 0;
-	m_iEngineersFromFaith = 0;
+	m_mUnitClassesFromFaith.clear();
 	m_iGreatPeopleThresholdModifier = 0;
 	m_iGreatGeneralsThresholdModifier = 0;
 	m_iGreatAdmiralsThresholdModifier = 0;
 	m_iAlwaysWeLoveKindDayInGoldenAge = 0;
 	m_iNoResistance = 0;
+	m_iTechBoostFromCityWonderBuildings = 0;
 	m_iUpgradeAllTerritory = 0;
+	m_iNoTechForWonder = 0;
+	m_iNoTechForProject = 0;
 	m_iCityCaptureHealGlobal = 0;
 	m_iOriginalCapitalCaptureTech = 0;
 	m_iOriginalCapitalCapturePolicy = 0;
@@ -1075,6 +1285,12 @@ void CvPlayer::uninit()
 	m_iGreatScientistRateModifier = 0;
 	m_iGreatScientistBeakerModifier = 0;
 	m_iGreatScientistBeakerPolicyModifier = 0;
+	m_iInstantTourismBombWhenFirstConquerMajorCapital = 0;
+	m_iNaturalWonderFirstFinderTech = 0;
+	m_iNaturalWonderFirstFinderPolicies = 0;
+	m_iNaturalWonderSubsequentFinderTech = 0;
+	m_iNaturalWonderSubsequentFinderPolicies = 0;
+	m_iLastVeniceBuyFoodTurn = -1;
 	m_iProductionBeakerMod = 0;
 	m_iGreatEngineerRateModifier = 0;
 	m_iGreatPersonExpendGold = 0;
@@ -1093,16 +1309,16 @@ void CvPlayer::uninit()
 	m_iDifferentIdeologyTourismModifier = 0;
 	m_iHappinessPerPolicy = 0;
 	m_iWaterBuildSpeedModifier = 0;
-	m_iSettlerProductionEraModifier = 0;
-	m_iSettlerProductionStartEra = NO_ERA;
+	m_vSettlerProductionEraModifier.clear();
+	m_vBuildSpeedModifier.clear();
 #endif
 	m_iNullifyInfluenceModifier = 0;
 	m_iNumTradeRouteBonus = 0;
 	m_viTradeRouteDomainExtraRange.clear();
-	m_viTradeRouteDomainExtraRange.resize(NUM_DOMAIN_TYPES, 0);
 #if defined(MOD_POLICY_NEW_EFFECT_FOR_SP)
 	m_iTradeRouteSeaGoldBonusGlobal = 0;
 	m_iTradeRouteLandGoldBonusGlobal = 0;
+	m_vCityStateTradeRouteYieldModifierGlobal.clear();
 #endif
 	m_iImprovementCostModifier = 0;
 	m_iImprovementUpgradeRateModifier = 0;
@@ -1113,6 +1329,10 @@ void CvPlayer::uninit()
 	m_iUnitFortificationModifier = 0;
 	m_iUnitBaseHealModifier = 0;
 	m_iWonderProductionModifier = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iTotalGoldDonated = 0;
+	m_paiBornGreatPersonCount.clear();
+#endif
 	m_iSettlerProductionModifier = 0;
 	m_iCapitalSettlerProductionModifier = 0;
 	m_iUnitProductionMaintenanceMod = 0;
@@ -1186,7 +1406,150 @@ void CvPlayer::uninit()
 #if defined(MOD_ROG_CORE)
 	m_iGlobalCityStrengthMod = 0;
 	m_iGlobalRangedStrikeModifier = 0;
+	m_iResearchTotalCostModifier = 0;
+	m_iResearchTotalCostModifierGoldenAge = 0;
+	m_iImmigrationRegressandModifier = 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	m_iTotalImmigrantsReceived = 0;
+	m_iTotalImmigrantsEmigrated = 0;
+#endif
 	m_iLiberatedInfluence = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iExtraDiplomaticPrestige = 0;
+	m_iCityStateAllyCount = 0;
+	m_iMinorCivAlliesThresholdModifier = 0;
+	m_iCityStateUASpyKillProgress = 0;
+	m_iSpyPoints = 0;
+	m_iSpyPointsTotal = 0;
+	m_iSpyPointsThresholdModifier = 0;
+	m_iSpyPointsCreated = 0;
+	m_iSpyPointsPerTurn = 0;
+	m_iCachedHolyCityCount = -1;
+	m_iCachedPapalRecognitionFollowerCount = -1;
+	m_iCachedCoastalCityCount = -1;
+	m_iCSUAFaithInfluencePurchaseUsed = 0;
+	m_iNumWarPeacesCompleted = 0;
+	m_iNumTimesDeclaredWarOn = 0;
+#endif
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
+	m_vecPermanentAllies.clear();
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_aiVassalLoyalty.clear();
+	m_aiVassalLoyalty.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalRank.clear();
+	m_aiVassalRank.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalRankTurn.clear();
+	m_aiVassalRankTurn.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalTitle.clear();
+	m_aiVassalTitle.resize(MAX_MAJOR_CIVS, 0);
+	m_aiTributeRelief.clear();
+	m_aiTributeRelief.resize(MAX_MAJOR_CIVS, 0);
+	m_aiLoanDueTurn.clear();
+	m_aiLoanDueTurn.resize(MAX_MAJOR_CIVS, 0);
+	m_aiLoanAmount.clear();
+	m_aiLoanAmount.resize(MAX_MAJOR_CIVS, 0);
+	m_aiConcubines.clear();
+	m_aiConcubineFavor.clear();
+	m_aiConcubineKind.clear();
+	m_aiOfficials.clear();
+	m_aiOfficials.resize(OFFICIAL_POSTS * 5, 0);
+	m_aiOfficialCandidates.clear();
+	m_iOfficialAdvicePost = -1;
+	m_iOfficialAdviceTurn = 0;
+	m_aiProvinces.clear();
+	m_aiProvinceCity.clear();
+	m_aiProvinceTreasury.clear();
+	m_aiProvinceAutonomy.clear();
+	m_aiOfficialAutonomy.clear();
+	m_aiProvinceWar.clear();
+	m_aiProvinceBorder.clear();
+	m_aiProvinceReport.clear();
+	m_aiProvinceChronicle.clear();
+	m_iLastBackstabWarnTurn = 0;
+	m_aiProvinceQueue.clear();
+	m_aiProvinceMission.clear();
+	m_aiChronicle.clear();
+	m_aiEmpireSnapshot.clear();
+	m_iProvinceUnhappinessMod = 0;
+	m_iProvinceMobilization = 0;
+	m_iNationalStrategy = 0; // NATIONAL_STRATEGY_BALANCED
+	m_iOfficialExamStart = -1;
+	m_iOfficialExamTurn = 0;
+	m_iEmpress = -1;
+	m_iFavourBonusTurn = 0;
+	m_aiVassalGiftCount.clear();
+	m_aiVassalGiftCount.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalProtectHandled.clear();
+	m_aiVassalProtectHandled.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalMemorials.clear();
+	m_aiVassalBreachCount.clear();
+	m_aiVassalBreachCount.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalPunishRight.clear();
+	m_aiVassalPunishRight.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalRevoltPrep.clear();
+	m_aiVassalRevoltPrep.resize(MAX_MAJOR_CIVS, 0);
+	m_aiWorksOrder.clear();
+	m_aiWorksOrder.resize(MAX_MAJOR_CIVS * 2, 0);
+	m_aiVassalWarSeen.clear();
+	m_aiVassalBreachTurn.clear();
+	m_aiVassalBreachTurn.resize(MAX_MAJOR_CIVS, 0);
+	m_iFengshanEra = -1;
+	m_iChronicleEra = -1;
+	m_iCourtPolicyRewardTurn = -1;
+	m_iPrayerSubmissionTurn = -1;
+	m_iPrayerSubmissions = 0;
+	m_vPrayerRequests.clear();
+	m_aiPrayerDenyStreak.clear();
+	m_aiPrayerDenyStreak.resize(MAX_MAJOR_CIVS, 0);
+	m_aiTruceUntil.clear();
+	m_aiTruceUntil.assign(MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+	m_aiPeaceRejects.assign(MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+	m_aiPressureOnCiv.assign(MAX_MAJOR_CIVS, 0);
+	m_aiCourtGiftLog.clear();
+	m_aiMemorialDefault.clear();
+	m_aiMemorialDefault.resize(7, 0);
+	m_aiPrayerBlessing.clear();
+	m_aiPrayerBlessing.resize(NUM_YIELD_TYPES, 0);
+	m_iPrayerBlessingEndTurn = 0;
+	m_iPrayerThresholdTurns = 0;
+	m_iPrayerResearchCostModifier = 0;
+	m_iPrayerPolicyCostModifier = 0;
+	m_iPrayerHappinessEndTurn = 0;
+	m_iPrayerCorruptionTurns = 0;
+	m_iPrayerFreeTechs = 0;
+	m_iDaoPoints = 0;
+	m_iDaoPerks = 0;
+	m_iDaoUCPicks = 0;
+	m_iBlessingFood = 0;
+	m_iBlessingProduction = 0;
+	m_iBlessingCulture = 0;
+	m_iBlessingEndTurn = 0;
+	m_iPunishEndTurn = 0;
+	m_iPunishBy = NO_PLAYER;
+	m_iPunishUnhappiness = 0;
+	m_iPunishFood = 0;
+	m_iPunishProduction = 0;
+	m_aiWonderPool.clear();
+	m_iWonderPoolEra = -1;
+	m_iWonderRequest = NO_BUILDING;
+	m_iWonderConditionType = 0;
+	m_iWonderConditionValue = 0;
+	m_iWonderConditionTarget = NO_PLAYER;
+	m_iWonderConditionDeadline = 0;
+	m_aiVassalWonderApproval.clear();
+	m_aiVassalWonderApproval.resize(MAX_MAJOR_CIVS, NO_BUILDING);
+	m_aiMonopolyResources.clear();
+	m_aiMonopolyYieldBonuses.clear();
+	m_aiMonopolyYieldBonuses.resize(NUM_YIELD_TYPES, 0);
+	m_iMonopolyHappiness = 0;
+	m_aiEmbargoedResources.clear();
+	m_iEmbargoEndTurn = 0;
+	m_iEmbargoBy = NO_PLAYER;
+#endif
+	m_iExtraUnitPlayerInstances = 0;
+	m_iConquestCasualtiesModifier = 0;
 	m_iWaterTileDamageGlobal = 0;
 	m_iWaterTileMovementReduceGlobal = 0;
 	m_iWaterTileTurnDamageGlobal = 0;
@@ -1236,6 +1599,7 @@ void CvPlayer::uninit()
 	m_iStrategicResourceMod = 0;
 	m_iSpecialistCultureChange = 0;
 	m_iGreatPeopleSpawnCounter = 0;
+	m_eNextGreatPersonChoice = NO_UNIT;
 	m_iFreeTechCount = 0;
 	m_iMedianTechPercentage = 50;
 	m_iNumFreePolicies = 0;
@@ -1249,8 +1613,41 @@ void CvPlayer::uninit()
 	m_iFaithPurchaseIndex = 0;
 	m_iMaxEffectiveCities = 1;
 	m_iLastSliceMoved = 0;
+	m_iNoProgressCount = 0;
 
-	
+	m_iDishonestyCounter = 0;
+#ifdef MOD_GLOBAL_WAR_CASUALTIES
+	m_iWarCasualtiesCounter = 0;
+#endif
+#ifdef MOD_RESOURCE_EXTRA_BUFF
+	m_iResourceUnhappinessModifier = 0;
+	m_iResourceCityConnectionTradeRouteGoldModifier = 0;
+#endif
+	m_iCaptureCityResistanceTurnsChangeFormula = NO_LUA_FORMULA;
+#ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
+  	m_iCachedCapturedHolyCity = 0;
+#endif
+#ifdef MOD_GLOBAL_CORRUPTION
+	m_iCorruptionScoreModifierFromPolicy = 0;
+	m_iGoldenAgeCorruptionScoreReduction = 0;
+	m_iLocalHappinessCorruptionScoreMod = 0;
+	m_iCorruptionScoreGlobalChangeFromBuilding = 0;
+	m_iCorruptionLevelReduceByOneRC = 0;
+	m_iCorruptionPolicyCostModifier = 0;
+#endif
+	m_iProductionNeededUnitModifier = 0;
+	m_iProductionNeededBuildingModifier = 0;
+	m_iProductionNeededProjectModifier = 0;
+	m_iProductionNeededUnitMax = -20;
+	m_iProductionNeededBuildingMax = -20;
+	m_iProductionNeededProjectMax = -20;
+
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	m_mAuraPromotionUnits.clear();
+#endif
+
+	m_mCityStateGiftUnitFreePromotions.clear();
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_iNumCropsTotal = 0;
 	m_iNumCropsUsed = 0;
@@ -1271,6 +1668,10 @@ void CvPlayer::uninit()
 	m_bExtendedGame = false;
 	m_bFoundedFirstCity = false;
 	m_iNumCitiesFounded = 0;
+	m_iNumWorldWondersBuilt = 0;
+	m_iNumFollowersConverted = 0;
+	m_iNumCitiesCaptured = 0;
+	m_iNumGreatPeopleBorn = 0;
 	m_bStrike = false;
 	m_bCramped = false;
 	m_bLostCapital = false;
@@ -1278,6 +1679,13 @@ void CvPlayer::uninit()
 	m_bHasAdoptedStateReligion = false;
 	m_bAlliesGreatPersonBiasApplied = false;
 	m_lastGameTurnInitialAIProcessed = -1;
+
+	m_iGlobalGrowthFoodNeededModifier = 0;
+
+	m_sUUFromExtra.clear();
+	m_sUBFromExtra.clear();
+	m_sUIFromExtra.clear();
+	m_bLostUC = false;
 
 	m_eID = NO_PLAYER;
 }
@@ -1289,6 +1697,8 @@ void CvPlayer::uninit()
 void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 {
 	m_syncArchive.reset();
+	m_iTeamVisibilityHash = 0;
+	GC.getMap().SetVisibilityHashesDirty();
 	//--------------------------------
 	// Uninit class
 	uninit();
@@ -1306,16 +1716,42 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	// tutorial info
 	m_bEverPoppedGoody = false;
 
+	// Player-level open borders (array is REALLY_MAX_PLAYERS wide; init the whole range)
+	for(int iI = 0; iI < REALLY_MAX_PLAYERS; iI++)
+	{
+		m_abPlayerOpenBorders[iI] = false;
+	}
+	m_bPlayerOBsValid = false;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanent per-city-state conquest record
+	// (array is MAX_CIV_PLAYERS wide; init the whole range)
+	// Venice-style buyout: same shape for the purchased city-states
+	for(int iI = 0; iI < MAX_CIV_PLAYERS; iI++)
+	{
+		m_abConqueredCityStateUA[iI] = false;
+		m_abBoughtCityStateAllyUA[iI] = false;
+		m_abBoughtCityStateFriendUA[iI] = false;
+	}
+#endif
+
 	m_aiCityYieldChange.clear();
 	m_aiCityYieldChange.resize(NUM_YIELD_TYPES, 0);
 
 #if defined(MOD_ROG_CORE)
 	m_aiDomainFreeExperiencePerGreatWorkGlobal.clear();
 	m_aiDomainFreeExperiencePerGreatWorkGlobal.resize(NUM_DOMAIN_TYPES, 0);
+	m_aiDomainFreeExperiencesPerTurnGlobal.clear();
+	m_aiDomainFreeExperiencesPerTurnGlobal.resize(NUM_DOMAIN_TYPES, 0);
+	m_aiDomainEnemyCombatModifierGlobal.clear();
+	m_aiDomainEnemyCombatModifierGlobal.resize(NUM_DOMAIN_TYPES, 0);
+	m_aiDomainFriendsCombatModifierGlobal.clear();
+	m_aiDomainFriendsCombatModifierGlobal.resize(NUM_DOMAIN_TYPES, 0);
 
 	m_piDomainFreeExperience.clear();
 	m_piUnitTypePrmoteHealGlobal.clear();
 #endif
+	m_mapEraUnitClassMaxInstances.clear();
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_aiDomainTroopsTotal.clear();
@@ -1330,6 +1766,10 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_aiNegateWarmongerTurn.clear();
 	m_aiNegateWarmongerTurn.resize(MAX_CIV_PLAYERS, 0);
 
+	// Found-value cache, not serialized: rebuilt on demand each turn
+	m_iPlotFoundValuesUpdateTurn = -1;
+	m_viPlotFoundValues.clear();
+
 	m_ownedNaturalWonders.clear();
 
 #ifdef MOD_ROG_CORE
@@ -1340,8 +1780,22 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_aiYieldFromPillage.clear();
 	m_aiYieldFromPillage.resize(NUM_YIELD_TYPES, 0);
 #endif
+	m_vSettlerProductionEraModifier.clear();
+	m_vSettlerProductionEraModifier.resize(GC.getNumEraInfos(), 0);
+	m_vBuildSpeedModifier.clear();
+	m_vBuildSpeedModifier.resize(GC.getNumBuildInfos(), 0);
+	m_viTradeRouteDomainExtraRange.clear();
+	m_viTradeRouteDomainExtraRange.resize(NUM_DOMAIN_TYPES, 0);
+
 	m_aiPolicyModifiers.clear();
 	m_aiPolicyModifiers.resize(NUM_POLICY_MODIFIER_TYPE, 0);
+
+	m_aiYieldFromNonSpecialistCitizens.clear();
+	m_aiYieldFromNonSpecialistCitizens.resize(NUM_YIELD_TYPES, 0);
+	m_piYieldChangesPerReligion.clear();
+	m_piYieldChangesPerReligion.resize(NUM_YIELD_TYPES, 0);
+	m_paiUnitClassProductionModifiers.clear();
+	m_paiUnitClassProductionModifiers.resize(GC.getNumUnitClassInfos(), 0);
 
 	m_aiYieldModifierFromActiveSpies.clear();
 	m_aiYieldModifierFromActiveSpies.resize(NUM_YIELD_TYPES, 0);
@@ -1361,8 +1815,14 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_aiCapitalYieldPerPopChange.clear();
 	m_aiCapitalYieldPerPopChange.resize(NUM_YIELD_TYPES, 0);
 
+	m_aiYieldPerPopChange.clear();
+	m_aiYieldPerPopChange.resize(NUM_YIELD_TYPES, 0);
+
 	m_aiSeaPlotYield.clear();
 	m_aiSeaPlotYield.resize(NUM_YIELD_TYPES, 0);
+
+	m_aiRiverPlotYield.clear();
+	m_aiRiverPlotYield.resize(NUM_YIELD_TYPES, 0);
 
 	m_aiYieldFromProcessModifierGlobal.clear();
 	m_aiYieldFromProcessModifierGlobal.resize(NUM_YIELD_TYPES, 0);
@@ -1373,14 +1833,11 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_aiYieldRateModifier.clear();
 	m_aiYieldRateModifier.resize(NUM_YIELD_TYPES, 0);
 
+	m_vCityStateTradeRouteYieldModifierGlobal.clear();
+	m_vCityStateTradeRouteYieldModifierGlobal.resize(NUM_YIELD_TYPES, 0);
 
-
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	m_aiGoldenAgeYieldRateModifier.clear();
 	m_aiGoldenAgeYieldRateModifier.resize(NUM_YIELD_TYPES, 0);
-#endif
-
-
 
 	m_aiCapitalYieldRateModifier.clear();
 	m_aiCapitalYieldRateModifier.resize(NUM_YIELD_TYPES, 0);
@@ -1417,12 +1874,18 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 
 	m_strReligionKey = "";
 	m_strScriptData = "";
+	m_strPromotionRankState = "";
+	m_strPlayerChronicleState = "";
+	m_strPolicySlotState = "";
+	m_strPlayerFiefState = "";
+	m_strPlayerRelicState = "";
+	m_strPlayerEventState = "";
 	m_strEmbarkedGraphicOverride = "";
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
 	for (int i = 0; i < NUM_YIELD_TYPES; i++)
 	{
-		m_piPerMajorReligionFollowerYieldModifier[i] = 0;
+		m_piPerMajorReligionFollowerYieldModifierTimes100[i] = 0;
 	}
 #endif
 
@@ -1515,6 +1978,22 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 		m_pPlayerPolicies->Init(GC.GetGamePolicies(), this, false);
 		m_pTacticalAI->Init(this);
 		m_pHomelandAI->Init(this);
+		if (m_pNationalMilitaryDispatcher != NULL)
+		{
+			m_pNationalMilitaryDispatcher->Init(this);
+		}
+		if (m_pProvinceProductionAI != NULL)
+		{
+			m_pProvinceProductionAI->Init(this);
+		}
+		if (m_pCentralTreasury != NULL)
+		{
+			m_pCentralTreasury->Init(this);
+		}
+		if (m_pProvinceChronicle != NULL)
+		{
+			m_pProvinceChronicle->Init(this);
+		}
 		m_pMinorCivAI->Init(this);
 		m_pDealAI->Init(this);
 		m_pBuilderTaskingAI->Init(this);
@@ -1540,6 +2019,9 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 		m_pDangerPlots->Init(eID, false /*bAllocate*/);
 		m_pTreasury->Init(this);
 		m_pTraits->Init(GC.GetGameTraits(), this);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		m_pCityStateUA->Init(this);
+#endif
 		m_pEspionage->Init(this);
 		m_pEspionageAI->Init(this);
 		m_pTrade->Init(this);
@@ -1703,6 +2185,14 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 
 		m_ppaaiImprovementYieldChange.clear();
 		m_ppaaiImprovementYieldChange.resize(GC.getNumImprovementInfos());
+		m_paiImprovementHappinessFromPolicies.clear();
+		m_paiImprovementHappinessFromPolicies.resize(GC.getNumImprovementInfos());
+		m_aiGreatPersonPointsFromPolicies.clear();
+		m_aiGreatPersonPointsFromPolicies.resize(GC.getNumSpecialistInfos(), 0);
+		m_aiYieldPerGlobalPop.clear();
+		m_aiYieldPerGlobalPop.resize(NUM_YIELD_TYPES, 0);
+		m_paiBornGreatPersonCount.clear();
+		m_paiBornGreatPersonCount.resize(GC.getNumGreatPersonInfos(), 0);
 		for(unsigned int i = 0; i < m_ppaaiImprovementYieldChange.size(); ++i)
 		{
 			m_ppaaiImprovementYieldChange.setAt(i, yield);
@@ -1876,8 +2366,14 @@ void CvPlayer::initFreeUnits(CvGameInitialItemsOverrides& /*kOverrides*/)
 			{
 				iFreeCount = playerCivilization.getCivilizationFreeUnitsClass(iI);
 				iDefaultAI = playerCivilization.getCivilizationFreeUnitsDefaultUnitAI(iI);
-
-				iFreeCount *= (gameStartEra.getStartingUnitMultiplier() + ((!isHuman()) ? gameHandicap.getAIStartingUnitMultiplier() : 0));
+				
+				int iAIStartingUnitMultiplier = 0;
+				if (!isHuman())
+				{
+					iAIStartingUnitMultiplier += gameHandicap.getAIStartingUnitMultiplier();
+					iAIStartingUnitMultiplier += GC.getMap().getWorldInfo().GetHandicapExtraAIStartingUnit(gameHandicap.GetID());
+				}
+				iFreeCount *= gameStartEra.getStartingUnitMultiplier() + iAIStartingUnitMultiplier;
 
 				// City states only get 1 of something
 				if(isMinorCiv() && iFreeCount > 1)
@@ -2216,22 +2712,82 @@ CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bInitialFoundin
 	if(pCity != NULL)
 	{
 		CvAssertMsg(!(GC.getMap().plot(iX, iY)->isCity()), "No city is expected at this plot when initializing new city");
+
+		// PERF: suppress the per-building empire-wide happiness/religion cascade while
+		// CvCity::init() places its free buildings. Values still accumulate inside
+		// processBuilding(); only the publish (DoUpdateHappiness / UpdateReligion) is
+		// deferred, so batch it once below.
+		pCity->SetUpdatingCorruptionGuard(true);
+		pCity->SetUpdatingReligionGuard(true);
 #if defined(MOD_API_EXTENSIONS)
 		pCity->init(pCity->GetID(), GetID(), iX, iY, bBumpUnits, bInitialFounding, eInitialReligion, szName);
 #else
 		pCity->init(pCity->GetID(), GetID(), iX, iY, bBumpUnits, bInitialFounding);
 #endif
+		pCity->SetUpdatingCorruptionGuard(false);
+		pCity->SetUpdatingReligionGuard(false);
+#if defined(MOD_GLOBAL_SUZERAIN)
+		// Newly founded and acquired cities participate until the current grace expires.
+		if (m_iPrayerBlessingEndTurn > 0)
+			for (size_t y = 0; y < m_aiPrayerBlessing.size() && y < NUM_YIELD_TYPES; ++y)
+				pCity->ChangeBaseYieldRateFromMisc((YieldTypes)y, m_aiPrayerBlessing[y]);
+#endif
+
+#ifdef MOD_GLOBAL_CORRUPTION
+		// The corruption guard above skipped UpdateCorruption() inside CvCity::init(),
+		// and UpdateReligion() below only refreshes corruption when a corruption belief
+		// exists (b463f8d). A brand-new city would otherwise keep INVALID_CORRUPTION
+		// (no corruption shown) until it converts to a corruption-affecting religion.
+		// Initialize it explicitly now that the guard is off. (Deferred to the end of
+		// acquireCity() when this runs inside the suppression window.)
+		pCity->UpdateCorruption();
+#endif
+
+		// Batch update once after init: UpdateReligion() recomputes empire happiness and
+		// refreshes city religion yields (including this new city). Note: while acquiring
+		// a city this is deferred by the suppression flag and happens once in acquireCity().
+		UpdateReligion();
 		pCity->GetCityStrategyAI()->UpdateFlavorsForNewCity();
+
+		// PERF: a new city can cut a trade path; drop the per-turn path cache
+		CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
+		if (pGameTrade != NULL)
+		{
+			pGameTrade->InvalidateTradePathCache();
+		}
 	}
 
 	return pCity;
 }
 
 //	--------------------------------------------------------------------------------
+// Forward declaration: the helper is defined further down the file.
+static int SuzerainDefineInt(const char* szName);
+// Defined with the province mission storage; the save reader needs it early
+// to recognise the pre-multi-slot mission layout.
+static int ProvinceMissionBlock();
+static void QueueProvinceMove(CvUnit* pUnit, CvPlot* pTarget, int iProvince);
+
+//	--------------------------------------------------------------------------------
 // NOTE: bGift set to true if the city is given as a gift, as in the case for trades and Austria UA of annexing city-states
 CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool bKeepResources, bool bIsMajorCivBuyout, bool bNoKillPunishment)
 {
 	if(pOldCity == NULL) return NULL;
+
+	// RAII window guard: defers empire-wide happiness/religion/corruption publishes
+	// for the whole acquisition. Guaranteed to be released on every exit path
+	// (early returns, nested acquisitions, exceptions), so the suppression counter
+	// can never be left set. Published once below via Exit() + UpdateReligion().
+	CvGame::SuppressHappinessUpdateGuard kSuppressGuard;
+
+	// x64: from here until CityCaptureComplete the plot's city is inconsistent (population 0, then deleted,
+	// then rebuilt). Lua hooks release the game core lock and let UI scripts read it (crash in
+	// CvCity::GetStaticYield), so they are queued and run just before CityCaptureComplete.
+	LuaSupport::DeferredHookScope kDeferHooks;
+
+	DWORD dwStartTotal = GetTickCount();
+	DWORD dwStage = dwStartTotal;
+	std::string strPerfCityName;
 
 	IDInfo* pUnitNode;
 	CvCity* pNewCity;
@@ -2257,7 +2813,12 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	FFastSmallFixedList<IDInfo, 25, true, c_eCiv5GameplayDLL > oldUnits;
 	CvCityReligions tempReligions;
 	bool bIsMinorCivBuyout = (pOldCity->GetPlayer()->isMinorCiv() && bGift && (IsAbleToAnnexCityStates() || GetPlayerTraits()->IsNoAnnexing())); // Austria and Venice UA
-	bNoKillPunishment |= bIsMinorCivBuyout;
+	if(bIsMinorCivBuyout) bNoKillPunishment = true;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	bool bRefreshCSUAAfterConquest = false; // Rome trait: set when we conquer a CS original capital
+#endif
+
+	strPerfCityName = pOldCity->getName();
 
 	pCityPlot = pOldCity->plot();
 
@@ -2387,6 +2948,37 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 #endif
 	}
 
+	if(MOD_GLOBAL_HOLY_CITY_FOUNDER_CHANGE && !GetReligions()->HasCreatedReligion() && isMajorCiv())
+	{
+		ReligionTypes eMajorityReligion = pOldCity->GetCityReligions()->GetReligiousMajority();
+		if(pOldCity->GetCityReligions()->IsHolyCityForReligion(eMajorityReligion))
+		{
+			const CvReligion* pkReligion = GC.getGame().GetGameReligions()->GetReligion(eMajorityReligion, NO_PLAYER);
+			CvString strSummary;
+			CvString strBuffer;
+			if(pkReligion->m_eOriginalFounder == GetID())
+			{
+				strSummary = GetLocalizedText("TXT_KEY_HOLY_CITY_REGAINED");
+				strBuffer = GetLocalizedText("TXT_KEY_HOLY_CITY_REGAINED_TT", getCivilizationShortDescriptionKey(), pkReligion->GetName(), pOldCity->getNameKey());
+			}
+			else
+			{
+				strSummary = GetLocalizedText("TXT_KEY_HOLY_CITY_OCCUPIED");
+				strBuffer = GetLocalizedText("TXT_KEY_HOLY_CITY_OCCUPIED_TT", getCivilizationShortDescriptionKey(), pkReligion->GetName(), pOldCity->getNameKey());
+			}
+			if (GET_PLAYER(pOldCity->getOwner()).isHuman())
+			{
+				CvNotifications *pNotifications = GET_PLAYER(pOldCity->getOwner()).GetNotifications();
+				if(pNotifications) pNotifications->Add(NOTIFICATION_RELIGION_ENHANCED, strBuffer, strSummary, -1, -1, eMajorityReligion, -1);
+			}
+			if (isHuman())
+			{
+				CvNotifications *pNotifications = GetNotifications();
+				if (pNotifications) pNotifications->Add(NOTIFICATION_RELIGION_FOUNDED, strBuffer, strSummary, -1, -1, eMajorityReligion, -1);
+			}
+		}
+	}
+
 	iCaptureGold = 0;
 	iCaptureCulture = 0;
 	iCaptureGreatWorks = 0;
@@ -2448,11 +3040,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 
 	if (bConquest)
 	{
-		if (GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() > 0 && pOldCity->IsOriginalMajorCapital())
+		if ((GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() > 0 || GetInstantTourismBombWhenFirstConquerMajorCapital() > 0) && pOldCity->IsOriginalMajorCapital())
 		{
 			if (!pOldCity->isEverOwned(GetID()))
 			{
-				const int iValue = GetCulture()->GetTourismBlastStrength(GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital());
+				const int iValue = GetCulture()->GetTourismBlastStrength(GetPlayerTraits()->GetInstantTourismBombWhenFirstConquerMajorCapital() + GetInstantTourismBombWhenFirstConquerMajorCapital());
 				if (iValue > 0)
 				{
 					GetCulture()->AddTourismAllKnownCivs(iValue);
@@ -2508,6 +3100,12 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				bDoWarmonger = false;
 			}
 
+			// Nobody minds a barbarian city falling, and barbarians do not care what others think of them
+			if (pOldCity->isBarbarian() || isBarbarian())
+			{
+				bDoWarmonger = false;
+			}
+
 			if (bDoWarmonger)
 			{
 				CvDiplomacyAIHelpers::ApplyWarmongerPenalties(GetID(), pOldCity->getOwner(), pOldCity->isCapital());
@@ -2546,6 +3144,24 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	int iOldCityY = pOldCity->getY();
 	eOldOwner = pOldCity->getOwner();
 	eOriginalOwner = pOldCity->getOriginalOwner();
+	const int iOldCityID = pOldCity->GetID();
+	// What plunder can bring to a barbarian king stays in his cities when he is defeated
+	const bool bKingBeaten = bConquest && pOldCity->getOwner() == BARBARIAN_PLAYER && CvBarbarianTribes::IsSurrendering(iOldCityID, GetID());
+
+	// The old city will be deleted. Snapshot only this conqueror's active
+	// siege and its victims before a change of borders can displace units.
+	int iSiegeRadius = 0, iSiegeDamage = 0;
+	std::vector<int> viSiegeVictims;
+	if(bConquest && !bGift && pOldCity->GetSiegeCaptureEffect(GetID(), iSiegeRadius, iSiegeDamage))
+	{
+		int iLoop = 0;
+		for(CvUnit* pTarget = GET_PLAYER(eOldOwner).firstUnit(&iLoop); pTarget; pTarget = GET_PLAYER(eOldOwner).nextUnit(&iLoop))
+		{
+			if(!pTarget->isDelayedDeath() && !pTarget->IsDead() && !pTarget->IsCivilianUnit() &&
+			   plotDistance(iOldCityX, iOldCityY, pTarget->getX(), pTarget->getY()) <= iSiegeRadius)
+				viSiegeVictims.push_back(pTarget->GetID());
+		}
+	}
 	iGameTurnFounded = pOldCity->getGameTurnFounded();
 	iPopulation = pOldCity->getPopulation();
 	iOldPopulation = iPopulation;
@@ -2761,12 +3377,16 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	pOldCity->PreKill();
 #endif
 
+		dwStage = GetTickCount();
+
 	{
 		auto_ptr<ICvCity1> pkDllOldCity(new CvDllCity(pOldCity));
 		gDLL->GameplayCityCaptured(pkDllOldCity.get(), GetID());
 	}
 
-	GET_PLAYER(eOldOwner).deleteCity(pOldCity->GetID());
+	// pOldCity is gone after this
+	const bool bSecondCapital = pOldCity->IsSecondCapital();
+	GET_PLAYER(eOldOwner).deleteCity(iOldCityID);
 	// adapted from PostKill()
 
 	GC.getGame().addReplayMessage(REPLAY_MESSAGE_CITY_CAPTURED, m_eID, "", pCityPlot->getX(), pCityPlot->getY());
@@ -2857,7 +3477,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	{
 		int iPercentPopulationRetained = /*50*/ GC.getCITY_CAPTURE_POPULATION_PERCENT();
 		int iInfluenceReduction = GetCulture()->GetInfluenceCityConquestReduction(eOldOwner);
-		iPercentPopulationRetained += (iInfluenceReduction * (100 - iPercentPopulationRetained) / 100);
+		int iPlayerReduction = GetConquestCasualtiesModifier();
+		iPercentPopulationRetained += (iInfluenceReduction + iPlayerReduction) * (100 - iPercentPopulationRetained) / 100;
 		iPercentPopulationRetained -= GC.getGame().GetGameLeagues()->GetGlobalWarCasualtiesChanges();
 		iPercentPopulationRetained = iPercentPopulationRetained > 100 ? 100 : iPercentPopulationRetained;
 		iPopulation = max(1, iPopulation * iPercentPopulationRetained / 100);
@@ -2879,9 +3500,9 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	pNewCity->GetCityReligions()->Copy(&tempReligions);
 	pNewCity->GetCityReligions()->RemoveFormerPantheon();
 
-	if (pOldCity->IsSecondCapital())
+	if (bSecondCapital)
 	{
-		GET_PLAYER(eOldOwner).RemoveSecondCapital(pOldCity->GetID());
+		GET_PLAYER(eOldOwner).RemoveSecondCapital(iOldCityID);
 	}
 
 	if(bCapital)
@@ -2889,10 +3510,23 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		GET_PLAYER(eOldOwner).SetHasLostCapital(true, m_eID);
 	}
 
-	CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
-
-
-
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanently unlock the ally-tier UA of a city-state
+	// whose ORIGINAL capital we conquer. Only genuine conquest counts - bConquest excludes gifts
+	// and the Austria/Venice buyout. The coordinate check is used instead of bCapital so a
+	// city-state that owns a 2nd city (and has already moved its capital there) still registers
+	// the ORIGINAL capital correctly. The explicit range check keeps the m_abConqueredCityStateUA
+	// index (MAX_CIV_PLAYERS wide) in bounds even if eOldOwner is the barbarian slot.
+	if (bConquest && GetPlayerTraits()->IsGainConqueredCityStateUA()
+		&& eOldOwner >= MAX_MAJOR_CIVS && eOldOwner < MAX_CIV_PLAYERS
+		&& GET_PLAYER(eOldOwner).isMinorCiv()
+		&& iOldCityX == GET_PLAYER(eOldOwner).GetOriginalCapitalX()
+		&& iOldCityY == GET_PLAYER(eOldOwner).GetOriginalCapitalY())
+	{
+		m_abConqueredCityStateUA[eOldOwner] = true;
+		bRefreshCSUAAfterConquest = true;
+	}
+#endif
 
 #if !defined(NO_ACHIEVEMENTS)
 	if(bConquest && !GC.getGame().isGameMultiPlayer() && isHuman())
@@ -3070,7 +3704,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				if (eLoopBuilding == pkLoopBuildingInfo->GetID())
 				{
 #if defined(MOD_BUGFIX_BUILDINGCLASS_NOT_BUILDING)
-					BuildingTypes eFreeBuilding = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(pkLoopBuildingInfo->GetBuildingClassType());
+					BuildingTypes eFreeBuilding = GET_PLAYER(m_eID).GetCivBuilding((BuildingClassTypes)pkLoopBuildingInfo->GetBuildingClassType());
 					pNewCity->GetCityBuildings()->SetNumFreeBuilding(eFreeBuilding, 1);
 #else
 					pNewCity->GetCityBuildings()->SetNumFreeBuilding(eLoopBuilding, 1);
@@ -3105,7 +3739,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				}
 				else
 				{
-					eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+					eBuilding = GET_PLAYER(m_eID).GetCivBuilding(eBuildingClass);
 				}
 
 				if(eBuilding != NO_BUILDING)
@@ -3113,12 +3747,13 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 					CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
 					if(pkBuildingInfo)
 					{
-						if(!pkLoopBuildingInfo->IsNeverCapture())
+						const bool bSpoils = bKingBeaten && CvBarbarianTribes::IsPlunderBuilding(eLoopBuilding);
+						if(bSpoils || !pkLoopBuildingInfo->IsNeverCapture())
 						{
 							if(!isProductionMaxedBuildingClass(((BuildingClassTypes)(pkBuildingInfo->GetBuildingClassType())), true))
 							{
 								// here would be a good place to put additional checks (for example, influence)
-								if(!bConquest || bRecapture || (GC.getGame().getJonRandNum(100, "Capture Probability") < pkLoopBuildingInfo->GetConquestProbability()))
+								if(!bConquest || bRecapture || bSpoils || (GC.getGame().getJonRandNum(100, "Capture Probability") < pkLoopBuildingInfo->GetConquestProbability()))
 								{
 									iNum += paiNumRealBuilding[iI];
 								}
@@ -3158,9 +3793,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 								{
 									if (paGreatWorkData[jJ].m_eBuildingType == iI)
 									{
-										pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork);
-										paGreatWorkData[jJ].m_bTransferred = true;
-										iCaptureGreatWorks++;
+										if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, paGreatWorkData[jJ].m_iSlot, paGreatWorkData[jJ].m_iGreatWork))
+										{
+											paGreatWorkData[jJ].m_bTransferred = true;
+											iCaptureGreatWorks++;
+										}
 									}
 								}
 							}
@@ -3187,9 +3824,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 			GreatWorkSlotType eGreatWorkSlot = CultureHelpers::GetGreatWorkSlot(eType);
 			if (pNewCity->GetCityBuildings()->GetNextAvailableGreatWorkSlot(eGreatWorkSlot, &eBuildingClass, &iSlot))
 			{
-				pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork);
-				paGreatWorkData[jJ].m_bTransferred = true;
-				iCaptureGreatWorks++;
+				if (pNewCity->GetCityBuildings()->SetBuildingGreatWork(eBuildingClass, iSlot, paGreatWorkData[jJ].m_iGreatWork))
+				{
+					paGreatWorkData[jJ].m_bTransferred = true;
+					iCaptureGreatWorks++;
+				}
 			}
 			else
 			{
@@ -3198,9 +3837,11 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				CvCity *pGWCity = GetCulture()->GetClosestAvailableGreatWorkSlot(pCityPlot->getX(), pCityPlot->getY(), eGreatWorkSlot, &eGWBuildingClass, &iGWSlot);
 				if (pGWCity)
 				{
-					pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork);
-					paGreatWorkData[jJ].m_bTransferred = true;
-					iCaptureGreatWorks++;
+					if (pGWCity->GetCityBuildings()->SetBuildingGreatWork(eGWBuildingClass, iGWSlot, paGreatWorkData[jJ].m_iGreatWork))
+					{
+						paGreatWorkData[jJ].m_bTransferred = true;
+						iCaptureGreatWorks++;
+					}
 				}
 			}
 		}
@@ -3211,7 +3852,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	{
 		SetHasLostCapital(false, NO_PLAYER);
 
-		const BuildingTypes eCapitalBuilding = (BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(GC.getCAPITAL_BUILDINGCLASS()));
+		const BuildingTypes eCapitalBuilding = GET_PLAYER(m_eID).GetCivBuilding((BuildingClassTypes)GC.getCAPITAL_BUILDINGCLASS());
 		if(eCapitalBuilding != NO_BUILDING)
 		{
 #if defined(MOD_EVENTS_CITY_CAPITAL)
@@ -3294,7 +3935,8 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	pCityPlot->setRevealed(GET_PLAYER(eOldOwner).getTeam(), true);
 
 	// If the old owner is "killed," then notify everyone's Grand Strategy AI
-	if(!bNoKillPunishment && GET_PLAYER(eOldOwner).getNumCities() == 0 && !GET_PLAYER(eOldOwner).GetPlayerTraits()->IsStaysAliveZeroCities())
+	// Barbarians live on without cities
+	if(!bNoKillPunishment && !CvBarbarianTribes::HasEmpireRules(eOldOwner) && GET_PLAYER(eOldOwner).getNumCities() == 0 && !GET_PLAYER(eOldOwner).GetPlayerTraits()->IsStaysAliveZeroCities())
 	{
 		if(!isMinorCiv() && !isBarbarian())
 		{
@@ -3321,6 +3963,19 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 
 	// Do the same for the new owner
 	GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_ENEMY_CITY_CAPTURED);
+
+	// The captured city changes what the remaining plots are worth, for both sides
+	invalidatePlotFoundValues();
+	GET_PLAYER(eOldOwner).invalidatePlotFoundValues();
+
+	// Resolve before a captured city can be liberated or disbanded. Lethal
+	// hits can remove other units, so look each ID up again before applying damage.
+	for(size_t i = 0; i < viSiegeVictims.size(); ++i)
+	{
+		CvUnit* pTarget = GET_PLAYER(eOldOwner).getUnit(viSiegeVictims[i]);
+		if(pTarget && !pTarget->isDelayedDeath() && !pTarget->IsDead())
+			pTarget->changeDamage(iSiegeDamage, GetID());
+	}
 
 	bool bDisbanded = false;
 
@@ -3350,12 +4005,17 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				pPlot->setOwner(pNewCity->getOwner(), /*iAcquireCityID*/ pNewCity->GetID(), /*bCheckUnits*/ true, /*bUpdateResources*/ true);
 		}
 
+		// Ownership changes can cache the city plot yield before the new city is fully attached.
+		// Recalculate it now so the minimum city yields are always applied after a transfer.
+		if (pNewCity->plot() != NULL)
+			pNewCity->plot()->updateYield();
+
 		// Is this City being Occupied?
 		if(pNewCity->getOriginalOwner() != GetID())
 		{
 			pNewCity->SetOccupied(true);
-
-			if ( (!GET_PLAYER(GetID()).CanNoResistance()) && !GET_PLAYER(GetID()).GetPlayerTraits()->IsNoResistance() )
+			// for dual empire or Minor Civ buyout, others cities should no be Resistant
+			if ( !bNoKillPunishment && (!GET_PLAYER(GetID()).CanNoResistance()) && !GET_PLAYER(GetID()).GetPlayerTraits()->IsNoResistance() )
 			{
 				int iInfluenceReduction = GetCulture()->GetInfluenceCityConquestReduction(eOldOwner);
 				int iOriginalResistanceTurns = pNewCity->getPopulation() * (100 - iInfluenceReduction) / 100;
@@ -3395,7 +4055,7 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 						strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_AND_CULTURE_CITY_CAPTURE", iCaptureGold, iCaptureCulture, iCaptureGreatWorks, pNewCity->getNameKey());
 					}
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 			}
 			else
@@ -3436,8 +4096,6 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 						// We are adding a popup that the player must make a choice in, make sure they are not in the end-turn phase.
 						CancelActivePlayerEndTurn();
 					}
-					// for dual empire, others cities should no be Resistant
-					if(bNoKillPunishment) pNewCity->ChangeResistanceTurns(-pNewCity->GetResistanceTurns());
 				}
 				else
 				{
@@ -3452,13 +4110,13 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 				{
 					strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_CITY_CAPTURE", iCaptureGold, pNewCity->getNameKey());
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 				else
 				{
 					strBuffer = GetLocalizedText("TXT_KEY_POPUP_GOLD_AND_CULTURE_CITY_CAPTURE", iCaptureGold, iCaptureCulture, iCaptureGreatWorks, pNewCity->getNameKey());
 					GC.GetEngineUserInterface()->AddCityMessage(0, pNewCity->GetIDInfo(), GetID(), true, GC.getEVENT_MESSAGE_TIME(), strBuffer);
-					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), pOldCity->getOwner());
+					MILITARYLOG(GetID(), strBuffer.c_str(), pNewCity->plot(), eOldOwner);
 				}
 			}
 		}
@@ -3477,21 +4135,28 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 	if (MOD_GLOBAL_CITY_SCALES && pNewCity) pNewCity->UpdateScaleBuildings();
 #endif
 
+	if (pNewCity)
+		pNewCity->UpdatePolicyFreeBuildings();
+
 #ifdef MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY
 	if (MOD_TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY && pNewCity && pNewCity->GetCityReligions()->IsHolyCityAnyReligion()) {
-		kOldCityPlayer.UpdateCachedCapturedHolyCity();
+		GET_PLAYER(eOldOwner).UpdateCachedCapturedHolyCity();
 		this->UpdateCachedCapturedHolyCity();
 	}
 #endif
 
-	if (pNewCity && pNewCity->IsOriginalCapital() && GC.getGame().isOption(GAMEOPTION_CIV_CONQUER)) {
-		kOldCityPlayer.UpdateUCsFromCapturedOriginalCapitals();
+	if (pNewCity && pNewCity->IsOriginalCapital() 
+		&& (GC.getGame().isOption(GAMEOPTION_CIV_CONQUER) || GET_PLAYER(eOldOwner).GetPlayerTraits()->IsCanConquerUC() || this->GetPlayerTraits()->IsCanConquerUC()))
+	{
+		GET_PLAYER(eOldOwner).UpdateUCsFromCapturedOriginalCapitals();
 		this->UpdateUCsFromCapturedOriginalCapitals();
 	}
 
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem && pNewCity != NULL)
 	{
+		// x64: run the Lua hooks queued since kDeferHooks took effect; the city is whole again here.
+		kDeferHooks.Flush();
 		CvLuaArgsHandle args;
 		args->Push(eOldOwner);
 		args->Push(bCapital);
@@ -3504,7 +4169,100 @@ CvCity* CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bGift, bool
 		args->Push(iCaptureGreatWorks);
 		args->Push(pNewCity->GetID());
 		bool bResult;
+		CvBarbarianTribes::SetSparedPlayer((CvBarbarianTribes::HasEmpireRules(GetID()) || CvBarbarianTribes::HasEmpireRules(eOldOwner)) ? eOldOwner : NO_PLAYER);
 		LuaSupport::CallHook(pkScriptSystem, "CityCaptureComplete", args.get(), bResult);
+		CvBarbarianTribes::SetSparedPlayer(NO_PLAYER);
+	}
+	if (pNewCity != NULL)
+	{
+		BuildingCityAura::OnCityAcquired(*pNewCity, eOldOwner);
+		PlayerChronicle::OnCityCaptured(*this, *pNewCity, bConquest, eOldOwner);
+		ModEvents::OnCityCaptured(*this, *pNewCity, eOldOwner);
+	}
+
+	// End of the suppression window: single unified publish after all buildings
+	// transferred. UpdateReligion() internally calls DoUpdateHappiness() first,
+	// then refreshes every city's religion/corruption yields.
+	kSuppressGuard.Exit();
+
+#ifdef MOD_GLOBAL_CORRUPTION
+	// Ensure the newly acquired city's corruption level is initialized even when the
+	// capturing player has no corruption-affecting belief. 28816a7's initCity guard
+	// skipped the init-time refresh, and UpdateReligion() below only refreshes
+	// corruption when such a belief exists; otherwise the city stays INVALID_CORRUPTION
+	// until a corruption-affecting event (e.g. conversion to a corruption religion).
+	if (pNewCity != NULL)
+	{
+		pNewCity->UpdateCorruption();
+	}
+#endif
+
+	UpdateReligion();
+
+	// Q2/Q4 fix: UpdateReligion() computes happiness BEFORE the per-city corruption
+	// refresh, and the newly captured city's corruption level + corruption buildings
+	// are only computed during that refresh. Recompute happiness once more so the
+	// captured city's corruption unhappiness and corruption-building effects are
+	// included in the final value instead of lagging until the next recompute.
+	DoUpdateHappiness();
+
+	// The OLD owner's city was torn down while the suppression flag was set, so its
+	// derived happiness/religion/corruption were deferred (counters were updated).
+	// Refresh it once now - vanilla kept it incrementally fresh during the teardown.
+	if (eOldOwner != GetID() && GET_PLAYER(eOldOwner).isAlive())
+	{
+		GET_PLAYER(eOldOwner).UpdateReligion();
+		// Same corruption-ordering fix for the old owner: recompute happiness after
+		// its per-city corruption/religion refresh.
+		GET_PLAYER(eOldOwner).DoUpdateHappiness();
+	}
+
+#ifdef MOD_PERF_CITY_CONNECTIONS
+	// Refresh the capturing player's city connections after the new city is in place.
+	GetCityConnections()->Update();
+#endif
+
+	if (bConquest)
+	{
+		DWORD dwElapsed = GetTickCount() - dwStartTotal;
+		DWORD dwStage1 = dwStage - dwStartTotal;
+		DWORD dwStage2 = dwElapsed - dwStage1;
+		NET_MESSAGE_DEBUG_OSTR_ALWAYS("[PERF] acquireCity total=" << dwElapsed << "ms pre=" << dwStage1 << "ms post=" << dwStage2 << "ms city=" << strPerfCityName.c_str() << " old=" << (int)eOldOwner << "->new=" << (int)GetID());
+	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait: refresh the permanent conquer-UA state immediately so a freshly unlocked
+	// ally-tier effect applies this turn instead of waiting for the next doTurn. acquireCity runs
+	// deterministically on every client, so a plain local call is multiplayer-safe (no broadcast).
+	if (bRefreshCSUAAfterConquest)
+		RefreshCSAllUAEffects();
+#endif
+
+	// A conquered major civ's woman may be taken into the palace as a spoil of
+	// the campaign: no dowry, and her homeland no longer exists to patronise.
+	if (bConquest && !bGift && MOD_GLOBAL_SUZERAIN && isHuman()
+		&& eOldOwner != NO_PLAYER && eOldOwner != GetID()
+		&& GET_PLAYER(eOldOwner).isMajorCiv())
+	{
+		int iPct = SuzerainDefineInt("SUZERAIN_CONCUBINE_CAPTURE_PERCENT");
+		if (iPct > 0 && GC.getGame().getJonRandNum(100, "Concubine capture chance") < iPct)
+		{
+			int iTpl = PickFreeConcubineTemplate();
+			if (iTpl > 0) ReceiveConcubine(eOldOwner, iTpl, false, 1);
+		}
+	}
+
+	// SP contest quests: count cities taken by conquest. Retaking a city whose original
+	// owner is us does not count; barbarian cities (if any) do not count either.
+	// City-states are intentionally included.
+	if (bConquest && eOldOwner != NO_PLAYER && eOriginalOwner != GetID() && !GET_PLAYER(eOldOwner).isBarbarian())
+	{
+		ChangeNumCitiesCaptured(1);
+	}
+
+	if (eOldOwner == BARBARIAN_PLAYER)
+	{
+		CvBarbarianTribes::DoCityLost(iOldCityID, GetID());
 	}
 
 #if defined(MOD_API_EXTENSIONS)
@@ -3791,6 +4549,30 @@ int CvPlayer::getWorkPlotDistance() const
 	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
 #endif
 	
+	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
+	return iDistance;
+}
+
+//	--------------------------------------------------------------------------------
+/// The same distance if the player's or its team's working change moved by iChange.
+/// The clamp has to come after the change, or a bonus already at MAX_CITY_RADIUS makes the
+/// caller believe the range shrinks when it does not.
+int CvPlayer::getWorkPlotDistanceWithChange(int iChange) const
+{
+	int iDistance = GC.getMAXIMUM_WORK_PLOT_DISTANCE();
+
+	if(isMinorCiv())
+		iDistance -= GC.getMAXIMUM_WORK_PLOT_DISTANCE_MINOR_REDUCE();
+
+#if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING)
+	iDistance += GetCityWorkingChange();
+#endif
+#if defined(MOD_TECHS_CITY_WORKING)
+	iDistance += GET_TEAM(getTeam()).GetCityWorkingChange();
+#endif
+
+	iDistance += iChange;
+
 	iDistance = std::min(MAX_CITY_RADIUS, std::max(MIN_CITY_RADIUS, iDistance));
 	return iDistance;
 }
@@ -4149,6 +4931,12 @@ bool CvPlayer::CanLiberatePlayer(PlayerTypes ePlayer)
 //	--------------------------------------------------------------------------------
 bool CvPlayer::CanLiberatePlayerCity(PlayerTypes ePlayer)
 {
+	// A city founded by barbarians has nobody to be given back to
+	if (CvBarbarianTribes::HasEmpireRules(ePlayer))
+	{
+		return false;
+	}
+
 	if (!GET_PLAYER(ePlayer).isAlive())
 	{
 		return CanLiberatePlayer(ePlayer);
@@ -4159,6 +4947,17 @@ bool CvPlayer::CanLiberatePlayerCity(PlayerTypes ePlayer)
 
 //	--------------------------------------------------------------------------------
 CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer /* = 0 */, int iNumGoodyHutsPopped)
+{
+	return initUnitInternal(eUnit, iX, iY, eUnitAI, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped, false);
+}
+
+// Keep the network-registered initUnit signature separate from the upgrade path.
+CvUnit* CvPlayer::initUnitForUpgrade(const CvUnit& kOriginal, UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, int iNumGoodyHutsPopped)
+{
+	return initUnitInternal(eUnit, iX, iY, eUnitAI, NO_DIRECTION, false, false, 0, iNumGoodyHutsPopped, kOriginal.IsNoAutoDisband());
+}
+
+CvUnit* CvPlayer::initUnitInternal(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI, DirectionTypes eFacingDirection, bool bNoMove, bool bSetupGraphical, int iMapLayer, int iNumGoodyHutsPopped, bool bProtectedUpgrade)
 {
 	CvAssertMsg(eUnit != NO_UNIT, "Unit is not assigned a valid value");
 	if (eUnit == NO_UNIT)
@@ -4173,7 +4972,40 @@ CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI,
 	CvAssertMsg(pUnit != NULL, "Unit is not assigned a valid value");
 	if(NULL != pUnit)
 	{
-		pUnit->init(pUnit->GetID(), eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped);
+		const int iUnitID = pUnit->GetID();
+		pUnit->init(iUnitID, eUnit, ((eUnitAI == NO_UNITAI) ? ((UnitAITypes)(pkUnitDef->GetDefaultUnitAIType())) : eUnitAI), GetID(), iX, iY, eFacingDirection, bNoMove, bSetupGraphical, iMapLayer, iNumGoodyHutsPopped, bProtectedUpgrade);
+		if(bProtectedUpgrade && getUnit(iUnitID) != pUnit)
+			return NULL;
+
+	// Zurich CS UA: count great person births (all sources)
+	SpecialUnitTypes eSpecialUnitGP = (SpecialUnitTypes)GC.getInfoTypeForString("SPECIALUNIT_PEOPLE", true);
+	if (eSpecialUnitGP != -1 && pkUnitDef->GetSpecialUnitType() == eSpecialUnitGP)
+	{
+		// SP contest quests: every great person obtained counts, whatever the source
+		// (production, gold/faith purchase, free unit, city-state gift) and whatever the
+		// class, including unique replacements not listed in GreatPersons. This is the
+		// single entry point every in-game great person passes through; save loads use
+		// CvUnit::read and never reach initUnit.
+		ChangeNumGreatPeopleBorn(1);
+
+		UnitClassTypes eUC = (UnitClassTypes)pkUnitDef->GetUnitClassType();
+		GreatPersonTypes eGP = GetGreatPersonFromUnitClass(eUC);
+		if (eGP != NO_GREATPERSON)
+		{
+			ChangeBornGreatPersonCount(eGP, 1);
+			// Born-yield contribution is dynamic (per-specialist extra yield); re-sync every
+			// city so the newly born great person's yield is reflected immediately.
+			updateExtraSpecialistYield();
+
+	#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Valletta UA: grant yield based on influence when a unit of configured class is born
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			DoUnitBornYield(eUC);
+		}
+	#endif
+		}
+	}
 
 #if !defined(NO_TUTORIALS)
 		// slewis - added for the tutorial
@@ -4406,16 +5238,7 @@ UnitTypes CvPlayer::GetSpecificUnitType(const char* szUnitClass, bool hideAssert
 	
 	if (pkUnitClassInfo)
 	{
-		CvCivilizationInfo* pCivilizationInfo = GC.getCivilizationInfo(getCivilizationType());
-		
-		if (pCivilizationInfo != NULL)
-		{
-			eUnitType = (UnitTypes) pCivilizationInfo->getCivilizationUnits(eUnitClassType);
-		}
-		else
-		{
-			eUnitType = (UnitTypes) pkUnitClassInfo->getDefaultUnitIndex();
-		}
+		eUnitType = GetCivUnit(eUnitClassType);
 	}
 	
 	if (!isMinorCiv() && !isBarbarian()) {
@@ -4840,6 +5663,11 @@ const char* CvPlayer::getName() const
 	const CvString& szPlayerName = CvPreGame::leaderName(GetID());
 	if(szPlayerName.GetLength() == 0)
 	{
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; CvPlayer::init logs the turn start before that.
+		if(CvPreGame::leaderHead(GetID()) == NO_LEADER)
+			return "";
+#endif
 		return getLeaderInfo().GetDescription();
 	}
 
@@ -4922,6 +5750,13 @@ const char* CvPlayer::getCivilizationShortDescription() const
 	}
 	else if(CvPreGame::civilizationShortDescription(GetID()).GetLength() == 0)
 	{
+		// Unused player slots have NO_CIVILIZATION and CvGlobals::getCivilizationInfo()
+		// asserts then returns NULL for them, so never dereference the info here.
+		if(CvPreGame::civilization(GetID()) == NO_CIVILIZATION)
+		{
+			return "";
+		}
+
 		return getCivilizationInfo().getShortDescription();
 	}
 	else
@@ -5074,6 +5909,131 @@ void CvPlayer::doTurn()
 	CvAssertMsg(isAlive(), "isAlive is expected to be true");
 
 	doUpdateCacheOnTurn();
+	UpdateAreaEffectUnits();
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (MOD_GLOBAL_SUZERAIN)
+	{
+		DoMandateBlessingTurn();
+		DoMandatePunishmentTurn();
+		DoVassalCallToArms();
+		DoVassalAIDiplomacyTurn();
+		DoVassalBreachTurn();
+		DoDaoTurn();
+		DoCourtPolicyTurn();
+		ResetVassalGiftCounts();
+		ResetVassalProtectFlags();
+		DoVassalMemorialTurn();
+		DoVassalAIMemorialTurn();
+		DoOfficialMemorialTurn();
+		DoVassalCourtGiftTurn();
+		DoVassalWonderPoolTurn();
+		DoMonopolyTurn();
+		DoEmbargoTurn();
+		DoPressureTurn();
+		DoVassalWonderRequestTurn();
+		DoVassalAutoJoinWarTurn();
+		DoSeekProtectionTurn();
+		DoPrayerTurn();
+		DoPrayerOverlordTurn();
+		DoSubjugateTurn();
+		DoSeekAllegianceTurn();
+		DoPendingWarOrderTurn();
+		DoVassalDecreeTurn();
+		DoAIDecreeTurn();
+		DoVassalFinanceTurn();
+		DoVassalRankMandateTurn();
+		DoConcubineTurn();
+		DoOfferConcubineTurn();
+		DoConcubineAdviceTurn();
+		DoConcubineWishTurn();
+		DoConcubinePerformTurn();
+		DoConcubineCraftTurn();
+		DoConcubineBondTurn();
+		DoConcubineIntelTurn();
+		DoVassalLoyaltyDecay();
+		DoVassalRevoltCheck();
+		DoVassalWorksCheck();
+		DoOfficialTurn();
+		DoOfficialAITurn();
+		DoProvinceTurn();
+		DoProvinceBuildTurn();
+		DoVassalOverlordVictoryCheck();
+		// A new era is a milestone worth writing down once.
+		int iEraNow = (int)GetCurrentEra();
+		if (iEraNow > m_iChronicleEra)
+		{
+			AddChronicle(CHRONICLE_ERA, iEraNow, 0, 0);
+			m_iChronicleEra = iEraNow;
+		}
+		// One snapshot per turn gives the overview its growth curve.
+		RecordEmpireSnapshot();
+	}
+#endif
+	PlayerFief::ValidateAll(*this);
+	PlayerFief::AI_DoTurn(*this);
+	PlayerRelic::OnPlayerTurn(*this);
+	ModEvents::OnPlayerTurn(*this);
+	UnitActions::OnPlayerTurn(*this);
+	PlayerChronicle::RunAutoSync(*this);
+	BuildingCityAura::OnPlayerTurn(*this);
+
+	// Class-divide unrest depends on specialist counts, which change without publishing a
+	// happiness update; refresh once per turn so the player's top panel cannot stay stale.
+	if (isHuman() && GD_INT_GET(CLASS_DIVIDE_UNREST_PERCENT_PER_ERA) > 0)
+	{
+		DoUpdateHappiness();
+	}
+
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	// World Bank resolution: the treasury pays interest every N turns (10 by default),
+	// plus an extra share for each international trade route the player runs.
+	// City-states and barbarians do not receive interest.
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP && !isMinorCiv() && !isBarbarian())
+	{
+		int iBasisPoints = GC.getGame().GetGameLeagues()->GetWorldBankInterestBasisPoints();
+		if (iBasisPoints != 0)
+		{
+			int iInterval = GC.getGame().GetGameLeagues()->GetWorldBankIntervalTurns();
+			if (iInterval <= 0)
+				iInterval = 10;
+
+			if ((GC.getGame().getGameTurn() % iInterval) == 0)
+			{
+				int iRouteBasisPoints = GC.getGame().GetGameLeagues()->GetWorldBankRouteInterestBasisPoints();
+				if (iRouteBasisPoints != 0)
+				{
+					iBasisPoints += iRouteBasisPoints * GC.getGame().GetGameTrade()->GetNumInternationalTradeRoutes(GetID());
+				}
+
+				if (iBasisPoints > 0)
+				{
+					long long iInterest = (long long)GetTreasury()->GetGold() * iBasisPoints / 10000;
+					if (iInterest > 0)
+					{
+						GetTreasury()->ChangeGold((int)iInterest);
+
+						if (isHuman())
+						{
+							CvString strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_WORLD_BANK_INTEREST", (int)iInterest);
+							CvString strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_WORLD_BANK_INTEREST_S");
+							AddNotification(NOTIFICATION_GENERIC, strMessage, strSummary, -1, -1);
+						}
+					}
+				}
+			}
+		}
+	}
+#endif
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Jerusalem CS UA: refresh the cached holy-city count once per turn
+	RefreshHolyCityCount();
+	// Vatican CS UA: refresh the cached papal-recognition follower count once per turn
+	RefreshPapalRecognitionFollowerCount();
+	// Gangtok CS UA: faith influence purchases are once per turn (global) - reset the counter
+	m_iCSUAFaithInfluencePurchaseUsed = 0;
+#endif
 
 	AI_doTurnPre();
 
@@ -5104,6 +6064,9 @@ void CvPlayer::doTurn()
 	bool bHasActiveDiploRequest = false;
 	if(isAlive() && isMajorCiv())
 	{
+#if defined(MOD_GLOBAL_SUZERAIN)
+		DoVassalLevy();
+#endif
 		GetTrade()->DoTurn();
 		GetMilitaryAI()->ResetCounters();
 		GetGrandStrategyAI()->DoTurn();
@@ -5153,6 +6116,37 @@ void CvPlayer::doTurn()
 	{
 		doTurnPostDiplomacy();
 	}
+
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	// Mercantile CS basic effect: treasury interest
+	if (MOD_SP_CITYSTATE_BASIC)
+	{
+		int iInterestRate = GetCSTreasuryInterestRate();
+		if (iInterestRate > 0)
+		{
+			int iGoldBalance = GetTreasury()->GetGold();
+			if (iGoldBalance > 0)
+			{
+				int iInterest = (iGoldBalance * iInterestRate) / 100;
+				// Interest cap = (era + 1) x 100 x game speed modifier
+				int iMaxInterest = (GetCurrentEra() + 1) * GC.getCS_TREASURY_INTEREST_CAP_MULTIPLIER();
+				iMaxInterest = iMaxInterest * GC.getGame().getGameSpeedInfo().getTrainPercent() / 100;
+				if (iInterest > iMaxInterest)
+					iInterest = iMaxInterest;
+				if (iInterest > 0)
+					GetTreasury()->ChangeGold(iInterest);
+			}
+		}
+	}
+#endif
+
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	// International immigration: driven in C++ sync simulation (was Lua PlayerDoTurn handler)
+	if (MOD_INTERNATIONAL_IMMIGRATION_FOR_SP && isHuman())
+	{
+		DoInternationalImmigration();
+	}
+#endif
 
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
@@ -5265,6 +6259,26 @@ void CvPlayer::doTurnPostDiplomacy()
 	// Gold
 	GetTreasury()->DoGold();
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Economic Aid (Super Power V11): per-turn gold transfer from aiding majors to city-states.
+	// Deliberately NOT routed through DoGoldGiftFromMajor so the gold is not counted as a donation
+	// and the influence gain is not affected by donation modifiers.
+	// The eligibility test lives in IsAidingCityState(), shared with GetEconomicAidExpensePerTurn(),
+	// so the gold withdrawn here and the amount reported to the UI can never drift apart.
+	int iAidGold = GC.getGame().GetEconomicAidWorldEra();
+	if (iAidGold > 0)
+	{
+		for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+		{
+			if (IsAidingCityState((PlayerTypes)iMinor))
+			{
+				GetTreasury()->ChangeGold(-iAidGold);
+				GET_PLAYER((PlayerTypes)iMinor).GetTreasury()->ChangeGold(iAidGold);
+			}
+		}
+	}
+#endif
+
 	// Culture
 
 	// Prevent exploits in turn timed MP games - no accumulation of culture if player hasn't picked yet
@@ -5329,7 +6343,7 @@ void CvPlayer::doTurnPostDiplomacy()
 		}
 	}
 
-	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv())
+	if (isAlive() && getNumCities() > 0 && !isHuman() && !isMinorCiv() && !CvBarbarianTribes::HasEmpireRules(GetID()))
 	{
 		if (GetPlayerPolicies()->IsTimeToChooseIdeology() && GetPlayerPolicies()->GetLateGamePolicyTree() == NO_POLICY_BRANCH_TYPE)
 		{
@@ -5349,9 +6363,14 @@ void CvPlayer::doTurnPostDiplomacy()
 
 	GetEspionage()->DoTurn();
 
+	// Spy points from buildings/policies/beliefs/traits (Great General style)
+	ChangeSpyPoints(GetSpyPointsPerTurn());
+
 	// Faith
 	CvGameReligions* pGameReligions = kGame.GetGameReligions();
 	pGameReligions->DoPlayerTurn(*this);
+	PolicySlots::ReconcileAll(*this);
+	PolicySlots::ApplyTurnEffects(*this);
 
 	// Leagues
 	CvGameLeagues* pGameLeagues = kGame.GetGameLeagues();
@@ -5505,6 +6524,10 @@ void CvPlayer::doTurnUnits()
 	GC.GetEngineUserInterface()->setDirty(UnitInfo_DIRTY_BIT, true);
 
 	AI_doTurnUnitsPost();
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Refresh provincial orders after unit wakeup/turn processing.
+	DoProvinceUnitOrders();
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -5697,6 +6720,12 @@ void CvPlayer::RespositionInvalidUnits()
 			continue;
 		}
 
+		// A barbarian king stays where he is. If it is too full, one of the others has to go
+		if(CvBarbarianTribes::IsKing(pLoopUnit))
+		{
+			continue;
+		}
+
 		CvPlot* pPlot = pLoopUnit->plot();
 		if(!pPlot)
 		{
@@ -5796,7 +6825,26 @@ void CvPlayer::UpdateNotifications()
 //	--------------------------------------------------------------------------------
 void CvPlayer::UpdateReligion()
 {
+	// Deferred while acquiring a city (acquireCity() publishes once at the end).
+	if (GC.getGame().IsSuppressingHappinessUpdate()) return;
+
 	DoUpdateHappiness();
+
+#ifdef MOD_GLOBAL_CORRUPTION
+	// Guard against recursion: CvCity::UpdateReligion() calls us back at its end
+	if (m_bUpdatingReligion)
+		return;
+	m_bUpdatingReligion = true;
+
+	// Update each city's religion yields after belief changes (e.g., corruption score)
+	int iLoop = 0;
+	for(CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		pCity->UpdateReligion(pCity->GetCityReligions()->GetReligiousMajority());
+	}
+
+	m_bUpdatingReligion = false;
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -5809,6 +6857,11 @@ void CvPlayer::updateTimers()
 	{
 		pLoopUnit->UpdateMission();
 		pLoopUnit->doDelayedDeath();
+	}
+
+	if(isBarbarian())
+	{
+		CvBarbarianTribes::DoSurrenders();
 	}
 
 	GetDiplomacyAI()->update();
@@ -6467,7 +7520,7 @@ void CvPlayer::findNewCapital()
 	int iLoop;
 #endif
 
-	eCapitalBuilding = ((BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(GC.getCAPITAL_BUILDINGCLASS())));
+	eCapitalBuilding = GET_PLAYER(m_eID).GetCivBuilding((BuildingClassTypes)GC.getCAPITAL_BUILDINGCLASS());
 
 	if(eCapitalBuilding == NO_BUILDING)
 	{
@@ -6872,6 +7925,9 @@ void CvPlayer::disband(CvCity* pCity)
 			}
 		}
 	}
+
+	// The city is gone: what the surrounding plots are worth has changed
+	invalidatePlotFoundValues();
 }
 
 //	--------------------------------------------------------------------------------
@@ -7364,8 +8420,12 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 		// Enough so still get a pantheon if 3 civs pop this in same turn
 		iFaith = GC.getGame().GetGameReligions()->GetMinimumFaithNextPantheon() + 2 * GC.getRELIGION_GAME_FAITH_DELTA_NEXT_PANTHEON();
 		int iDivisor = /*10*/ GC.getGOLD_PURCHASE_VISIBLE_DIVISOR();
-		iFaith /= iDivisor;
-		iFaith *= iDivisor;
+		// fix zero
+		if(iFaith > iDivisor)
+		{
+			iFaith /= iDivisor;
+			iFaith *= iDivisor;
+		}
 		ChangeFaith(iFaith);
 		strBuffer += GetLocalizedText("TXT_KEY_MISC_RECEIVED_FAITH", iFaith);
 	}
@@ -7376,8 +8436,12 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 	{
 		iFaith = GetReligions()->GetCostNextProphet(false /*bIncludeBeliefDiscounts*/, true /*bAdjustForSpeedDifficulty*/) * iProphetPercent / 100;
 		int iDivisor = /*10*/ GC.getGOLD_PURCHASE_VISIBLE_DIVISOR();
-		iFaith /= iDivisor;
-		iFaith *= iDivisor;
+		// fix zero
+		if(iFaith > iDivisor)
+		{
+			iFaith /= iDivisor;
+			iFaith *= iDivisor;
+		}
 		ChangeFaith(iFaith);
 		strBuffer += GetLocalizedText("TXT_KEY_MISC_RECEIVED_FAITH", iFaith);
 	}
@@ -7487,6 +8551,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 #else
 		pUnit->changeExperience(kGoodyInfo.getExperience());
 #endif
+		pUnit->testPromotionReady();
 	}
 
 	// Unit Heal
@@ -7539,7 +8604,14 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 								// Must be within 10 plots of our Capital
 								if(iResourceDistance <= 10)
 								{
-									iResourceCost = GC.getTechInfo(eRevealTech)->GetResearchCost();
+									// A resource with no reveal tech cannot be priced; the getter would return NULL
+									CvTechEntry* pkRevealTech = GC.getTechInfo(eRevealTech);
+									if(pkRevealTech == NULL)
+									{
+										continue;
+									}
+
+									iResourceCost = pkRevealTech->GetResearchCost();
 
 									// Find the one with the cheapest Tech (or pick one if we haven't identified one yet)
 									if(iBestResourceCost == -1 || iResourceCost < iBestResourceCost)
@@ -7597,7 +8669,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 		if(pUnit != NULL)
 		{
 			eUpgradeUnitClass = (UnitClassTypes) pUnit->getUnitInfo().GetGoodyHutUpgradeUnitClass();
-			eUpgradeUnit = (UnitTypes) getCivilizationInfo().getCivilizationUnits(eUpgradeUnitClass);
+			eUpgradeUnit = GetCivUnit(eUpgradeUnitClass);
 		}
 		
 		if(eUpgradeUnit != NO_UNIT)
@@ -7615,9 +8687,9 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 				}
 			}
 
-			CvUnit* pNewUnit = initUnit(eUpgradeUnit, pPlot->getX(), pPlot->getY(), newAIDefault, NO_DIRECTION, false, false, 0, pUnit->GetNumGoodyHutsPopped());
+			CvUnit* pNewUnit = initUnitForUpgrade(*pUnit, eUpgradeUnit, pPlot->getX(), pPlot->getY(), newAIDefault, pUnit->GetNumGoodyHutsPopped());
 			pUnit->finishMoves();
-			pUnit->SetBeenPromotedFromGoody(true);
+			if(!GetPlayerTraits()->IsGoodyUnitUpgradeFirst()) pUnit->SetBeenPromotedFromGoody(true);
 
 			CvAssert(pNewUnit);
 			if (pNewUnit != NULL)
@@ -7644,7 +8716,9 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 			}
 #endif
 
+				PromotionRank::OnUnitUpgraded(*pUnit, *pNewUnit);
 				pNewUnit->convert(pUnit, true);
+				PromotionRank::RefreshRankPromotions(*pNewUnit);
 				pNewUnit->setupGraphical();
 			}
 			else
@@ -7767,7 +8841,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 									if(pLoopPlot->getNumFriendlyUnitsOfType(pUnit) < GC.getPLOT_UNIT_LIMIT())
 #endif
 									{
-										if(pNewUnit->canEnterTerritory(pLoopPlot->getTeam()) && !pNewUnit->isEnemy(pLoopPlot->getTeam(), pLoopPlot))
+										if(pNewUnit->canEnterTerritory(pLoopPlot->getTeam(), false /*bIgnoreRightOfPassage*/, false /*bIsCity*/, false /*bIsDeclareWarMove*/, pLoopPlot->getOwner()) && !pNewUnit->isEnemy(pLoopPlot->getTeam(), pLoopPlot))
 										{
 											if((pNewUnit->getDomainType() != DOMAIN_AIR) || pLoopPlot->isFriendlyCity(*pNewUnit, true))
 											{
@@ -7922,7 +8996,7 @@ void CvPlayer::doGoody(CvPlot* pPlot, CvUnit* pUnit)
 			// Make a list of valid Goodies to pick randomly from
 			int iValidGoodiesLoop;
 			bool bValid;
-
+			bool bIsUpgradeFirst = GetPlayerTraits()->IsGoodyUnitUpgradeFirst();
 			std::vector<GoodyTypes> avValidGoodies;
 			for(int iGoodyLoop = 0; iGoodyLoop < playerHandicapInfo.getNumGoodies(); iGoodyLoop++)
 			{
@@ -7946,6 +9020,20 @@ void CvPlayer::doGoody(CvPlot* pPlot, CvUnit* pUnit)
 				if(canReceiveGoody(pPlot, eGoody, pUnit))
 				{
 					avValidGoodies.push_back(eGoody);
+					
+					if (!bIsUpgradeFirst) continue;
+
+					// If player is prioritizing unit upgrades
+					Database::SingleResult kResult;  
+					const bool bResult = DB.SelectAt(kResult, "GoodyHuts", eGoody);  
+					DEBUG_VARIABLE(bResult);  
+					CvAssertMsg(bResult, "Cannot find goody info.");  
+					CvGoodyInfo kGoodyInfo;  
+					kGoodyInfo.CacheResult(kResult);  
+					if (!kGoodyInfo.isUpgradeUnit()) continue;
+
+					avValidGoodies.erase(avValidGoodies.begin(), avValidGoodies.end() - 1);
+					break;
 				}
 			}
 
@@ -7976,10 +9064,37 @@ void CvPlayer::doGoody(CvPlot* pPlot, CvUnit* pUnit)
 			// Any valid Goodies?
 			if(avValidGoodies.size() > 0)
 			{
-				if (pUnit && pUnit->isHasPromotion((PromotionTypes)GC.getPROMOTION_GOODY_HUT_PICKER()) && GC.getGame().getActivePlayer() == GetID())
+				bool bOwnerWillChoose = (GC.getGame().getActivePlayer() == GetID());
+				GoodyTypes eFallback = NO_GOODY;
+#if defined(MOD_BUGFIX_GOODY_HUT_CHOICE_MP)
+				// getActivePlayer() is each client's own local player in network MP, so it differs between
+				// clients; branching on it made the owner's client open the choice popup while the other
+				// clients rolled a random reward, diverging state. Use isHuman() (synchronised session
+				// state) for the branch and keep getActivePlayer() only as a local guard for the popup.
+				if (MOD_BUGFIX_GOODY_HUT_CHOICE_MP && GC.getGame().isNetworkMultiPlayer())
 				{
+					bOwnerWillChoose = isHuman();
+				}
+#endif
+				if (pUnit && pUnit->isHasPromotion((PromotionTypes)GC.getPROMOTION_GOODY_HUT_PICKER()) && bOwnerWillChoose)
+				{
+#if defined(MOD_BUGFIX_GOODY_HUT_CHOICE_MP)
+					// Network MP: every client burns the same roll here so they all compute the same
+					// fallback reward. It is only used if the owner never confirms (popup timeout or
+					// disconnect), in which case the owner's client broadcasts it through
+					// Network.SendGoodyChoice. The roll is synchronous and avValidGoodies is identical on
+					// every client, so the value is never sent on its own - it rides along as popup Data3.
+					if (MOD_BUGFIX_GOODY_HUT_CHOICE_MP && GC.getGame().isNetworkMultiPlayer())
 					{
-						CvPopupInfo kPopupInfo(BUTTONPOPUP_CHOOSE_GOODY_HUT_REWARD, GetID(), pUnit->GetID());
+						int iRand = GC.getGame().getJonRandNum(avValidGoodies.size(), "Picking a Goody result");
+						eFallback = (GoodyTypes) avValidGoodies[iRand];
+					}
+#endif
+					// Only the owner's client has the UI to show the popup; every other client waits for
+					// the choice to arrive via Network.SendGoodyChoice -> ResponseGoodyChoice.
+					if (GC.getGame().getActivePlayer() == GetID())
+					{
+						CvPopupInfo kPopupInfo(BUTTONPOPUP_CHOOSE_GOODY_HUT_REWARD, GetID(), pUnit->GetID(), (int)eFallback);
 						GC.GetEngineUserInterface()->AddPopup(kPopupInfo);
 						// We are adding a popup that the player must make a choice in, make sure they are not in the end-turn phase.
 						CancelActivePlayerEndTurn();
@@ -8085,8 +9200,8 @@ bool CvPlayer::canFound(int iX, int iY, bool bTestVisible) const
 	}
 #endif
 
-#if defined(MOD_MORE_NATURAL_WONDER)
-	if (MOD_MORE_NATURAL_WONDER) {
+#if defined(MOD_VOLCANO_BREAK)
+	if (MOD_VOLCANO_BREAK) {
 		if (pPlot->IsVolcano())
 		{
 			return false;
@@ -8131,6 +9246,14 @@ void CvPlayer::found(int iX, int iY)
 
 	SetTurnsSinceSettledLastCity(0);
 
+	// Trait: automatically set new city religion to founded religion
+	if (GetPlayerTraits()->IsNewCityAutomaticReligion())
+	{
+		ReligionTypes eOurReligion = GC.getGame().GetGameReligions()->GetFounderBenefitsReligion(GetID());
+		if (eOurReligion != NO_RELIGION)
+			eReligion = eOurReligion;
+	}
+
 	CvCity* pCity = initCity(iX, iY, true, true, eReligion);
 	CvAssertMsg(pCity != NULL, "City is not assigned a valid value");
 	if(pCity == NULL)
@@ -8154,7 +9277,7 @@ void CvPlayer::found(int iX, int iY)
 		CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
 		if(pkBuildingClassInfo)
 		{
-			const BuildingTypes eLoopBuilding = ((BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(iI)));
+			const BuildingTypes eLoopBuilding = GET_PLAYER(m_eID).GetCivBuilding((BuildingClassTypes)iI);
 			if(eLoopBuilding != NO_BUILDING)
 			{
 				CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eLoopBuilding);
@@ -8239,6 +9362,9 @@ void CvPlayer::found(int iX, int iY)
 		GetCitySpecializationAI()->SetSpecializationsDirty(SPECIALIZATION_UPDATE_CITY_FOUNDED);
 	}
 
+	// A new city changes what the surrounding plots are worth
+	invalidatePlotFoundValues();
+
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
 	{
@@ -8250,6 +9376,8 @@ void CvPlayer::found(int iX, int iY)
 		bool bResult;
 		LuaSupport::CallHook(pkScriptSystem, "PlayerCityFounded", args.get(), bResult);
 	}
+	PlayerChronicle::OnCityFounded(*this, *pCity);
+	ModEvents::OnCityFounded(*this, *pCity);
 }
 
 //	--------------------------------------------------------------------------------
@@ -8278,17 +9406,30 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 		return false;
 	}
 
+	// if this unit is default unit and was marked, forbid it
+	if(const_cast<CvPlayer*>(this)->GetUUFromExtra().count(eUnit) > 0 && (UnitTypes)pkUnitClassInfo->getDefaultUnitIndex() == eUnit)
+	{
+		return false;
+	}
+
 
 	// Should we check whether this Unit has been blocked out by the civ XML?
 	if(!bIgnoreUniqueUnitStatus)
 	{
-		UnitTypes eThisPlayersUnitType = (UnitTypes) getCivilizationInfo().getCivilizationUnits(eUnitClass);	
+		UnitTypes eThisPlayersUnitType = NO_UNIT;
+		// if this player lost uu, he can trait default one
+		if(IsLostUC()) eThisPlayersUnitType = (UnitTypes)pkUnitClassInfo->getDefaultUnitIndex();
+		else eThisPlayersUnitType = (UnitTypes)getCivilizationInfo().getCivilizationUnits(eUnitClass);
 
 #if defined(MOD_TRAIN_ALL_CORE)
 		if (eThisPlayersUnitType != eUnit) {
 			bool bCivFilter = (MOD_TRAIN_ALL_CORE && GetPlayerTraits()->IsTrainedAll())
 				|| const_cast<CvPlayer*>(this)->GetCanTrainUnitsFromCapturedOriginalCapitals().count(eUnit) > 0
 				|| const_cast<CvPlayer*>(this)->GetUUFromDualEmpire().count(eUnit) > 0
+				|| const_cast<CvPlayer*>(this)->GetUUFromExtra().count(eUnit) > 0
+					#if defined(MOD_GLOBAL_SUZERAIN)
+						|| const_cast<CvPlayer*>(this)->GetUUFromVassals().count(eUnit) > 0
+					#endif
 				|| this->CanAllUc();
 			if (!bCivFilter) return false;
 
@@ -8341,6 +9482,14 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 		}
 	}
 
+	PolicyBranchTypes ePolicyBranch = (PolicyBranchTypes)pUnitInfo.GetPolicyBranchType();
+	if (ePolicyBranch != NO_POLICY_BRANCH_TYPE)
+	{
+		if (!HasPolicyBranch(ePolicyBranch))
+		{
+			return false;
+		}
+	}
 
 	if (GC.getGame().isOption(GAMEOPTION_NO_RELIGION))
 	{
@@ -8365,6 +9514,14 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 		}
 	}
 
+	// A barbarian king's city trains what barbarian camps may spawn, on the same terms: no resources needed, no limit of
+	// the units of one class, and the last unit of each line stays available
+	const bool bBarbarianCity = isBarbarian() && CvBarbarianTribes::IsEnabled();
+	if(bBarbarianCity && !pUnitInfo.IsBarbarianCanTrait())
+	{
+		return false;
+	}
+
 	// Tech requirements
 	if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)(pUnitInfo.GetPrereqAndTech()))))
 	{
@@ -8384,7 +9541,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 	}
 
 	// Obsolete Tech
-	if((TechTypes)pUnitInfo.GetObsoleteTech() != NO_TECH)
+	if((TechTypes)pUnitInfo.GetObsoleteTech() != NO_TECH && !(bBarbarianCity && pUnitInfo.IsBarbarianTraitTechObsolete()))
 	{
 		if(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)(pUnitInfo.GetObsoleteTech())))
 		{
@@ -8405,7 +9562,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 	}
 
 	// Player Unit Class Max
-	if(isUnitClassMaxedOut(eUnitClass))
+	if(!bBarbarianCity && isUnitClassMaxedOut(eUnitClass))
 	{
 		return false;
 	}
@@ -8460,7 +9617,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 			CvResourceInfo* pkResourceInfo = GC.getResourceInfo(eResource);
 			if(pkResourceInfo)
 			{
-				const int iNumResource = pUnitInfo.GetResourceQuantityRequirement(eResource);
+				const int iNumResource = bBarbarianCity ? 0 : pUnitInfo.GetResourceQuantityRequirement(eResource);
 
 				if(iNumResource > 0)
 				{
@@ -8497,7 +9654,7 @@ bool CvPlayer::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool
 				return false;
 		}
 
-		if(isUnitClassMaxedOut(eUnitClass, (getUnitClassMaking(eUnitClass) + ((bContinue) ? -1 : 0))))
+		if(!bBarbarianCity && isUnitClassMaxedOut(eUnitClass, (getUnitClassMaking(eUnitClass) + ((bContinue) ? -1 : 0))))
 		{
 			GC.getGame().BuildCannotPerformActionHelpText(toolTipSink, "TXT_KEY_NO_ACTION_PLAYER_COUNT_MAX", "", "", pkUnitClassInfo->getMaxPlayerInstances());
 			if(toolTipSink == NULL)
@@ -8605,11 +9762,24 @@ bool CvPlayer::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestV
 	const BuildingClassTypes eBuildingClass = ((BuildingClassTypes)(pBuildingInfo.GetBuildingClassType()));
 	const CvBuildingClassInfo& kBuildingClass = pkBuildingInfo->GetBuildingClassInfo();
 
+	// if this building is default building and was marked, forbid it
+	BuildingTypes eDefaultBuildingType = (BuildingTypes)kBuildingClass.getDefaultBuildingIndex();
+	if(eDefaultBuildingType == eBuilding && const_cast<CvPlayer*>(this)->GetUBFromExtra().count(eBuilding) == 1) return false;
+	
 	// Checks to make sure civilization doesn't have an override that prevents construction of this building
-	if(getCivilizationInfo().getCivilizationBuildings(eBuildingClass) != eBuilding)
+	BuildingTypes eThisPlayersBuildingType = NO_BUILDING;
+	// if this player lost UB, he can construct default one
+	if(IsLostUC()) eThisPlayersBuildingType = eDefaultBuildingType;
+	else eThisPlayersBuildingType = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
+
+	if(eThisPlayersBuildingType != eBuilding)
 	{
 		if (const_cast<CvPlayer*>(this)->GetCanConstructBuildingsFromCapturedOriginalCapitals().count(eBuilding) == 0
 			&& const_cast<CvPlayer*>(this)->GetUBFromDualEmpire().count(eBuilding) == 0
+			&& const_cast<CvPlayer*>(this)->GetUBFromExtra().count(eBuilding) == 0
+					#if defined(MOD_GLOBAL_SUZERAIN)
+						&& const_cast<CvPlayer*>(this)->GetUBFromVassals().count(eBuilding) == 0
+					#endif
 			&& !this->CanAllUc())
 			return false;
 	}
@@ -8630,17 +9800,29 @@ bool CvPlayer::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestV
 			return false;
 		}
 	}
-
-	if(!(currentTeam.GetTeamTechs()->HasTech((TechTypes)(pBuildingInfo.GetPrereqAndTech()))))
+	PolicyTypes ePolicy = (PolicyTypes)pBuildingInfo.GetPolicyNeededType();
+	if (ePolicy != NO_POLICY)
 	{
-		return false;
+		if (!GetPlayerPolicies()->HasPolicy(ePolicy))
+		{
+			return false;
+		}
 	}
 
-	for(iI = 0; iI < GC.getNUM_BUILDING_AND_TECH_PREREQS(); iI++)
+	if(CanNoTechForWonder() && ::isWorldWonderClass(pBuildingInfo.GetBuildingClassInfo()))
 	{
-		if(pBuildingInfo.GetPrereqAndTechs(iI) != NO_TECH)
+		// skip Tech
+	}
+	else
+	{
+		if(!(currentTeam.GetTeamTechs()->HasTech((TechTypes)(pBuildingInfo.GetPrereqAndTech()))))
 		{
-			if(!(currentTeam.GetTeamTechs()->HasTech((TechTypes)(pBuildingInfo.GetPrereqAndTechs(iI)))))
+			return false;
+		}
+
+		for(auto iTech : pBuildingInfo.GetPrereqAndTechs())
+		{
+			if(!currentTeam.GetTeamTechs()->HasTech((TechTypes)iTech))
 			{
 				return false;
 			}
@@ -8801,53 +9983,49 @@ bool CvPlayer::canConstruct(BuildingTypes eBuilding, bool bContinue, bool bTestV
 		}
 
 		// How does this differ from the check above?
-		BuildingTypes ePrereqBuilding;
+		BuildingTypes ePrereqBuilding = NO_BUILDING;
 		int iNumNeeded;
 		for(iI = 0; iI < numBuildingClassInfos; iI++)
 		{
 			iNumNeeded = getBuildingClassPrereqBuilding(eBuilding, ((BuildingClassTypes)iI), bContinue);
-			//int iNumHave = getBuildingClassCount((BuildingClassTypes)iI);
-			ePrereqBuilding = (BuildingTypes) civilizationInfo.getCivilizationBuildings(iI);
-			if(NO_BUILDING != ePrereqBuilding)
+			if (iNumNeeded <= 0) continue;
+
+			CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo((BuildingClassTypes)iI);
+			if(!pkBuildingClassInfo) return false;
+
+			if(IsLostUC()) ePrereqBuilding  = (BuildingTypes)pkBuildingClassInfo->getDefaultBuildingIndex();
+			else ePrereqBuilding = (BuildingTypes) civilizationInfo.getCivilizationBuildings(iI);
+
+			if(NO_BUILDING == ePrereqBuilding) continue;
+			CvBuildingEntry* pkPrereqBuilding = GC.getBuildingInfo(ePrereqBuilding);
+			if(!pkPrereqBuilding) continue;
+
+			int iNumHave = 0;
+			const CvCity* pLoopCity = NULL;
+			int iLoop;
+			for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 			{
-				CvBuildingEntry* pkPrereqBuilding = GC.getBuildingInfo(ePrereqBuilding);
-				if(pkPrereqBuilding)
+				if(!pLoopCity || pLoopCity->IsPuppet()) continue;
+				if(pLoopCity->GetNumBuildingClass((BuildingClassTypes)iI) > 0) iNumHave++;
+			}
+
+			if(iNumHave >= iNumNeeded) continue;
+
+			GC.getGame().BuildCannotPerformActionHelpText(toolTipSink, "TXT_KEY_NO_ACTION_BUILDING_COUNT_NEEDED", pkPrereqBuilding->GetTextKey(), "", iNumNeeded - iNumHave);
+			if(toolTipSink == NULL) return false;
+
+			// If we have less than 5 to go, list what cities need them
+			int iNonPuppetCities = getNumCities() - GetNumPuppetCities();
+			if(iNumNeeded == iNonPuppetCities && iNumNeeded - iNumHave < 5)
+			{
+				(*toolTipSink) += "[NEWLINE]";
+
+				for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 				{
-					int iNumHave = 0;
-					const CvCity* pLoopCity = NULL;
-					int iLoop;
-					for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+					if (pLoopCity && !pLoopCity->IsPuppet() && pLoopCity->GetNumBuildingClass((BuildingClassTypes)iI) <= 0)
 					{
-						if(pLoopCity && !pLoopCity->IsPuppet() && pLoopCity->GetCityBuildings()->GetNumBuilding(ePrereqBuilding) > 0)
-						{
-							iNumHave++;
-						}
-					}
-
-					if(iNumHave < iNumNeeded)
-					{
-						ePrereqBuilding = (BuildingTypes) civilizationInfo.getCivilizationBuildings(iI);
-
-						GC.getGame().BuildCannotPerformActionHelpText(toolTipSink, "TXT_KEY_NO_ACTION_BUILDING_COUNT_NEEDED", pkPrereqBuilding->GetTextKey(), "", iNumNeeded - iNumHave);
-
-						if(toolTipSink == NULL)
-							return false;
-
-						// If we have less than 5 to go, list what cities need them
-						int iNonPuppetCities = getNumCities() - GetNumPuppetCities();
-						if(iNumNeeded == iNonPuppetCities && iNumNeeded - iNumHave < 5)
-						{
-							(*toolTipSink) += "[NEWLINE]";
-
-							for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
-							{
-								if(pLoopCity && !pLoopCity->IsPuppet() && pLoopCity->GetCityBuildings()->GetNumBuilding(ePrereqBuilding) == 0)
-								{
-									(*toolTipSink) += pLoopCity->getName();
-									(*toolTipSink) += " ";
-								}
-							}
-						}
+						(*toolTipSink) += pLoopCity->getName();
+						(*toolTipSink) += " ";
 					}
 				}
 			}
@@ -8910,7 +10088,11 @@ bool CvPlayer::canCreate(ProjectTypes eProject, bool bContinue, bool bTestVisibl
 	}
 
 	// Tech requirement
-	if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)(pProjectInfo.GetTechPrereq()))))
+	if(CanNoTechForProject())
+	{
+		// skip Tech
+	}
+	else if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)(pProjectInfo.GetTechPrereq()))))
 	{
 		return false;
 	}
@@ -8921,6 +10103,23 @@ bool CvPlayer::canCreate(ProjectTypes eProject, bool bContinue, bool bTestVisibl
 		if(GetPlayerPolicies()->GetNumPolicyBranchesFinished() < pProjectInfo.GetCultureBranchesRequired())
 		{
 			return false;
+		}
+	}
+
+	if(pProjectInfo.GetPolicyBranchPrereq() != NO_POLICY_BRANCH_TYPE)
+	{
+		if (!HasPolicyBranch((PolicyBranchTypes)pProjectInfo.GetPolicyBranchPrereq()))
+		{
+			return false;
+		}
+	}
+	// Policy requirement?
+	for(auto ePolicy : pProjectInfo.GetPolicyNeeded())
+	{
+		if (ePolicy < 0 || ePolicy > GC.getNumPolicyInfos()) continue;
+		if (!GetPlayerPolicies()->HasPolicy(ePolicy) || GetPlayerPolicies()->IsPolicyBlocked(ePolicy))  
+		{
+			return false;  
 		}
 	}
 
@@ -9271,7 +10470,9 @@ int CvPlayer::getProductionNeeded(UnitTypes eUnit) const
 	iProductionNeeded *= GC.getGame().getStartEraInfo().getTrainPercent();
 	iProductionNeeded /= 100;
 
-	if(!isHuman() && !IsAITeammateOfHuman() && !isBarbarian())
+	// The cities of barbarian kings train with the discount that computer players have on this level
+	const bool bAIDiscount = isBarbarian() ? CvBarbarianTribes::IsEnabled() : (!isHuman() && !IsAITeammateOfHuman());
+	if(bAIDiscount)
 	{
 		if(isWorldUnitClass(eUnitClass))
 		{
@@ -9290,7 +10491,7 @@ int CvPlayer::getProductionNeeded(UnitTypes eUnit) const
 
 	iProductionNeeded += getUnitExtraCost(eUnitClass);
 
-	iProductionNeeded *= (100 + std::max(-30, GetProductionNeededUnitModifier()));
+	iProductionNeeded *= (100 + std::max(GetProductionNeededUnitMax(), GetProductionNeededUnitModifier()));
 	iProductionNeeded /= 100;
 
 	return std::max(1, iProductionNeeded);
@@ -9313,7 +10514,12 @@ int CvPlayer::getProductionNeeded(BuildingTypes eBuilding) const
 
 	if(pkBuildingInfo->GetNumCityCostMod() > 0 && getNumCities() > 0)
 	{
-		iProductionNeeded += (pkBuildingInfo->GetNumCityCostMod() * getNumCities());
+		int iNumCityCost = (pkBuildingInfo->GetNumCityCostMod() * getNumCities());
+		if(pkBuildingInfo->GetBuildingClassInfo().getMaxPlayerInstances() == 1)
+		{
+			iNumCityCost = iNumCityCost * (100 + getPolicyModifiers(POLICYMOD_NATIONAL_WONDER_CITY_COST_MODIFIER)) / 100;
+		}
+		iProductionNeeded += iNumCityCost;
 	}
 
 	if(isMinorCiv())
@@ -9384,7 +10590,7 @@ int CvPlayer::getProductionNeeded(BuildingTypes eBuilding) const
 		iProductionNeeded /= 100;
 	}
 
-	iProductionNeeded *= (100 + std::max(-30, GetProductionNeededBuildingModifier()));
+	iProductionNeeded *= (100 + std::max(GetProductionNeededBuildingMax(), GetProductionNeededBuildingModifier()));
 	iProductionNeeded /= 100;
 
 	return std::max(1, iProductionNeeded);
@@ -9430,7 +10636,7 @@ int CvPlayer::getProductionNeeded(ProjectTypes eProject) const
 		iProductionNeeded /= 100;
 	}
 
-	iProductionNeeded *= (100 + std::max(-30, GetProductionNeededProjectModifier()));
+	iProductionNeeded *= (100 + std::max(GetProductionNeededProjectMax(), GetProductionNeededProjectModifier()));
 	iProductionNeeded /= 100;
 
 	return std::max(1, iProductionNeeded);
@@ -9509,6 +10715,24 @@ int CvPlayer::getProductionModifier(UnitTypes eUnit, CvString* toolTipSink) cons
 			iTempMod = getMilitaryProductionModifier();
 			iMultiplier += iTempMod;
 			GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_MILITARY_PLAYER", iTempMod);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			// Mbanza Kongo CS UA: each owned city adds UnitProductionModifierPerCity% to military unit
+			// production, applied nation-wide (this player-level function is reached by every city's
+			// production path). Plain percent per city: no basis-point scaling here, because the consumer
+			// is getProductionModifier, not GetCSUAYieldPercentModifier.
+			if (MOD_SP_UNIQUE_CITYSTATE)
+			{
+				CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+				int iPerCity = (pCSUA != NULL) ? pCSUA->GetUnitProductionModifierPerCity() : 0;
+				if (iPerCity != 0)
+				{
+					iTempMod = iPerCity * getNumCities();
+					iMultiplier += iTempMod;
+					GC.getGame().BuildProdModHelpText(toolTipSink, "TXT_KEY_PRODMOD_CITYSTATE_UA", iTempMod);
+				}
+			}
+#endif
 		}
 
 		// Settler bonus
@@ -9679,6 +10903,15 @@ int CvPlayer::getBuildingClassPrereqBuilding(BuildingTypes eBuilding, BuildingCl
 		return -1;
 	}
 
+	TechTypes eTechNoPrereqClasses = (TechTypes)pkBuilding->GetTechNoPrereqClasses();
+	if(eTechNoPrereqClasses != NO_TECH && HasTech(eTechNoPrereqClasses))
+	{
+		return 0;
+	}
+
+	CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo((BuildingClassTypes)ePrereqBuildingClass);
+	if(!pkBuildingClassInfo) return 0;
+
 	int iPrereqs = pkBuilding->GetPrereqNumOfBuildingClass(ePrereqBuildingClass);
 
 	// dont bother with the rest of the calcs if we have no prereqs
@@ -9689,22 +10922,20 @@ int CvPlayer::getBuildingClassPrereqBuilding(BuildingTypes eBuilding, BuildingCl
 	// -1 means Building is needed in all Cities
 	else if(iPrereqs == -1)
 	{
-#if defined(MOD_BUILDINGS_NW_EXCLUDE_RAZING)
-		BuildingTypes ePrereqBuilding = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(ePrereqBuildingClass);
-#endif
 		int iNonPuppetCities = 0;
 		int iLoop = 0;
 		const CvCity* pLoopCity = NULL;
 		for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 		{
-			if(pLoopCity && !pLoopCity->IsPuppet())
-			{
+			if(!pLoopCity || pLoopCity->IsPuppet()) continue;
 #if defined(MOD_BUILDINGS_NW_EXCLUDE_RAZING)
-				// Don't count this city if it is being razed and doesn't already have the pre-req building
-				if (!(MOD_BUILDINGS_NW_EXCLUDE_RAZING && pLoopCity->IsRazing() && pLoopCity->GetCityBuildings()->GetNumBuilding(ePrereqBuilding) == 0))
-#endif
-				iNonPuppetCities++;
+			// Don't count this city if it is being razed and doesn't already have the pre-req building
+			if (MOD_BUILDINGS_NW_EXCLUDE_RAZING && pLoopCity->IsRazing())
+			{
+				if(pLoopCity->GetNumBuildingClass(ePrereqBuildingClass) <= 0) continue;
 			}
+#endif
+			iNonPuppetCities++;
 		}
 
 		return iNonPuppetCities;
@@ -9737,7 +10968,7 @@ void CvPlayer::removeBuildingClass(BuildingClassTypes eBuildingClass)
 	BuildingTypes eBuilding;
 	int iLoop;
 
-	eBuilding = ((BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(eBuildingClass)));
+	eBuilding = GET_PLAYER(m_eID).GetCivBuilding(eBuildingClass);
 
 	if(eBuilding != NO_BUILDING)
 	{
@@ -9889,41 +11120,75 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		if (eDomain != NO_DOMAIN)
 		{
 			int iNewValue = 0;
-			iNewValue = pBuildingInfo->GetDomainFreeExperiencePerGreatWorkGlobal(iDomains);
-			if (iNewValue > 0)
+			iNewValue = pBuildingInfo->GetDomainFreeExperiencePerGreatWorkGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
 			{
 				ChangeDomainFreeExperiencePerGreatWorkGlobal(eDomain, iNewValue);
 			}
-			iNewValue = pBuildingInfo->GetDomainFreeExperienceGlobal(iDomains);
-			if (iNewValue > 0)
+			iNewValue = pBuildingInfo->GetDomainFreeExperiencesPerTurnGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
+			{
+				ChangeDomainFreeExperiencesPerTurnGlobal(eDomain, iNewValue);
+			}
+			iNewValue = pBuildingInfo->GetDomainEnemyCombatModifierGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
+			{
+				ChangeDomainEnemyCombatModifierGlobal(eDomain, iNewValue);
+			}
+			iNewValue = pBuildingInfo->GetDomainFriendsCombatModifierGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
+			{
+				ChangeDomainFriendsCombatModifierGlobal(eDomain, iNewValue);
+			}
+			iNewValue = pBuildingInfo->GetDomainFreeExperienceGlobal(iDomains) * iChange;
+			if (iNewValue != 0)
 			{
 				ChangeDomainFreeExperience(eDomain, iNewValue);
 			}
 		}
 	}
 
-
 	// Loop through adding the available units
-	for (int iUnitLoop = 0; iUnitLoop < GC.getNumUnitInfos(); iUnitLoop++)
+	for (const auto& it : pBuildingInfo->GetUnitTypePrmoteHealGlobal())
 	{
-		UnitTypes eLoopUnit = (UnitTypes)iUnitLoop;
-		if (eLoopUnit != NO_UNIT)
+		UnitTypes eLoopUnit = (UnitTypes)it.first;
+		int iNewHeal = it.second;
+		if (eLoopUnit != NO_UNIT && iNewHeal > 0)
 		{
-			int iNewHeal = 0;
-			iNewHeal = pBuildingInfo->GetUnitTypePrmoteHealGlobal(eLoopUnit);
-			if (iNewHeal > 0)
-			{
-				ChangeUnitTypePrmoteHealGlobal(eLoopUnit, iNewHeal);
-			}
+			ChangeUnitTypePrmoteHealGlobal(eLoopUnit, iNewHeal * iChange);
 		}
 	}
 #endif
+	for (const auto& it : pBuildingInfo->GetEraUnitClassMaxInstances())
+	{
+		UnitClassTypes eUnitClass = (UnitClassTypes)it.first;
+		int iExtraMax = it.second;
+		if (eUnitClass != NO_UNITCLASS && iExtraMax != 0)
+		{
+			ChangeEraUnitClassMaxInstances(eUnitClass, iExtraMax * iChange);
+		}
+	}
 
 #if defined(MOD_ROG_CORE)
+	ChangeAllowPuppetPurchase(pBuildingInfo->IsAllowsPuppetPurchase() ? iChange : 0);
 	ChangeCityStrengthMod(pBuildingInfo->GetGlobalCityStrengthMod()* iChange);
 	ChangeGlobalRangedStrikeModifier(pBuildingInfo->GetGlobalRangedStrikeModifier()* iChange);
+	ChangeResearchTotalCostModifier(pBuildingInfo->GetResearchTotalCostModifier()* iChange);
+	ChangeResearchTotalCostModifierGoldenAge(pBuildingInfo->GetResearchTotalCostModifierGoldenAge()* iChange);
+	ChangeImmigrationRegressandModifier(pBuildingInfo->GetImmigrationRegressandModifier() * iChange);
+#ifdef MOD_GLOBAL_CORRUPTION
+	ChangeCorruptionScoreGlobalChangeFromBuilding(pBuildingInfo->GetCorruptionScoreGlobalChange() * iChange);
+	if (pBuildingInfo->GetCorruptionScoreGlobalChange() * iChange != 0)
+	{
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			pLoopCity->UpdateCorruption();
+		}
+	}
+#endif
 	ChangeLiberatedInfluence(pBuildingInfo->GetLiberatedInfluence()* iChange);
-
+	ChangeExtraUnitPlayerInstances(pBuildingInfo->GetExtraUnitPlayerInstances()* iChange);
 	ChangeWaterTileDamageGlobal(pBuildingInfo->GetWaterTileDamageGlobal()* iChange);
 	ChangeWaterTileMovementReduceGlobal(pBuildingInfo->GetWaterTileMovementReduceGlobal()* iChange);
 	ChangeWaterTileTurnDamageGlobal(pBuildingInfo->GetWaterTileTurnDamageGlobal()* iChange);
@@ -9949,12 +11214,13 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 	{
 		ChangeNumArmeeTotalTimes100(pBuildingInfo->GetNumArmee() * GetTroopsRateTimes100() * iChange);
 	}
+
 #endif
 
-	if(pBuildingInfo->GetFreeBuildingClass() != NO_BUILDINGCLASS)
+	BuildingClassTypes eFreeBuildingClass = (BuildingClassTypes)pBuildingInfo->GetFreeBuildingClass();
+	if(eFreeBuildingClass != NO_BUILDINGCLASS)
 	{
-		BuildingTypes eFreeBuilding = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(pBuildingInfo->GetFreeBuildingClass());
-		changeFreeBuildingCount(eFreeBuilding, iChange);
+		changeFreeBuildingCount(GetCivBuilding(eFreeBuildingClass), iChange);
 	}
 
 	// Unit upgrade cost mod
@@ -9989,7 +11255,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 	if (eFreePromotion2 != NO_PROMOTION)
 		ChangeFreePromotionCount(eFreePromotion2, iChange);
 
-	PromotionTypes eFreePromotion3 = (PromotionTypes)pBuildingInfo->GetFreePromotion2();
+	PromotionTypes eFreePromotion3 = (PromotionTypes)pBuildingInfo->GetFreePromotion3();
 	if (eFreePromotion3 != NO_PROMOTION)
 		ChangeFreePromotionCount(eFreePromotion3, iChange);
 
@@ -10006,6 +11272,8 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 	// City Count Unhappiness Mod
 	ChangeCityCountUnhappinessMod(pBuildingInfo->GetCityCountUnhappinessMod() * iChange);
+	ChangeLocalHappinessCapModifier(pBuildingInfo->GetLocalHappinessCapModifier() * iChange);
+	ChangeCorruptionUnhappinessModifier(pBuildingInfo->GetCorruptionUnhappinessModifier() * iChange);
 
 	// Hurries
 	for(iI = 0; iI < GC.getNumHurryInfos(); iI++)
@@ -10036,7 +11304,6 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
 	changeCityDefenseModifierGlobal(pBuildingInfo->GetCityDefenseModifierGlobal() * iChange);
-	changeCityStateTradeRouteProductionModifierGlobal(pBuildingInfo->GetCityStateTradeRouteProductionModifierGlobal() * iChange);
 	changeLandmarksTourismPercentGlobal(pBuildingInfo->GetLandmarksTourismPercentGlobal() * iChange);
 	changeGreatWorksTourismModifierGlobal(pBuildingInfo->GetGreatWorksTourismModifierGlobal() * iChange);
 	changeTradeRouteSeaGoldBonusGlobal(pBuildingInfo->GetTradeRouteSeaGoldBonusGlobal() * iChange);
@@ -10044,10 +11311,10 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 #endif
 
 #ifdef MOD_GLOBAL_CORRUPTION
-		if (MOD_GLOBAL_CORRUPTION)
-		{
-			ChangeCorruptionPolicyCostModifier(pBuildingInfo->GetCorruptionPolicyCostModifier() * iChange);
-		}
+	if (MOD_GLOBAL_CORRUPTION)
+	{
+		ChangeCorruptionPolicyCostModifier(pBuildingInfo->GetCorruptionPolicyCostModifier() * iChange);
+	}
 #endif
 
 
@@ -10071,7 +11338,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 			ChangeYieldFromProcessModifierGlobal((YieldTypes)iI, (pBuildingInfo->GetYieldFromProcessModifierGlobal((YieldTypes)iI) * iChange));
 		}
 
-
+		ChangeCityStateTradeRouteYieldModifierGlobal((YieldTypes)iI, pBuildingInfo->GetCityStateTradeRouteYieldModifierGlobal((YieldTypes)iI) * iChange);
 
 #if defined(MOD_ROG_CORE)
 		ChangeYieldFromPillage(((YieldTypes)iI), (pBuildingInfo->GetYieldFromPillageGlobal(iI) * iChange));
@@ -10112,9 +11379,9 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		{
 			changeSpecialistExtraYield(((SpecialistTypes)iI), ((YieldTypes)iJ), (pBuildingInfo->GetSpecialistYieldChange(iI, iJ) * iChange));
 		}
+		changeRiverPlotYield((YieldTypes)iJ, (pBuildingInfo->GetRiverPlotYieldChangeGlobalArray()[iJ] * iChange));
 
 	}
-
 
 	int iOldEspionageModifier = GetEspionageModifier();
 	ChangeEspionageModifier(pBuildingInfo->GetGlobalEspionageModifier() * iChange);
@@ -10132,8 +11399,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		}
 	}
 
-
-
+	ChangeEspionageSpeedModifier(pBuildingInfo->GetGlobalEspionageSpeedModifier() * iChange);
 
 	if (pBuildingInfo->GetMinorFriendshipAnchorChange() > 0)
 	{
@@ -10151,10 +11417,39 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 
 	ChangeGlobalGrowthFoodNeededModifier(pBuildingInfo->GetGlobalGrowthFoodNeededModifier() * iChange);
 
+	// Fast path: this loop is O(cities x building classes x yields) and a pure
+	// no-op for buildings that grant no building-class yield effects. Most
+	// buildings have none, so pre-scan and skip the whole city loop (big win
+	// when tearing down / adding many buildings for a large empire).
+	bool bHasClassYieldEffects = false;
+	for (iI = 0; iI < GC.getNumBuildingClassInfos() && !bHasClassYieldEffects; iI++)
+	{
+		for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+		{
+			if (pBuildingInfo->GetBuildingClassYieldChange(iI, iJ) > 0 ||
+				pBuildingInfo->GetBuildingClassYieldModifier(iI, iJ) != 0)
+			{
+				bHasClassYieldEffects = true;
+				break;
+			}
+		}
+	}
+	if (!bHasClassYieldEffects)
+	{
+		for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+		{
+			if (pBuildingInfo->GetYieldChangeWorldWonderGlobal((YieldTypes)iJ) != 0)
+			{
+				bHasClassYieldEffects = true;
+				break;
+			}
+		}
+	}
+
 	// Loop through Cities
 	int iLoop = 0;
 	int iBuildingCount = 0;
-	for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	for (CvCity* pLoopCity = firstCity(&iLoop); bHasClassYieldEffects && pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 	{
 		// Building modifiers
 		BuildingClassTypes eBuildingClass;
@@ -10164,52 +11459,45 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, bool bFirst
 		for (iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			eBuildingClass = (BuildingClassTypes)iI;
-
-			CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
-			if (!pkBuildingClassInfo)
+			if (!GC.getBuildingClassInfo(eBuildingClass))
 			{
 				continue;
 			}
 
-			BuildingTypes eTestBuilding = NO_BUILDING;
+			BuildingTypes eTestBuilding = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
+			if (eTestBuilding == NO_BUILDING) continue;
+			// No Bonus for Obsoleted Building
+			if(GET_TEAM(getTeam()).isObsoleteBuilding(eTestBuilding)) continue;
 
-			eTestBuilding = (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
+			CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eTestBuilding);
+			CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
+			if (!pkBuilding || !pkBuildingClassInfo) continue;
 
-			if (eTestBuilding != NO_BUILDING)
+			iBuildingCount = pLoopCityBuildings->GetNumBuilding(eTestBuilding);
+			if (iBuildingCount <= 0) continue;
+
+			// Building Class Yield Stuff
+			for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 			{
-				CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eTestBuilding);
-				CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
-				if (pkBuilding)
+				YieldTypes eYield = (YieldTypes)iJ;
+				int iYieldChange = pBuildingInfo->GetBuildingClassYieldChange(eBuildingClass, eYield);
+				if (iYieldChange > 0)
 				{
-					iBuildingCount = pLoopCityBuildings->GetNumBuilding(eTestBuilding);
-					if (iBuildingCount > 0)
-					{
-						// Building Class Yield Stuff
-						for (iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
-						{
-							YieldTypes eYield = (YieldTypes)iJ;
-							int iYieldChange = pBuildingInfo->GetBuildingClassYieldChange(eBuildingClass, eYield);
-							if (iYieldChange > 0)
-							{
-								pLoopCity->ChangeBaseYieldRateFromBuildings(eYield, iYieldChange * iBuildingCount * iChange);
-							}
-
-							int iWonderYieldChange = pBuildingInfo->GetYieldChangeWorldWonderGlobal(eYield);
-							if (iWonderYieldChange > 0 && isWorldWonderClass(*pkBuildingClassInfo))
-							{
-								pLoopCityBuildings->ChangeBuildingYieldChange(eBuildingClass, eYield, (iWonderYieldChange * iBuildingCount * iChange));
-								pLoopCity->changeLocalBuildingClassYield(eBuildingClass, eYield, (iWonderYieldChange * iBuildingCount * iChange));
-							}
-
-							int iYieldMod = pBuildingInfo->GetBuildingClassYieldModifier(eBuildingClass, eYield);
-							if (iYieldMod != 0)
-							{
-								pLoopCity->changeYieldRateModifier(eYield, iYieldMod * iBuildingCount * iChange);
-							}
-						}
-					}
+					pLoopCity->ChangeBaseYieldRateFromBuildings(eYield, iYieldChange * iBuildingCount * iChange);
 				}
 
+				int iWonderYieldChange = pBuildingInfo->GetYieldChangeWorldWonderGlobal(eYield);
+				if (iWonderYieldChange > 0 && isWorldWonderClass(*pkBuildingClassInfo))
+				{
+					pLoopCityBuildings->ChangeBuildingYieldChange(eBuildingClass, eYield, (iWonderYieldChange * iBuildingCount * iChange));
+					pLoopCity->changeLocalBuildingClassYield(eBuildingClass, eYield, (iWonderYieldChange * iBuildingCount * iChange));
+				}
+
+				int iYieldMod = pBuildingInfo->GetBuildingClassYieldModifier(eBuildingClass, eYield);
+				if (iYieldMod != 0)
+				{
+					pLoopCity->changeYieldRateModifier(eYield, iYieldMod * iBuildingCount * iChange);
+				}
 			}
 		}
 	}
@@ -10340,16 +11628,27 @@ int CvPlayer::GetWorldWonderYieldChange(int iYield)
 /// Can we eBuild on pPlot?
 bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, bool bTestVisible, bool bTestGold, bool bTestPlotOwner) const
 {
-	if(!(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
+	if(pPlot && !(pPlot->canBuild(eBuild, GetID(), bTestVisible, bTestPlotOwner)))
 	{
 		return false;
 	}
 
-	if(GC.getBuildInfo(eBuild)->getTechPrereq() != NO_TECH)
+	CvBuildInfo* pkCanBuildInfo = GC.getBuildInfo(eBuild);
+	if (pkCanBuildInfo == NULL)
 	{
-		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechPrereq())))
+		// A mod can delete a Builds row, which leaves an id hole in the table: the AI still iterates
+		// every id up to GetNumBuildInfos(), so a missing entry must be rejected, never dereferenced.
+		return false;
+	}
+	if(pkCanBuildInfo->getTechPrereq() != NO_TECH)
+	{
+		const TechTypes ePrereqTech = (TechTypes) pkCanBuildInfo->getTechPrereq();
+
+		if(!(GET_TEAM(getTeam()).GetTeamTechs()->HasTech(ePrereqTech)))
 		{
-			if((!bTestEra && !bTestVisible) || ((GetCurrentEra() + 1) < GC.getTechInfo((TechTypes) GC.getBuildInfo(eBuild)->getTechPrereq())->GetEra()))
+			// The getter returns NULL for a tech id this build has no entry for
+			CvTechEntry* pkPrereqTech = GC.getTechInfo(ePrereqTech);
+			if((!bTestEra && !bTestVisible) || (pkPrereqTech != NULL && (GetCurrentEra() + 1) < pkPrereqTech->GetEra()))
 			{
 				return false;
 			}
@@ -10358,9 +11657,9 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 
 
 #if defined(MOD_ROG_CORE)
-	if (MOD_ROG_CORE && GC.getBuildInfo(eBuild)->getTechObsolete() != NO_TECH)
+	if (MOD_ROG_CORE && pkCanBuildInfo->getTechObsolete() != NO_TECH)
 	{
-		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)GC.getBuildInfo(eBuild)->getTechObsolete())))
+		if ((GET_TEAM(getTeam()).GetTeamTechs()->HasTech((TechTypes)pkCanBuildInfo->getTechObsolete())))
 		{
 			return false;
 		}
@@ -10368,24 +11667,28 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestEra, b
 #endif
 
 	// Is this an improvement that is only useable by a specific civ?
-	ImprovementTypes eImprovement = (ImprovementTypes)GC.getBuildInfo(eBuild)->getImprovement();
+	ImprovementTypes eImprovement = (ImprovementTypes)pkCanBuildInfo->getImprovement();
 	if(eImprovement != NO_IMPROVEMENT)
 	{
 		CvImprovementEntry* pkEntry = GC.getImprovementInfo(eImprovement);
 		if(pkEntry->IsSpecificCivRequired())
 		{
 			CivilizationTypes eCiv = pkEntry->GetRequiredCivilization();
-			if(eCiv != getCivilizationType())
+			if(eCiv != getCivilizationType() || IsLostUC())
 			{
 				if (const_cast<CvPlayer*>(this)->GetCanBuildImprovementsFromCapturedOriginalCapitals().count(eImprovement) == 0
 					&& const_cast<CvPlayer*>(this)->GetUIFromDualEmpire().count(eImprovement) == 0
+					&& const_cast<CvPlayer*>(this)->GetUIFromExtra().count(eImprovement) == 0
+						#if defined(MOD_GLOBAL_SUZERAIN)
+							&& const_cast<CvPlayer*>(this)->GetUIFromVassals().count(eImprovement) == 0
+						#endif
 					&& !CanAllUc())
 					return false;
 			}
 		}
 	}
 
-	if(!bTestVisible)
+	if(pPlot && !bTestVisible)
 	{
 		if(IsBuildBlockedByFeature(eBuild, pPlot->getFeatureType()))
 		{
@@ -10744,7 +12047,8 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech)
 {
 	int iModifier = 100;
 
-	if(NO_TECH == eTech)
+	// The getter returns NULL for an id this build has no entry for, and the loop below dereferences it
+	if(NO_TECH == eTech || GC.getTechInfo(eTech) == NULL)
 	{
 		return iModifier;
 	}
@@ -10822,8 +12126,171 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech)
 		iModifier /= 100;
 	}
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Guizong: technologies already discovered by our vassals cost us less research.
+	// iModifier is a speed multiplier (higher = cheaper research), so the discount is added.
+	// The per-vassal value comes from SQL, falling back to the suzerain resolution.
+	if (HasAnyVassal())
+	{
+		int iDiscountPerVassal = GC.getDefineINT("SUZERAIN_TECH_DISCOUNT", false);
+		if (iDiscountPerVassal <= 0)
+			iDiscountPerVassal = GetVassalTechDiscount();
+		if (iDiscountPerVassal > 0)
+		{
+			int iVassalsKnowingTech = 0;
+			const std::vector<int>& vVassals = GetVassals();
+			for (size_t i = 0; i < vVassals.size(); ++i)
+			{
+				const PlayerTypes eVassal = (PlayerTypes)vVassals[i];
+				if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS)
+					continue;
+				const CvPlayer& kVassal = GET_PLAYER(eVassal);
+				if (kVassal.isAlive() && GET_TEAM(kVassal.getTeam()).GetTeamTechs()->HasTech(eTech))
+					++iVassalsKnowingTech;
+			}
+			if (iVassalsKnowingTech > 0)
+			{
+				// Convert the cost reduction into the speed multiplier: cost falls by
+				// iCostMod percent, so the multiplier is scaled by 100 / (100 - iCostMod).
+				int iCostMod = std::min(99, iVassalsKnowingTech * iDiscountPerVassal);
+				if (iCostMod > 0)
+					iModifier = iModifier * 100 / (100 - iCostMod);
+			}
+		}
+	}
+
+	// Teachings of the Son of Heaven: a vassal researches faster for technologies
+	// its overlord already knows. The discount is a Defines value so balance can be
+	// tuned without rebuilding.
+	if (GetOverlord() != NO_PLAYER)
+	{
+		CvPlayer& kOverlord = GET_PLAYER(GetOverlord());
+		if (kOverlord.isAlive()
+			&& GET_TEAM(kOverlord.getTeam()).GetTeamTechs()->HasTech(eTech))
+		{
+			int iTeachingDiscount = GC.getDefineINT("SUZERAIN_TEACHING_DISCOUNT", false);
+			if (iTeachingDiscount > 0)
+			{
+				int iCostMod = std::min(99, iTeachingDiscount);
+				iModifier = iModifier * 100 / (100 - iCostMod);
+			}
+		}
+	}
+
+	// Dao learning: permanent research cost cut.
+	if (HasDaoPerk(3))
+	{
+		int iDaoMod = GC.getDefineINT("SUZERAIN_DAO_RESEARCH_COST", false);
+		if (iDaoMod > 0)
+			iModifier = iModifier * 100 / (100 - std::min(99, iDaoMod));
+	}
+
+	// Court policy (science): cheaper research for the overlord and every vassal.
+	if (GetCourtPolicyType() == 2)
+	{
+		int iPolicyBonus = GetCourtPolicyPercent();
+		if (iPolicyBonus > 0)
+			iModifier = iModifier * 100 / (100 - std::min(99, iPolicyBonus));
+	}
+#endif
+
 	return iModifier;
 }
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+// The overlord receives one levy unit from each living vassal every ten game-speed turns.
+void CvPlayer::DoVassalLevy()
+{
+	CvCity* pCapital = getCapitalCity();
+	if (!isAlive() || !isMajorCiv() || !HasAnyVassal() || pCapital == NULL)
+		return;
+	int iBaseInterval = GC.getDefineINT("SUZERAIN_LEVY_INTERVAL", false);
+	if (iBaseInterval <= 0) return; // not configured = levy off
+	const int iInterval = std::max(1, (iBaseInterval * GC.getGame().getGameSpeedInfo().getTrainPercent()) / 100);
+	if (GC.getGame().getGameTurn() <= 0 || GC.getGame().getGameTurn() % iInterval != 0)
+		return;
+
+	int iCreated = 0;
+	const std::vector<int>& vVassals = GetVassals();
+	for (size_t iVassal = 0; iVassal < vVassals.size(); ++iVassal)
+	{
+		const PlayerTypes eVassal = (PlayerTypes)vVassals[iVassal];
+		if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS || !GET_PLAYER(eVassal).isAlive())
+			continue;
+		const CvPlayer& kVassal = GET_PLAYER(eVassal);
+		UnitTypes eBestUnit = NO_UNIT;
+		int iBestCost = -1;
+		for (int iClass = 0; iClass < GC.getNumUnitClassInfos(); ++iClass)
+		{
+			const UnitClassTypes eClass = (UnitClassTypes)iClass;
+			if (GC.getGame().isUnitClassMaxedOut(eClass) || GET_TEAM(getTeam()).isUnitClassMaxedOut(eClass) || isUnitClassMaxedOut(eClass))
+				continue;
+			const UnitTypes eUnit = (UnitTypes)kVassal.getCivilizationInfo().getCivilizationUnits(iClass);
+			CvUnitEntry* pInfo = eUnit == NO_UNIT ? NULL : GC.getUnitInfo(eUnit);
+			if (pInfo == NULL || (pInfo->GetCombat() <= 0 && pInfo->GetRangedCombat() <= 0))
+				continue;
+			if (pInfo->GetPolicyType() != NO_POLICY || pInfo->IsFound())
+				continue;
+			const TechTypes ePrereq = (TechTypes)pInfo->GetPrereqAndTech();
+			if (ePrereq != NO_TECH && !GET_TEAM(kVassal.getTeam()).GetTeamTechs()->HasTech(ePrereq))
+				continue;
+			const TechTypes eObsolete = (TechTypes)pInfo->GetObsoleteTech();
+			if (eObsolete != NO_TECH && (GET_TEAM(kVassal.getTeam()).GetTeamTechs()->HasTech(eObsolete) || GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eObsolete)))
+				continue;
+			if (pInfo->GetDomainType() == DOMAIN_SEA && !pCapital->isCoastal(GC.getMIN_WATER_SIZE_FOR_OCEAN()))
+				continue;
+			bool bHasResources = true;
+			for (int iResource = 0; iResource < GC.getNumResourceInfos(); ++iResource)
+			{
+				if (pInfo->GetResourceQuantityRequirement(iResource) > getNumResourceAvailable((ResourceTypes)iResource))
+				{
+					bHasResources = false;
+					break;
+				}
+			}
+			if (bHasResources && pInfo->GetProductionCost() > iBestCost)
+			{
+				eBestUnit = eUnit;
+				iBestCost = pInfo->GetProductionCost();
+			}
+		}
+		if (eBestUnit != NO_UNIT)
+		{
+			CvUnit* pNewUnit = initUnit(eBestUnit, pCapital->getX(), pCapital->getY());
+			if (pNewUnit != NULL)
+			{
+				pCapital->addProductionExperience(pNewUnit);
+				CvUnitEntry* pBestInfo = GC.getUnitInfo(eBestUnit);
+				if (pBestInfo != NULL)
+				{
+					for (int iResource = 0; iResource < GC.getNumResourceInfos(); ++iResource)
+					{
+						int iReq = pBestInfo->GetResourceQuantityRequirement(iResource);
+						if (iReq > 0)
+							changeNumResourceTotal((ResourceTypes)iResource, -iReq);
+					}
+				}
+				++iCreated;
+			}
+		}
+	}
+
+	if (iCreated > 0)
+		AddChronicle(CHRONICLE_LEVY, iCreated, 0, 0);
+
+	if (iCreated > 0 && GetID() == GC.getGame().getActivePlayer())
+	{
+		CvNotifications* pNotifications = GetNotifications();
+		if (pNotifications != NULL)
+		{
+			Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_TIANDAO_VASSAL_LEVY");
+			strText << iCreated;
+			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_TIANDAO_VASSAL_LEVY_SUMMARY");
+			pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), pCapital->getX(), pCapital->getY(), -1);
+		}
+	}
+}
+#endif
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::calculateGoldRate() const
@@ -10845,7 +12312,97 @@ int CvPlayer::calculateGoldRateTimes100() const
 
 	iRate = GetTreasury()->CalculateBaseNetGoldTimes100();
 
+	// Court policy (economy): more gold from the same income.
+	if (GetCourtPolicyType() == 4 && iRate > 0)
+	{
+		int iPolicyBonus = GetCourtPolicyPercent();
+		if (iPolicyBonus > 0)
+			iRate = iRate * (100 + iPolicyBonus) / 100;
+	}
+
 	return iRate;
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): true when this player currently pays aid to eMinor.
+// Single source of truth for the eligibility test, shared by the turn-start transfer in
+// doTurnPostDiplomacy() and by GetEconomicAidExpensePerTurn(), so the gold actually
+// withdrawn and the amount reported to the UI cannot drift apart.
+bool CvPlayer::IsAidingCityState(PlayerTypes eMinor) const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Guard the index before GET_PLAYER(): this is a public helper, and an out-of-range
+	// PlayerTypes would index m_apPlayers out of bounds in release builds.
+	if (eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+	{
+		return false;
+	}
+
+	if (isMinorCiv() || isBarbarian())
+	{
+		return false;
+	}
+
+	// Runtime check: covers pre-existing aid relations carried over from older save games
+	// when the SP_UNIQUE_CITYSTATE option is disabled.
+	if (!GC.getGame().IsEconomicAidActive())
+	{
+		return false;
+	}
+
+	CvPlayer& kMinor = GET_PLAYER(eMinor);
+	if (!kMinor.isAlive() || !kMinor.isMinorCiv())
+	{
+		return false;
+	}
+
+	return kMinor.GetMinorCivAI()->IsEconomicAidFromMajor(GetID());
+#else
+	return false;
+#endif
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): the per-turn gold this player pays to the city-states
+// it aids. Deliberately kept out of calculateGoldRateTimes100(): DoGold() settles the
+// treasury from that function, so folding the expense in would also shift deficit
+// science, vassal taxation and every AI heuristic built on the gold rate. Callers that
+// need the player's real disposable income subtract this explicitly.
+// Returns the expense as a positive number, or 0 when nothing is paid.
+int CvPlayer::GetEconomicAidExpensePerTurn() const
+{
+	int iAidGold = GC.getGame().GetEconomicAidWorldEra();
+	if (iAidGold <= 0)
+	{
+		return 0;
+	}
+
+	int iAidCount = 0;
+	for (int iMinor = MAX_MAJOR_CIVS; iMinor < MAX_CIV_PLAYERS; iMinor++)
+	{
+		if (IsAidingCityState((PlayerTypes)iMinor))
+		{
+			iAidCount++;
+		}
+	}
+
+	return iAidGold * iAidCount;
+}
+
+//	--------------------------------------------------------------------------------
+// Economic Aid (Super Power V11): the gold per turn this player can actually commit to a deal.
+// Aid is withdrawn from the treasury at turn start and is deliberately not part of
+// calculateGoldRate(), so the deal code has to net it out itself. Kept in one place so the AI's
+// offers (CvDealAI) and the engine's validity check (CvDeal::IsPossibleToTradeItem) agree on how
+// much GPT is available.
+// Floored at 0: a player whose aid expense exceeds their gold rate has nothing to trade. The Lua
+// side floors the same way, and CvDeal::ChangeGoldPerTurnTrade rejects anything above this value,
+// so an unfloored negative would make the trade screen display 0 while the deal silently kept the
+// amount it already held.
+int CvPlayer::GetTradableGoldRate() const
+{
+	const int iTradable = calculateGoldRate() - GetEconomicAidExpensePerTurn();
+	return std::max(0, iTradable);
 }
 
 //	--------------------------------------------------------------------------------
@@ -11061,7 +12618,25 @@ void CvPlayer::ChangeCapitalYieldPerPopChange(YieldTypes eYield, int iChange)
 	}
 }
 
+int CvPlayer::GetYieldPerPopChange(YieldTypes eYield) const
+{
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_aiYieldPerPopChange[eYield];
+}
 
+//	--------------------------------------------------------------------------------
+/// Changes how much additional Yield the Capital produces per pop
+void CvPlayer::ChangeYieldPerPopChange(YieldTypes eYield, int iChange)
+{
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if (iChange != 0)
+	{
+		m_aiYieldPerPopChange.setAt(eYield, m_aiYieldPerPopChange[eYield] + iChange);
+	}
+}
 
 //	--------------------------------------------------------------------------------
 /// process Extra yield from building
@@ -11180,10 +12755,10 @@ void CvPlayer::changeTotalPopulation(int iChange)
 
 
 //	--------------------------------------------------------------------------------
-long CvPlayer::getRealPopulation() const
+long long CvPlayer::getRealPopulation() const
 {
 	const CvCity* pLoopCity;
-	__int64 iTotalPopulation = 0;
+	long long iTotalPopulation = 0;
 	int iLoop = 0;
 
 	for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
@@ -11191,12 +12766,7 @@ long CvPlayer::getRealPopulation() const
 		iTotalPopulation += pLoopCity->getRealPopulation();
 	}
 
-	if(iTotalPopulation > INT_MAX)
-	{
-		iTotalPopulation = INT_MAX;
-	}
-
-	return ((long)(iTotalPopulation));
+	return iTotalPopulation;
 }
 
 //	--------------------------------------------------------------------------------
@@ -11306,6 +12876,17 @@ int CvPlayer::GetTotalJONSCulturePerTurn() const
 		iCulturePerTurn += ((iCulturePerTurn * GC.getGOLDEN_AGE_CULTURE_MODIFIER()) / 100);
 	}
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iCulturePerTurn += GetCultureFromVassals();
+	iCulturePerTurn -= GetCultureToOverlord();
+
+	if (GetCourtPolicyType() == 3)
+	{
+		int iPolicyBonus = GetCourtPolicyPercent();
+		if (iPolicyBonus > 0)
+			iCulturePerTurn = iCulturePerTurn * (100 + iPolicyBonus) / 100;
+	}
+#endif
 	return iCulturePerTurn;
 }
 
@@ -11796,6 +13377,11 @@ void CvPlayer::DoCombatStrengthChangeFromKill(CvUnit* pAttackingUnit, CvUnit* pD
 		if (pInfo.GetRangedCombatStrengthChangeAfterKilling() != 0) {
 			pAttackingUnit->ChangeRangedCombatStrengthChangeFromKilledUnits(pInfo.GetRangedCombatStrengthChangeAfterKilling());
 		}
+		// Includes kills outside normal combat resolution (embarked troops, garrisons and area damage).
+		if(pDefendingUnit)
+			pAttackingUnit->DoKillRewards(*pDefendingUnit);
+		// Increment total kills for per-kill stacking bonuses
+		pAttackingUnit->ChangeTotalKills(1);
 	}
 }
 
@@ -11899,15 +13485,11 @@ void CvPlayer::DoYieldBonusFromKill(YieldTypes eYield, UnitTypes eAttackingUnitT
 				break;
 			case YIELD_SCIENCE:
 				break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 			case YIELD_TOURISM:
 				// Not supported, as not accumulated turn-on-turn
 				break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			case YIELD_GOLDEN_AGE_POINTS:
 				break;
-#endif
 
 #if defined(MOD_API_UNIFIED_YIELDS_MORE)
 			case YIELD_GREAT_GENERAL_POINTS:
@@ -12286,6 +13868,10 @@ int CvPlayer::GetTotalFaithPerTurn() const
 	// Faith per turn from Religion (Founder beliefs)
 	iFaithPerTurn += GetFaithPerTurnFromReligion();
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iFaithPerTurn += GetFaithFromVassals();
+	iFaithPerTurn -= GetFaithToOverlord();
+#endif
 	const_cast<CvPlayer*>(this)->SetCachedTotalFaithPerTurn(iFaithPerTurn);
 	return iFaithPerTurn;
 }
@@ -12471,6 +14057,9 @@ void CvPlayer::DoUpdateHappiness()
 {
 	if (isObserver() || isBarbarian()) return;
 
+	// Deferred while acquiring a city (acquireCity() publishes once at the end).
+	if (GC.getGame().IsSuppressingHappinessUpdate()) return;
+
 	DoUpdateTotalHappiness();
 	DoUpdateTotalUnhappiness();
 
@@ -12527,6 +14116,9 @@ void CvPlayer::DoUpdateTotalHappiness()
 
 	// Increase from policies
 	m_iHappiness += GetHappinessFromPolicies();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iHappiness += GetGoldDonationHappiness();
+#endif
 
 	// Increase from num cities (player based, for buildings and such)
 	m_iHappiness += getNumCities() * m_iHappinessPerCity;
@@ -12549,6 +14141,9 @@ void CvPlayer::DoUpdateTotalHappiness()
 
 	// Increase from Faith
 	m_iHappiness += GetHappinessFromFaith();
+
+	// Relic collection effects
+	m_iHappiness += PlayerRelic::GetHappiness(*this);
 
 	GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 }
@@ -12909,7 +14504,7 @@ void CvPlayer::DoResetCityRevoltCounter()
 		CvNotifications* pNotifications = GetNotifications();
 		if(pNotifications && isHuman())
 		{
-			Localization::String strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription());
+			Localization::String strMessage(GetLocalizedText("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT", iTurns, pMostUnhappyCity->getName(), GET_PLAYER(eRecipient).getCivilizationShortDescription()).c_str());
 			Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_POSSIBLE_CITY_REVOLT_SUMMARY");
 			pNotifications->Add(NOTIFICATION_CITY_REVOLT_POSSIBLE, strMessage.toUTF8(), strSummary.toUTF8(), pMostUnhappyCity->getX(), pMostUnhappyCity->getY(), -1);
 		}
@@ -13229,11 +14824,9 @@ void CvPlayer::ChangeExtraHappinessPerXPolicies(int iChange)
 
 //	--------------------------------------------------------------------------------
 /// Total amount of Happiness gained from Resources
-int CvPlayer::GetHappinessFromResources() const
+int CvPlayer::GetLuxuryHappinessBaseTotal() const
 {
 	int iTotalHappiness = 0;
-
-	int iBaseHappiness;
 
 	// Check all connected Resources
 	ResourceTypes eResource;
@@ -13241,7 +14834,7 @@ int CvPlayer::GetHappinessFromResources() const
 	{
 		eResource = (ResourceTypes) iResourceLoop;
 
-		iBaseHappiness = GetHappinessFromLuxury(eResource);
+		int iBaseHappiness = GetHappinessFromLuxury(eResource);
 		if(iBaseHappiness)
 		{
 			// Resource bonus from Minors, and this is a Luxury we're getting from one (Policies, etc.)
@@ -13256,10 +14849,46 @@ int CvPlayer::GetHappinessFromResources() const
 		}
 	}
 
+	return iTotalHappiness;
+}
+
+int CvPlayer::GetHappinessFromResources() const
+{
+	int iTotalHappiness = GetLuxuryHappinessBaseTotal();
+
+	// Luxury happiness percentage modifier (Mercantile CS allies + City-State UA effects)
+	int iLuxMod = GetTotalLuxuryHappinessModifier();
+	if (iLuxMod > 0)
+		iTotalHappiness = (iTotalHappiness * (100 + iLuxMod)) / 100;
+
 	// Happiness bonus for multiple Resource types
 	iTotalHappiness += GetHappinessFromResourceVariety();
 
 	return iTotalHappiness;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetTotalLuxuryHappinessModifier() const
+{
+	int iMod = 0;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iMod += GetCSLuxuryHappinessModifier();
+#endif
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		iMod += pUA ? pUA->GetLuxuryHappinessModifier() : 0;
+	}
+#endif
+	return iMod;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetTotalLuxuryHappinessValue() const
+{
+	int iMod = GetTotalLuxuryHappinessModifier();
+	if (iMod <= 0) return 0;
+	return (GetLuxuryHappinessBaseTotal() * iMod) / 100;
 }
 
 //	--------------------------------------------------------------------------------
@@ -13338,6 +14967,11 @@ int CvPlayer::GetHappinessFromNaturalWonders() const
 		iHappiness *= (100 + m_pTraits->GetNaturalWonderHappinessModifier());
 		iHappiness /= 100;
 	}
+	if(m_pTraits->GetNaturalWonderYieldModifierPerEra() > 0)
+	{
+		iHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifierPerEra() * GetCurrentEra());
+		iHappiness /= 100;
+	}
 
 
 
@@ -13349,6 +14983,12 @@ int CvPlayer::GetHappinessFromNaturalWonders() const
 		if (m_pTraits->GetNaturalWonderYieldModifier() > 0)
 		{
 			iPlotHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifier());
+			iPlotHappiness /= 100;
+		}
+
+		if (m_pTraits->GetNaturalWonderYieldModifierPerEra() != 0)
+		{
+			iPlotHappiness *= (100 + m_pTraits->GetNaturalWonderYieldModifierPerEra() * GetCurrentEra());
 			iPlotHappiness /= 100;
 		}
 
@@ -13401,6 +15041,16 @@ int CvPlayer::GetHappinessFromLuxury(ResourceTypes eResource) const
 	if(pkResourceInfo)
 	{
 		int iBaseHappiness = pkResourceInfo->getHappiness();
+
+		// Luxury era decay: once the world era passes the resource's decay era, each excess era lowers happiness by 1 (floor 1)
+		if (MOD_LUXURY_ERA_DECAY)
+		{
+			EraTypes eDecayEra = pkResourceInfo->getHappinessDecayEra();
+			if (eDecayEra != NO_ERA && GC.getGame().getCurrentEraCached() > eDecayEra)
+			{
+				iBaseHappiness = std::max(1, iBaseHappiness - (GC.getGame().getCurrentEraCached() - eDecayEra));
+			}
+		}
 
 		if (GC.getGame().GetGameLeagues()->IsLuxuryHappinessBanned(GetID(), eResource))
 		{
@@ -13460,6 +15110,21 @@ int CvPlayer::GetAdequateLuxuryKindCount(int threshold) const
 	}
 
 	return iReturn;
+}
+
+int CvPlayer::GetHappyLuxuryTypeCount() const
+{
+	int iCount = 0;
+	for (int iResourceLoop = 0; iResourceLoop < GC.getNumResourceInfos(); iResourceLoop++)
+	{
+		ResourceTypes eResource = (ResourceTypes) iResourceLoop;
+		if (GetHappinessFromLuxury(eResource) > 0)
+		{
+			iCount++;
+		}
+	}
+
+	return iCount;
 }
 
 int CvPlayer::GetStrengthModifierFromAlly() const
@@ -13531,7 +15196,7 @@ int CvPlayer::DoUpdateTotalUnhappiness(CvCity* pAssumeCityAnnexed, CvCity* pAssu
 {
 	int iUnhappiness = 0;
 	// City Count Unhappiness
-	iUnhappiness += GetUnhappinessFromCityCount(pAssumeCityAnnexed, pAssumeCityPuppeted);
+	iUnhappiness += GetUnhappinessFromCorruption(pAssumeCityAnnexed, pAssumeCityPuppeted);
 
 	// Occupied City Count Unhappiness
 	iUnhappiness += GetUnhappinessFromCapturedCityCount(pAssumeCityAnnexed, pAssumeCityPuppeted);
@@ -13555,6 +15220,28 @@ int CvPlayer::DoUpdateTotalUnhappiness(CvCity* pAssumeCityAnnexed, CvCity* pAssu
 		iUnhappiness *= GC.getGame().getHandicapInfo().getAIUnhappinessPercent();
 		iUnhappiness /= 100;
 	}
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Mandate punishment: a flat unhappiness penalty on top of the percentage mod.
+	if (IsUnderMandatePunishment())
+	{
+		int iFixedUnhappiness = GC.getDefineINT("SUZERAIN_MANDATE_TIANFA_UNHAPPINESS", false);
+		if (iFixedUnhappiness > 0)
+			iUnhappiness += iFixedUnhappiness;
+	}
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Resource monopoly: the overlord's bloc gains happiness.
+	{
+		PlayerTypes eOverlord = GetOverlord();
+		CvPlayer& kPoolOwner = (eOverlord != NO_PLAYER) ? GET_PLAYER(eOverlord) : *this;
+		iUnhappiness -= kPoolOwner.GetMonopolyHappiness();
+		if (iUnhappiness < 0)
+			iUnhappiness = 0;
+	}
+#endif
+
 	SetUnhappiness(iUnhappiness);
 	return iUnhappiness;
 }
@@ -13568,11 +15255,17 @@ int CvPlayer::GetUnhappinessFromCityForUI(CvCity* pCity) const
 
 	int iPopulation = pCity->getPopulation() * 100;
 
-	// No Unhappiness from Specialist Pop? (Policies, etc.)
-	if(isHalfSpecialistUnhappiness())
+	// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+	if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 	{
 		int iSpecialistCount = pCity->GetCityCitizens()->GetTotalSpecialistCount() * 100;
 		iPopulation -= (iSpecialistCount / 2);
+	}
+
+	// Specialists cause no unhappiness at all? (Traits)
+	if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+	{
+		iPopulation -= pCity->GetCityCitizens()->GetTotalSpecialistCount() * 100;
 	}
 
 	// Occupied?
@@ -13631,8 +15324,15 @@ int CvPlayer::GetUnhappinessFromCityForUI(CvCity* pCity) const
 }
 
 //	--------------------------------------------------------------------------------
-/// Unhappiness from number of Cities
+/// Unhappiness from number of Cities (compat wrapper)
 int CvPlayer::GetUnhappinessFromCityCount(CvCity* pAssumeCityAnnexed, CvCity* pAssumeCityPuppeted) const
+{
+	return GetUnhappinessFromCorruption(pAssumeCityAnnexed, pAssumeCityPuppeted);
+}
+
+//	--------------------------------------------------------------------------------
+/// Unhappiness from Corruption
+int CvPlayer::GetUnhappinessFromCorruption(CvCity* pAssumeCityAnnexed, CvCity* pAssumeCityPuppeted) const
 {
 	int iUnhappiness = 0;
 	int iUnhappinessPerCity = /*2*/ GC.getUNHAPPINESS_PER_CITY() * 100;
@@ -13658,7 +15358,39 @@ int CvPlayer::GetUnhappinessFromCityCount(CvCity* pAssumeCityAnnexed, CvCity* pA
 			bCityValid = true;
 
 		if(bCityValid)
-			iUnhappiness += iUnhappinessPerCity;
+		{
+			int iCityUnhappiness = 0;
+#ifdef MOD_GLOBAL_CORRUPTION
+			CorruptionLevelTypes eLevel = pLoopCity->GetCorruptionLevel();
+			CvCorruptionLevel* pLevel = GC.getCorruptionLevelInfo(eLevel);
+			if (pLevel)
+				iCityUnhappiness = pLevel->GetCorruptionUnhappiness();
+			else
+				iCityUnhappiness = iUnhappinessPerCity;
+#else
+			iCityUnhappiness = iUnhappinessPerCity;
+#endif
+			// Building flat change to corruption unhappiness, per-city, min 0 (change can be negative)
+			{
+				int iBuildingChange = pLoopCity->GetCorruptionUnhappinessChangeFromBuildings();
+				if (iBuildingChange != 0)
+				{
+					iCityUnhappiness += iBuildingChange * 100;
+					if (iCityUnhappiness < 0)
+						iCityUnhappiness = 0;
+				}
+			}
+			iUnhappiness += iCityUnhappiness;
+		}
+	}
+
+	// Corruption unhappiness modifier (e.g. -50 = -50% reduction), min 0
+	int iCorruptionMod = GetCorruptionUnhappinessModifier();
+	if (iCorruptionMod != 0)
+	{
+		iUnhappiness *= (100 + iCorruptionMod);
+		iUnhappiness /= 100;
+		if (iUnhappiness < 0) iUnhappiness = 0;
 	}
 
 	// Player count mod
@@ -13766,12 +15498,18 @@ int CvPlayer::GetUnhappinessFromCityPopulation(CvCity* pAssumeCityAnnexed, CvCit
 		{
 			iPopulation = pLoopCity->getPopulation();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iSpecialistCount = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 				iSpecialistCount++; // Round up
 				iPopulation -= (iSpecialistCount / 2);
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation -= pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 			}
 
 			iUnhappinessFromThisCity = iPopulation * iUnhappinessPerPop;
@@ -13796,7 +15534,176 @@ int CvPlayer::GetUnhappinessFromCityPopulation(CvCity* pAssumeCityAnnexed, CvCit
 	iUnhappiness *= getHandicapInfo().getPopulationUnhappinessMod();
 	iUnhappiness /= 100;
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Diplomatic Overextension Penalty: increase unhappiness from population
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		int iOverUnhappy = GetDiplomaticOverextensionUnhappinessPercent();
+		if (iOverUnhappy > 0)
+		{
+			iUnhappiness *= (100 + iOverUnhappy);
+			iUnhappiness /= 100;
+		}
+	}
+
+	// Panama UA: population unhappiness reduction per cross-continental international trade route (cap 90%)
+	int iCrossContinentReduction = GetCrossContinentRouteUnhappinessReduction();
+	if (iCrossContinentReduction != 0)
+	{
+		iUnhappiness *= (100 + iCrossContinentReduction);
+		iUnhappiness /= 100;
+	}
+#endif
+
 	return iUnhappiness;
+}
+
+//	--------------------------------------------------------------------------------
+/// Actual population unhappiness reduction from cross-continental international trade routes (Panama UA). Negative when active.
+int CvPlayer::GetCrossContinentRouteUnhappinessReduction() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		int iPerRoute = pUA ? pUA->GetUnhappinessReductionPerCrossContinentRoute() : 0;
+		if (iPerRoute != 0)
+		{
+			CvGameTrade* pGameTrade = GC.getGame().GetGameTrade();
+			if (pGameTrade)
+			{
+				int iRouteCount = 0;
+				const TradeConnectionList& kRoutes = pGameTrade->m_aTradeConnections;
+				for (size_t i = 0; i < kRoutes.size(); i++)
+				{
+					const TradeConnection& kConnection = kRoutes[i];
+					if (kConnection.m_eOriginOwner != GetID())
+						continue;
+					if (!pGameTrade->IsConnectionInternational(kConnection))
+						continue;
+
+					CvPlot* pOriginPlot = GC.getMap().plot(kConnection.m_iOriginX, kConnection.m_iOriginY);
+					CvPlot* pDestPlot = GC.getMap().plot(kConnection.m_iDestX, kConnection.m_iDestY);
+					// Different landmasses means the route crosses a continent border (overseas)
+					if (pOriginPlot && pDestPlot && pOriginPlot->getLandmass() != pDestPlot->getLandmass())
+					{
+						iRouteCount++;
+					}
+				}
+
+				int iReductionPercent = iRouteCount * iPerRoute / 100;
+				if (iReductionPercent > 90)
+					iReductionPercent = 90;
+				if (iReductionPercent > 0)
+					return -iReductionPercent;
+			}
+		}
+	}
+#endif
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Brussels UA: specialist great person point accumulation rate percentage
+int CvPlayer::GetCityStateSpecialistPointRate(SpecialistTypes eSpecialist) const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		if (pUA)
+			return pUA->GetSpecialistPointRate(eSpecialist);
+	}
+#endif
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+/// Valletta UA: when a unit of a configured UnitClass is born, grant a yield = YieldMod% of influence with the specified city-state
+void CvPlayer::DoUnitBornYield(UnitClassTypes eUnitClass)
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+	if (!pUA)
+		return;
+
+	const std::vector<UnitBornYieldEntry>& vEntries = pUA->GetUnitBornYieldEntries();
+	for (size_t i = 0; i < vEntries.size(); i++)
+	{
+		if (vEntries[i].m_iYieldMod > 0 && vEntries[i].m_iUnitClass == (int)eUnitClass)
+		{
+			for (int iMinor = 0; iMinor < MAX_PLAYERS; iMinor++)
+			{
+				CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+				if (kMinor.isMinorCiv() && kMinor.GetMinorCivAI()->GetMinorCivType() == (MinorCivTypes)vEntries[i].m_iMinorCivType)
+				{
+					int iInfluence = kMinor.GetMinorCivAI()->GetEffectiveFriendshipWithMajor(GetID());
+					doInstantYield((YieldTypes)vEntries[i].m_iYieldType, iInfluence * vEntries[i].m_iYieldMod / 100);
+					break;
+				}
+			}
+		}
+	}
+#endif
+}
+
+/// CityState UA (Prague): killing an enemy spy grants spy progress toward a new spy (100 = kill 1 gain 1)
+void CvPlayer::DoCityStateUASpyKill(int iProgressGained)
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	if (iProgressGained > 0)
+	{
+		m_iCityStateUASpyKillProgress += iProgressGained;
+		while (m_iCityStateUASpyKillProgress >= 100)
+		{
+			m_iCityStateUASpyKillProgress -= 100;
+			CvPlayerEspionage* pEspionage = GetEspionage();
+			if (pEspionage)
+				pEspionage->CreateSpy();
+		}
+	}
+#endif
+}
+
+/// CityState UA (Prague): spy points granted per enemy spy killed (plain points granted to the spy-point pool)
+int CvPlayer::GetSpyKillGainSpyPointsPerKill() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return 0;
+
+	int iPoints = 0;
+	if (m_pCityStateUA)
+		iPoints += m_pCityStateUA->GetSpyKillGainSpyPoints();
+	return iPoints;
+#else
+	return 0;
+#endif
+}
+
+/// CityState UA (Prague): aggregated spy progress gained per enemy spy killed from all sources (currently city-state UA; future policies / buildings accumulate here)
+int CvPlayer::GetSpyKillGainSpyProgressPerKill() const
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return 0;
+
+	int iProgress = 0;
+	if (m_pCityStateUA)
+		iProgress += m_pCityStateUA->GetSpyKillGainSpyProgress();
+	// future sources (policies, buildings) accumulate here
+	return iProgress;
+#else
+	return 0;
+#endif
 }
 
 //	--------------------------------------------------------------------------------
@@ -13894,11 +15801,17 @@ int CvPlayer::GetUnhappinessFromCitySpecialists(CvCity* pAssumeCityAnnexed, CvCi
 		{
 			iPopulation = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iPopulation++; // Round up
 				iPopulation /= 2;
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation = 0;
 			}
 
 			iUnhappinessFromThisCity = iPopulation * iUnhappinessPerPop;
@@ -13961,12 +15874,18 @@ int CvPlayer::GetUnhappinessFromOccupiedCities(CvCity* pAssumeCityAnnexed, CvCit
 		{
 			iPopulation = pLoopCity->getPopulation();
 
-			// No Unhappiness from Specialist Pop? (Policies, etc.)
-			if(isHalfSpecialistUnhappiness())
+			// No Unhappiness from Specialist Pop? (Policies, etc.) -- skipped when the trait already removes it all
+			if(isHalfSpecialistUnhappiness() && !GetPlayerTraits()->IsNoSpecialistUnhappiness())
 			{
 				iSpecialistCount = pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 				iSpecialistCount++; // Round up
 				iPopulation -= (iSpecialistCount / 2);
+			}
+
+			// Specialists cause no unhappiness at all? (Traits)
+			if(GetPlayerTraits()->IsNoSpecialistUnhappiness())
+			{
+				iPopulation -= pLoopCity->GetCityCitizens()->GetTotalSpecialistCount();
 			}
 
 			iUnhappinessFromThisCity = int(double(iPopulation) * fUnhappinessPerPop);
@@ -14044,6 +15963,88 @@ void CvPlayer::ChangeCityCountUnhappinessMod(int iChange)
 	if(iChange != 0)
 	{
 		m_iCityCountUnhappinessMod += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Local happiness cap modifier (-50 = -50% cap, 100 = +100% cap), applied to every city
+int CvPlayer::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeLocalHappinessCapModifier(int iChange)
+{
+	if(iChange != 0)
+	{
+		m_iLocalHappinessCapModifier += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+/// Rebuild the local happiness cap modifier from the current policies, buildings and traits.
+/// Used after a trait (re)cache; policy/building changes update the value incrementally.
+void CvPlayer::RecomputeLocalHappinessCapModifier()
+{
+	int iMod = 0;
+
+	for(int iPolicy = 0; iPolicy < GC.getNumPolicyInfos(); iPolicy++)
+	{
+		const PolicyTypes ePolicy = (PolicyTypes)iPolicy;
+		if(HasPolicy(ePolicy))
+		{
+			const CvPolicyEntry* pPolicyInfo = GC.getPolicyInfo(ePolicy);
+			if(pPolicyInfo)
+			{
+				iMod += pPolicyInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	for(int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); iBuilding++)
+	{
+		const BuildingTypes eBuilding = (BuildingTypes)iBuilding;
+		const int iCount = getNumBuildings(eBuilding);
+		if(iCount != 0)
+		{
+			const CvBuildingEntry* pBuildingInfo = GC.getBuildingInfo(eBuilding);
+			if(pBuildingInfo)
+			{
+				iMod += iCount * pBuildingInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	for(int iTrait = 0; iTrait < GC.getNumTraitInfos(); iTrait++)
+	{
+		if(GetPlayerTraits()->HasTrait((TraitTypes)iTrait))
+		{
+			const CvTraitEntry* pTraitInfo = GC.getTraitInfo((TraitTypes)iTrait);
+			if(pTraitInfo)
+			{
+				iMod += pTraitInfo->GetLocalHappinessCapModifier();
+			}
+		}
+	}
+
+	m_iLocalHappinessCapModifier = iMod;
+}
+
+//	--------------------------------------------------------------------------------
+/// Corruption Unhappiness Modifier (-50 = 50% reduction of corruption unhappiness)
+int CvPlayer::GetCorruptionUnhappinessModifier() const
+{
+	return m_iCorruptionUnhappinessModifier;
+}
+
+//	--------------------------------------------------------------------------------
+/// Change Corruption Unhappiness Modifier
+void CvPlayer::ChangeCorruptionUnhappinessModifier(int iChange)
+{
+	if(iChange != 0)
+	{
+		m_iCorruptionUnhappinessModifier += iChange;
 	}
 }
 
@@ -14194,6 +16195,46 @@ int CvPlayer::GetHappinessFromMinorCivs() const
 		eMinor = (PlayerTypes) iMinorLoop;
 		iHappiness += GetHappinessFromMinor(eMinor);
 	}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Gangtok CS UA: per city worldwide following the player's religion, global happiness
+	// (100 = +1 happiness per city). Counted here so it shows up under "from City-States".
+	ReligionTypes eFoundedReligion = GC.getGame().GetGameReligions()->GetFounderBenefitsReligion(GetID());
+	if (eFoundedReligion != NO_RELIGION)
+	{
+		int iCSHappinessPerCity = GetCSUAHappinessPerFollowingCity();
+		if (iCSHappinessPerCity > 0)
+		{
+			iHappiness += (GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eFoundedReligion) * iCSHappinessPerCity) / 100;
+		}
+	}
+	// Vancouver CS UA: per coastal city owned by the player, global happiness
+	// (100 = +1 happiness per coastal city). Counted here so it shows up under "from City-States".
+	int iCoastalHappinessPerCity = GetCSUACoastalCityHappiness();
+	if (iCoastalHappinessPerCity > 0)
+	{
+		iHappiness += (GetNumCoastalCities() * iCoastalHappinessPerCity) / 100;
+	}
+	// Yerevan CS UA: per worked holy-site improvement, GLOBAL happiness (no local-population cap).
+	// (100 = +1 global happiness per worked holy site). Counted here so it shows up under
+	// "from City-States". Use the per-turn cached worked-holy-site count for the hot path.
+	if (m_pCityStateUA && m_pCityStateUA->GetHolySiteHappiness() > 0)
+	{
+		iHappiness += (m_pCityStateUA->GetCachedWorkedHolySites() * m_pCityStateUA->GetHolySiteHappiness()) / 100;
+	}
+	// Ur CS UA: per world wonder owned, GLOBAL happiness (100 = +1 happiness per world wonder), capped
+	// at WorldWonderHappinessCap plain happiness points (0 = uncapped). Counted here so it shows up
+	// under "from City-States". Shares the per-turn cached world-wonder count with Bucharest's yield effect.
+	if (m_pCityStateUA && m_pCityStateUA->GetWorldWonderHappiness() > 0)
+	{
+		int iWonderHappiness = (m_pCityStateUA->GetCachedWorldWonderCount() * m_pCityStateUA->GetWorldWonderHappiness()) / 100;
+		const int iWonderHappinessCap = m_pCityStateUA->GetWorldWonderHappinessCap();
+		if (iWonderHappinessCap > 0 && iWonderHappiness > iWonderHappinessCap)
+		{
+			iWonderHappiness = iWonderHappinessCap;
+		}
+		iHappiness += iWonderHappiness;
+	}
+#endif
 	return iHappiness;
 }
 
@@ -14247,6 +16288,25 @@ void CvPlayer::ChangeEspionageModifier(int iChange)
 	m_iEspionageModifier = (m_iEspionageModifier + iChange);
 }
 
+
+//	--------------------------------------------------------------------------------
+/// Get the global modifier on the espionage progress rate
+int CvPlayer::GetEspionageSpeedModifier() const
+{
+	return m_iEspionageSpeedModifier;
+}
+
+//	--------------------------------------------------------------------------------
+/// Change the global modifier on the espionage progress rate
+void CvPlayer::ChangeEspionageSpeedModifier(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iEspionageSpeedModifier += iChange;
+		GetEspionage()->UpdateSpies();
+	}
+}
+
 //	--------------------------------------------------------------------------------
 /// At what rank do spies start the game at?
 int CvPlayer::GetStartingSpyRank() const
@@ -14261,15 +16321,128 @@ void CvPlayer::ChangeStartingSpyRank(int iChange)
 	m_iSpyStartingRank = (m_iSpyStartingRank + iChange);
 }
 
-//Can spy level up when after rigging
-int CvPlayer::GetSpyLevelUpWhenRiggingCount() const
+//	--------------------------------------------------------------------------------
+/// Current accumulated spy points. If bTotal is true, returns the all-time total instead.
+int CvPlayer::GetSpyPoints(bool bTotal) const
 {
-	return m_iSpyLevelUpWhenRiggingCount;
+	return bTotal ? m_iSpyPointsTotal : m_iSpyPoints;
 }
 
-bool CvPlayer::IsSpyLevelUpWhenRigging() const
+//	--------------------------------------------------------------------------------
+/// Spy points needed to earn the next spy. Grows with each spy earned (Great General style).
+int CvPlayer::GetSpyPointsThreshold() const
 {
-	return (GetSpyLevelUpWhenRiggingCount() > 0);
+	return GC.getSPY_POINTS_THRESHOLD_BASE() * max(0, getSpyPointsThresholdModifier() + 100) / 100;
+}
+
+//	--------------------------------------------------------------------------------
+/// Number of spies earned through the spy points system so far.
+int CvPlayer::GetSpyPointsCreated() const
+{
+	return m_iSpyPointsCreated;
+}
+
+//	--------------------------------------------------------------------------------
+/// Spy points earned per turn from all sources (buildings, policies, beliefs, traits).
+/// The trait/policy/building/belief part is maintained incrementally on change events and
+/// loaded from and written to the save file. The religion-city part is computed on demand
+/// (mirroring the belief great person point mechanism) so it never has to be cached or saved.
+int CvPlayer::GetSpyPointsPerTurn() const
+{
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	if (MOD_BELIEF_NEW_EFFECT_FOR_SP)
+		return m_iSpyPointsPerTurn + GetSpyPointsPerTurnFromBeliefCity();
+#endif
+	return m_iSpyPointsPerTurn;
+}
+
+#if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+//	--------------------------------------------------------------------------------
+/// Spy points per turn granted by this player's cities that a belief (SpyPointsPerCity) applies to.
+/// Computed on demand from the current city/religion state, mirroring the belief great person
+/// point mechanism (CvCity::GetGreatPersonPointsFromReligion), so it is always correct after a
+/// load and never needs to be refreshed before use or written to the save file.
+int CvPlayer::GetSpyPointsPerTurnFromBeliefCity() const
+{
+	int iTotal = 0;
+	const CvCity* pLoopCity;
+	int iLoop;
+	for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		if (pLoopCity->IsResistance())
+			continue;
+
+		CvCityReligions* pCityReligions = pLoopCity->GetCityReligions();
+
+		// Beliefs of the city's majority religion, summed across all of them like the belief
+		// great person points. A full religion founded by another player still counts; a foreign
+		// pantheon is skipped, since GetReligion() matches a pantheon by founder.
+		ReligionTypes eMajority = pCityReligions->GetReligiousMajority();
+		if (eMajority != NO_RELIGION)
+		{
+			const CvReligion* pReligion = GC.getGame().GetGameReligions()->GetReligion(eMajority, GetID());
+			if (pReligion)
+			{
+				iTotal += pReligion->m_Beliefs.GetSpyPointsPerCity();
+			}
+		}
+
+		// Pantheon belief granted by the secondary religion. The getter is already gated by the
+		// policy and de-duplicated against the majority religion's pantheon.
+		BeliefTypes eSecondary = pCityReligions->GetSecondaryReligionPantheonBelief();
+		if (eSecondary != NO_BELIEF)
+		{
+			const CvBeliefEntry* pEntry = GC.GetGameBeliefs()->GetEntry(eSecondary);
+			if (pEntry)
+			{
+				iTotal += pEntry->GetSpyPointsPerCity();
+			}
+		}
+	}
+	return iTotal;
+}
+#endif
+
+//	--------------------------------------------------------------------------------
+/// Adjust the cached spy points earned per turn on change events.
+void CvPlayer::ChangeSpyPointsPerTurn(int iChange)
+{
+	m_iSpyPointsPerTurn += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+/// Add (or remove) spy points. When the threshold is reached, a spy is granted and the threshold grows.
+void CvPlayer::ChangeSpyPoints(int iChange)
+{
+	if (GC.getGame().isOption(GAMEOPTION_NO_ESPIONAGE))
+		return;
+
+	m_iSpyPoints += iChange;
+	if (iChange > 0)
+		m_iSpyPointsTotal += iChange;
+
+	while (m_iSpyPoints >= GetSpyPointsThreshold() && GetSpyPointsThreshold() > 0)
+	{
+		CvPlayerEspionage* pEspionage = GetEspionage();
+		if (!pEspionage)
+			break;
+		pEspionage->CreateSpy();
+		m_iSpyPoints -= GetSpyPointsThreshold();
+		m_iSpyPointsCreated++;
+		changeSpyPointsThresholdModifier(GC.getSPY_POINTS_THRESHOLD_INCREASE() * ((m_iSpyPointsCreated / 10) + 1));
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::getSpyPointsThresholdModifier() const
+{
+	return m_iSpyPointsThresholdModifier;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::changeSpyPointsThresholdModifier(int iChange)
+{
+	m_iSpyPointsThresholdModifier = (m_iSpyPointsThresholdModifier + iChange);
 }
 
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
@@ -14305,6 +16478,113 @@ void CvPlayer::ChangeExtraLeagueVotes(int iChange)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+}
+
+bool CvPlayer::HasAidPointPermanentVote(PlayerTypes eMinor) const
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return false;
+
+	return (m_uiAidPointPermanentVoteMask & (1ULL << eMinor)) != 0;
+}
+
+/// Aid-point permanent votes are never taken back (see CvGame::DoBuyPermanentVoteWithAidPoints):
+/// the city-state may be conquered or resurrected, the seat stays.
+void CvPlayer::SetAidPointPermanentVote(PlayerTypes eMinor)
+{
+	if (eMinor < 0 || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	m_uiAidPointPermanentVoteMask |= (1ULL << eMinor);
+}
+
+/// Sum every per-policy aid-point field once. Called lazily by the getters below, which sit in the
+/// city-state AI spending path and used to walk the whole policy table on every single query.
+void CvPlayer::BuildAidPointPolicyCache() const
+{
+	for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+	{
+		m_aiAidPointCostModifierCache[iAction] = 0;
+	}
+	m_iAidPointQuestRewardCache = 0;
+	m_iAidPointContestRewardCache = 0;
+
+	const int iNumPolicies = GC.getNumPolicyInfos();
+	for(int iPolicy = 0; iPolicy < iNumPolicies; iPolicy++)
+	{
+		const PolicyTypes ePolicy = (PolicyTypes)iPolicy;
+		if(!HasPolicy(ePolicy))
+			continue;
+
+		CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
+		if(pPolicy == NULL)
+			continue;
+
+		for(int iAction = 0; iAction < NUM_AID_POINT_ACTION_TYPES; iAction++)
+		{
+			m_aiAidPointCostModifierCache[iAction] += pPolicy->GetAidPointCostModifier((AidPointActionTypes)iAction);
+		}
+		m_iAidPointQuestRewardCache += pPolicy->GetAidPointQuestReward();
+		m_iAidPointContestRewardCache += pPolicy->GetAidPointContestReward();
+	}
+
+	m_bAidPointPolicyCacheValid = true;
+}
+
+int CvPlayer::GetAidPointCostModifier(AidPointActionTypes eAction) const
+{
+	if (!GC.getGame().IsAidPointActionDiscountable(eAction))
+		return 0;
+
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	if (eAction < 0 || eAction >= NUM_AID_POINT_ACTION_TYPES)
+		return 0;
+
+	return m_aiAidPointCostModifierCache[eAction];
+}
+
+/// Cost of one aid-point action with this player's policy discount applied
+int CvPlayer::GetAidPointCost(AidPointActionTypes eAction) const
+{
+	const int iBaseCost = GC.getGame().GetAidPointBaseCost(eAction);
+	if (iBaseCost <= 0)
+		return iBaseCost;
+
+	int iCost = iBaseCost * (100 + GetAidPointCostModifier(eAction)) / 100;
+	return (iCost < 1) ? 1 : iCost;
+}
+
+/// City-state denounce baseline with this player's policy discount applied (no target influence ratio).
+/// The price actually charged is CvGame::GetMinorCivDenounceAidPointCost.
+int CvPlayer::GetAidPointCostDenounce() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_DENOUNCE);
+}
+
+/// Permanent World Congress vote cost with this player's policy discount applied
+int CvPlayer::GetAidPointCostPermanentVote() const
+{
+	return GetAidPointCost(AID_POINT_ACTION_PERMANENT_VOTE);
+}
+
+/// Aid points granted when this player completes any city-state quest
+int CvPlayer::GetAidPointQuestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointQuestRewardCache;
+}
+
+/// Aid points granted when this player wins a city-state contest
+int CvPlayer::GetAidPointContestReward() const
+{
+	if (!m_bAidPointPolicyCacheValid)
+		BuildAidPointPolicyCache();
+
+	return m_iAidPointContestRewardCache;
 }
 
 //	--------------------------------------------------------------------------------
@@ -14355,6 +16635,27 @@ void CvPlayer::SetUnitUpgradeCostMod(int iValue)
 void CvPlayer::ChangeUnitUpgradeCostMod(int iChange)
 {
 	SetUnitUpgradeCostMod(m_iUnitUpgradeCostMod + iChange);
+}
+
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetAllowPuppetPurchase() const
+{
+	return m_iAllowPuppetPurchase;
+}
+
+void CvPlayer::ChangeAllowPuppetPurchase(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iAllowPuppetPurchase = m_iAllowPuppetPurchase + iChange;;
+	}	
+}
+
+//	--------------------------------------------------------------------------------
+bool CvPlayer::IsAllowPuppetPurchase() const
+{
+	return m_iAllowPuppetPurchase > 0;
 }
 
 //	--------------------------------------------------------------------------------
@@ -14416,6 +16717,14 @@ CvPlayerTraits* CvPlayer::GetPlayerTraits() const
 {
 	return m_pTraits;
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+CvPlayerCityStateUA* CvPlayer::GetPlayerCityStateUA() const
+{
+	if (isBarbarian() || isMinorCiv())
+		return NULL;
+	return m_pCityStateUA;
+}
+#endif
 
 //	--------------------------------------------------------------------------------
 CvFlavorManager* CvPlayer::GetFlavorManager() const
@@ -14488,6 +16797,19 @@ void CvPlayer::setHasPolicy(PolicyTypes eIndex, bool bNewValue)
 		m_pPlayerPolicies->SetPolicy(eIndex, bNewValue);
 #endif
 		processPolicies(eIndex, bNewValue ? 1 : -1);
+		BuildingCityAura::RefreshAllDefense(*this);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Diplomatic prestige must be applied through this unified setHasPolicy entry
+		// (not only doAdoptPolicy) so it also takes effect for finishers, free grants
+		// and Lua-granted policies. Symmetric add/remove via (bNewValue ? 1 : -1).
+		if (MOD_SP_UNIQUE_CITYSTATE)
+		{
+			CvPolicyEntry* pkPolicyInfo = GC.getPolicyInfo(eIndex);
+			if (pkPolicyInfo && pkPolicyInfo->GetDiplomaticPrestige() != 0)
+				ChangeExtraDiplomaticPrestige(pkPolicyInfo->GetDiplomaticPrestige() * (bNewValue ? 1 : -1));
+		}
+#endif
 	}
 }
 
@@ -14538,6 +16860,10 @@ void CvPlayer::doAdoptPolicy(PolicyTypes ePolicy)
 	}
 
 	setHasPolicy(ePolicy, true);
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE && pkPolicyInfo->GetMinorCivAlliesThresholdModifier() != 0)
+		ChangeMinorCivAlliesThresholdModifier(pkPolicyInfo->GetMinorCivAlliesThresholdModifier());
+#endif
 
 	// Update cost if trying to buy another policy this turn
 	DoUpdateNextPolicyCost();
@@ -14726,8 +17052,7 @@ CvString CvPlayer::GetInternationalTourismTooltip()
 			}
 
 			// Open borders with this player
-			CvTeam &kTeam = GET_TEAM(kPlayer.getTeam());
-			if (kTeam.IsAllowsOpenBordersToTeam(eTeam))
+			if (kPlayer.IsAllowsOpenBordersToPlayer(GetID()))
 			{
 				if (openBordersCivs.length() > 0)
 				{
@@ -14950,7 +17275,6 @@ void CvPlayer::DoChangeGreatAdmiralRate()
 #endif
 
 //	--------------------------------------------------------------------------------
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 int CvPlayer::GetGoldenAgePointPerTurnFromCitys() const
 {
 	const CvCity* pLoopCity;
@@ -14962,7 +17286,7 @@ int CvPlayer::GetGoldenAgePointPerTurnFromCitys() const
 	}
 	return result;
 }
-#endif
+//	--------------------------------------------------------------------------------
 /// Update all Golden-Age related stuff
 void CvPlayer::DoProcessGoldenAge()
 {
@@ -14975,6 +17299,7 @@ void CvPlayer::DoProcessGoldenAge()
 	if(!isMinorCiv() && !isBarbarian())
 	{
 #if defined(MOD_GLOBAL_TRIGGER_NEW_GOLDEN_AGE_IN_GA)
+#endif
 		bool isInGA = false;
 		int GAMeterBouns = 100;
 		// Already in a GA - don't decrement counter while in Anarchy
@@ -14996,7 +17321,6 @@ void CvPlayer::DoProcessGoldenAge()
 			// Note: This will actually REDUCE the GA meter if the player is running in the red
 			ChangeGoldenAgeProgressMeter(GetExcessHappiness()*GAMeterBouns/100);
 			
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			// GA points from religion
 			ChangeGoldenAgeProgressMeter(GetYieldPerTurnFromReligion(YIELD_GOLDEN_AGE_POINTS)*GAMeterBouns/100);
 
@@ -15005,7 +17329,6 @@ void CvPlayer::DoProcessGoldenAge()
 
 			// Add in all the GA points from city yields
 			ChangeGoldenAgeProgressMeter(GetGoldenAgePointPerTurnFromCitys()*GAMeterBouns/100);
-#endif
 
 			// Enough GA Progress to trigger new GA?
 			if(GetGoldenAgeProgressMeter() >= GetGoldenAgeProgressThreshold())
@@ -15036,66 +17359,6 @@ void CvPlayer::DoProcessGoldenAge()
 				}
 			}
 		}
-#else
-		// Already in a GA - don't decrement counter while in Anarchy
-		if(getGoldenAgeTurns() > 0)
-		{
-			if(!IsAnarchy())
-			{
-				changeGoldenAgeTurns(-1);
-			}
-		}
-
-		// Not in GA
-		else
-		{
-			// Note: This will actually REDUCE the GA meter if the player is running in the red
-			ChangeGoldenAgeProgressMeter(GetExcessHappiness());
-			
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
-			// GA points from religion
-			ChangeGoldenAgeProgressMeter(GetYieldPerTurnFromReligion(YIELD_GOLDEN_AGE_POINTS));
-
-			// Trait bonus which adds GA points for trade partners? 
-			ChangeGoldenAgeProgressMeter(GetYieldPerTurnFromTraits(YIELD_GOLDEN_AGE_POINTS));
-
-			// Add in all the GA points from city yields
-			CvCity* pLoopCity;
-			int iLoop;
-
-			for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
-			{
-				ChangeGoldenAgeProgressMeter(pLoopCity->getYieldRate(YIELD_GOLDEN_AGE_POINTS, false));
-			}
-#endif
-
-			// Enough GA Progress to trigger new GA?
-			if(GetGoldenAgeProgressMeter() >= GetGoldenAgeProgressThreshold())
-			{
-				int iOverflow = GetGoldenAgeProgressMeter() - GetGoldenAgeProgressThreshold();
-
-				SetGoldenAgeProgressMeter(iOverflow);
-				
-				int iLength = getGoldenAgeLength();
-				changeGoldenAgeTurns(iLength);
-
-				// If it's the active player then show the popup
-				if(GetID() == GC.getGame().getActivePlayer())
-				{
-					// Don't show in MP
-#if defined(MOD_API_EXTENSIONS)
-					if(!GC.getGame().isReallyNetworkMultiPlayer())
-#else
-					if(!GC.getGame().isNetworkMultiPlayer())	// KWG: Candidate for !GC.getGame().isOption(GAMEOPTION_SIMULTANEOUS_TURNS)
-#endif
-					{
-						CvPopupInfo kPopupInfo(BUTTONPOPUP_GOLDEN_AGE_REWARD);
-						GC.GetEngineUserInterface()->AddPopup(kPopupInfo);
-					}
-				}
-			}
-		}
-#endif
 	}
 }
 
@@ -15109,6 +17372,18 @@ int CvPlayer::GetGoldenAgeProgressThreshold() const
 	// Increase cost based on the # of cities in the empire
 	int iCostExtra = int(iThreshold * (getNumCities() - 1) * /*0.02*/ GC.getGOLDEN_AGE_THRESHOLD_CITY_MULTIPLIER());
 	iThreshold += iCostExtra;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Vilnius: Mod-type GA threshold change per population (before percentage modifier; -100 = -1 threshold per population)
+	if (m_pCityStateUA)
+	{
+		int iThreshPerPop = m_pCityStateUA->GetGoldenAgeThresholdPerPopulation();
+		if (iThreshPerPop != 0)
+		{
+			iThreshold += iThreshPerPop * getTotalPopulation() / 100;
+		}
+	}
+#endif
 
 	if(GetGoldenAgeMeterMod() != 0)
 	{
@@ -15523,100 +17798,23 @@ void CvPlayer::incrementGreatMusiciansCreated(bool bIsFree)
 
 
 //	--------------------------------------------------------------------------------
-int CvPlayer::getMerchantsFromFaith() const
+int CvPlayer::getUnitClassesFromFaith(UnitClassTypes eIndex) const
 {
-	return m_iMerchantsFromFaith;
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumUnitClassInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	auto it = m_mUnitClassesFromFaith.find(eIndex);
+	if (it != m_mUnitClassesFromFaith.end()) return it->second;
+	else return 0;
+}
+void CvPlayer::incrementUnitClassesFromFaith(UnitClassTypes eIndex)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumUnitClassInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	m_mUnitClassesFromFaith[eIndex]++;
 }
 
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementMerchantsFromFaith()
-{
-	m_iMerchantsFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getScientistsFromFaith() const
-{
-	return m_iScientistsFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementScientistsFromFaith()
-{
-	m_iScientistsFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getWritersFromFaith() const
-{
-	return m_iWritersFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementWritersFromFaith()
-{
-	m_iWritersFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getArtistsFromFaith() const
-{
-	return m_iArtistsFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementArtistsFromFaith()
-{
-	m_iArtistsFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getMusiciansFromFaith() const
-{
-	return m_iMusiciansFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementMusiciansFromFaith()
-{
-	m_iMusiciansFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getGeneralsFromFaith() const
-{
-	return m_iGeneralsFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementGeneralsFromFaith()
-{
-	m_iGeneralsFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getAdmiralsFromFaith() const
-{
-	return m_iAdmiralsFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementAdmiralsFromFaith()
-{
-	m_iAdmiralsFromFaith++;
-}
-
-//	--------------------------------------------------------------------------------
-int CvPlayer::getEngineersFromFaith() const
-{
-	return m_iEngineersFromFaith;
-}
-
-//	--------------------------------------------------------------------------------
-void CvPlayer::incrementEngineersFromFaith()
-{
-	m_iEngineersFromFaith++;
-}
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getGreatPeopleThresholdModifier() const
@@ -15668,6 +17866,9 @@ void CvPlayer::recomputePolicyCostModifier()
 	iCost += GetPolicyCostBuildingModifier();
 	iCost += GetPolicyCostMinorCivModifier();
 	iCost += GetPlayerTraits()->GetPolicyCostModifier();
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iCost += GetCSPolicyCostModifier();
+#endif
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	if (MOD_GLOBAL_CORRUPTION && EnableCorruption())
@@ -15841,6 +18042,7 @@ void CvPlayer::DoUnitKilledCombat(CvUnit* pKillingUnit, PlayerTypes eKilledPlaye
 	}
 
 	CvPlayerAI &pKilledPlayer = GET_PLAYER(eKilledPlayer);
+	ModEvents::OnUnitKilled((PlayerTypes)GetID(), eKilledPlayer);
 #ifdef MOD_GLOBAL_WAR_CASUALTIES
 	if (MOD_GLOBAL_WAR_CASUALTIES)
 	{
@@ -16158,8 +18360,12 @@ void CvPlayer::recomputeGreatPeopleModifiers()
 		m_iGreatMerchantRateModifier += iScienceyMod;
 	}
 
+	// Relic collection effects
+	m_iGreatPeopleRateModifier += PlayerRelic::GetGreatPeopleRateModifier(*this);
+
 	// Finally boost domestic general from combat experience
 	m_iDomesticGreatGeneralRateModifier += GC.getCOMBAT_EXPERIENCE_IN_BORDERS_PERCENT();
+
 }
 
 //	--------------------------------------------------------------------------------
@@ -16244,6 +18450,123 @@ void CvPlayer::ChangeGreatScientistBeakerPolicyMod(int iChange)
 	SetGreatScientistBeakerPolicyMod(GetGreatScientistBeakerPolicyMod() + iChange);
 }
 
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetInstantTourismBombWhenFirstConquerMajorCapital() const
+{
+	return m_iInstantTourismBombWhenFirstConquerMajorCapital;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeInstantTourismBombWhenFirstConquerMajorCapital(int iChange)
+{
+	m_iInstantTourismBombWhenFirstConquerMajorCapital += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetInstantTourismBombWhenFirstConquerMajorCapital(int iValue)
+{
+	m_iInstantTourismBombWhenFirstConquerMajorCapital = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderFirstFinderPolicies() const
+{
+	return m_iNaturalWonderFirstFinderPolicies;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderFirstFinderPolicies(int iChange)
+{
+	m_iNaturalWonderFirstFinderPolicies += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderFirstFinderPolicies(int iValue)
+{
+	m_iNaturalWonderFirstFinderPolicies = iValue;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderFirstFinderTech() const
+{
+	return m_iNaturalWonderFirstFinderTech;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderFirstFinderTech(int iChange)
+{
+	m_iNaturalWonderFirstFinderTech += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderFirstFinderTech(int iValue)
+{
+	m_iNaturalWonderFirstFinderTech = iValue;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderSubsequentFinderTech() const
+{
+	return m_iNaturalWonderSubsequentFinderTech;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderSubsequentFinderTech(int iChange)
+{
+	m_iNaturalWonderSubsequentFinderTech += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderSubsequentFinderTech(int iValue)
+{
+	m_iNaturalWonderSubsequentFinderTech = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+// Venice buy-food (Super Power V11): authoritatively handle the per-player cooldown plus the
+// gold/food exchange. Broadcast from the UI, so the cooldown is applied in lock-step on every
+// client (no more client-local save/load cooldown that could desync in multiplayer).
+int CvPlayer::TryBuyFoodFromVenice(int iFood, int iGold)
+{
+	if(m_iLastVeniceBuyFoodTurn >= GC.getGame().getGameTurn())
+	{
+		return 0; // already bought this turn
+	}
+	if(GetTreasury()->GetGold() < iGold)
+	{
+		return 2; // not enough gold
+	}
+	GetTreasury()->ChangeGold(-iGold);
+	CvCity* pCapital = getCapitalCity();
+	if(pCapital)
+	{
+		pCapital->changeFood(iFood);
+	}
+	m_iLastVeniceBuyFoodTurn = GC.getGame().getGameTurn();
+	return 1; // success
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetLastVeniceBuyFoodTurn() const
+{
+	return m_iLastVeniceBuyFoodTurn;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetLastVeniceBuyFoodTurn(int iTurn)
+{
+	m_iLastVeniceBuyFoodTurn = iTurn;
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNaturalWonderSubsequentFinderPolicies() const
+{
+	return m_iNaturalWonderSubsequentFinderPolicies;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNaturalWonderSubsequentFinderPolicies(int iChange)
+{
+	m_iNaturalWonderSubsequentFinderPolicies += iChange;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNaturalWonderSubsequentFinderPolicies(int iValue)
+{
+	m_iNaturalWonderSubsequentFinderPolicies = iValue;
+}
 
 //	--------------------------------------------------------------------------------
 // Do we get extra beakers from using Great Scientists?
@@ -16312,7 +18635,22 @@ void CvPlayer::ChangeNoResistance(int iChange)
 {
 	m_iNoResistance += iChange;
 }
+//	--------------------------------------------------------------------------------
+bool CvPlayer::CanTechBoostFromCityWonderBuildings() const
+{
+	return GetTechBoostFromCityWonderBuildings() > 0;
+}
 
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetTechBoostFromCityWonderBuildings() const
+{
+	return m_iTechBoostFromCityWonderBuildings;
+}
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeTechBoostFromCityWonderBuildings(int iChange)
+{
+	m_iTechBoostFromCityWonderBuildings += iChange;
+}
 
 
 //	--------------------------------------------------------------------------------
@@ -16337,8 +18675,35 @@ void CvPlayer::ChangeUpgradeAllTerritory(int iChange)
 	m_iUpgradeAllTerritory += iChange;
 }
 
+//	--------------------------------------------------------------------------------
+bool CvPlayer::CanNoTechForWonder() const
+{
+	return m_iNoTechForWonder > 0;
+}
+int CvPlayer::GetNoTechForWonder() const
+{
+	return m_iNoTechForWonder;
+}
+void CvPlayer::ChangeNoTechForWonder(int iChange)
+{
+	m_iNoTechForWonder += iChange;
+}
 
+//	--------------------------------------------------------------------------------
+bool CvPlayer::CanNoTechForProject() const
+{
+	return m_iNoTechForProject > 0;
+}
+int CvPlayer::GetNoTechForProject() const
+{
+	return m_iNoTechForProject;
+}
+void CvPlayer::ChangeNoTechForProject(int iChange)
+{
+	m_iNoTechForProject += iChange;
+}
 
+//	--------------------------------------------------------------------------------
 int CvPlayer::getCityCaptureHealGlobal() const
 {
 	return m_iCityCaptureHealGlobal;
@@ -16487,6 +18852,19 @@ void CvPlayer::ChangeGreatPeopleSpawnCounter(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+// Economic Aid point spending (Super Power V11): preselected next gifted Great Person type.
+UnitTypes CvPlayer::GetNextGreatPersonChoice() const
+{
+	return m_eNextGreatPersonChoice;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNextGreatPersonChoice(UnitTypes eUnit)
+{
+	m_eNextGreatPersonChoice = eUnit;
+}
+
+//	--------------------------------------------------------------------------------
 /// Create a GreatPeople
 void CvPlayer::DoSpawnGreatPerson(PlayerTypes eMinor, bool bIsFree)
 {
@@ -16544,6 +18922,19 @@ void CvPlayer::DoSpawnGreatPerson(PlayerTypes eMinor, bool bIsFree)
 				}
 			}
 		}
+	}
+
+	// Super Power V11: a preselected Great Person type (bought with aid points) overrides the
+	// random pick. One-shot: consumed here.
+	UnitTypes eChosen = GetNextGreatPersonChoice();
+	if(eChosen != NO_UNIT)
+	{
+		CvUnitEntry* pkChosenInfo = GC.getUnitInfo(eChosen);
+		if(pkChosenInfo && pkChosenInfo->GetSpecialUnitType() == eSpecialUnitGreatPerson && !pkChosenInfo->IsFoundReligion())
+		{
+			eBestUnit = eChosen;
+		}
+		SetNextGreatPersonChoice(NO_UNIT);
 	}
 
 	// Spawn GreatPeople
@@ -16877,42 +19268,29 @@ void CvPlayer::changeWaterBuildSpeedModifier(int iChange)
 
 
 //	--------------------------------------------------------------------------------
-int CvPlayer::getSettlerProductionEraModifier() const
+int CvPlayer::getSettlerProductionEraModifier(EraTypes eEra) const
 {
-	return m_iSettlerProductionEraModifier;
+	return m_vSettlerProductionEraModifier[eEra];
 }
-void CvPlayer::setSettlerProductionEraModifier(int iChange)
+void CvPlayer::changeSettlerProductionEraModifier(EraTypes eStartEra, int iChange)
 {
-	if(iChange > 0)
+	if(iChange == 0) return;
+	for(int i = 0; i < GC.getNumEraInfos(); i++)
 	{
-		m_iSettlerProductionEraModifier = iChange;
+		if(i < eStartEra) continue;
+		m_vSettlerProductionEraModifier[i] += iChange;
 	}
-	else if(iChange < 0)
-	{
-		m_iSettlerProductionEraModifier = 0;
-	}
-
 }
-
 
 //	--------------------------------------------------------------------------------
-int CvPlayer::getSettlerProductionStartEra() const
+int CvPlayer::getBuildSpeedModifier(BuildTypes eBuild) const
 {
-	return m_iSettlerProductionStartEra;
+	return m_vBuildSpeedModifier[eBuild];
 }
-void CvPlayer::setSettlerProductionStartEra(int iChange)
+void CvPlayer::changeBuildSpeedModifier(BuildTypes eBuild, int iChange)
 {
-	if(iChange > NO_ERA)
-	{
-		m_iSettlerProductionStartEra = iChange;
-	}
-	else if(iChange < NO_ERA)
-	{
-		m_iSettlerProductionStartEra = NO_ERA;
-	}
+	m_vBuildSpeedModifier[eBuild] += iChange;
 }
-
-
 #endif
 //	--------------------------------------------------------------------------------
 bool CvPlayer::isNullifyInfluenceModifier() const
@@ -16968,20 +19346,19 @@ void CvPlayer::changeCityDefenseModifierGlobal(int iChange)
 
 
 //	--------------------------------------------------------------------------------
-int CvPlayer::getCityStateTradeRouteProductionModifierGlobal() const
+int CvPlayer::GetCityStateTradeRouteYieldModifierGlobal(YieldTypes eYield) const
 {
-	if(m_iCityStateTradeRouteProductionModifierGlobal != 0)
+	if(m_vCityStateTradeRouteYieldModifierGlobal[eYield] != 0)
 	{
 		int iCityStates = GetTrade()->GetNumberOfCityStateTradeRoutes();
-		return m_iCityStateTradeRouteProductionModifierGlobal * iCityStates;
+		return m_vCityStateTradeRouteYieldModifierGlobal[eYield] * iCityStates;
 	}
 	return 0;
 }
-void CvPlayer::changeCityStateTradeRouteProductionModifierGlobal(int iChange)
+void CvPlayer::ChangeCityStateTradeRouteYieldModifierGlobal(YieldTypes eYield, int iChange)
 {
-	m_iCityStateTradeRouteProductionModifierGlobal += iChange;
+	m_vCityStateTradeRouteYieldModifierGlobal[eYield] += iChange;
 }
-
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getLandmarksTourismPercentGlobal() const
@@ -17147,17 +19524,483 @@ void CvPlayer::changeWonderProductionModifier(int iChange)
 {
 	m_iWonderProductionModifier = (m_iWonderProductionModifier + iChange);
 }
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvPlayer::GetGoldDonationHappiness() const
+{
+	if (!m_pCityStateUA) return 0;
+	int iInterval = m_pCityStateUA->GetGoldDonationInterval();
+	if (iInterval <= 0) return 0;
+	return (m_iTotalGoldDonated / iInterval) * m_pCityStateUA->GetHappinessPerGoldDonated();
+}
+// Genoa: each sea trade route adds a % bonus to gold-gift influence
+int CvPlayer::GetCSUAGoldDonationInfluenceModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerSeaRoute = m_pCityStateUA->GetGoldDonationInfluenceModifierPerSeaRoute();
+	if (iPerSeaRoute == 0) return 0;
+	return iPerSeaRoute * GetTrade()->GetNumberOfSeaTradeRoutes();
+}
+// Genoa / Vilnius: per-yield % modifier from friend/ally city-states and unlocked policies (Rate=100 => +1%)
+int CvPlayer::GetCSUAYieldPercentModifier(YieldTypes eYield) const
+{
+	// CSUA perf profiling: per-city per-yield hot path (called from CvCity::getBaseYieldRateModifier).
+	AI_PERF("CSUA-perf.csv", "CSUA GetCSUAYieldPercentModifier");
+	if (!m_pCityStateUA) return 0;
+	int iMod = m_pCityStateUA->GetFriendCityStateYieldModifier(eYield) * GetNumCSFriends();
+	iMod += m_pCityStateUA->GetAllyCityStateYieldModifier(eYield) * GetNumCSAllies();
+#if defined(MOD_BUGFIX_DUMMY_POLICIES)
+	iMod += m_pCityStateUA->GetPolicyYieldModifier(eYield) * GetPlayerPolicies()->GetNumPoliciesOwned(MOD_BUGFIX_DUMMY_POLICIES);
+#else
+	iMod += m_pCityStateUA->GetPolicyYieldModifier(eYield) * GetPlayerPolicies()->GetNumPoliciesOwned();
+#endif
+	// Vancouver CS UA: per point of the player's net happiness, a yield % modifier per YieldType
+	// (YieldMod in basis points per happiness, capped per yield at Cap percent). Accumulate into
+	// iMod in basis points, then normalized at the end. GetHappiness() already includes the per
+	// coastal-city happiness from this same UA, so the two effects compound, capped by Cap.
+	if (m_pCityStateUA->HasHappinessYieldModifiers())
+	{
+		// Vancouver UA: use NET happiness (income minus unhappiness), clamped at floor 0
+		int iHappinessBase = GetHappiness() - GetUnhappiness();
+		if (iHappinessBase < 0) iHappinessBase = 0;
+		int iPerPoint = m_pCityStateUA->GetHappinessYieldModifier(eYield);
+		if (iPerPoint > 0)
+		{
+			int iTotalBasis = iHappinessBase * iPerPoint;          // happiness x basis-points-per-happiness
+			int iCapBasis = m_pCityStateUA->GetHappinessYieldModifierCap(eYield) * 100;  // Cap percent -> basis points
+			if (iCapBasis > 0 && iTotalBasis > iCapBasis) iTotalBasis = iCapBasis;
+			iMod += iTotalBasis;
+		}
+	}
+	// Ife: each great work / artifact of the specified GreatWorkClass grants a yield % modifier, nation-wide.
+	// The per-class great-work count is cached once per doTurn (CvPlayerCityStateUA::CacheGreatWorkCounts),
+	// so this hot path only multiplies the cached count by the basis-point modifier.
+	if (m_pCityStateUA->HasGreatWorkYieldModifiers())
+	{
+		const std::vector<GreatWorkYieldModifierEntry>& vGWEnts = m_pCityStateUA->GetGreatWorkYieldModifierEntries();
+		int iGWTotal = 0;
+		for (size_t i = 0; i < vGWEnts.size(); i++)
+		{
+			const GreatWorkYieldModifierEntry& e = vGWEnts[i];
+			if (e.m_iYieldType != (int)eYield) continue;
+			const int iCount = m_pCityStateUA->GetCachedGreatWorkCount((GreatWorkClass)e.m_iGreatWorkClassType);
+			iGWTotal += iCount * e.m_iYieldMod;
+		}
+		iMod += iGWTotal;
+	}
+	// Ife: while in a golden age, grant a yield % modifier per YieldType, nation-wide.
+	// GoldenAgeYieldModifier is stored as a plain percent (25 = +25%); convert to basis points here
+	// because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	{
+		int iGAMod = m_pCityStateUA->GetGoldenAgeYieldModifier(eYield);
+		if (iGAMod != 0 && getGoldenAgeTurns() > 0)
+			iMod += iGAMod * 100;
+	}
+	// Yerevan CS UA: literacy rate (owned techs / total techs x 100) grants a yield % per literacy point,
+	// nation-wide. (YieldMod is basis points per point; ally 100 = +1% production per point, friend 50 = +1% per 2 points.)
+	if (m_pCityStateUA->HasLiteracyYieldModifiers())
+	{
+		const std::vector<LiteracyYieldModifierEntry>& vLit = m_pCityStateUA->GetLiteracyYieldModifiers();
+		const int iLitPercent = m_pCityStateUA->GetCachedLiteracyPercent();
+		for (size_t i = 0; i < vLit.size(); i++)
+		{
+			if (vLit[i].m_iYieldType == (int)eYield)
+				iMod += iLitPercent * vLit[i].m_iYieldMod;
+		}
+	}
+	// Yerevan CS UA: each born great person of a unit class grants a yield % per born, nation-wide.
+	// (YieldMod is basis points per born; ally prophet: UNITCLASS_PROPHET / YIELD_FAITH / 500 = +5% faith per born prophet.)
+	if (m_pCityStateUA->HasBornGreatPersonYieldModifiers())
+	{
+		const std::vector<BornGreatPersonNationwideYieldEntry>& vGP = m_pCityStateUA->GetBornGreatPersonYieldModifiers();
+		for (size_t i = 0; i < vGP.size(); i++)
+		{
+			if (vGP[i].m_iYieldType != (int)eYield) continue;
+			GreatPersonTypes eGP = GetGreatPersonFromUnitClass((UnitClassTypes)vGP[i].m_iUnitClassType);
+			if (eGP == NO_GREATPERSON) continue;
+			iMod += GetBornGreatPersonCount(eGP) * vGP[i].m_iYieldMod;
+		}
+	}
+	// Bogota CS UA: per owned city matching a special city type, ALL cities gain a yield % modifier, nation-wide.
+	// (YieldMod is a plain percent; the matching-city count is cached once per doTurn, so multiply by 100
+	// here because GetCSUAYieldPercentModifier normalizes by /100 at the end.)
+	if (m_pCityStateUA->HasSpecialCityCountYieldModifiers())
+	{
+		const std::vector<SpecialCityCountYieldModifierEntry>& vSpecCount = m_pCityStateUA->GetSpecialCityCountYieldModifiers();
+		for (size_t i = 0; i < vSpecCount.size(); i++)
+		{
+			if (vSpecCount[i].m_iYieldType != (int)eYield) continue;
+			iMod += m_pCityStateUA->GetCachedSpecialCityCount(vSpecCount[i].m_iSpecialCityType) * vSpecCount[i].m_iYieldMod * 100;
+		}
+	}
+	// Singapore CS UA: each owned building class grants a nation-wide yield % modifier. The count is read
+	// live from the player's building-class counter (CvPlayer::getBuildingClassCount), so no per-turn cache
+	// is needed. YieldMod is a plain percent; multiply by 100 because this function accumulates basis points
+	// and divides by 100 at the end.
+	if (m_pCityStateUA->HasBuildingClassGlobalYieldModifiers())
+	{
+		const std::vector<BuildingClassGlobalYieldModifierEntry>& vBC = m_pCityStateUA->GetBuildingClassGlobalYieldModifiers();
+		for (size_t i = 0; i < vBC.size(); i++)
+		{
+			if (vBC[i].m_iYieldType != (int)eYield) continue;
+			iMod += getBuildingClassCount((BuildingClassTypes)vBC[i].m_iBuildingClass) * vBC[i].m_iYieldMod * 100;
+		}
+	}
+	// Manila CS UA: per happy luxury type owned, a nation-wide food % modifier (plain percent,
+	// capped by FoodModifierPerHappyLuxuryCap; 0 = uncapped). The luxury count is cached once per
+	// doTurn (CvPlayerCityStateUA::CacheHappyLuxuryCount), and the plain percent is converted to
+	// basis points here because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	if (eYield == YIELD_FOOD)
+	{
+		int iPerLuxury = m_pCityStateUA->GetFoodModifierPerHappyLuxuryType();
+		if (iPerLuxury != 0)
+		{
+			int iTotal = m_pCityStateUA->GetCachedHappyLuxuryCount() * iPerLuxury;
+			int iCap = m_pCityStateUA->GetFoodModifierPerHappyLuxuryCap();
+			if (iCap > 0 && iTotal > iCap) iTotal = iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Bucharest CS UA: each world wonder owned grants a yield % modifier per YieldType, nation-wide.
+	// (YieldMod is a plain percent; the wonder count is cached once per doTurn, so multiply by 100
+	// here because GetCSUAYieldPercentModifier normalizes by /100 at the end.)
+	if (m_pCityStateUA->HasWorldWonderYieldModifiers())
+	{
+		const std::vector<WorldWonderYieldModifierEntry>& vWW = m_pCityStateUA->GetWorldWonderYieldModifiers();
+		for (size_t i = 0; i < vWW.size(); i++)
+		{
+			if (vWW[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedWorldWonderCount() * vWW[i].m_iYieldMod;
+			if (vWW[i].m_iCap > 0 && iTotal > vWW[i].m_iCap) iTotal = vWW[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Bucharest CS UA: each diplomat stationed in a foreign major civilization's city grants a yield %
+	// modifier per YieldType, nation-wide. (Plain percent; count cached once per doTurn.)
+	if (m_pCityStateUA->HasDiplomatAbroadYieldModifiers())
+	{
+		const std::vector<DiplomatAbroadYieldModifierEntry>& vDA = m_pCityStateUA->GetDiplomatAbroadYieldModifiers();
+		for (size_t i = 0; i < vDA.size(); i++)
+		{
+			if (vDA[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedDiplomatAbroadCount() * vDA[i].m_iYieldMod;
+			if (vDA[i].m_iCap > 0 && iTotal > vDA[i].m_iCap) iTotal = vDA[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Quebec CS UA: for each met major civilization whose influence level toward this player is Unknown
+	// (the lowest level), grant a yield % modifier per YieldType, nation-wide. (YieldMod is a plain percent;
+	// the count is cached once per doTurn, so multiply by 100 here because GetCSUAYieldPercentModifier
+	// normalizes by /100 at the end. Cap is a plain percent cap; 0 = uncapped.)
+	if (m_pCityStateUA->HasUnknownInfluenceYieldModifiers())
+	{
+		const std::vector<UnknownInfluenceYieldModifierEntry>& vUI = m_pCityStateUA->GetUnknownInfluenceYieldModifiers();
+		for (size_t i = 0; i < vUI.size(); i++)
+		{
+			if (vUI[i].m_iYieldType != (int)eYield) continue;
+			int iTotal = m_pCityStateUA->GetCachedUnknownInfluenceCount() * vUI[i].m_iYieldMod;
+			if (vUI[i].m_iCap > 0 && iTotal > vUI[i].m_iCap) iTotal = vUI[i].m_iCap;
+			iMod += iTotal * 100;
+		}
+	}
+	// Kiev CS UA: each League delegate vote the player holds grants a yield % modifier per YieldType,
+	// nation-wide. (YieldMod is in basis points per vote, so no x100 conversion here; the vote count is
+	// cached once per doTurn because recomputing it walks the League.)
+	if (m_pCityStateUA->HasLeagueVoteYieldModifiers())
+	{
+		const std::vector<LeagueVoteYieldModifierEntry>& vLV = m_pCityStateUA->GetLeagueVoteYieldModifiers();
+		const int iVotes = m_pCityStateUA->GetCachedLeagueVotes();
+		for (size_t i = 0; i < vLV.size(); i++)
+		{
+			if (vLV[i].m_iYieldType != (int)eYield) continue;
+			iMod += iVotes * vLV[i].m_iYieldMod;
+		}
+	}
+	// Kuala Lumpur CS UA: per N population living in cities matching a special city type, a yield % per
+	// YieldType, nation-wide. (YieldMod is a plain percent, so it is multiplied by 100 here because
+	// GetCSUAYieldPercentModifier accumulates basis points; the per-type population is cached once per
+	// doTurn by CacheSpecialCityMatches.)
+	if (m_pCityStateUA->HasSpecialCityPopulationYieldModifiers())
+	{
+		const std::vector<SpecialCityPopulationYieldModifierEntry>& vPop = m_pCityStateUA->GetSpecialCityPopulationYieldModifiers();
+		for (size_t i = 0; i < vPop.size(); i++)
+		{
+			if (vPop[i].m_iYieldType != (int)eYield) continue;
+			if (vPop[i].m_iPerPopulation <= 0) continue;
+			const int iPop = m_pCityStateUA->GetCachedSpecialCityPopulation(vPop[i].m_iSpecialCityType);
+			iMod += (iPop / vPop[i].m_iPerPopulation) * vPop[i].m_iYieldMod * 100;
+		}
+	}
+	// Mogadishu CS UA: per international trade route the player runs TO a city-state, a nation-wide
+	// yield % modifier per YieldType (plain percent, 5 = +5% per route). Mirrors the existing building
+	// effect (CvPlayer::GetCityStateTradeRouteYieldModifierGlobal): the stored value is multiplied by
+	// the live city-state trade route count; the plain percent is converted to basis points here
+	// because GetCSUAYieldPercentModifier normalizes by /100 at the end.
+	if (m_pCityStateUA->HasCityStateTradeRouteYieldModifiersGlobal() && GetTrade() != NULL)
+	{
+		const std::vector<CityStateTradeRouteYieldModifierGlobalEntry>& vTR = m_pCityStateUA->GetCityStateTradeRouteYieldModifiersGlobal();
+		for (size_t i = 0; i < vTR.size(); i++)
+		{
+			if (vTR[i].m_iYieldType != (int)eYield) continue;
+			iMod += GetTrade()->GetNumberOfCityStateTradeRoutes() * vTR[i].m_iYieldMod * 100;
+		}
+	}
+	// Hanoi CS UA: each completed war peace treaty grants a nation-wide Culture % modifier (plain percent,
+	// so multiply by 100 because this function accumulates basis points and divides by 100 at the end).
+	// The counter is a serialized CvPlayer member, incremented live on each peace treaty, so no per-turn
+	// cache is required. Only the ally effect sets CulturePerWarPeace (friend = 0).
+	if (eYield == YIELD_CULTURE)
+	{
+		int iPerPeace = m_pCityStateUA->GetCulturePerWarPeace();
+		if (iPerPeace != 0)
+			iMod += GetNumWarPeacesCompleted() * iPerPeace * 100;
+	}
+	// Kabul CS UA: each international land trade route the player runs to any other player (city-states
+	// included) grants a nation-wide yield % modifier per YieldType, scaled by era (value * (era+1)).
+	// Mirrors Colombo's per-era handling. The route count is read live (the connection list is small),
+	// and the plain percent is converted to basis points because this function normalizes by /100.
+	if (m_pCityStateUA->HasInternationalLandTradeRouteYieldPerEra() && GetTrade() != NULL)
+	{
+		const std::vector<InternationalLandTradeRouteYieldEntry>& vML = m_pCityStateUA->GetInternationalLandTradeRouteYieldPerEra();
+		const int iRoutes = GetTrade()->GetNumberOfInternationalLandTradeRoutes();
+		if (iRoutes > 0)
+		{
+			for (size_t i = 0; i < vML.size(); i++)
+			{
+				if (vML[i].m_iYieldType != (int)eYield) continue;
+				iMod += iRoutes * vML[i].m_iYieldMod * (GetCurrentEra() + 1) * 100;
+			}
+		}
+	}
+	// Milan CS UA: per point of luxury happiness the player has, a nation-wide yield % modifier per
+	// YieldType. YieldMod is already in basis points per point (50 = +0.5% per point), so it is added
+	// directly; Cap is a plain percent and is converted to basis points.
+	if (m_pCityStateUA->HasLuxuryHappinessYieldModifiers())
+	{
+		const int iHappy = m_pCityStateUA->GetCachedLuxuryHappiness();
+		if (iHappy > 0)
+		{
+			const std::vector<LuxuryHappinessYieldModifierEntry>& vLH = m_pCityStateUA->GetLuxuryHappinessYieldModifiers();
+			for (size_t i = 0; i < vLH.size(); i++)
+			{
+				if (vLH[i].m_iYieldType != (int)eYield) continue;
+				int iTotal = iHappy * vLH[i].m_iYieldMod;
+				const int iCap = vLH[i].m_iCap * 100;
+				if (iCap > 0 && iTotal > iCap) iTotal = iCap;
+				iMod += iTotal;
+			}
+		}
+	}
+	return iMod / 100;
+}
+// Yerevan CS UA: if this plot is an improvement and an adjacent plot's improvement is eAdjacentImprovement,
+// this plot gains +Yield of eYield (flat yield, e.g. +1 culture next to a worked holy site).
+// Callers apply the "adjacent is a worked holy site" gate separately (see CvPlot::computePeakYield).
+int CvPlayer::GetCSUAAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eAdjacentImprovement, YieldTypes eYield) const
+{
+	if (!m_pCityStateUA || !m_pCityStateUA->HasAdjacentImprovementYieldChanges()) return 0;
+	const std::vector<AdjacentImprovementYieldChangeEntry>& vEntries = m_pCityStateUA->GetAdjacentImprovementYieldChanges();
+	int iResult = 0;
+	for (size_t i = 0; i < vEntries.size(); i++)
+	{
+		const AdjacentImprovementYieldChangeEntry& entry = vEntries[i];
+		// Strict match: the LOCAL plot's improvement must equal the configured ImprovementType.
+		// (Entries are fully enumerated for every improvement by SP SQL, so there is no wildcard here.)
+		if (entry.m_iAdjacentImprovementType == (int)eAdjacentImprovement &&
+			entry.m_iYieldType == (int)eYield &&
+			entry.m_iImprovementType == (int)eImprovement)
+		{
+			iResult += entry.m_iYield;
+		}
+	}
+	return iResult;
+}
+// Malacca / Panama / Hormuz: total CSUA trade-route gold % modifier for this connection
+// (used by settlement, preview-total and AI evaluation paths via GetTradeConnectionValueTimes100)
+int CvPlayer::GetCSUATradeRouteGoldModifier(const TradeConnection& kTradeConnection) const
+{
+	if (!m_pCityStateUA) return 0;
+	// these bonuses only apply to international connections
+	if (!GC.getGame().GetGameTrade()->IsConnectionInternational(kTradeConnection)) return 0;
+
+	int iModifier = 0;
+
+	// Malacca UA: trade route gold percentage per happy luxury type
+	iModifier += GetHappyLuxuryTypeCount() * m_pCityStateUA->GetTradeRouteGoldModifierPerLuxuryType() / 100;
+
+	// Manila UA: flat gold percentage on every international trade route the player runs
+	iModifier += m_pCityStateUA->GetTradeRouteGoldPercentInternational();
+
+	// Manila UA: additional gold percentage per international trade route the player runs
+	// (routes to city-states count as international; the count is applied to every route)
+	int iManilaPerRoute = m_pCityStateUA->GetTradeRouteGoldModifierPerInternationalRoute();
+	if (iManilaPerRoute != 0)
+	{
+		int iNumInternationalRoutes = 0;
+		const TradeConnectionList& aTradeConnections = GC.getGame().GetGameTrade()->m_aTradeConnections;
+		for (uint i = 0; i < aTradeConnections.size(); i++)
+		{
+			const TradeConnection& kConnection = aTradeConnections[i];
+			if (kConnection.m_eOriginOwner == GetID() && GC.getGame().GetGameTrade()->IsConnectionInternational(kConnection))
+			{
+				iNumInternationalRoutes++;
+			}
+		}
+		iModifier += iNumInternationalRoutes * iManilaPerRoute;
+	}
+
+	// Panama UA: trade route gold percentage per distance tile
+	int iDistanceModifier = m_pCityStateUA->GetTradeRouteGoldModifierPerDistance();
+	if (iDistanceModifier != 0)
+	{
+		CvPlot* pOriginPlot = GC.getMap().plot(kTradeConnection.m_iOriginX, kTradeConnection.m_iOriginY);
+		CvPlot* pDestPlot = GC.getMap().plot(kTradeConnection.m_iDestX, kTradeConnection.m_iDestY);
+		if (pOriginPlot && pDestPlot)
+		{
+			int iDistance = plotDistance(pOriginPlot->getX(), pOriginPlot->getY(), pDestPlot->getX(), pDestPlot->getY());
+			iModifier += iDistance * iDistanceModifier / 100;
+		}
+	}
+
+	// Hormuz UA: every N units of surplus strategic resource grants trade-route gold %.
+	// Surplus excludes resources purchased from other players (getResourceImport); city-state
+	// ally resource sharing is not a trade import and still counts. A deficit never reduces gold.
+	// Each active effect row keeps its own step so multiple divisors still add up.
+	if (m_pCityStateUA->HasTradeRouteGoldPerSurplusResource())
+	{
+		const std::vector<TradeRouteGoldPerSurplusResourceEntry>& vSurplus =
+			m_pCityStateUA->GetTradeRouteGoldPerSurplusResources();
+		for (size_t iEntry = 0; iEntry < vSurplus.size(); iEntry++)
+		{
+			const TradeRouteGoldPerSurplusResourceEntry& kEntry = vSurplus[iEntry];
+			if (kEntry.m_iResourceType < 0 || kEntry.m_iResourceType >= GC.getNumResourceInfos()) continue;
+			const ResourceTypes eResource = (ResourceTypes)kEntry.m_iResourceType;
+			int iSurplus = getNumResourceAvailable(eResource) - getResourceImport(eResource);
+			if (iSurplus > 0 && kEntry.m_iModifier != 0)
+			{
+				const int iUnitsPerStep = (kEntry.m_iUnitsPerStep > 0) ? kEntry.m_iUnitsPerStep : 1;
+				iModifier += (iSurplus / iUnitsPerStep) * kEntry.m_iModifier / 100;
+			}
+		}
+	}
+
+	// Kabul UA: each international land trade route grants gold %, plus an extra bonus when the origin
+	// city sits on hills. Only land routes qualify; this function already returns early for
+	// non-international connections, so no international check is needed here.
+	if (m_pCityStateUA->HasLandTradeRouteGoldModifiers() && kTradeConnection.m_eDomain == DOMAIN_LAND)
+	{
+		CvPlot* pOriginPlot = GC.getMap().plot(kTradeConnection.m_iOriginX, kTradeConnection.m_iOriginY);
+		const bool bHillsOrigin = (pOriginPlot != NULL && pOriginPlot->isHills());
+		const std::vector<LandTradeRouteGoldModifierEntry>& vLT = m_pCityStateUA->GetLandTradeRouteGoldModifiers();
+		for (size_t i = 0; i < vLT.size(); i++)
+		{
+			iModifier += vLT[i].m_iYieldMod;
+			if (bHillsOrigin) iModifier += vLT[i].m_iHillsBonus;
+		}
+	}
+
+	// Kyzyl UA: +% route gold when the destination is NOT one of our neighbors. Uses the cached
+	// distance-based proximity (city-states included); anything other than PLAYER_PROXIMITY_NEIGHBORS
+	// counts as a non-neighbor.
+	int iNonNeighborMod = m_pCityStateUA->GetTradeRouteGoldPercentNonNeighbor();
+	if (iNonNeighborMod != 0 && kTradeConnection.m_eDestOwner != NO_PLAYER
+		&& GetProximityToPlayer(kTradeConnection.m_eDestOwner) != PLAYER_PROXIMITY_NEIGHBORS)
+	{
+		iModifier += iNonNeighborMod;
+	}
+
+	return iModifier;
+}
+// Kyzyl CS UA: land trade-route range % gained per trade-route slot the player has (plain percent,
+// 10 = +10% per slot). Consumed by CvPlayerTrade::GetTradeRouteRange for DOMAIN_LAND.
+int CvPlayer::GetCSUALandTradeRouteRangePerSlot() const
+{
+	return m_pCityStateUA ? m_pCityStateUA->GetLandTradeRouteDistancePerTradeSlot() : 0;
+}
+int CvPlayer::GetCSUAImmigrantYieldModifierFromImmigrants(YieldTypes eYield) const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetImmigrantYieldModifier(eYield);
+	if (iPerImmigrant != 0)
+	{
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+		return iPerImmigrant * m_iTotalImmigrantsReceived / 100;
+#else
+		return 0;
+#endif
+	}
+	return 0;
+}
+// Bucharest CS UA: the receiving side's immigration rate bonus, derived from how many immigrants it has
+// already received (per-immigrant percent, capped by ImmigrationRateMax). Returns a percent to be ADDED
+// to the immigration rate multiplier.
+int CvPlayer::GetCSUAImmigrationRateModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetImmigrationRatePerImmigrant();
+	if (iPerImmigrant == 0) return 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	int iTotal = iPerImmigrant * m_iTotalImmigrantsReceived;
+	const int iMax = m_pCityStateUA->GetImmigrationRateMax();
+	if (iMax > 0 && iTotal > iMax) iTotal = iMax;
+	return iTotal;
+#else
+	return 0;
+#endif
+}
+// Bucharest CS UA: the leaving side's emigration rate reduction, derived from how many emigrants it has
+// already lost (per-immigrant percent, capped by EmigrationRateMax). Returns a positive percent to be
+// SUBTRACTED from the emigration rate multiplier.
+int CvPlayer::GetCSUAEmigrationRateModifier() const
+{
+	if (!m_pCityStateUA) return 0;
+	const int iPerImmigrant = m_pCityStateUA->GetEmigrationRatePerImmigrant();
+	if (iPerImmigrant == 0) return 0;
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	int iTotal = iPerImmigrant * m_iTotalImmigrantsEmigrated;
+	const int iMax = m_pCityStateUA->GetEmigrationRateMax();
+	if (iMax > 0 && iTotal > iMax) iTotal = iMax;
+	return iTotal;
+#else
+	return 0;
+#endif
+}
+int CvPlayer::GetTotalGoldDonated() const
+{
+	return m_iTotalGoldDonated;
+}
+void CvPlayer::ChangeTotalGoldDonated(int iChange)
+{
+	m_iTotalGoldDonated = (m_iTotalGoldDonated + iChange);
+}
+int CvPlayer::GetGoldDonatedToMinor(int iMinor) const
+{
+	return (iMinor>=0&&iMinor<(int)m_paiGoldDonatedToMinor.size())?m_paiGoldDonatedToMinor[iMinor]:0;
+}
+void CvPlayer::ChangeGoldDonatedToMinor(int iMinor, int iChange)
+{
+	if(iMinor>=(int)m_paiGoldDonatedToMinor.size())m_paiGoldDonatedToMinor.resize(iMinor+1,0);
+	m_paiGoldDonatedToMinor[iMinor]=(m_paiGoldDonatedToMinor[iMinor]+iChange);
+}
+int CvPlayer::GetBornGreatPersonCount(int iGP) const
+{
+	if (iGP < 0 || iGP >= (int)m_paiBornGreatPersonCount.size())
+		return 0;
+	return m_paiBornGreatPersonCount[iGP];
+}
+void CvPlayer::ChangeBornGreatPersonCount(int iGP, int iChange)
+{
+	if (m_paiBornGreatPersonCount.empty())
+		m_paiBornGreatPersonCount.resize(GC.getNumGreatPersonInfos(), 0);
+	if (iGP >= 0 && iGP < (int)m_paiBornGreatPersonCount.size())
+		m_paiBornGreatPersonCount[iGP] = (m_paiBornGreatPersonCount[iGP] + iChange);
+}
+#endif
 
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getSettlerProductionModifier() const
 {
-	int res = m_iSettlerProductionModifier;
-	if(getSettlerProductionEraModifier() > 0 && GetCurrentEra() >= getSettlerProductionStartEra())
-	{
-		res += getSettlerProductionEraModifier();
-	}
-	return res;
+	return m_iSettlerProductionModifier + getSettlerProductionEraModifier(GetCurrentEra());
 }
 
 //	--------------------------------------------------------------------------------
@@ -17661,7 +20504,103 @@ void CvPlayer::ChangeDomainFreeExperiencePerGreatWorkGlobal(DomainTypes eIndex, 
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	m_aiDomainFreeExperiencePerGreatWorkGlobal.setAt(eIndex, m_aiDomainFreeExperiencePerGreatWorkGlobal[eIndex] + iChange);
+	m_aiDomainFreeExperiencePerGreatWorkGlobal[eIndex] += iChange;
+}
+
+int CvPlayer::GetDomainFreeExperiencesPerPopGlobal(DomainTypes eIndex)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	int iValue = 0;
+	
+	if( getNumCities() >= 1)
+	{
+		CvCity* pLoopCity;
+		int iLoop;
+		for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			if(pLoopCity->GetDomainFreeExperiencesPerPopGlobal((DomainTypes)eIndex) > 0)
+			{
+				iValue += pLoopCity->GetDomainFreeExperiencesPerPopGlobal((DomainTypes)eIndex) * pLoopCity->getPopulation() / 100;
+			}
+		}
+	}
+	return iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDomainFreeExperiencesPerTurnGlobal(DomainTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	int iRtnValue = m_aiDomainFreeExperiencesPerTurnGlobal[eIndex];
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	if (eIndex == DOMAIN_LAND)
+	{
+		iRtnValue += GetCSLandXPPerTurn();
+	}
+	else
+	{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+		// Sidon UA: allied militaristic city-state per-turn XP also applies to sea and air domains
+		if (MOD_SP_UNIQUE_CITYSTATE && IsCSAMilitaryXPSeaAir())
+		{
+			iRtnValue += GetCSLandXPPerTurn();
+		}
+#endif
+	}
+#endif
+	return iRtnValue;
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeDomainFreeExperiencesPerTurnGlobal(DomainTypes eIndex, int iChange)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	m_aiDomainFreeExperiencesPerTurnGlobal[eIndex] += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDomainEnemyCombatModifierGlobal(DomainTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	return m_aiDomainEnemyCombatModifierGlobal[eIndex];
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeDomainEnemyCombatModifierGlobal(DomainTypes eIndex, int iChange)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	m_aiDomainEnemyCombatModifierGlobal[eIndex] += iChange;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDomainFriendsCombatModifierGlobal(DomainTypes eIndex) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	return m_aiDomainFriendsCombatModifierGlobal[eIndex];
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeDomainFriendsCombatModifierGlobal(DomainTypes eIndex, int iChange)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
+	m_aiDomainFriendsCombatModifierGlobal[eIndex] += iChange;
 }
 
 //	--------------------------------------------------------------------------------
@@ -17697,7 +20636,7 @@ int CvPlayer::GetUnitTypePrmoteHealGlobal(UnitTypes eIndex) const
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < GC.getNumUnitInfos(), "eIndex expected to be < NUM_UNIT_TYPES");
-	std::map<int, int>::const_iterator it = m_piUnitTypePrmoteHealGlobal.find((int)eIndex);
+	auto it = m_piUnitTypePrmoteHealGlobal.find((int)eIndex);
 	if (it != m_piUnitTypePrmoteHealGlobal.end()) // find returns the iterator to map::end if the key i is not present in the map
 	{
 		return it->second;
@@ -17714,6 +20653,68 @@ void CvPlayer::ChangeUnitTypePrmoteHealGlobal(UnitTypes eIndex, int iChange)
 }
 #endif
 
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeEraUnitClassMaxInstances(UnitClassTypes eUnitClass, int iChange)
+{
+	m_mapEraUnitClassMaxInstances[eUnitClass] += iChange;
+	if (m_mapEraUnitClassMaxInstances[eUnitClass] == 0)
+	{
+		m_mapEraUnitClassMaxInstances.erase(eUnitClass);
+	}
+}
+int CvPlayer::GetEraUnitClassMaxInstances(UnitClassTypes eUnitClass) const
+{
+	auto it = m_mapEraUnitClassMaxInstances.find(eUnitClass);
+	if (it != m_mapEraUnitClassMaxInstances.end())
+	{
+		return it->second;
+	}
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+const std::multimap<PromotionTypes, int>& CvPlayer::GetAuraPromotionUnits() const
+{
+	return m_mAuraPromotionUnits;
+}
+void CvPlayer::AddUnitAuraPromotion(int iUnitID, PromotionTypes ePromotion)
+{
+	m_mAuraPromotionUnits.insert(std::make_pair(ePromotion, iUnitID));
+}
+void CvPlayer::RemoveUnitAuraPromotion(int iUnitID, PromotionTypes ePromotion)
+{
+	for (auto it = m_mAuraPromotionUnits.begin(); it != m_mAuraPromotionUnits.end(); ++it)
+	{
+		if (it->first == ePromotion && it->second == iUnitID)
+		{
+			m_mAuraPromotionUnits.erase(it);
+			// only remove once
+			return;
+		}
+	}
+}
+void CvPlayer::RemoveAuraUnit(int iUnitID)
+{
+	for (auto it = m_mAuraPromotionUnits.begin(); it != m_mAuraPromotionUnits.end();)
+	{
+		if (it->second == iUnitID)
+		{
+			it = m_mAuraPromotionUnits.erase(it);
+		}
+		else ++it;
+	}
+}
+#endif
+//	--------------------------------------------------------------------------------
+
+//	--------------------------------------------------------------------------------
+const std::multimap<int, int>& CvPlayer::GetCityStateGiftUnitFreePromotions() const
+{
+	return m_mCityStateGiftUnitFreePromotions;
+}
+//	--------------------------------------------------------------------------------
+
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 //	--------------------------------------------------------------------------------
@@ -17729,14 +20730,14 @@ void CvPlayer::ChangeDomainTroopsTotalTimes100(int iChange, DomainTypes eIndex)
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	m_aiDomainTroopsTotal.setAt(eIndex, m_aiDomainTroopsTotal[eIndex] + iChange);
+	m_aiDomainTroopsTotal[eIndex] += iChange;
 }
 void CvPlayer::SetDomainTroopsTotalTimes100(int iValue, DomainTypes eIndex)
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	m_aiDomainTroopsTotal.setAt(eIndex, iValue);
+	m_aiDomainTroopsTotal[eIndex] = iValue;
 }
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetDomainTroopsUsed(DomainTypes eIndex) const
@@ -17751,14 +20752,14 @@ void CvPlayer::ChangeDomainTroopsUsed(int iChange, DomainTypes eIndex)
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	m_aiDomainTroopsUsed.setAt(eIndex, m_aiDomainTroopsUsed[eIndex] + iChange);
+	m_aiDomainTroopsUsed[eIndex] +=  iChange;
 }
 void CvPlayer::SetDomainTroopsUsed(int iValue, DomainTypes eIndex)
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
 	CvAssertMsg(eIndex < NUM_DOMAIN_TYPES, "eIndex expected to be < NUM_DOMAIN_TYPES");
-	m_aiDomainTroopsUsed.setAt(eIndex, iValue);
+	m_aiDomainTroopsUsed[eIndex] = iValue;
 }
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetTroopsRateTimes100() const
@@ -17771,7 +20772,7 @@ int CvPlayer::GetTroopsRateTimes100() const
 }
 int CvPlayer::GetDomainTroopsTotal(DomainTypes eIndex) const
 {
-	return  GetDomainTroopsTotalTimes100(eIndex) / 100;
+	return GetDomainTroopsTotalTimes100(eIndex) / 100;
 }
 bool CvPlayer::IsLackingTroops(DomainTypes eIndex) const
 {
@@ -17781,6 +20782,8 @@ bool CvPlayer::IsLackingTroops(DomainTypes eIndex) const
 int CvPlayer::GetDomainTroopsActive(DomainTypes eIndex) const
 {
 	if(!MOD_TROOPS_AND_CROPS_FOR_SP || GC.getGame().isOption(GAMEOPTION_SP_CORPS_MODE_DISABLE)) return 0;
+	// Scripts remove new units of a player with a capital and too many troops. A king's city must not limit barbarians everywhere
+	if(isBarbarian() && CvBarbarianTribes::IsEnabled()) return 0;
 	return GetDomainTroopsTotal(eIndex) - GetDomainTroopsUsed(eIndex);
 }
 //	--------------------------------------------------------------------------------
@@ -17851,14 +20854,14 @@ void CvPlayer::ChangeImmigrationCounter(int iIndex, int iChange)
 	VALIDATE_OBJECT
 	CvAssertMsg(iIndex >= 0, "iIndex expected to be >= 0");
 	CvAssertMsg(iIndex < MAX_MAJOR_CIVS, "iIndex expected to be < MAX_MAJOR_CIVS");
-	m_aiImmigrationCounter.setAt(iIndex, m_aiImmigrationCounter[iIndex] + iChange);
+	m_aiImmigrationCounter[iIndex] += iChange;
 }
 void CvPlayer::SetImmigrationCounter(int iIndex, int iValue)
 {
 	VALIDATE_OBJECT
 	CvAssertMsg(iIndex >= 0, "iIndex expected to be >= 0");
 	CvAssertMsg(iIndex < MAX_MAJOR_CIVS, "iIndex expected to be < MAX_MAJOR_CIVS");
-	m_aiImmigrationCounter.setAt(iIndex, iValue);
+	m_aiImmigrationCounter[iIndex] = iValue;
 }
 int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 {
@@ -17913,7 +20916,7 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	CvTeam& kMoveInTeam = GET_TEAM(eMoveInTeam);
 	CvTeam& kMoveOutTeam = GET_TEAM(eMoveOutTeam);
 	if(kMoveInTeam.isAtWar(eMoveOutTeam)) return 0;
-	if(kMoveInTeam.IsAllowsOpenBordersToTeam(eMoveOutTeam))
+	if(kMoveInPlayer->IsAllowsOpenBordersToPlayer(kMoveOutPlayer->GetID()))
 	{
 		iMoveOutCounterMod += 100;
 	}
@@ -17956,6 +20959,20 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	iMoveOutCounterMod += kMoveInPlayer->getPolicyModifiers(POLICYMOD_IMMIGRATION_IN_MODIFIER);
 	iMoveOutCounterMod += kMoveOutPlayer->getPolicyModifiers(POLICYMOD_IMMIGRATION_OUT_MODIFIER);
 
+	//CityState UA (Bucharest) Modifier: the receiving side gains immigration speed per immigrant already
+	//received, the leaving side loses emigration speed per emigrant already lost. kMoveInPlayer/kMoveOutPlayer
+	//are derived from iMoveOutCounterBase's sign, so A->B and B->A yield the same multiplier (symmetric).
+	iMoveOutCounterMod += kMoveInPlayer->GetCSUAImmigrationRateModifier();
+	iMoveOutCounterMod -= kMoveOutPlayer->GetCSUAEmigrationRateModifier();
+
+	//Master Spy diplomat: a Master Spy stationed in the capital of the country the settlers come from
+	//doubles the flow into us. The receiving side is always the one employing the diplomat, so the
+	//check is on kMoveInPlayer against the source player.
+	if (kMoveInPlayer->GetEspionage()->HasMasterSpyDiplomatVisitingThem(eMoveOutPlayer))
+	{
+		iMoveOutCounterMod += 100;
+	}
+
 	//Trait Modifier
 	if(iInExcessHappiness > iOutExcessHappiness)
 	{
@@ -17967,6 +20984,200 @@ int CvPlayer::GetImmigrationRate(PlayerTypes eTargetPlayer) const
 	iRtnValue /= 100;
 
 	return iRtnValue;
+}
+int CvPlayer::GetTotalImmigrantsReceived() const
+{
+	VALIDATE_OBJECT
+	return m_iTotalImmigrantsReceived;
+}
+void CvPlayer::ChangeTotalImmigrantsReceived(int iChange)
+{
+	VALIDATE_OBJECT
+	m_iTotalImmigrantsReceived += iChange;
+}
+
+// Sydney CS UA: an arriving immigrant grants cash (a % of the treasury, capped by era and game speed).
+// Deliberately kept out of ChangeTotalImmigrantsReceived - that setter is a plain counter exposed to
+// Lua, and the cash must only follow an actual population transfer.
+void CvPlayer::DoImmigrantCashReward()
+{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (m_pCityStateUA == NULL) return;
+
+	const int iCashPercent = m_pCityStateUA->GetImmigrantCashPercent();
+	if (iCashPercent <= 0) return;
+
+	int iReward = GetTreasury()->GetGold() * iCashPercent / 100;
+	// A bankrupt treasury yields a negative reward - the UA grants cash, it must not drain it.
+	if (iReward <= 0) return;
+
+	const int iCapBase = m_pCityStateUA->GetImmigrantCashCapBase();
+	if (iCapBase > 0)
+	{
+		const int iCap = iCapBase * (GetCurrentEra() + 1) * GC.getGame().getGameSpeedInfo().getCulturePercent() / 100;
+		if (iReward > iCap) iReward = iCap;
+	}
+	GetTreasury()->ChangeGold(iReward);
+#endif
+}
+int CvPlayer::GetTotalImmigrantsEmigrated() const
+{
+	VALIDATE_OBJECT
+	return m_iTotalImmigrantsEmigrated;
+}
+void CvPlayer::ChangeTotalImmigrantsEmigrated(int iChange)
+{
+	VALIDATE_OBJECT
+	m_iTotalImmigrantsEmigrated += iChange;
+}
+
+// International immigration main loop, per human player turn.
+// Mirrors the former Lua InternationalImmigration(TargetPlayerID) handler.
+void CvPlayer::DoInternationalImmigration()
+{
+	if (GC.getGame().isOption(GAMEOPTION_SP_IMMIGRATION_OFF)) return;
+
+	// The former Lua handler only registered GameEvents.PlayerDoTurn when the regressand
+	// was positive. Without this guard a zero regressand collapses the counter threshold
+	// (iRegressand * 2) to 0 and fires an immigration every single turn.
+	// Pass the acting player explicitly: the Lua handler implicitly used getActivePlayer(),
+	// which differs per client in MP and would let the counters diverge.
+	const int iRegressand = GC.getGame().GetImmigrationRegressand(GetID());
+	if (iRegressand <= 0) return;
+
+	for (int iOther = 0; iOther < MAX_MAJOR_CIVS; ++iOther)
+	{
+		PlayerTypes eOther = (PlayerTypes)iOther;
+		if (eOther == GetID()) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+
+		int iCounter = kOther.GetImmigrationCounter(GetID());
+		if (iCounter <= 0 || iCounter >= iRegressand * 2)
+		{
+			kOther.SetImmigrationCounter(GetID(), iRegressand);
+		}
+
+		// GetImmigrationRate(X) on player P means "X's population moves into P". The acting
+		// player is the receiver here, so the rate must be queried from this player's side
+		// (GetImmigrationRate(eOther)), matching the former Lua thisPlayer:GetImmigrationRate(playerID).
+		iCounter = kOther.GetImmigrationCounter(GetID()) + GetImmigrationRate(eOther);
+		if (iCounter < 0) iCounter = 0;
+		else if (iCounter > iRegressand * 2) iCounter = iRegressand * 2;
+		kOther.SetImmigrationCounter(GetID(), iCounter);
+
+		PlayerTypes eOut = NO_PLAYER, eIn = NO_PLAYER;
+		if (iCounter == 0)
+		{
+			eOut = GetID();
+			eIn = eOther;
+		}
+		else if (iCounter == iRegressand * 2)
+		{
+			eOut = eOther;
+			eIn = GetID();
+		}
+
+		if (eOut != NO_PLAYER && eIn != NO_PLAYER)
+		{
+			if (DoImmigration(eOut, eIn))
+			{
+				kOther.SetImmigrationCounter(GetID(), iRegressand);
+			}
+			else
+			{
+				kOther.ChangeImmigrationCounter(GetID(), (iCounter == 0) ? 1 : -1);
+			}
+		}
+	}
+}
+
+// Execute one immigration transfer.
+// Mirrors the former Lua DoInternationalImmigration(OutPlayer, InPlayer).
+bool CvPlayer::DoImmigration(PlayerTypes eOutPlayer, PlayerTypes eInPlayer)
+{
+	CvPlayer& kOutPlayer = GET_PLAYER(eOutPlayer);
+	CvPlayer& kInPlayer = GET_PLAYER(eInPlayer);
+
+	if (kOutPlayer.getNumCities() < 1 || kInPlayer.getNumCities() < 1) return false;
+
+	std::vector<int> vOutCityIDs;
+	std::vector<int> vInCityIDs;
+	CvCity* pLoopCity = NULL;
+	int iLoop = 0;
+
+	for (pLoopCity = kOutPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kOutPlayer.nextCity(&iLoop))
+	{
+		if (pLoopCity->CanImmigrantOut()) vOutCityIDs.push_back(pLoopCity->GetID());
+	}
+	iLoop = 0;
+	for (pLoopCity = kInPlayer.firstCity(&iLoop); pLoopCity != NULL; pLoopCity = kInPlayer.nextCity(&iLoop))
+	{
+		if (pLoopCity->CanImmigrantIn()) vInCityIDs.push_back(pLoopCity->GetID());
+	}
+
+	if (vOutCityIDs.empty() || vInCityIDs.empty()) return false;
+
+	// Pick both cities before moving any population: if either lookup fails the whole
+	// transfer must abort, otherwise the source city loses a citizen for nothing.
+	int iRand = GC.getGame().getJonRandNum((int)vOutCityIDs.size(), "Immigration choose out city");
+	CvCity* pOutCity = kOutPlayer.getCity(vOutCityIDs[iRand]);
+	if (pOutCity == NULL) return false;
+
+	iRand = GC.getGame().getJonRandNum((int)vInCityIDs.size(), "Immigration choose in city");
+	CvCity* pInCity = kInPlayer.getCity(vInCityIDs[iRand]);
+	if (pInCity == NULL) return false;
+
+	// Immigrant leaves
+	pOutCity->changePopulation(-1, true);
+	pOutCity->SetCanDoImmigration(false);
+
+	if (kOutPlayer.isHuman())
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_LEFT_CITY");
+		strText << pOutCity->getName().c_str();
+		Localization::String strHeading = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_LEFT_CITY_SHORT");
+		kOutPlayer.AddNotification(NOTIFICATION_STARVING, strText.toUTF8(), strHeading.toUTF8(), pOutCity->plot(), -1, -1);
+	}
+
+	// AI boosts culture output to counter the population loss
+	if (pOutCity->getPopulation() > 15 && !kOutPlayer.isHuman())
+	{
+		pOutCity->GetCityCitizens()->SetFocusType(CITY_AI_FOCUS_TYPE_CULTURE);
+	}
+
+	// Immigrant arrives
+	pInCity->changePopulation(1, true);
+	pInCity->SetCanDoImmigration(false);
+
+	if (kInPlayer.isHuman())
+	{
+		Localization::String strText = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_REACHED_CITY");
+		strText << pInCity->getName().c_str();
+		Localization::String strHeading = Localization::Lookup("TXT_KEY_SP_NOTIFICATION_IMMIGRANT_REACHED_CITY_SHORT");
+		kInPlayer.AddNotification(NOTIFICATION_CITY_GROWTH, strText.toUTF8(), strHeading.toUTF8(), pInCity->plot(), -1, -1);
+	}
+
+	// Player-level counters, then the Sydney CS UA cash reward for the receiving civ
+	kInPlayer.ChangeTotalImmigrantsReceived(1);
+	kInPlayer.DoImmigrantCashReward();
+	kOutPlayer.ChangeTotalImmigrantsEmigrated(1);
+
+	// City-level counters
+	pInCity->ChangeTotalImmigrantsReceived(1);
+	pInCity->AddRecentInternationalImmigrant();
+	pOutCity->ChangeTotalImmigrantsEmigrated(1);
+
+	// Notify Lua mods of the immigration event
+#if defined(MOD_EVENTS_INTERNATIONAL_IMMIGRATION)
+	if (MOD_EVENTS_INTERNATIONAL_IMMIGRATION)
+	{
+		GAMEEVENTINVOKE_HOOK(GAMEEVENT_InternationalImmigration, eInPlayer, eOutPlayer, pInCity->GetID(), pOutCity->GetID());
+	}
+#endif
+
+	return true;
 }
 #endif
 
@@ -17982,7 +21193,7 @@ void CvPlayer::SetNegateWarmongerTurn(int iIndex, int iValue)
 	VALIDATE_OBJECT
 	CvAssertMsg(iIndex >= 0, "iIndex expected to be >= 0");
 	CvAssertMsg(iIndex < MAX_CIV_PLAYERS, "iIndex expected to be < MAX_CIV_PLAYERS");
-	m_aiNegateWarmongerTurn.setAt(iIndex, iValue);
+	m_aiNegateWarmongerTurn[iIndex] = iValue;
 }
 
 #if defined(MOD_ROG_CORE)
@@ -18241,6 +21452,10 @@ void CvPlayer::RefreshCSAlliesFriends()
 {
 	int iFriends = 0;
 	int iAllies = 0;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	// Reset per-trait ally counts each turn
+	memset(m_aiCSAllyCountByTrait, 0, sizeof(m_aiCSAllyCountByTrait));
+#endif
 	// Loop through all minors and get the total number we've met.
 	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
 	{
@@ -18251,6 +21466,11 @@ void CvPlayer::RefreshCSAlliesFriends()
 			if (GET_PLAYER(eMinor).GetMinorCivAI()->IsAllies(GetID()))
 			{
 				iAllies++;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+				MinorCivTraitTypes eTrait = GET_PLAYER(eMinor).GetMinorCivAI()->GetTrait();
+				if (eTrait >= 0 && eTrait < 5)
+					m_aiCSAllyCountByTrait[eTrait]++;
+#endif
 			}
 			else if (GET_PLAYER(eMinor).GetMinorCivAI()->IsFriends(GetID()))
 			{
@@ -18260,7 +21480,274 @@ void CvPlayer::RefreshCSAlliesFriends()
 	}
 	SetNumCSAllies(iAllies);
 	SetNumCSFriends(iFriends);
+	// Recompute policy cost so ally-based modifiers (e.g. cultured CS policy cost) apply immediately
+	recomputePolicyCostModifier();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	RefreshCSAllUAEffects();
+#endif
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//	--------------------------------------------------------------------------------
+//	Reapply all active CS UA effects from scratch. Called each turn and on ally/friend change.
+//	This avoids serialization — on game load the first doTurn() call restores everything.
+//	--------------------------------------------------------------------------------
+void CvPlayer::RefreshCSAllUAEffects()
+{
+	if (!MOD_SP_UNIQUE_CITYSTATE)
+		return;
+
+	if (!m_pCityStateUA)
+		return;
+
+	// Unused player slots (NO_CIVILIZATION) still get CS friendship refreshes from
+	// CvMinorCivAI::DoChangeAliveStatus, which walks every slot below MAX_MAJOR_CIVS.
+	// Such a slot has no civ and no CS UA state to refresh, and the AI perf logging
+	// below would dereference a NULL CvCivilizationInfo (crash at 0x120 in c_str).
+	if (getCivilizationType() == NO_CIVILIZATION)
+		return;
+
+	// CSUA perf profiling: one CSV row per player per call, written to CSUA-perf.csv when AI perf
+	// logging is enabled (config.ini "AIPerfLog = 1", GLOBAL_AI_PERF_LOGGING, or Lua SetAIPerfLogging).
+	// Only format the row when logging is on; the macro builds the CvString unconditionally.
+	if (GC.getAIPerfLogging())
+	{
+		AI_PERF_FORMAT("CSUA-perf.csv", ("CSUA RefreshCSAllUAEffects, Turn %03d, %s", GC.getGame().getElapsedGameTurns(), getCivilizationShortDescription()));
+	}
+
+	// Belgrade UA: capture the previous garrison-defense modifier before the rebuild below, so the
+	// city-strength refresh at the end of this function can also run when the bonus is being lost
+	// (old != 0 while new == 0). Players never affected by this modifier skip that full-city recompute,
+	// which would otherwise be redundant with the per-turn CvCity::doTurn refresh.
+	int iOldGarrisonCityDefenseModifier = m_pCityStateUA->GetGarrisonCityDefenseModifier();
+
+	m_pCityStateUA->Reset();
+
+	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+		if (!GET_PLAYER(eMinor).isAlive() || !GET_PLAYER(eMinor).isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo)
+			continue;
+
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry)
+			continue;
+
+		if (pMinorAI->IsAllies(GetID()))
+		{
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		}
+		else if (pMinorAI->IsFriends(GetID()))
+		{
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetFriendEffectID(), 1);
+		}
+	}
+
+	// Trait (GainConqueredCityStateUA, Rome): a player with this trait permanently keeps the
+	// ally-tier UA effect of every city-state whose ORIGINAL capital they have EVER conquered.
+	// The permanent record lives in m_abConqueredCityStateUA (written in acquireCity), so the
+	// effect no longer depends on currently owning the city, on the city-state being alive, or on
+	// any current diplomatic relationship.
+	if (GetPlayerTraits()->IsGainConqueredCityStateUA())
+	{
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+			if (!m_abConqueredCityStateUA[eMinor])
+				continue;
+			if (!GET_PLAYER(eMinor).isMinorCiv())
+				continue;
+
+			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+			if (!pMinorAI)
+				continue;
+
+			// Only skip when the loop above already applied this city-state's ALLY effect, i.e. it
+			// is currently our ally. Friendship there only contributes the friend-tier effect,
+			// which stacks with our permanent ally effect from conquest - both should apply.
+			if (GET_PLAYER(eMinor).isAlive() && pMinorAI->IsAllies(GetID()))
+				continue;
+
+			CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+			if (!pkMinorCivInfo)
+				continue;
+
+			// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+			CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+			if (!pUAEntry)
+				continue;
+
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		}
+	}
+
+	// Buyout (unit fields GainAlly/FriendCityStateUAOnBuy on the buying unit, or the Austria UA trait
+	// GainAnnexedCityStateUA): keep the bought city-state's ally/friend-tier UA effect forever.
+	// A bought-out city-state ceases
+	// to exist, so no diplomacy can supply these again; the isAlive checks below only guard the
+	// theoretical case where it somehow still exists and still holds the same tier for us, in
+	// which case the loop above already applied it and applying it again would double the bonus.
+	for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+	{
+		PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+		const bool bBuyAlly = m_abBoughtCityStateAllyUA[eMinor];
+		const bool bBuyFriend = m_abBoughtCityStateFriendUA[eMinor];
+		if (!bBuyAlly && !bBuyFriend)
+			continue;
+
+		if (!GET_PLAYER(eMinor).isMinorCiv())
+			continue;
+
+		CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+		if (!pMinorAI)
+			continue;
+
+		const bool bStillOursAlly = GET_PLAYER(eMinor).isAlive() && pMinorAI->IsAllies(GetID());
+		const bool bStillOursFriend = GET_PLAYER(eMinor).isAlive() && pMinorAI->IsFriends(GetID());
+		if ((!bBuyAlly || bStillOursAlly) && (!bBuyFriend || bStillOursFriend))
+			continue;
+
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo)
+			continue;
+
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry)
+			continue;
+
+		if (bBuyAlly && !bStillOursAlly)
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetAllyEffectID(), 1);
+		if (bBuyFriend && !bStillOursFriend)
+			m_pCityStateUA->ApplyEffect(pUAEntry->GetFriendEffectID(), 1);
+	}
+
+	// Born-yield contribution is dynamic (per-specialist extra yield). Re-sync all cities so
+	// the rebuilt effect list takes effect idempotently (delta-based, never stacks per turn).
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA updateExtraSpecialistYield");
+		updateExtraSpecialistYield();
+	}
+
+	// Ife UA: cache the player's per-GreatWorkClass great-work count once per turn so the
+	// per-yield hot path (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning cities.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheGreatWorkCounts");
+		m_pCityStateUA->CacheGreatWorkCounts();
+	}
+
+	// Yerevan UA: cache literacy rate and worked holy-site count once per turn so the per-yield
+	// (GetCSUAYieldPercentModifier) and global-happiness (GetHappinessFromMinorCivs) hot paths read flat ints.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA ComputeLiteracyPercent");
+		m_pCityStateUA->ComputeLiteracyPercent();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheWorkedHolySites");
+		m_pCityStateUA->CacheWorkedHolySites();
+	}
+
+	// Bogota UA: cache the owned cities matching each special city type once per turn so the per-yield
+	// hot paths (GetCSUAYieldPercentModifier, CvCity::GetBaseYieldRateModifier) read a flat table
+	// instead of re-running the predicate against every plot of every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheSpecialCityMatches");
+		m_pCityStateUA->CacheSpecialCityMatches();
+	}
+
+	// Kuala Lumpur UA: cache the puppet count once per turn so the tech-threshold hot path
+	// (CvPlayerTechs::GetResearchCost) reads a flat int instead of re-scanning every city. The puppet
+	// population is cached by CacheSpecialCityMatches above, for the per-yield path.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CachePuppetStats");
+		m_pCityStateUA->CachePuppetStats();
+	}
+
+	// Manila UA: cache the happy-luxury type count once per turn so the per-yield hot path
+	// (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning every resource per city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheHappyLuxuryCount");
+		m_pCityStateUA->CacheHappyLuxuryCount();
+	}
+
+	// Milan UA: cache the luxury happiness total once per turn so the per-yield hot path
+	// (GetCSUAYieldPercentModifier) reads a flat int instead of re-scanning every resource per city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheLuxuryHappiness");
+		m_pCityStateUA->CacheLuxuryHappiness();
+	}
+
+	// Bucharest UA: cache the world-wonder count and the number of diplomats stationed abroad once per
+	// turn so the per-yield hot path (GetCSUAYieldPercentModifier) reads flat ints.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheWorldWonderCount");
+		m_pCityStateUA->CacheWorldWonderCount();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheDiplomatAbroadCount");
+		m_pCityStateUA->CacheDiplomatAbroadCount();
+	}
+
+	// Quebec UA: cache the count of met major civilizations at Unknown influence toward this player once
+	// per turn so the per-yield hot path (GetCSUAYieldPercentModifier) reads a flat int instead of
+	// re-running the influence query against every other civilization.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheUnknownInfluenceCount");
+		m_pCityStateUA->CacheUnknownInfluenceCount();
+	}
+
+	// Kiev UA: cache the national-wonder count and the player's current League delegate votes once per
+	// turn so the per-city (CvCity::getGreatPeopleRateModifier) and per-yield (GetCSUAYieldPercentModifier)
+	// hot paths read flat ints instead of re-scanning cities / recomputing League votes.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheNationalWonderCount");
+		m_pCityStateUA->CacheNationalWonderCount();
+	}
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheLeagueVotes");
+		m_pCityStateUA->CacheLeagueVotes();
+	}
+
+	// Almaty UA: cache the surplus of each configured resource once per turn so the very hot
+	// CvUnit::GetMaxHitPoints path reads a flat int instead of walking every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA CacheKillMaxHpSurplus");
+		m_pCityStateUA->CacheKillMaxHpSurplus();
+	}
+
+	// Vancouver UA: cache the coastal-city count once per turn so the global-happiness hot path
+	// (GetHappinessFromMinorCivs) reads a flat int instead of re-scanning every city.
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA RefreshCoastalCityCount");
+		RefreshCoastalCityCount();
+	}
+
+	// Refresh the cached per-turn spy rates (m_aiRate in CvCityEspionage). It is only
+	// recomputed by UpdateSpies/UpdateCity, so without this Sofia's steal-tech speed bonus
+	// (and changes in alive spy count) would not affect the actual gathering progress or the
+	// turns-left display until a policy/building/espionage-speed change happens.
+	if (GetEspionage())
+	{
+		GetEspionage()->UpdateSpies();
+	}
+
+	// Belgrade UA: the garrison city-defense bonus depends on the ally/friend relationship, which does
+	// not otherwise invalidate the cached city strength. Recompute all cities only when this player holds
+	// the modifier now or held it last turn, so both gaining and losing the relationship take effect on
+	// the same turn while unaffected players avoid the (CvCity::doTurn already covers) redundant pass.
+	if (iOldGarrisonCityDefenseModifier != 0 || m_pCityStateUA->GetGarrisonCityDefenseModifier() != 0)
+	{
+		AI_PERF("CSUA-perf.csv", "CSUA UpdateCityStrength");
+		UpdateCityStrength();
+	}
+}
+#endif
 
 
 //	--------------------------------------------------------------------------------
@@ -18427,7 +21914,19 @@ void CvPlayer::ChangeMinorFriendshipAnchorMod(int iChange)
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetMinorFriendshipDecayMod() const
 {
-	return m_iMinorFriendshipDecayMod;
+	int iDecay = m_iMinorFriendshipDecayMod;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		iDecay += GetDiplomaticOverextensionDecayPenalty();
+	}
+#endif
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+	// Non-Aligned Movement: global city-state influence decay modifier
+	if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+		iDecay += GC.getGame().GetGameLeagues()->GetNonAlignedMovementInfluenceDecayModifier();
+#endif
+	return iDecay;
 }
 
 
@@ -18583,8 +22082,8 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 	{
 		if(pNewCapitalCity != NULL)
 		{
-			// Need to set our original capital x,y?
-			if(GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1)
+			// Need to set our original capital x,y? Barbarians have none, all of their cities can be razed
+			if((GetOriginalCapitalX() == -1 || GetOriginalCapitalY() == -1) && !CvBarbarianTribes::HasEmpireRules(GetID()))
 			{
 				m_iOriginalCapitalX = pNewCapitalCity->getX();
 				m_iOriginalCapitalY = pNewCapitalCity->getY();
@@ -18609,6 +22108,14 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 		else
 		{
 			m_iCapitalCityID = FFreeList::INVALID_INDEX;
+		}
+
+		// Capital-only policy buildings follow the capital: rebuild every city so the old capital
+		// loses them and the new one gains them.
+		int iLoop = 0;
+		for(CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			pLoopCity->UpdatePolicyFreeBuildings();
 		}
 	}
 }
@@ -18643,8 +22150,8 @@ void CvPlayer::SetHasLostCapital(bool bValue, PlayerTypes eConqueror)
 		m_bLostCapital = bValue;
 		m_eConqueror = eConqueror;
 
-		// Don't really care if a City State lost its capital
-		if(!isMinorCiv())
+		// Don't really care if a City State or the barbarians lost their capital
+		if(!isMinorCiv() && !CvBarbarianTribes::HasEmpireRules(GetID()))
 		{
 			int iMostOriginalCapitals = 0;
 			TeamTypes eWinningTeam = NO_TEAM;
@@ -18675,7 +22182,8 @@ void CvPlayer::SetHasLostCapital(bool bValue, PlayerTypes eConqueror)
 								if(pkCapitalCity != NULL)
 								{
 									const PlayerTypes eCapitalOwner = pkCapitalCity->getOwner();
-									if(eCapitalOwner != NO_PLAYER)
+									// Barbarians can hold a capital, but are not in the race for victory
+									if(eCapitalOwner != NO_PLAYER && !GET_PLAYER(eCapitalOwner).isBarbarian())
 									{
 										CvPlayer& kCapitalOwnerPlayer = GET_PLAYER(eCapitalOwner);
 										aTeamCityCount[kCapitalOwnerPlayer.getTeam()]++;
@@ -19381,16 +22889,35 @@ int CvPlayer::calculateMilitaryMight() const
 	{
 		// Current combat strength or bombard strength, whichever is higher
 		int iPower =  pLoopUnit->GetPower();
-		if (pLoopUnit->getDomainType() == DOMAIN_SEA)
+		int iMod = pLoopUnit->GetMilitaryMightMod();
+		if(iMod != 0)
+		{
+			iPower *= (100 + iMod);
+			iPower /= 100;
+		}
+		if (pLoopUnit->getDomainType() == DOMAIN_SEA && !MOD_SP_SMART_AI)
 		{
 			iPower /= 2;
 		}
 		rtnValue += iPower;
 	}
-
 	//Simplistic increase based on player's gold
 	//500 gold will increase might by 22%, 2000 by 45%, 8000 gold by 90%
-	float fGoldMultiplier = 1.0f + (sqrt((float)GetTreasury()->GetGold()) / 100.0f);
+	//A negative treasury (deficit) would make sqrt return NaN, which then turns the whole product
+	//into an undefined integer - treat debt as zero gold for this bonus instead.
+	int iGoldForMight = GetTreasury()->GetGold();
+	if(iGoldForMight < 0)
+		iGoldForMight = 0;
+
+	float fGoldMultiplier = 1.0f;
+	if(MOD_SP_SMART_AI)
+	{
+		fGoldMultiplier += sqrt((float)iGoldForMight / 5) / 100.0f;
+	}
+	else
+	{
+		fGoldMultiplier += sqrt((float)iGoldForMight) / 100.0f;
+	}
 	if(fGoldMultiplier > 2.0f) fGoldMultiplier = 2.0f;
 
 	rtnValue = (int)(rtnValue * fGoldMultiplier);
@@ -19414,12 +22941,8 @@ int CvPlayer::calculateEconomicMight() const
 	iEconomicMight += calculateTotalYield(YIELD_GOLD);
 	//iEconomicMight += calculateTotalYield(YIELD_CULTURE);
 	//iEconomicMight += calculateTotalYield(YIELD_FAITH);
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 	//iEconomicMight += calculateTotalYield(YIELD_TOURISM);
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 	//iEconomicMight += calculateTotalYield(YIELD_GOLDEN_AGE_POINTS);
-#endif
 
 	return iEconomicMight;
 }
@@ -19555,7 +23078,7 @@ void CvPlayer::setCombatExperience(int iExperience)
 								if(pkUnitInfo->GetFreePromotions(eGreatGeneralPromotion))
 								{
 									// Is this the right unit of this class for this civ?
-									const UnitTypes eUnit = (UnitTypes) getCivilizationInfo().getCivilizationUnits((UnitClassTypes)pkUnitInfo->GetUnitClassType());
+									const UnitTypes eUnit = GetCivUnit((UnitClassTypes)pkUnitInfo->GetUnitClassType());
 
 									if(eUnit == eLoopUnit)
 									{
@@ -19767,7 +23290,7 @@ void CvPlayer::setNavalCombatExperience(int iExperience)
 								if(pkUnitInfo->GetFreePromotions(eGreatAdmiralPromotion))
 								{
 									// Is this the right unit of this class for this civ?
-									const UnitTypes eUnit = (UnitTypes) getCivilizationInfo().getCivilizationUnits((UnitClassTypes)pkUnitInfo->GetUnitClassType());
+									const UnitTypes eUnit = GetCivUnit((UnitClassTypes)pkUnitInfo->GetUnitClassType());
 
 									if(eUnit == eLoopUnit)
 									{
@@ -19995,30 +23518,70 @@ bool CvPlayer::isMajorCiv() const
 
 BuildingTypes CvPlayer::GetCivBuilding(BuildingClassTypes eBuildingClass) const
 {
-	if (eBuildingClass == NO_BUILDINGCLASS || eBuildingClass >= GC.getNumBuildingClassInfos())
-		return NO_BUILDING;
+	CvBuildingClassInfo* pBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
+	if(!pBuildingClassInfo) return NO_BUILDING;
 
-	if (!isMajorCiv())
+	BuildingTypes eCivBuilding = NO_BUILDING;
+	if(IsLostUC()) eCivBuilding = (BuildingTypes)pBuildingClassInfo->getDefaultBuildingIndex();
+	else eCivBuilding = (BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(eBuildingClass));
+
+	if(!MOD_GLOBAL_OPTIONAL_UC) return eCivBuilding;
+
+	BuildingTypes eDefaultBuilding = (BuildingTypes)pBuildingClassInfo->getDefaultBuildingIndex();;
+	// if this player has a Unique Building, choose it, or try to find a Unique Building
+	if(eCivBuilding == eDefaultBuilding)
 	{
-		return (BuildingTypes)GC.getBuildingClassInfo(eBuildingClass)->getDefaultBuildingIndex();
+		std::vector<BuildingTypes> vBuildings;
+		for (auto iBuilding : const_cast<CvPlayer*>(this)->GetUBFromExtra())
+		{
+			if (GC.getBuildingInfo(iBuilding)->GetBuildingClassType() != eBuildingClass) continue;
+			if (iBuilding == eDefaultBuilding) continue;
+			vBuildings.push_back(iBuilding);
+		}
+		vBuildings.push_back(eDefaultBuilding);
+		eCivBuilding = vBuildings[0];
 	}
 
-	CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
-	return (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings(eBuildingClass);
+	return eCivBuilding;
 }
 
-UnitTypes CvPlayer::GetCivUnit(UnitClassTypes eUnitClass) const
+UnitTypes CvPlayer::GetCivUnit(UnitClassTypes eUnitClass, int iFakeSeed) const
 {
-	if (eUnitClass == NO_UNITCLASS || eUnitClass >= GC.getNumUnitClassInfos())
-		return NO_UNIT;
+	CvUnitClassInfo* pUnitClassInfo = GC.getUnitClassInfo(eUnitClass);
+	if(!pUnitClassInfo) return NO_UNIT;
 
-	if (!isMajorCiv())
+	UnitTypes eCivUnit = NO_UNIT;
+	if(IsLostUC()) eCivUnit = (UnitTypes)pUnitClassInfo->getDefaultUnitIndex();
+	else eCivUnit = (UnitTypes)getCivilizationInfo().getCivilizationUnits(eUnitClass);
+
+	if(!MOD_GLOBAL_OPTIONAL_UC) return eCivUnit;
+
+	std::vector<UnitTypes> vUnitTypes;
+	for (auto iUnit : const_cast<CvPlayer*>(this)->GetUUFromExtra())
 	{
-		return (UnitTypes)GC.getUnitClassInfo(eUnitClass)->getDefaultUnitIndex();
+		if (GC.getUnitInfo(iUnit)->GetUnitClassType() != eUnitClass) continue;
+		if (iUnit == eCivUnit) continue;
+		vUnitTypes.push_back(iUnit);
+	}
+	if(GetPlayerTraits()->IsCanConquerUC())
+	{
+		for (auto iUnit : const_cast<CvPlayer*>(this)->GetCanTrainUnitsFromCapturedOriginalCapitals())
+		{
+			if (GC.getUnitInfo(iUnit)->GetUnitClassType() != eUnitClass) continue;
+			if (iUnit == eCivUnit) continue;
+			vUnitTypes.push_back(iUnit);
+		}
 	}
 
-	CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
-	return (UnitTypes)playerCivilizationInfo.getCivilizationUnits(eUnitClass);
+	// if player is not lost UC, and has UU, add it
+	if(pUnitClassInfo->getDefaultUnitIndex() != eCivUnit && const_cast<CvPlayer*>(this)->GetUUFromExtra().count(eCivUnit) == 0) vUnitTypes.push_back(eCivUnit);
+	if (vUnitTypes.size() > 1)
+	{
+		eCivUnit = vUnitTypes[GC.getGame().getSmallFakeRandNum(vUnitTypes.size(), iFakeSeed)];
+	}
+	else if(vUnitTypes.size() == 1) eCivUnit = vUnitTypes[0];
+	// if player is not has extra UU, keep eCivUnit
+	return eCivUnit;
 }
 
 #endif
@@ -20077,6 +23640,12 @@ void CvPlayer::setAlive(bool bNewValue, bool bNotify)
 
 			GET_TEAM(getTeam()).SetKilledByTeam(NO_TEAM);
 
+			// Migrate province official data (Phase 6)
+			if (GC.getGame().getGameTurn() > 0)
+			{
+				MigrateProvinceOfficialData();
+			}
+
 			if(isSimultaneousTurns() || (GC.getGame().getNumGameTurnActive() == 0) || (GC.getGame().isSimultaneousTeamTurns() && GET_TEAM(getTeam()).isTurnActive()))
 			{
 				setTurnActive(true);
@@ -20089,6 +23658,23 @@ void CvPlayer::setAlive(bool bNewValue, bool bNotify)
 			clearResearchQueue();
 			killUnits();
 			killCities();
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+			// Release vassal relationships on death: break free from our overlord and free our vassals
+			if (GetOverlord() != NO_PLAYER)
+			{
+				GET_PLAYER(GetOverlord()).RemoveVassal(GetID());
+				SetOverlord(NO_PLAYER);
+			}
+			for (size_t iVassal = 0; iVassal < m_vecVassals.size(); iVassal++)
+			{
+				PlayerTypes eVassal = (PlayerTypes)m_vecVassals[iVassal];
+				GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+			}
+			m_vecVassals.clear();
+			ClearUCFromVassals();
+			GET_TEAM(getTeam()).UpdateVassalVisionSources();
+#endif
 			if(CvPreGame::isNetworkMultiplayerGame() && m_eID == GC.getGame().getActivePlayer())
 				gDLL->netDisconnect();
 
@@ -20210,6 +23796,9 @@ void CvPlayer::verifyAlive()
 
 		if(bKill)
 		{
+			// Clear permanent allies when owner dies (resolution-based allies persist)
+			m_vecPermanentAllies.clear();
+
 			setAlive(false, false);
 		}
 	}
@@ -20254,6 +23843,23 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 		DLLUI->PublishEndTurnDirty();
 
 		CvGame& kGame = GC.getGame();
+
+		// Loading an autosave in simultaneous-turns multiplayer can leave the engine believing the local
+		// player already signalled "turn complete" for this turn. updateMoves() then re-ends the turn on the
+		// very next frame through its (!isEndTurn() && HasReceivedTurnComplete()) check, so the loaded turn
+		// looks skipped to the player while the AI gets to act twice. Cancel that stale ready state on the
+		// first activation of players after a load, so everyone really plays the turn. (Same fix as the
+		// community patch for the "multiplayer skipping turns on load" report.)
+		if(bNewValue
+			&& kGame.isFirstActivationOfPlayersAfterLoad()
+			&& isHuman()
+			&& isAlive()
+			&& isSimultaneousTurns()
+			&& isLocalPlayer()
+			&& gDLL->HasReceivedTurnComplete(GetID()))
+		{
+			gDLL->sendTurnUnready();
+		}
 
 		/////////////////////////////////////////////
 		// TURN IS BEGINNING
@@ -20730,6 +24336,54 @@ void CvPlayer::ChangeNumCitiesFounded(int iValue)
 }
 
 //	--------------------------------------------------------------------------------
+int CvPlayer::GetNumWorldWondersBuilt() const
+{
+	return m_iNumWorldWondersBuilt;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumWorldWondersBuilt(int iValue)
+{
+	m_iNumWorldWondersBuilt += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumFollowersConverted() const
+{
+	return m_iNumFollowersConverted;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumFollowersConverted(int iValue)
+{
+	m_iNumFollowersConverted += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumCitiesCaptured() const
+{
+	return m_iNumCitiesCaptured;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumCitiesCaptured(int iValue)
+{
+	m_iNumCitiesCaptured += iValue;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumGreatPeopleBorn() const
+{
+	return m_iNumGreatPeopleBorn;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumGreatPeopleBorn(int iValue)
+{
+	m_iNumGreatPeopleBorn += iValue;
+}
+
+//	--------------------------------------------------------------------------------
 // check to see if we defeated this other player
 void CvPlayer::CheckForMurder(PlayerTypes ePossibleVictimPlayer)
 {
@@ -20909,6 +24563,16 @@ CvLeaderHeadInfo& CvPlayer::getLeaderInfo() const
 		const char* szError = "ERROR: Player does not contain valid leader type!!";
 		GC.LogMessage(szError);
 		CvAssertMsg(false, szError);
+#if defined(SP_OUT_OF_PROCESS)
+		// The host assigns leaders after CvGame::Init; an unassigned leader during init must not
+		// dereference NULL (CvPlayer::init and CvPlayerTraits call through here).
+		pkLeaderInfo = GC.getLeaderHeadInfo((LeaderHeadTypes)0);
+		if(pkLeaderInfo == NULL)
+		{
+			static CvLeaderHeadInfo s_kFallbackLeader;
+			return s_kFallbackLeader;
+		}
+#endif
 	}
 
 #pragma warning ( push )
@@ -20938,8 +24602,10 @@ void CvPlayer::setLeaderType(LeaderHeadTypes eNewLeader)
 		setPersonalityType(eNewLeader);
 	
 		// Update the player's traits (Leader_Traits)
+		int iOldSpyPoints = GetPlayerTraits()->GetSpyPoints();
 		GetPlayerTraits()->Reset();
 		GetPlayerTraits()->InitPlayerTraits();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints() - iOldSpyPoints);
 		recomputePolicyCostModifier();
 		
 		if (!isHuman()) {
@@ -20977,6 +24643,49 @@ EraTypes CvPlayer::GetCurrentEra() const
 }
 
 //	--------------------------------------------------------------------------------
+//	Player-level open borders: "this player allows open borders to ePlayer".
+bool CvPlayer::IsAllowsOpenBordersToPlayer(PlayerTypes ePlayer) const
+{
+	if(ePlayer < 0 || ePlayer >= MAX_PLAYERS)
+	{
+		return false;
+	}
+
+	if(m_bPlayerOBsValid)
+	{
+		return m_abPlayerOpenBorders[ePlayer];
+	}
+
+	// Old save (written before player-level open borders existed): fall back to the legacy
+	// team-level rule so pre-existing games keep exactly their intended behavior.
+	return GET_TEAM(getTeam()).IsAllowsOpenBordersToTeam(GET_PLAYER(ePlayer).getTeam());
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetAllowsOpenBordersToPlayer(PlayerTypes ePlayer, bool bNewValue)
+{
+	if(ePlayer < 0 || ePlayer >= MAX_PLAYERS)
+	{
+		return;
+	}
+
+	// Any write means we are now authoritative on player-level open borders.
+	m_bPlayerOBsValid = true;
+
+	if(IsAllowsOpenBordersToPlayer(ePlayer) != bNewValue)
+	{
+		m_abPlayerOpenBorders[ePlayer] = bNewValue;
+
+		GC.getMap().verifyUnitValidPlot();
+
+		if((GetID() == GC.getGame().getActivePlayer()) || (ePlayer == GC.getGame().getActivePlayer()))
+		{
+			DLLUI->setDirty(Score_DIRTY_BIT, true);
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
 void CvPlayer::setTeam(TeamTypes eTeam)
 {
 	CvAssert(eTeam != NO_TEAM);
@@ -21009,6 +24718,8 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(getTeam()).changeNumCities(getNumCities());
 	GET_TEAM(getTeam()).changeTotalPopulation(getTotalPopulation());
 	GET_TEAM(getTeam()).changeTotalLand(getTotalLand());
+
+	SetTeamVisibilityHash(static_cast<int>(GET_TEAM(getTeam()).GetVisibilityHash()));
 }
 
 
@@ -21022,6 +24733,40 @@ int CvPlayer::GetImprovementExtraYield(ImprovementTypes eImprovement, YieldTypes
 	CvAssertMsg(eYield >= 0, "eIndex2 is expected to be non-negative (invalid Index)");
 	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex2 is expected to be within maximum bounds (invalid Index)");
 	return m_ppiImprovementYieldChange[eImprovement][eYield];
+}
+
+//	--------------------------------------------------------------------------------
+/// Get adjacent improvement yield change from buildings with Global scope (any city in the empire)
+int CvPlayer::GetAdjacentImprovementYieldChangeFromBuildingsGlobal(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const
+{
+	int rtnValue = 0;
+	int iLoop = 0;
+	const std::vector<BuildingTypes>& vCached = GC.GetGameBuildings()->GetBuildingsWithAdjacentYieldGlobal();
+	for (const CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		for (size_t i = 0; i < vCached.size(); i++)
+		{
+			BuildingTypes eBuilding = vCached[i];
+			if (pLoopCity->GetCityBuildings()->GetNumActiveBuilding(eBuilding) > 0)
+			{
+				CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+				if (pBuilding)
+				{
+					const auto& vChanges = pBuilding->GetAdjacentImprovementYieldChangesGlobal();
+					for (const auto& change : vChanges)
+					{
+						if ((int)change.m_iImprovementType == (int)eImprovement &&
+							(int)change.m_iOtherImprovementType == (int)eOtherImprovement &&
+							(int)change.m_iYieldType == (int)eYield)
+						{
+							rtnValue += change.m_iYield;
+						}
+					}
+				}
+			}
+		}
+	}
+	return rtnValue;
 }
 
 //	--------------------------------------------------------------------------------
@@ -21200,6 +24945,29 @@ void CvPlayer::changeSeaPlotYield(YieldTypes eIndex, int iChange)
 	}
 }
 
+//	--------------------------------------------------------------------------------
+int CvPlayer::getRiverPlotYield(YieldTypes eIndex) const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_aiRiverPlotYield[eIndex];
+}
+
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::changeRiverPlotYield(YieldTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if(iChange != 0)
+	{
+		m_aiRiverPlotYield.setAt(eIndex, m_aiRiverPlotYield[eIndex] + iChange);
+
+		updateYield();
+	}
+}
+
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getYieldRateModifier(YieldTypes eIndex) const
@@ -21257,11 +25025,7 @@ void CvPlayer::changeCityLoveKingDayYieldMod(YieldTypes eIndex, int iChange)
 	}
 }
 
-
-
-
-
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
+//	--------------------------------------------------------------------------------
 int CvPlayer::getGoldenAgeYieldRateModifier(YieldTypes eIndex) const
 {
 	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
@@ -21285,8 +25049,6 @@ void CvPlayer::changeGoldenAgeYieldRateModifier(YieldTypes eIndex, int iChange)
 		}
 	}
 }
-#endif
-
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getCapitalYieldRateModifier(YieldTypes eIndex) const
@@ -21379,6 +25141,9 @@ int CvPlayer::GetScienceTimes100(bool bIgnoreFriendships) const
 	// Happiness converted to Science? (Policies, etc.)
 	iValue += GetScienceFromHappinessTimes100(iScienceFromCitiesTimes100);
 
+	// Yield per global population from Policies (total population x modifier / 100, player-level, in x100 space)
+	iValue += GetPolicyYieldPerGlobalPop(YIELD_SCIENCE) * getTotalPopulation();
+
 	// Research Agreement bonuses
 	iValue += GetScienceFromResearchAgreementsTimes100(iScienceFromCitiesTimes100);
 
@@ -21387,6 +25152,10 @@ int CvPlayer::GetScienceTimes100(bool bIgnoreFriendships) const
 
 	if(!bIgnoreFriendships) iValue += GetScienceTimes100FromFriendships();
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+	iValue += (int)GetScienceTimes100FromVassals();
+	iValue -= (int)GetScienceTimes100ToOverlord();
+#endif
 	return max(iValue, 0);
 }
 
@@ -21502,10 +25271,12 @@ int CvPlayer::GetScienceFromHappinessTimes100(int iScienceFromCities) const
 /// Where is our Science coming from?
 int CvPlayer::GetScienceFromResearchAgreementsTimes100(int iScienceFromCities) const
 {
-	if (GC.getRESEARCH_AGREEMENT_MOD() == 0) return 0;
+	// RAs currently do not have default effect
+	int iModifier = /*0*/ GC.getRESEARCH_AGREEMENT_MOD() + getPolicyModifiers(POLICYMOD_SCIENCE_MODIFIER_FROM_RA_NUM);
+	if (iModifier == 0) return 0;
 
 	int iScience = iScienceFromCities;
-	int iResearchAgreementBonus = /*0*/ GC.getRESEARCH_AGREEMENT_MOD() * GET_TEAM(getTeam()).GetTotalNumResearchAgreements(); // RAs currently do not have this effect
+	int iResearchAgreementBonus = iModifier * GET_TEAM(getTeam()).GetTotalNumResearchAgreements();
 	iScience *= iResearchAgreementBonus;	// Apply to the % to the current value
 	iScience /= 100;
 
@@ -21541,6 +25312,7 @@ int CvPlayer::GetScienceYieldFromPreviousTurns(int iGameTurn, int iNumPreviousTu
 {
 	// Beakers per turn yield is tracked in replay data, so use that
 	int iSum = 0;
+	int iReplayDataSetIndex = getReplayDataSetIndex("REPLAYDATASET_SCIENCEPERTURN");
 	for (int iI = 0; iI < iNumPreviousTurnsToCount; iI++)
 	{
 		int iTurn = iGameTurn - iI;
@@ -21549,14 +25321,16 @@ int CvPlayer::GetScienceYieldFromPreviousTurns(int iGameTurn, int iNumPreviousTu
 			break;
 		}
 
-		int iTurnScience = getReplayDataValue(getReplayDataSetIndex("REPLAYDATASET_SCIENCEPERTURN"), iTurn);
+		int iTurnScience = getReplayDataValue(iReplayDataSetIndex, iTurn);
 		if (iTurnScience >= 0)
 		{
 			iSum += iTurnScience;
 		}
 		else if (iTurnScience == -1) // No data for this turn (ex. late era start)
 		{
-			iSum += (3 * GetScience());
+			// Qingyin: I don't know why it is 3, but it has caused some problems (SP's Nobel Prize)
+			//iSum += (3 * GetScience());
+			iSum += calculateTotalYield(YIELD_SCIENCE);
 		}
 	}
 
@@ -21594,6 +25368,11 @@ void CvPlayer::SetGetsScienceFromPlayer(PlayerTypes ePlayer, bool bNewValue)
 /// Player spending too much cash?
 void CvPlayer::DoDeficit()
 {
+	if(GetPlayerTraits()->IsNoDoDeficit()) return;
+
+	// Barbarians have no treasury to look after, with a city or without
+	if(CvBarbarianTribes::HasEmpireRules(GetID())) return;
+
 	int iNumMilitaryUnits = 0;
 
 	CvUnit* pLoopUnit;
@@ -21941,6 +25720,22 @@ void CvPlayer::DoUpdateProximityToPlayer(PlayerTypes ePlayer)
 /// Update the beakers accumulated during the term of RAs
 void CvPlayer::UpdateResearchAgreements(int iValue)
 {
+	int iTotalValue = iValue;
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (GetPlayerTraits()->IsResearchAgreementCountVassalScience() && HasAnyVassal())
+	{
+		unsigned long long iVassalScience = 0;
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			if (kVassal.isAlive())
+				iVassalScience += (unsigned long long)kVassal.GetScienceTimes100();
+		}
+		iTotalValue += (int)(iVassalScience / 100);
+	}
+#endif
+
 	PlayerTypes ePlayerLoop;
 	TeamTypes eTeamLoop;
 	for(int iPlayerLoop = 0; iPlayerLoop < MAX_MAJOR_CIVS; iPlayerLoop++)
@@ -21959,7 +25754,7 @@ void CvPlayer::UpdateResearchAgreements(int iValue)
 			// RAs, though made with players, are restricted and tracked by 1 per team.
 			// This must change if future implementations allow for multiple RAs to be
 			// made with a particular team.
-			ChangeResearchAgreementCounter(ePlayerLoop, iValue);
+			ChangeResearchAgreementCounter(ePlayerLoop, iTotalValue);
 		}
 		else if(GetResearchAgreementCounter(ePlayerLoop) != 0)
 		{
@@ -22027,7 +25822,7 @@ void CvPlayer::DoCivilianReturnLogic(bool bReturn, PlayerTypes eToPlayer, int iU
 	UnitTypes eNewUnitType = pUnit->getUnitType();
 
 	if(!bReturn)
-		eNewUnitType = pUnit->getCaptureUnitType(getCivilizationType());
+		eNewUnitType = pUnit->getCaptureUnitType(GetID());
 
 	int iX = pUnit->getX();
 	int iY = pUnit->getY();
@@ -22224,11 +26019,14 @@ void CvPlayer::DoIncomingUnits()
 						if(pNewUnit->getDomainType() != DOMAIN_AIR)
 						{
 							if (!pNewUnit->jumpToNearestValidPlot())
+							{
 								pNewUnit->kill(false);
+								pNewUnit = NULL;
+							}
 						}
 
 						// Gift from a major to a city-state
-						if (isMinorCiv() && !GET_PLAYER(eLoopPlayer).isMinorCiv())
+						if (pNewUnit && isMinorCiv() && !GET_PLAYER(eLoopPlayer).isMinorCiv())
 						{
 							GetMinorCivAI()->DoUnitGiftFromMajor(eLoopPlayer, pNewUnit, /*bDistanceGift*/ true);
 						}
@@ -22452,9 +26250,20 @@ inline static bool MeetCityResourceRequirement(const PolicyResourceInfo& info,  
 {
 	bool okPolicy = (player->HasPolicy(info.ePolicy) && !player->GetPlayerPolicies()->IsPolicyBlocked(info.ePolicy));
 	bool okCoastal = (!info.bMustCoastal || city->isCoastal());
-	bool okCityScale = (info.eCityScale == NO_CITY_SCALE || city->GetScale() == info.eCityScale);
+	bool okCityScale = (info.eCityScale == NO_CITY_SCALE || (info.bLargerScaleValid ? city->GetScale() >= info.eCityScale : city->GetScale() == info.eCityScale));
 	return okPolicy && okCoastal && okCityScale;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+// Same condition set as MeetCityResourceRequirement, minus the policy check: a CityState UA effect is
+// already gated by the ally/friend relationship, so only the city-level conditions remain.
+inline static bool MeetCSUAResourceRequirement(const ResourcePerCityEntry& info, const CvCity* city)
+{
+	bool okCoastal = (!info.m_bMustCoastal || city->isCoastal());
+	bool okCityScale = (info.m_iCityScale == NO_CITY_SCALE || (info.m_bLargerScaleValid ? city->GetScale() >= (CityScaleTypes)info.m_iCityScale : city->GetScale() == (CityScaleTypes)info.m_iCityScale));
+	return okCoastal && okCityScale;
+}
+#endif
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) const
@@ -22478,6 +26287,7 @@ int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) con
 		int iLoop = 0;
 		int iCityPOPResource = 0;
 		int iCityResourceFromPolicy = 0;
+		int iCityResourceFromCSUA = 0;
 		for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 		{
 			if (pLoopCity != NULL)
@@ -22493,11 +26303,29 @@ int CvPlayer::getNumResourceTotal(ResourceTypes eIndex, bool bIncludeImport) con
 						iCityResourceFromPolicy += info.iQuantity;
 					}
 				}
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+				// Mbanza Kongo CS UA: each owned city provides the resources listed in CityStateUAEffect_ResourcePerCity
+				if (MOD_SP_UNIQUE_CITYSTATE)
+				{
+					CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+					if (pCSUA != NULL)
+					{
+						for (const auto& info : pCSUA->GetResourcePerCityEntries())
+						{
+							if ((ResourceTypes)info.m_iResource == eIndex && MeetCSUAResourceRequirement(info, pLoopCity))
+							{
+								iCityResourceFromCSUA += info.m_iQuantity;
+							}
+						}
+					}
+				}
+#endif
 			}
 		}
 
 		iTotalNumResource += iCityPOPResource / 100;
 		iTotalNumResource += iCityResourceFromPolicy;
+		iTotalNumResource += iCityResourceFromCSUA;
 
 		if(GetStrategicResourceMod() != 0)
 		{
@@ -22724,8 +26552,8 @@ void CvPlayer::DoTestOverResourceNotification(ResourceTypes eIndex, bool bIsDoTu
 			CvNotifications* pNotifications = GetNotifications();
 			if(pNotifications && strText.length() > 0)
 			{
-				strText = GetLocalizedText("TXT_KEY_NOTIFICATION_RESOURCE_LIMIT_GLOBAL_1",pkResourceInfo->GetTextKey()) + strText;
-				Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_OVER_RESOURCE_LIMIT");
+				strText = GetLocalizedText("TXT_KEY_NOTIFICATION_RESOURCE_LIMIT_GLOBAL_1", pkResourceInfo->GetTextKey()) + strText;
+				Localization::String strSummary;
 				strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_OVER_RESOURCE_LIMIT");
 				strSummary << pkResourceInfo->GetTextKey();
 				pNotifications->Add(NOTIFICATION_DEMAND_RESOURCE, strText, strSummary.toUTF8(), -1, -1, eIndex);
@@ -23131,11 +26959,15 @@ void CvPlayer::changeFreeBuildingCount(BuildingTypes eIndex, int iChange)
 
 			for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 			{
-				pLoopCity->GetCityBuildings()->SetNumFreeBuilding(eIndex, 0);
 #ifdef MOD_BUGFIX_BUILDING_FREEBUILDING
+				// Give the building back as a real one before the free copy goes away. The other
+				// order drops GetNumBuilding() to zero for an instant when the City did not own a
+				// copy of its own, which takes the Specialist slots with it and evicts the Citizens
+				// sitting in them (see CvCity::ChangeMaxSpecialistCountFromBuilding).
 				if (MOD_BUGFIX_BUILDING_FREEBUILDING && !GC.getBuildingInfo(eIndex)->IsDummyBuilding())
 					pLoopCity->GetCityBuildings()->SetNumRealBuilding(eIndex, 1);
 #endif
+				pLoopCity->GetCityBuildings()->SetNumFreeBuilding(eIndex, 0);
 			}
 		}
 	}
@@ -23184,24 +27016,10 @@ void CvPlayer::ChangeFreePromotionCount(PromotionTypes ePromotion, int iChange)
 				if(pLoopUnit->isHasPromotion(ePromotion)) continue;
 
 				// Valid Promotion for this Unit?
-				if(::IsPromotionValidForUnitCombatType(ePromotion, pLoopUnit->getUnitType()))
+				if (::IsPromotionValidForUnit(ePromotion, *pLoopUnit))
 				{
 					pLoopUnit->setHasPromotion(ePromotion, true);
 				}
-				else if(::IsPromotionValidForCivilianUnitType(ePromotion, pLoopUnit->getUnitType()))
-				{
-					pLoopUnit->setHasPromotion(ePromotion, true);
-				}
-				else if (::IsPromotionValidForUnitType(ePromotion, pLoopUnit->getUnitType()))
-				{
-					pLoopUnit->setHasPromotion(ePromotion, true);
-				}
-#if defined(MOD_POLICY_FREE_PROMOTION_FOR_PROMOTION)
-				else if (::IsPromotionValidForUnitPromotions(ePromotion, *pLoopUnit))
-				{
-					pLoopUnit->setHasPromotion(ePromotion, true);
-				}
-#endif
 			}
 		}
 	}
@@ -23355,7 +27173,8 @@ bool CvPlayer::isUnitClassMaxedOut(UnitClassTypes eIndex, int iExtra) const
 
 	CvAssertMsg(getUnitClassCount(eIndex) <= pkUnitClassInfo->getMaxPlayerInstances(), "getUnitClassCount is expected to be less than maximum bound of MaxPlayerInstances (invalid index)");
 
-	return ((getUnitClassCount(eIndex) + iExtra) >= pkUnitClassInfo->getMaxPlayerInstances());
+	int iPlayerExtraMax = GetExtraUnitPlayerInstances() + GetEraUnitClassMaxInstances(eIndex);
+	return ((getUnitClassCount(eIndex) + iExtra) >= pkUnitClassInfo->getMaxPlayerInstances() + iPlayerExtraMax);
 }
 
 
@@ -23493,7 +27312,7 @@ void CvPlayer::changeBuildingClassMaking(BuildingClassTypes eIndex, int iChange)
 		m_paiBuildingClassMaking.setAt(eIndex, m_paiBuildingClassMaking[eIndex] + iChange);
 		CvAssert(getBuildingClassMaking(eIndex) >= 0);
 
-		const BuildingTypes eBuilding = (BuildingTypes) getCivilizationInfo().getCivilizationBuildings(eIndex);
+		const BuildingTypes eBuilding = GET_PLAYER(m_eID).GetCivBuilding(eIndex);
 		CvBuildingEntry* pkBuildingInfo = GC.getBuildingInfo(eBuilding);
 		if(pkBuildingInfo)
 		{
@@ -23841,6 +27660,10 @@ int CvPlayer::getPlotYieldChange(PlotTypes eIndex1, YieldTypes eIndex2) const
 		CvAssertMsg(eIndex1 < GC.getNumPlotInfos(), "eIndex1 is expected to be within maximum bounds (invalid Index)");
 		CvAssertMsg(eIndex2 >= 0, "eIndex2 is expected to be non-negative (invalid Index)");
 		CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "eIndex2 is expected to be within maximum bounds (invalid Index)");
+#if defined(SP_OUT_OF_PROCESS)
+		if(m_ppiPlotYieldChange.size() <= (size_t)eIndex1)
+			return 0;
+#endif
 		return m_ppiPlotYieldChange[eIndex1][eIndex2];
 	} else {
 		return 0;
@@ -24300,6 +28123,54 @@ void CvPlayer::changeImprovementYieldChange(ImprovementTypes eIndex1, YieldTypes
 		updateYield();
 	}
 }
+int CvPlayer::getImprovementHappinessFromPolicies(ImprovementTypes eIndex) const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumImprovementInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_paiImprovementHappinessFromPolicies[eIndex];
+}
+
+void CvPlayer::changeImprovementHappinessFromPolicies(ImprovementTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumImprovementInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if(iChange != 0)
+	{
+		m_paiImprovementHappinessFromPolicies[eIndex] += iChange;
+		CvAssert(getImprovementHappinessFromPolicies(eIndex) >= 0);
+	}
+}
+int CvPlayer::getGreatPersonPointsFromPolicies(SpecialistTypes eIndex) const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumSpecialistInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	return m_aiGreatPersonPointsFromPolicies[eIndex];
+}
+void CvPlayer::changeGreatPersonPointsFromPolicies(SpecialistTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < GC.getNumSpecialistInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if(iChange != 0)
+	{
+		m_aiGreatPersonPointsFromPolicies[eIndex] = (m_aiGreatPersonPointsFromPolicies[eIndex] + iChange);
+	}
+}
+int CvPlayer::GetPolicyYieldPerGlobalPop(YieldTypes eYield) const
+{
+	if (eYield < 0 || eYield >= (int)m_aiYieldPerGlobalPop.size())
+		return 0;
+
+	return m_aiYieldPerGlobalPop[eYield];
+}
+void CvPlayer::ChangePolicyYieldPerGlobalPop(YieldTypes eYield, int iChange)
+{
+	if (iChange != 0 && eYield >= 0 && eYield < (int)m_aiYieldPerGlobalPop.size())
+	{
+		m_aiYieldPerGlobalPop[eYield] += iChange;
+	}
+}
 
 //	--------------------------------------------------------------------------------
 bool CvPlayer::removeFromArmy(int iArmyID, int iID)
@@ -24732,21 +28603,18 @@ void CvPlayer::deleteCity(int iID)
 //	--------------------------------------------------------------------------------
 CvCity* CvPlayer::GetFirstCityWithBuildingClass(BuildingClassTypes eBuildingClass)
 {
+	BuildingTypes eBuilding = GET_PLAYER(m_eID).GetCivBuilding(eBuildingClass);
+	if (eBuilding == NO_BUILDING) return NULL;
 	CvCity *pLoopCity;
 	int iLoop;
 	for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 	{
-		CvCivilizationInfo& playerCivilizationInfo = getCivilizationInfo();
-		BuildingTypes eBuilding = (BuildingTypes)playerCivilizationInfo.getCivilizationBuildings((BuildingClassTypes)eBuildingClass);
-		if (eBuilding != NO_BUILDING)
+		if (pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
 		{
-			if (pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
-			{
-				return pLoopCity;
-			}
+			return pLoopCity;
 		}
 	}
-	return false;
+	return NULL;
 }
 
 //	--------------------------------------------------------------------------------
@@ -25118,7 +28986,7 @@ void CvPlayer::setReplayDataValue(unsigned int uiDataSet, unsigned int uiTurn, i
 	if(uiDataSet < m_ReplayDataSetValues.size())
 	{
 		TurnData& dataSet = m_ReplayDataSetValues[uiDataSet];
-		dataSet[uiTurn] = iValue;
+		dataSet.set(uiTurn, iValue);
 	}
 }
 
@@ -25134,6 +29002,100 @@ CvPlayer::TurnData CvPlayer::getReplayDataHistory(unsigned int uiDataSet) const
 }
 
 //	--------------------------------------------------------------------------------
+// CvReplayTurnData: the sorted sparse vector that replaced std::map<unsigned int, int> (x64; see CvPlayer.h).
+CvReplayTurnData::size_type CvReplayTurnData::lowerBound(unsigned int uiTurn) const
+{
+	size_type uiFirst = 0;
+	size_type uiLast = m_entries.size();
+	while (uiFirst < uiLast)
+	{
+		size_type uiMid = uiFirst + (uiLast - uiFirst) / 2;
+		if (m_entries[uiMid].first < uiTurn)
+			uiFirst = uiMid + 1;
+		else
+			uiLast = uiMid;
+	}
+	return uiFirst;
+}
+
+CvReplayTurnData::const_iterator CvReplayTurnData::find(unsigned int uiTurn) const
+{
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		return m_entries.begin() + uiIndex;
+	return m_entries.end();
+}
+
+void CvReplayTurnData::set(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex < m_entries.size() && m_entries[uiIndex].first == uiTurn)
+		m_entries[uiIndex].second = iValue;
+	else
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+void CvReplayTurnData::insert(unsigned int uiTurn, int iValue)
+{
+	if (m_entries.empty() || m_entries.back().first < uiTurn)
+	{
+		m_entries.push_back(value_type(uiTurn, iValue));
+		return;
+	}
+
+	size_type uiIndex = lowerBound(uiTurn);
+	if (uiIndex == m_entries.size() || m_entries[uiIndex].first != uiTurn)
+		m_entries.insert(m_entries.begin() + uiIndex, value_type(uiTurn, iValue));
+}
+
+// Same bytes as the std::map<unsigned int, int> this type replaced (FStlContainerSerialization.h):
+// the entry count as a 32-bit unsigned int, then turn and value of each entry in ascending turn order.
+FDataStream& operator<<(FDataStream& saveTo, const CvReplayTurnData& readFrom)
+{
+	// The count is 32 bits in the save format, whatever the width of size_t
+	unsigned int count = static_cast<unsigned int>(readFrom.m_entries.size());
+	saveTo << count;
+	for (CvReplayTurnData::const_iterator it = readFrom.m_entries.begin(); it != readFrom.m_entries.end(); ++it)
+	{
+		saveTo << it->first;
+		saveTo << it->second;
+	}
+	return saveTo;
+}
+
+// Loads like std::map<unsigned int, int>: the first entry for a turn wins, entries end up sorted.
+FDataStream& operator>>(FDataStream& loadFrom, CvReplayTurnData& writeTo)
+{
+	writeTo.m_entries.clear();
+	unsigned int count = 0;
+	loadFrom >> count;
+
+	//failsafe - may be pointless but let's try
+	if (count == 0xFFFFFFFF)
+		return loadFrom;
+
+	// one block for the usual case; a corrupt count must not turn into a huge allocation
+	if (count <= 0x10000)
+		writeTo.m_entries.reserve(count);
+
+	for (unsigned int i = 0; i < count; ++i)
+	{
+		unsigned int uiTurn = 0;
+		int iValue = 0;
+		loadFrom >> uiTurn;
+		loadFrom >> iValue;
+		writeTo.insert(uiTurn, iValue);
+	}
+	return loadFrom;
+}
+
+//	--------------------------------------------------------------------------------
 std::string CvPlayer::getScriptData() const
 {
 	return m_strScriptData;
@@ -25143,6 +29105,78 @@ std::string CvPlayer::getScriptData() const
 void CvPlayer::setScriptData(std::string strNewValue)
 {
 	m_strScriptData = strNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPromotionRankState() const
+{
+	return m_strPromotionRankState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPromotionRankState(const std::string& szNewValue)
+{
+	m_strPromotionRankState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerChronicleState() const
+{
+	return m_strPlayerChronicleState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerChronicleState(const std::string& szNewValue)
+{
+	m_strPlayerChronicleState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPolicySlotState() const
+{
+	return m_strPolicySlotState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPolicySlotState(const std::string& szNewValue)
+{
+	m_strPolicySlotState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerFiefState() const
+{
+	return m_strPlayerFiefState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerFiefState(const std::string& szNewValue)
+{
+	m_strPlayerFiefState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerRelicState() const
+{
+	return m_strPlayerRelicState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerRelicState(const std::string& szNewValue)
+{
+	m_strPlayerRelicState = szNewValue;
+}
+
+//	--------------------------------------------------------------------------------
+std::string CvPlayer::getPlayerEventState() const
+{
+	return m_strPlayerEventState;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlayerEventState(const std::string& szNewValue)
+{
+	m_strPlayerEventState = szNewValue;
 }
 
 //	--------------------------------------------------------------------------------
@@ -25220,6 +29254,27 @@ void CvPlayer::doResearch()
 			clearResearchQueue();
 		}
 	}
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Dao learning: leftover overflow keeps researching further techs this turn.
+	if (MOD_GLOBAL_SUZERAIN && HasDaoPerk(3))
+	{
+		for (int iLoopTech = 0; iLoopTech < 20; iLoopTech++)
+		{
+			long long iOverflow = getOverflowResearchTimes100();
+			if (iOverflow <= 0) break;
+
+			TechTypes eNext = GetPlayerTechs()->GetCurrentResearch();
+			if (eNext == NO_TECH) break;
+
+			int iModifier = calculateResearchModifier(eNext);
+			long long iScaled = iOverflow * iModifier / 100;
+			setOverflowResearch(0);
+			GET_TEAM(getTeam()).GetTeamTechs()->ChangeResearchProgressTimes100(eNext, iScaled, GetID(), iScaled, iModifier);
+		}
+	}
+#endif
+
 	GetPlayerTechs()->CheckForTechAchievement();
 
 }
@@ -25303,7 +29358,12 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 		{
 			if(getAdvancedStartPoints() >= iCost)
 			{
-				CvUnit* pUnit = initUnit(eUnit, iX, iY);
+				CvCity* pCity = pPlot->getPlotCity();
+				CvPlot* pSpawn = pCity ? pCity->GetUnitProductionPlot(eUnit) : pPlot;
+				if(!pSpawn)
+					return;
+
+				CvUnit* pUnit = initUnit(eUnit, pSpawn->getX(), pSpawn->getY());
 				if(NULL != pUnit)
 				{
 					pUnit->finishMoves();
@@ -25504,7 +29564,7 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 				{
 					pCity->GetCityBuildings()->SetNumRealBuilding(eBuilding, pCity->GetCityBuildings()->GetNumRealBuilding(eBuilding)+1);
 					changeAdvancedStartPoints(-iCost);
-					if(pkBuildingInfo->GetFoodKept() != 0)
+					if(pkBuildingInfo->GetFoodKept() != 0 || pkBuildingInfo->GetFoodKeptFromPollution() != 0)
 					{
 						pCity->setFoodKept((pCity->getFood() * pCity->getMaxFoodKeptPercent()) / 100);
 					}
@@ -25516,7 +29576,7 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 			{
 				pCity->GetCityBuildings()->SetNumRealBuilding(eBuilding, pCity->GetCityBuildings()->GetNumRealBuilding(eBuilding)-1);
 				changeAdvancedStartPoints(iCost);
-				if(pkBuildingInfo->GetFoodKept() != 0)
+				if(pkBuildingInfo->GetFoodKept() != 0 || pkBuildingInfo->GetFoodKeptFromPollution() != 0)
 				{
 					pCity->setFoodKept((pCity->getFood() * pCity->getMaxFoodKeptPercent()) / 100);
 				}
@@ -26093,29 +30153,33 @@ int CvPlayer::getAdvancedStartBuildingCost(BuildingTypes eBuilding, bool bAdd, C
 				{
 					if(pCity->GetCityBuildings()->GetNumBuilding(eBuildingLoop) > 0)
 					{
-						// Loop through present Building's requirements
-						for(int iBuildingClassPrereqLoop = 0; iBuildingClassPrereqLoop < GC.getNumBuildingClassInfos(); iBuildingClassPrereqLoop++)
+						// Check present Building's requirements
+						for(auto iBuildingClass : pkBuildingLoopInfo->GetBuildingClassesNeededInCity())
 						{
-							const BuildingClassTypes eBuildingClass = static_cast<BuildingClassTypes>(iBuildingClassPrereqLoop);
-							CvBuildingClassInfo* pkBuildingClassInfo = GC.getBuildingClassInfo(eBuildingClass);
-							if(pkBuildingClassInfo)
+							if(eBuilding == (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(iBuildingClass))
 							{
-								if(pkBuildingLoopInfo->IsBuildingClassNeededInCity(iBuildingClassPrereqLoop))
-								{
-									if((BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(iBuildingClassPrereqLoop)) == eBuilding)
-									{
-										return -1;
-									}
-								}
-#if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
-								if(pkBuildingLoopInfo->IsBuildingClassNeededGlobal(iBuildingClassPrereqLoop))
-								{
-									if((BuildingTypes)(getCivilizationInfo().getCivilizationBuildings(iBuildingClassPrereqLoop)) == eBuilding && getNumBuildings(eBuilding) == 1)
-									{
-										return -1;
-									}
-								}
-#endif
+								return -1;
+							}
+						}
+						for(auto iBuildingClass : pkBuildingLoopInfo->GetBuildingClassesNeededGlobal())
+						{
+							if(eBuilding == (BuildingTypes)getCivilizationInfo().getCivilizationBuildings(iBuildingClass))
+							{
+								return -1;
+							}
+						}
+						for(auto iBuilding : pkBuildingLoopInfo->GetBuildingsNeededInCity())
+						{
+							if(eBuilding == (BuildingTypes)iBuilding)
+							{
+								return -1;
+							}
+						}
+						for (auto iBuilding : pkBuildingLoopInfo->GetBuildingsNeededGlobal())
+						{
+							if(eBuilding == (BuildingTypes)iBuilding)
+							{
+								return -1;
 							}
 						}
 					}
@@ -26333,7 +30397,8 @@ int CvPlayer::getAdvancedStartImprovementCost(ImprovementTypes eImprovement, boo
 
 int CvPlayer::getAdvancedStartTechCost(TechTypes eTech, bool bAdd)
 {
-	if(eTech == NO_TECH)
+	// The getter returns NULL for an id this build has no entry for
+	if(eTech == NO_TECH || GC.getTechInfo(eTech) == NULL)
 	{
 		return -1;
 	}
@@ -26430,10 +30495,9 @@ int CvPlayer::getAdvancedStartTechCost(TechTypes eTech, bool bAdd)
 						{
 							return -1;
 						}
-
-						for(int iI = 0; iI < GC.getNUM_BUILDING_AND_TECH_PREREQS(); iI++)
+						for(auto iTech : pkBuildingInfo->GetPrereqAndTechs())
 						{
-							if(pkBuildingInfo->GetPrereqAndTechs(iI) == eTech)
+							if(iTech == eTech)
 							{
 								return -1;
 							}
@@ -26567,6 +30631,11 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 {
 	int iI, iJ;
 
+	// Policies just changed: the derived sums read by GetLocalHappinessFromFaithPercent() and by the
+	// aid-point getters are stale from here on, whatever this call ends up doing.
+	m_bLocalHappinessFromFaithPercentValid = false;
+	m_bAidPointPolicyCacheValid = false;
+
 	CvPolicyEntry* pPolicy = GC.getPolicyInfo(ePolicy);
 	if(pPolicy == NULL)
 		return;
@@ -26574,8 +30643,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 #if defined(MOD_TRAITS_OTHER_PREREQS)
 	if (MOD_TRAITS_OTHER_PREREQS) {
 		// Update our traits (some may have become obsolete)
+		int iOldSpyPoints = GetPlayerTraits()->GetSpyPoints();
 		GetPlayerTraits()->Reset();
 		GetPlayerTraits()->InitPlayerTraits();
+		ChangeSpyPointsPerTurn(GetPlayerTraits()->GetSpyPoints() - iOldSpyPoints);
 		recomputePolicyCostModifier();
 	}
 #endif
@@ -26588,6 +30659,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeGoldenAgeMeterMod(pPolicy->GetGoldenAgeMeterMod() * iChange);
 	changeGoldenAgeModifier(pPolicy->GetGoldenAgeDurationMod() * iChange);
 	changeWorkerSpeedModifier(pPolicy->GetWorkerSpeedModifier() * iChange);
+	ChangeConquestCasualtiesModifier(pPolicy->GetConquestCasualtiesModifier() * iChange);
 
 	changePolicyModifiers(POLICYMOD_EXTRA_HAPPINESS, pPolicy->GetExtraHappiness() * iChange);
 	changePolicyModifiers(POLICYMOD_EXTRA_HAPPINESS_PER_CITY, pPolicy->GetExtraHappinessPerCity() * iChange);
@@ -26612,6 +30684,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changePolicyModifiers(POLICYMOD_CULTURAL_PLUNDER_MULTIPLIER, pPolicy->GetCulturalPlunderMultiplier() * iChange);
 	changePolicyModifiers(POLICYMOD_STEAL_TECH_SLOWER_MODIFIER, pPolicy->GetStealTechSlowerModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_CATCH_SPIES_MODIFIER, pPolicy->GetCatchSpiesModifier() * iChange);
+	ChangeSpyPointsPerTurn(pPolicy->GetSpyPoints() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_ADMIRAL_RATE, pPolicy->GetGreatAdmiralRateModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_WRITER_RATE, pPolicy->GetGreatWriterRateModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_GREAT_ARTIST_RATE, pPolicy->GetGreatArtistRateModifier() * iChange);
@@ -26625,10 +30698,12 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changePolicyModifiers(POLICYMOD_SEA_TRADE_GOLD_CHANGE, pPolicy->GetSeaTradeRouteGoldChange() * iChange);
 	changePolicyModifiers(POLICYMOD_CAPITAL_TRADE_GOLD_CHANGE, pPolicy->GetCapitalTradeRouteGoldChange() * iChange);
 	changePolicyModifiers(POLICYMOD_CAPITAL_TRADE_RANGE_CHANGE, pPolicy->GetCapitalTradeRouteRangeChange() * iChange);
+	changePolicyModifiers(POLICYMOD_HAPPINESS_PER_RELIGION_IN_CITY, pPolicy->GetHappinessPerReligionInCity() * iChange);
 	changePolicyModifiers(POLICYMOD_SHARED_IDEOLOGY_TRADE_CHANGE, pPolicy->GetSharedIdeologyTradeGoldChange() * iChange);
 	changePolicyModifiers(POLICYMOD_RIGGING_ELECTION_MODIFIER, pPolicy->GetRiggingElectionModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_RIGGING_ELECTION_INFLUENCE_MODIFIER, pPolicy->GetRiggingElectionInfluenceModifier() * iChange);
-	changePolicyModifiers(POLICYMOD_SPY_LEVEL_UP_WHEN_RIGGING, pPolicy->IsSpyLevelUpWhenRigging() * iChange);
+	changePolicyModifiers(POLICYMOD_SPY_LEVEL_UP_WHEN_RIGGING, pPolicy->IsSpyLevelUpWhenRigging() ? iChange : 0);
+	changePolicyModifiers(POLICYMOD_NO_OCCUPIED_UNHAPPINESS_GARRISONED_CITY, pPolicy->IsNoOccupiedUnhappinessGarrisonedCity() ? iChange : 0);
 	changePolicyModifiers(POLICYMOD_MILITARY_UNIT_GIFT_INFLUENCE, pPolicy->GetMilitaryUnitGiftExtraInfluence() * iChange);
 	changePolicyModifiers(POLICYMOD_PROTECTED_MINOR_INFLUENCE, pPolicy->GetProtectedMinorPerTurnInfluence() * iChange);
 	changePolicyModifiers(POLICYMOD_AFRAID_INFLUENCE, pPolicy->GetAfraidMinorPerTurnInfluence() * iChange);
@@ -26636,6 +30711,43 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changePolicyModifiers(POLICYMOD_MINOR_LOCAL_BULLY_SCORE_MODIFIER, pPolicy->GetMinorLocalBullyScoreModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_MINOR_ALLY_BULLY_SCORE_MODIFIER, pPolicy->GetMinorAllyBullyScoreModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_MINOR_BULLY_INFLUENCE_LOSS_MODIFIER, pPolicy->GetMinorBullyInfluenceLossModifier() * iChange);
+	changePolicyModifiers(POLICYMOD_SAME_RELIGION_MINOR_ANCHOR, pPolicy->GetSameReligionMinorFriendshipMinimum() * iChange);
+	changePolicyModifiers(POLICYMOD_FOUNDED_RELIGION_MINOR_PER_TURN_INFLUENCE, pPolicy->GetFoundedReligionMinorPerTurnInfluence() * iChange);
+	changePolicyModifiers(POLICYMOD_CITY_STATE_GIFT_UNIT_EXPERIENCE, pPolicy->GetCityStateGiftUnitExperience() * iChange);
+	for (int iTraitLoop = 0; iTraitLoop < NUM_MINOR_CIV_TRAIT_TYPES; iTraitLoop++)
+	{
+		changePolicyModifiers((PolicyModifierType)(POLICYMOD_MINOR_ANCHOR_TRAIT_CULTURED + iTraitLoop), pPolicy->GetMinorCivTraitFriendshipMinimum(iTraitLoop) * iChange);
+	}
+
+	// City-state gift unit free promotions, aggregated across the player's adopted policies
+	// (promotionID -> unitCombatID) so that gifting a unit only needs a single lookup
+	{
+		const std::multimap<int, int>& kGiftPromotions = pPolicy->GetCityStateGiftUnitFreePromotions();
+
+		if (iChange > 0)
+		{
+			for (auto it = kGiftPromotions.begin(); it != kGiftPromotions.end(); ++it)
+			{
+				m_mCityStateGiftUnitFreePromotions.insert(std::make_pair(it->first, it->second));
+			}
+		}
+		else if (iChange < 0)
+		{
+			for (auto it = kGiftPromotions.begin(); it != kGiftPromotions.end(); ++it)
+			{
+				auto kRange = m_mCityStateGiftUnitFreePromotions.equal_range(it->first);
+				for (auto itFind = kRange.first; itFind != kRange.second; ++itFind)
+				{
+					if (itFind->second == it->second)
+					{
+						m_mCityStateGiftUnitFreePromotions.erase(itFind);
+						// only remove once
+						break;
+					}
+				}
+			}
+		}
+	}
 	changePolicyModifiers(POLICYMOD_STEAL_TECH_FASTER_MODIFIER, pPolicy->GetStealTechFasterModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_THEMING_BONUS, pPolicy->GetThemingBonusMultiplier() * iChange);
 	changePolicyModifiers(POLICYMOD_CITY_STATE_TRADE_CHANGE, pPolicy->GetCityStateTradeChange() * iChange);
@@ -26650,7 +30762,11 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 #endif
 	changePolicyModifiers(POLICYMOD_SETTLER_POPULATION_CONSUME, pPolicy->GetSettlerPopConsume() * iChange);
 	changePolicyModifiers(POLICYMOD_TOURISM_MODIFIER_PER_GP_CREATION, pPolicy->GetTourismModifierPerGPCreation() * iChange);
+	changePolicyModifiers(POLICYMOD_SCIENCE_MODIFIER_FROM_RA_NUM, pPolicy->GetScienceModifierFromRANum() * iChange);
+	changePolicyModifiers(POLICYMOD_DIPLOMAT_PROPAGANDA_MODIFIER, pPolicy->GetDiplomatPropagandaModifier() * iChange);
 	changePolicyModifiers(POLICYMOD_DEEP_WATER_NAVAL_CULTURE_STRENGTH_MODIFIER, pPolicy->GetDeepWaterNavalStrengthCultureModifier() * iChange);
+	changePolicyModifiers(POLICYMOD_CITY_EXTRA_PRODUCTION_COUNT, pPolicy->GetCityExtraProductionCount() * iChange);
+	changePolicyModifiers(POLICYMOD_NATIONAL_WONDER_CITY_COST_MODIFIER, pPolicy->GetNationalWonderCityCostModifier() * iChange);
 
 	if(pPolicy->GetFreeBuildingClass() != NO_BUILDINGCLASS)
 	{
@@ -26665,8 +30781,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	changeHappinessPerPolicy(pPolicy->GetHappinessPerPolicy() * iChange);
 	changeNumTradeRouteBonus(pPolicy->GetNumTradeRouteBonus() * iChange);
 	changeWaterBuildSpeedModifier(pPolicy->GetWaterBuildSpeedModifier() * iChange);
-	setSettlerProductionEraModifier(pPolicy->GetSettlerProductionEraModifier() * iChange);
-	setSettlerProductionStartEra(pPolicy->GetSettlerProductionStartEra() * iChange);
+	changeSettlerProductionEraModifier((EraTypes)pPolicy->GetSettlerProductionStartEra(), pPolicy->GetSettlerProductionEraModifier() * iChange);
 #endif
 	changeImprovementCostModifier(pPolicy->GetImprovementCostModifier() * iChange);
 	changeImprovementUpgradeRateModifier(pPolicy->GetImprovementUpgradeRateModifier() * iChange);
@@ -26680,6 +30795,8 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeUnhappinessFromUnitsMod(pPolicy->GetUnhappinessFromUnitsMod() * iChange);
 	ChangeUnhappinessMod(pPolicy->GetUnhappinessMod() * iChange);
 	ChangeCityCountUnhappinessMod(pPolicy->GetCityCountUnhappinessMod() * iChange);
+	ChangeLocalHappinessCapModifier(pPolicy->GetLocalHappinessCapModifier() * iChange);
+	ChangeCorruptionUnhappinessModifier(pPolicy->GetCorruptionUnhappinessModifier() * iChange);
 	ChangeOccupiedPopulationUnhappinessMod(pPolicy->GetOccupiedPopulationUnhappinessMod() * iChange);
 	ChangeCapitalUnhappinessMod(pPolicy->GetCapitalUnhappinessMod() * iChange);
 	ChangeWoundedUnitDamageMod(pPolicy->GetWoundedUnitDamageMod() * iChange);
@@ -26736,26 +30853,23 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	ChangeStrategicResourceMod(pPolicy->GetStrategicResourceMod() * iChange);
 	ChangeAbleToAnnexCityStatesCount((pPolicy->IsAbleToAnnexCityStates()) ? iChange : 0);
 	ChangeGreatScientistBeakerPolicyMod(pPolicy->GetGreatScientistBeakerPolicyModifier() * iChange);
+	ChangeInstantTourismBombWhenFirstConquerMajorCapital(pPolicy->GetInstantTourismBombWhenFirstConquerMajorCapital() * iChange);
+	ChangeNaturalWonderFirstFinderPolicies(pPolicy->GetNaturalWonderFirstFinderPolicies() * iChange);
+	ChangeNaturalWonderFirstFinderTech(pPolicy->GetNaturalWonderFirstFinderTech() * iChange);
+	ChangeNaturalWonderSubsequentFinderPolicies(pPolicy->GetNaturalWonderSubsequentFinderPolicies() * iChange);
+	ChangeNaturalWonderSubsequentFinderTech(pPolicy->GetNaturalWonderSubsequentFinderTech() * iChange);
 	ChangeProductionBeakerMod(pPolicy->GetProductionBeakerMod() * iChange);
 	changeCityCaptureHealGlobal(pPolicy->GetCityCaptureHealGlobal() * iChange);
 	changeOriginalCapitalCaptureTech(pPolicy->GetOriginalCapitalCaptureTech() * iChange);
 	changeOriginalCapitalCapturePolicy(pPolicy->GetOriginalCapitalCapturePolicy() * iChange);
 	changeOriginalCapitalCaptureGreatPerson(pPolicy->GetOriginalCapitalCaptureGreatPerson() * iChange);
 
-	if (pPolicy->IsNoResistance())
-	{
-		ChangeNoResistance(pPolicy->IsNoResistance() * iChange);
-	}
-
-	if (pPolicy->IsAlwaysWeLoveKindDayInGoldenAge())
-	{
-		ChangeAlwaysWeLoveKindDayInGoldenAge(pPolicy->IsAlwaysWeLoveKindDayInGoldenAge() * iChange);
-	}
-
-	if (pPolicy->IsUpgradeAllTerritory())
-	{
-		ChangeUpgradeAllTerritory(pPolicy->IsUpgradeAllTerritory() * iChange);
-	}
+	ChangeNoResistance(pPolicy->IsNoResistance() ? iChange : 0);
+	ChangeTechBoostFromCityWonderBuildings(pPolicy->IsTechBoostFromCityWonderBuildings() ? iChange : 0);
+	ChangeUpgradeAllTerritory(pPolicy->IsUpgradeAllTerritory() ? iChange : 0);
+	ChangeNoTechForWonder(pPolicy->IsNoTechForWonder() ? iChange : 0);
+	ChangeNoTechForProject(pPolicy->IsNoTechForProject() ? iChange : 0);
+	ChangeAlwaysWeLoveKindDayInGoldenAge(pPolicy->IsAlwaysWeLoveKindDayInGoldenAge() ? iChange : 0);
 
 	if (pPolicy->GetExtraSpies() > 0)
 	{
@@ -26849,6 +30963,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		if(iMod != 0)
 			ChangeCapitalYieldPerPopChange(eYield, iMod);
 
+		iMod = pPolicy->GetYieldPerPopChange(iI) * iChange;
+		if (iMod != 0)
+			ChangeYieldPerPopChange(eYield, iMod);
+
 		iMod = pPolicy->GetCapitalYieldModifier(iI) * iChange;
 		if(iMod != 0)
 			changeCapitalYieldRateModifier(eYield, iMod);
@@ -26886,6 +31004,8 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		if (iMod != 0)
 			changeCityLoveKingDayYieldMod(eYield, (pPolicy->GetCityLoveKingDayYieldMod(iI) * iChange));
 
+		changeYieldFromNonSpecialistCitizens(eYield, (pPolicy->GetYieldFromNonSpecialistCitizens(iI) * iChange));
+		ChangeYieldChangesPerReligionTimes100(eYield, (pPolicy->GetYieldChangesPerReligionTimes100(iI) * iChange));
 
 		changeYieldModifierFromActiveSpies(eYield, (pPolicy->GetYieldModifierFromActiveSpies(iI) * iChange));
 		changeYieldModifierPerArtifacts(eYield, (pPolicy->GetYieldModifierPerArtifacts(iI) * iChange));
@@ -26899,6 +31019,14 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 #endif
 	}
 
+	// Unit classes
+	for (int iI = 0; iI < GC.getNumUnitClassInfos(); iI++)
+	{
+		const UnitClassTypes eUnitClass = static_cast<UnitClassTypes>(iI);
+		ChangeUnitClassProductionModifier(eUnitClass, pPolicy->GetUnitClassProductionModifiers(iI) * iChange);
+	}
+
+	// Unit combats
 	for(iI = 0; iI < GC.getNumUnitCombatClassInfos(); iI++)
 	{
 		changeUnitCombatProductionModifiers((UnitCombatTypes)iI, (pPolicy->GetUnitCombatProductionModifiers(iI) * iChange));
@@ -26987,6 +31115,17 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 			changeImprovementYieldChange(((ImprovementTypes)iI), ((YieldTypes)iJ), (pPolicy->GetImprovementYieldChanges(iI, iJ) * iChange));
 		}
 	}
+	for(iI = 0; iI < GC.getNumImprovementInfos(); iI++)
+	{
+		changeImprovementHappinessFromPolicies(((ImprovementTypes)iI), pPolicy->GetImprovementHappinessWhenWorked(iI) * iChange);
+	}
+
+#if defined(MOD_POLICY_NEW_EFFECT_FOR_SP)
+	for(iI = 0; iI < GC.getNumBuildInfos(); iI++)
+	{
+		changeBuildSpeedModifier((BuildTypes)iI, pPolicy->GetBuildSpeedModifier(iI) * iChange);
+	}
+#endif
 
 	// Free Promotions
 	PromotionTypes ePromotion;
@@ -27077,6 +31216,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 	int iNumCitiesFreeFoodBuilding = pPolicy->GetNumCitiesFreeFoodBuilding();
 
 	int iInstanceFoodThresholdPercent = pPolicy->GetInstantFoodThresholdPercent();
+	int iInstantFoodKeptPercent = pPolicy->GetInstantFoodKeptPercent();
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	for (size_t i = 0; i < GC.getNumCorruptionLevel(); i++)
@@ -27088,10 +31228,13 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		ChangeCorruptionLevelReduceByOneRC(iChange);
 	}
 	ChangeCorruptionScoreModifierFromPolicy(iChange * pPolicy->GetCorruptionScoreModifier());
+	ChangeGoldenAgeCorruptionScoreReduction(iChange * pPolicy->GetGoldenAgeCorruptionScoreReduction());
+	ChangeLocalHappinessCorruptionScoreMod(iChange * pPolicy->GetLocalHappinessCorruptionScoreMod());
 #endif
 
 	bool bGarrisonFreeMaintenance = pPolicy->IsGarrisonFreeMaintenance();
 	bool bCulturePerGarrisonedUnit = pPolicy->GetCulturePerGarrisonedUnit();
+	bool bNoOccupiedUnhappinessGarrisonedCity = pPolicy->IsNoOccupiedUnhappinessGarrisonedCity();
 
 	// Loop through Cities
 
@@ -27155,13 +31298,20 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 				CvUnit* iUnit = pPlot->getUnitByIndex(iUnitLoop);
 				if(iUnit->GetBaseCombatStrength(true/*bIgnoreEmbarked*/) > 0 && iUnit->getDomainType() == DOMAIN_LAND)
 				{
-					if(bCulturePerGarrisonedUnit)
-					{
-						iCityCultureChange += (bCulturePerGarrisonedUnit * iChange);
-					}
 					if(bGarrisonFreeMaintenance)
 					{
 						changeExtraUnitCost(-iUnit->getUnitInfo().GetExtraMaintenanceCost() * iChange);
+					}
+					if (iUnit->getOwner() == pLoopCity->getOwner())
+					{
+						if(bCulturePerGarrisonedUnit)
+						{
+							iCityCultureChange += (bCulturePerGarrisonedUnit * iChange);
+						}
+						if(bNoOccupiedUnhappinessGarrisonedCity)
+						{
+							pLoopCity->ChangeNoOccupiedUnhappinessCount(iChange);
+						}
 					}
 				}
 			}
@@ -27186,36 +31336,48 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 
 			eBuilding = (BuildingTypes) getCivilizationInfo().getCivilizationBuildings(eBuildingClass);
 
-			if(eBuilding != NO_BUILDING)
+			int iNumBuildingClass = 0;
+#if defined(MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
+			if (MOD_SP_BUILDING_CLASS_COUNT_ALL_TYPES)
 			{
-				CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
-				if(pkBuilding)
-				{
-					iBuildingCount = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
-
-					if(iBuildingCount > 0)
-					{
-#if defined(MOD_API_UNIFIED_YIELDS)
-						if (isWorldWonderClass(pkBuilding->GetBuildingClassInfo())) {
-							iTotalWonders += iBuildingCount;
-						}
+				// O(1) lookup in the city's per-class counter (every non-obsolete type of the class)
+				iNumBuildingClass = pLoopCity->GetNumBuildingClassActive(eBuildingClass);
+			}
+			else
 #endif
-						// Building Class Yield Stuff
-						for(iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
-						{
-							eYield = (YieldTypes) iJ;
-							iYieldMod = pPolicy->GetBuildingClassYieldModifiers(eBuildingClass, eYield);
-							if (iYieldMod > 0)
-							{
-								pLoopCity->changeYieldRateModifier(eYield, iYieldMod * iBuildingCount * iChange);
-							}
-							iYieldChange = pPolicy->GetBuildingClassYieldChanges(eBuildingClass, eYield);
-							if (iYieldChange != 0)
-							{
-								pLoopCity->ChangeBaseYieldRateFromBuildingsPolicies(eYield, iYieldChange * iBuildingCount * iChange);
-							}
-						}
-					}
+			{
+				if(eBuilding == NO_BUILDING) continue;
+				// No Yield Bonus for Obsoleted Building
+				if(GET_TEAM(getTeam()).isObsoleteBuilding(eBuilding)) continue;
+
+				CvBuildingEntry* pkBuilding = GC.getBuildingInfo(eBuilding);
+				if(!pkBuilding) continue;
+
+				iNumBuildingClass = pLoopCity->GetCityBuildings()->GetNumBuilding(eBuilding);
+			}
+			if(iNumBuildingClass <= 0) continue;
+
+			iBuildingCount = iNumBuildingClass;
+
+#if defined(MOD_API_UNIFIED_YIELDS)
+			if (isWorldWonderClass(*pkBuildingClassInfo)) {
+				iTotalWonders += iBuildingCount;
+			}
+#endif
+
+			// Building Class Yield Stuff
+			for(iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+			{
+				eYield = (YieldTypes) iJ;
+				iYieldMod = pPolicy->GetBuildingClassYieldModifiers(eBuildingClass, eYield);
+				if (iYieldMod > 0)
+				{
+					pLoopCity->changeYieldRateModifier(eYield, iYieldMod * iBuildingCount * iChange);
+				}
+				iYieldChange = pPolicy->GetBuildingClassYieldChanges(eBuildingClass, eYield);
+				if (iYieldChange != 0)
+				{
+					pLoopCity->ChangeBaseYieldRateFromBuildingsPolicies(eYield, iYieldChange * iBuildingCount * iChange);
 				}
 			}
 		}
@@ -27239,6 +31401,8 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		}
 #endif
 
+		pLoopCity->UpdatePolicyFreeBuildings();
+
 #ifdef MOD_GLOBAL_CORRUPTION
 		if (MOD_GLOBAL_CORRUPTION && pPolicy->IsInvolveCorruption())
 		{
@@ -27250,6 +31414,20 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		{
 			pLoopCity->changeFoodTimes100(iInstanceFoodThresholdPercent * pLoopCity->growthThreshold());
 		}
+		if(iInstantFoodKeptPercent > 0 && iChange > 0)
+		{
+			pLoopCity->setFoodKept(iInstantFoodKeptPercent * pLoopCity->growthThreshold() / 100);
+		}
+	}
+
+	for(int iSpec = 0; iSpec < GC.getNumSpecialistInfos(); iSpec++)
+	{
+		changeGreatPersonPointsFromPolicies((SpecialistTypes)iSpec, pPolicy->GetGreatPersonPoints(iSpec) * iChange);
+	}
+
+	for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+	{
+		ChangePolicyYieldPerGlobalPop((YieldTypes)iYield, pPolicy->GetYieldPerGlobalPop(iYield) * iChange);
 	}
 
 	if (iChange < 0)
@@ -27298,6 +31476,17 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 				it++;
 			}
 		}
+		for (auto it = m_vYieldPercentPerCityFollowingReligion.begin(); it != m_vYieldPercentPerCityFollowingReligion.end();)
+		{
+			if (it->ePolicy == (PolicyTypes)pPolicy->GetID())
+			{
+				it = m_vYieldPercentPerCityFollowingReligion.erase(it);
+			}
+			else
+			{
+				it++;
+			}
+		}
 		for (auto it = m_vCityResourcesFromPolicy.begin(); it != m_vCityResourcesFromPolicy.end();)
 		{
 			if (it->ePolicy == (PolicyTypes)pPolicy->GetID())
@@ -27327,6 +31516,10 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 		for (const auto& info : pPolicy->GetHappinessYieldModifier())
 		{
 			m_vHappinessYieldModifier.push_back(info);
+		}
+		for (const auto& info : pPolicy->GetYieldPercentPerCityFollowingReligion())
+		{
+			m_vYieldPercentPerCityFollowingReligion.push_back(info);
 		}
 		for (const auto& info : pPolicy->GetCityResources())
 		{
@@ -27437,7 +31630,7 @@ void CvPlayer::processPolicies(PolicyTypes ePolicy, int iChange)
 							int iNumFreeUnits = pFreeUnitClasses[iI].second;
 							if(iNumFreeUnits > 0)
 							{
-								const UnitTypes eUnit = (UnitTypes) getCivilizationInfo().getCivilizationUnits(eUnitClass);
+								const UnitTypes eUnit = GetCivUnit(eUnitClass);
 								CvUnitEntry* pUnitEntry = GC.getUnitInfo(eUnit);
 								getCapitalCity()->initFreeUnit(*this, eUnit, iNumFreeUnits, false);
 							}
@@ -27848,8 +32041,8 @@ void CvPlayer::Read(FDataStream& kStream)
 		m_iHappinessFromLeagues = 0;
 	}
 	kStream >> m_iEspionageModifier;
+	kStream >> m_iEspionageSpeedModifier;
 	kStream >> m_iSpyStartingRank;
-	kStream >> m_iSpyLevelUpWhenRiggingCount;
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 	MOD_SERIALIZE_READ(23, kStream, m_iConversionModifier, 0);
 #endif
@@ -27861,9 +32054,11 @@ void CvPlayer::Read(FDataStream& kStream)
 	{
 		m_iExtraLeagueVotes = 0;
 	}
+	MOD_SERIALIZE_READ(168, kStream, m_uiAidPointPermanentVoteMask, 0);
 	kStream >> m_iSpecialPolicyBuildingHappiness;
 	kStream >> m_iWoundedUnitDamageMod;
 	kStream >> m_iUnitUpgradeCostMod;
+	kStream >> m_iAllowPuppetPurchase;
 	kStream >> m_iBarbarianCombatBonus;
 	kStream >> m_iAlwaysSeeBarbCampsCount;
 	kStream >> m_iHappinessFromBuildings;
@@ -27912,20 +32107,16 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iGreatWritersCreated;
 	kStream >> m_iGreatArtistsCreated;
 	kStream >> m_iGreatMusiciansCreated;
-	kStream >> m_iMerchantsFromFaith;
-	kStream >> m_iScientistsFromFaith;
-	kStream >> m_iWritersFromFaith;
-	kStream >> m_iArtistsFromFaith;
-	kStream >> m_iMusiciansFromFaith;
-	kStream >> m_iGeneralsFromFaith;
-	kStream >> m_iAdmiralsFromFaith;
-	kStream >> m_iEngineersFromFaith;
+	kStream >> m_mUnitClassesFromFaith;
 	kStream >> m_iGreatPeopleThresholdModifier;
 	kStream >> m_iGreatGeneralsThresholdModifier;
 	kStream >> m_iGreatAdmiralsThresholdModifier;
 	kStream >> m_iAlwaysWeLoveKindDayInGoldenAge;
 	kStream >> m_iNoResistance;
+	MOD_SERIALIZE_READ(161, kStream, m_iTechBoostFromCityWonderBuildings, 0);
 	kStream >> m_iUpgradeAllTerritory;
+	kStream >> m_iNoTechForWonder;
+	kStream >> m_iNoTechForProject;
 	kStream >> m_iCityCaptureHealGlobal;
 	kStream >> m_iOriginalCapitalCaptureTech;
 	kStream >> m_iOriginalCapitalCapturePolicy;
@@ -27955,6 +32146,16 @@ void CvPlayer::Read(FDataStream& kStream)
 	}
 
 	kStream >> m_iGreatScientistBeakerPolicyModifier;
+	MOD_SERIALIZE_READ(160, kStream, m_iInstantTourismBombWhenFirstConquerMajorCapital, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderTech, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderTech, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iLastVeniceBuyFoodTurn, -1);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumWorldWondersBuilt, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumFollowersConverted, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumCitiesCaptured, 0);
+	MOD_SERIALIZE_READ(166, kStream, m_iNumGreatPeopleBorn, 0);
 	kStream >> m_iProductionBeakerMod;
 	if (uiVersion >= 13)
 	{
@@ -27980,19 +32181,19 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iDifferentIdeologyTourismModifier;
 	kStream >> m_iHappinessPerPolicy;
 	kStream >> m_iWaterBuildSpeedModifier;
-	kStream >> m_iSettlerProductionEraModifier;
-	kStream >> m_iSettlerProductionStartEra;
+	kStream >> m_vSettlerProductionEraModifier;
+	kStream >> m_vBuildSpeedModifier;
 #endif
 	kStream >> m_iNullifyInfluenceModifier;
 	kStream >> m_iNumTradeRouteBonus;
 	kStream >> m_viTradeRouteDomainExtraRange;
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
 	kStream >> m_iCityDefenseModifierGlobal;
-	kStream >> m_iCityStateTradeRouteProductionModifierGlobal;
 	kStream >> m_iLandmarksTourismPercentGlobal;
 	kStream >> m_iGreatWorksTourismModifierGlobal;
 	kStream >> m_iTradeRouteSeaGoldBonusGlobal;
 	kStream >> m_iTradeRouteLandGoldBonusGlobal;
+	kStream >> m_vCityStateTradeRouteYieldModifierGlobal;
 #endif
 	kStream >> m_iImprovementCostModifier;
 	kStream >> m_iImprovementUpgradeRateModifier;
@@ -28112,6 +32313,248 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iCapitalGrowthMod;
 	kStream >> m_iNumPlotsBought;
 	kStream >> m_iPlotGoldCostMod;
+#if defined(MOD_ROG_CORE)
+	kStream >> m_iGlobalCityStrengthMod;
+	kStream >> m_iGlobalRangedStrikeModifier;
+	kStream >> m_iResearchTotalCostModifier;
+	kStream >> m_iResearchTotalCostModifierGoldenAge;
+	MOD_SERIALIZE_READ(159, kStream, m_iImmigrationRegressandModifier, 0);
+	kStream >> m_iLiberatedInfluence;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_READ(162, kStream, m_iExtraDiplomaticPrestige, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iCityStateAllyCount, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iMinorCivAlliesThresholdModifier, 0);
+	MOD_SERIALIZE_READ(163, kStream, m_iCityStateUASpyKillProgress, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iNumWarPeacesCompleted, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iNumTimesDeclaredWarOn, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_eNextGreatPersonChoice, NO_UNIT);
+#endif
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPoints, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsTotal, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsThresholdModifier, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsCreated, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPointsPerTurn, 0);
+	{
+		m_vecPermanentAllies.clear();
+		if (uiDllSaveVersion >= 172)
+		{
+			kStream >> m_vecPermanentAllies;
+		}
+		else
+		{
+			int iLegacyPrestigeExemptCount = 0;
+			MOD_SERIALIZE_READ(162, kStream, iLegacyPrestigeExemptCount, 0);
+			int iCount = 0;
+			MOD_SERIALIZE_READ(162, kStream, iCount, 0);
+			for (int j = 0; j < iCount; j++)
+			{
+				int iVal = 0;
+				MOD_SERIALIZE_READ(162, kStream, iVal, -1);
+				m_vecPermanentAllies.push_back(iVal);
+			}
+			(void)iLegacyPrestigeExemptCount;
+		}
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_eOverlord = NO_PLAYER;
+	m_vecVassals.clear();
+	m_sUUFromVassals.clear();
+	m_sUBFromVassals.clear();
+	m_sUIFromVassals.clear();
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		m_aScienceTimes100FromVassals[i] = 0;
+		m_aCultureFromVassals[i] = 0;
+		m_aFaithFromVassals[i] = 0;
+		m_aGoldFromVassals[i] = 0;
+	}
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+		MOD_SERIALIZE_READ(163, kStream, m_eOverlord, NO_PLAYER);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalLoyalty, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRank, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRankTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalGiftCount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalProtectHandled, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalMemorials, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iVassalCourtPolicy, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iCourtPolicyRewardTurn, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerSubmissionTurn, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerSubmissions, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingInviteFrom, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingInviteTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderFrom, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderTarget, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPendingWarOrderTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPendingDecrees, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalTitle, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiTributeRelief, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiLoanDueTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiLoanAmount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubines, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubineFavor, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmpress, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiConcubineKind, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficials, OFFICIAL_POSTS * 5, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficialCandidates, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialAdvicePost, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialAdviceTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialExamStart, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iOfficialExamTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinces, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceCity, 0, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceTreasury, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceAutonomy, 0, 2);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiOfficialAutonomy, 0, 1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceWar, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceBorder, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceReport, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceChronicle, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceQueue, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiProvinceMission, 0, 0);
+		// 168 stored one mission per province (8 ints); newer builds pack
+		// ProvinceMissionBlock() ints. Detect the old length and convert slot 0
+		// instead of reinterpreting the old data as a multi-slot block.
+		{
+			const size_t iProvCount = (size_t)GetProvinceCount();
+			const size_t iOldSize = iProvCount * 8;
+			const size_t iNewBlock = (size_t)ProvinceMissionBlock();
+			if (iNewBlock > 8 && iProvCount > 0 && m_aiProvinceMission.size() == iOldSize)
+			{
+				std::vector<int> vOld = m_aiProvinceMission;
+				std::vector<int> vNew(iProvCount * iNewBlock, 0);
+				for (size_t p = 0; p < iProvCount; p++)
+				{
+					for (int f = 0; f < 8; f++)
+						vNew[p * iNewBlock + f] = vOld[p * 8 + f];
+				}
+				m_aiProvinceMission = vNew;
+			}
+		}
+		MOD_SERIALIZE_READ(172, kStream, m_iProvinceUnhappinessMod, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iFavourBonusTurn, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalBreachCount, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalPunishRight, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalRevoltPrep, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiWorksOrder, MAX_MAJOR_CIVS * 2, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMemorialDefault, 7, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalBreachTurn, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iMandate, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoPoints, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoPerks, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiChronicle, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiEmpireSnapshot, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iDaoUCPicks, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iFengshanEra, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iChronicleEra, -1);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiCourtGiftLog, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalWarSeen, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingFood, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingProduction, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingCulture, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iBlessingEndTurn, 0);
+		{
+			int iPrayerCount = 0;
+			MOD_SERIALIZE_READ(172, kStream, iPrayerCount, 0);
+			m_vPrayerRequests.clear();
+			for (int j = 0; j < iPrayerCount; j++)
+			{
+				TiandaoPrayerRequest req;
+				int iVassal = NO_PLAYER;
+				int iScience = 0, iCulture = 0, iFaith = 0, iGold = 0, iWish = 0, iTurn = 0;
+				MOD_SERIALIZE_READ(172, kStream, iVassal, NO_PLAYER);
+				MOD_SERIALIZE_READ(172, kStream, iScience, 0);
+				MOD_SERIALIZE_READ(172, kStream, iCulture, 0);
+				MOD_SERIALIZE_READ(172, kStream, iFaith, 0);
+				MOD_SERIALIZE_READ(172, kStream, iGold, 0);
+				MOD_SERIALIZE_READ(172, kStream, iWish, 0);
+				MOD_SERIALIZE_READ(172, kStream, iTurn, 0);
+				req.eVassal = (PlayerTypes)iVassal;
+				req.iScience = iScience;
+				req.iCulture = iCulture;
+				req.iFaith = iFaith;
+				req.iGold = iGold;
+				req.iWish = iWish;
+				req.iTurn = iTurn;
+				m_vPrayerRequests.push_back(req);
+			}
+		}
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPrayerDenyStreak, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiTruceUntil, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPeaceRejects, MAX_MAJOR_CIVS * MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPressureOnCiv, MAX_MAJOR_CIVS, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiPrayerBlessing, NUM_YIELD_TYPES, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerBlessingEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerThresholdTurns, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerResearchCostModifier, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerPolicyCostModifier, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerHappinessEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerCorruptionTurns, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPrayerFreeTechs, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishBy, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishUnhappiness, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishFood, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iPunishProduction, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiWonderPool, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderPoolEra, -1);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderRequest, NO_BUILDING);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionType, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionValue, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionTarget, NO_PLAYER);
+		MOD_SERIALIZE_READ(172, kStream, m_iWonderConditionDeadline, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiVassalWonderApproval, MAX_MAJOR_CIVS, NO_BUILDING);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMonopolyResources, 0, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiMonopolyYieldBonuses, NUM_YIELD_TYPES, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iMonopolyHappiness, 0);
+		MOD_SERIALIZE_READ_VECTOR(172, kStream, m_aiEmbargoedResources, 0, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmbargoEndTurn, 0);
+		MOD_SERIALIZE_READ(172, kStream, m_iEmbargoBy, NO_PLAYER);
+		{
+			int iVassalCount = 0;
+			MOD_SERIALIZE_READ(163, kStream, iVassalCount, 0);
+			m_vecVassals.clear();
+			for (int j = 0; j < iVassalCount; j++)
+			{
+				int iVal = 0;
+				MOD_SERIALIZE_READ(163, kStream, iVal, -1);
+				m_vecVassals.push_back(iVal);
+			}
+		}
+		{
+			if (uiDllSaveVersion >= 163)
+			{
+				kStream >> m_aScienceTimes100FromVassals;
+				kStream >> m_aCultureFromVassals;
+				kStream >> m_aFaithFromVassals;
+				kStream >> m_aGoldFromVassals;
+			}
+			else
+			{
+				for (int k = 0; k < MAX_MAJOR_CIVS; k++)
+				{
+					m_aScienceTimes100FromVassals[k] = 0;
+					m_aCultureFromVassals[k] = 0;
+					m_aFaithFromVassals[k] = 0;
+					m_aGoldFromVassals[k] = 0;
+				}
+			}
+		}
+		MOD_SERIALIZE_READ(163, kStream, m_iScienceTimes100ToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iCultureToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iFaithToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iGoldToOverlord, 0);
+		MOD_SERIALIZE_READ(163, kStream, m_iGoldPerTurnFromVassalDeals, 0);
+#endif
+	}
+	kStream >> m_iExtraUnitPlayerInstances;
+	MOD_SERIALIZE_READ(159, kStream, m_iConquestCasualtiesModifier, 0);
+	kStream >> m_iWaterTileDamageGlobal;
+	kStream >> m_iWaterTileMovementReduceGlobal;
+	kStream >> m_iWaterTileTurnDamageGlobal;
+	kStream >> m_iLandTileDamageGlobal;
+	kStream >> m_iLandTileMovementReduceGlobal;
+	kStream >> m_iLandTileTurnDamageGlobal;
+#endif
 #if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING) || defined(MOD_TECHS_CITY_WORKING)
 	MOD_SERIALIZE_READ(23, kStream, m_iCityWorkingChange, 0);
 #endif
@@ -28200,9 +32643,13 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iCSFriends;
 #if defined(MOD_ROG_CORE)
 	kStream >> m_aiDomainFreeExperiencePerGreatWorkGlobal;
+	kStream >> m_aiDomainFreeExperiencesPerTurnGlobal;
+	kStream >> m_aiDomainEnemyCombatModifierGlobal;
+	MOD_SERIALIZE_READ_VECTOR(160, kStream, m_aiDomainFriendsCombatModifierGlobal, NUM_DOMAIN_TYPES, 0);
 	kStream >> m_piDomainFreeExperience;
 	kStream >> m_piUnitTypePrmoteHealGlobal;
 #endif
+	MOD_SERIALIZE_READ(158, kStream, m_mapEraUnitClassMaxInstances, {});
 
 	kStream >> m_ownedNaturalWonders;
 
@@ -28212,22 +32659,23 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_aiYieldFromPillage;
 #endif
 	kStream >> m_aiPolicyModifiers;
-
+	kStream >> m_aiYieldFromNonSpecialistCitizens;
+	kStream >> m_piYieldChangesPerReligion;
+	kStream >> m_paiUnitClassProductionModifiers;
 	kStream >> m_aiYieldModifierFromActiveSpies;
 	kStream >> m_aiYieldModifierPerArtifacts;
 	kStream >> m_aiGreatPersonOutputModifierPerGWs;
 	kStream >> m_aiCoastalCityYieldChange;
 	kStream >> m_aiCapitalYieldChange;
 	kStream >> m_aiCapitalYieldPerPopChange;
+	kStream >> m_aiYieldPerPopChange;
 	kStream >> m_aiSeaPlotYield;
+	kStream >> m_aiRiverPlotYield;
 	kStream >> m_aiCityLoveKingDayYieldMod;
 	kStream >> m_aiYieldRateModifier;
 	kStream >> m_aiCapitalYieldRateModifier;
 
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	kStream >> m_aiGoldenAgeYieldRateModifier;
-#endif
-
 
 	if (uiVersion >= 4)
 	{
@@ -28298,6 +32746,14 @@ void CvPlayer::Read(FDataStream& kStream)
 
 	kStream >> m_paiUnitCombatProductionModifiers;
 	kStream >> m_paiUnitCombatFreeExperiences;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_READ(162, kStream, m_paiGoldDonatedToMinor, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_paiBornGreatPersonCount, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_iTotalGoldDonated, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_paiImprovementHappinessFromPolicies, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_aiGreatPersonPointsFromPolicies, std::vector<int>());
+	MOD_SERIALIZE_READ(162, kStream, m_aiYieldPerGlobalPop, std::vector<int>());
+#endif
 	kStream >> m_paiUnitClassCount;
 	kStream >> m_paiUnitClassMaking;
 	kStream >> m_paiBuildingClassCount;
@@ -28468,9 +32924,11 @@ void CvPlayer::Read(FDataStream& kStream)
 		// trying to cut down how big saves are
 		int iSize;
 		kStream >> iSize;
-		for(int i = 0; i < iSize; i++)
+		if(iSize > 0)
 		{
-			kStream >> m_aiPlots[i];
+			// vp64: m_aiPlots was just filled with numPlots entries, so iSize of them is one block read
+			CvAssertMsg(iSize <= (int)m_aiPlots.size(), "Plot values read past the end of m_aiPlots");
+			FDataStreamReadBlock(kStream, &m_aiPlots[0], (uint)iSize);
 		}
 	}
 
@@ -28497,7 +32955,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	}
 
 	kStream >> m_strEmbarkedGraphicOverride;
-	kStream >> m_piPerMajorReligionFollowerYieldModifier;
+	kStream >> m_piPerMajorReligionFollowerYieldModifierTimes100;
 
 	#ifdef MOD_RESOURCE_EXTRA_BUFF
 	kStream >> m_iResourceUnhappinessModifier;
@@ -28523,6 +32981,7 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_vTradeRouteCityYieldModifier;
 	kStream >> m_vCityNumberCityYieldModifier;
 	kStream >> m_vHappinessYieldModifier;
+	MOD_SERIALIZE_READ(162, kStream, m_vYieldPercentPerCityFollowingReligion, std::vector<PolicyYieldInfo>());
 
 	kStream >> m_vCityResourcesFromPolicy;
 
@@ -28540,6 +32999,10 @@ void CvPlayer::Read(FDataStream& kStream)
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	kStream >> m_iCorruptionScoreModifierFromPolicy;
+	MOD_SERIALIZE_READ(160, kStream, m_iCorruptionScoreGlobalChangeFromBuilding, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iGoldenAgeCorruptionScoreReduction, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iLocalHappinessCorruptionScoreMod, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iCorruptionUnhappinessModifier, 0);
 	kStream >> m_iCorruptionLevelReduceByOneRC;
 	kStream >> m_iCorruptionPolicyCostModifier;
 	
@@ -28549,7 +33012,23 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_iProductionNeededUnitModifier;
 	kStream >> m_iProductionNeededBuildingModifier;
 	kStream >> m_iProductionNeededProjectModifier;
+	kStream >> m_iProductionNeededUnitMax;
+	kStream >> m_iProductionNeededBuildingMax;
+	kStream >> m_iProductionNeededProjectMax;
 
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	int iAuraPromotionUnitsLen = 0;
+	kStream >> iAuraPromotionUnitsLen;
+	m_mAuraPromotionUnits.clear();
+	for (int i = 0; i < iAuraPromotionUnitsLen; i++)
+	{
+		int iAuraPromotion = -1;
+		int iAuraPromotionUnit = -1;
+		kStream >> iAuraPromotion;
+		kStream >> iAuraPromotionUnit;
+		m_mAuraPromotionUnits.insert(std::make_pair((PromotionTypes)iAuraPromotion, iAuraPromotionUnit));
+	}
+#endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	kStream >> m_aiDomainTroopsTotal;
 	kStream >> m_aiDomainTroopsUsed;
@@ -28560,6 +33039,8 @@ void CvPlayer::Read(FDataStream& kStream)
 #endif
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	kStream >> m_aiImmigrationCounter;
+	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsReceived, 0);
+	MOD_SERIALIZE_READ(164, kStream, m_iTotalImmigrantsEmigrated, 0);
 #endif
 	kStream >> m_aiNegateWarmongerTurn;
 
@@ -28573,6 +33054,11 @@ void CvPlayer::Read(FDataStream& kStream)
 	kStream >> m_sUBFromDualEmpire;
 	kStream >> m_sUIFromDualEmpire;
 
+	kStream >> m_sUUFromExtra;
+	kStream >> m_sUBFromExtra;
+	kStream >> m_sUIFromExtra;
+	kStream >> m_bLostUC;
+
 	kStream >> m_aScienceTimes100FromMajorFriends;
 
 	kStream >> m_iInstantResearchFromFriendlyGreatScientist;
@@ -28581,6 +33067,59 @@ void CvPlayer::Read(FDataStream& kStream)
 
 	kStream >> m_iBossLevel;
 	kStream >> m_iNumGreatPersonSincePolicy;
+	kStream >> m_iNumSpaceshipPartPurchased;
+
+	// Player-level open borders (version-gated tail). Saves written before this feature skip the
+	// reads, leaving the bits at their defaults (false) so legacy team-level behavior is preserved.
+	MOD_SERIALIZE_READ(164, kStream, m_bPlayerOBsValid, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, &m_abPlayerOpenBorders[0], bool, REALLY_MAX_PLAYERS, false);
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): permanent per-city-state record of whose ORIGINAL
+	// capital we have conquered. Uses the same 164 gate as the other in-development members.
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abConqueredCityStateUA, bool, MAX_CIV_PLAYERS, false);
+	// Buyout (Venice unit / Austria UA): permanent per-city-state record of which city-states we
+	// have bought out. Positionally paired with the writes at the end of Write(); keep both in the
+	// same order.
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS, false);
+	MOD_SERIALIZE_READ_ARRAY(164, kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS, false);
+#endif
+
+	// Local happiness cap modifier (policy + building + trait percent), version-gated tail.
+	MOD_SERIALIZE_READ(170, kStream, m_iLocalHappinessCapModifier, 0);
+
+	// The initial value is set in CvPlayer::init() (with the trait cache); on load the saved value is restored.
+
+	// City-state gift unit free promotions are a derived cache rebuilt from the adopted policies
+	// (kept in sync by CvPlayer::processPolicies), so they are not serialized. Rebuilding on load
+	// also makes the effect work for saves written before the feature existed, instead of leaving
+	// the map empty until the player next changes a policy.
+	m_mCityStateGiftUnitFreePromotions.clear();
+	{
+		CvPlayerPolicies* pRebuildPolicies = GetPlayerPolicies();
+		CvPolicyXMLEntries* pRebuildEntries = pRebuildPolicies ? pRebuildPolicies->GetPolicies() : NULL;
+
+		if (pRebuildEntries != NULL)
+		{
+			const int iNumRebuildPolicies = pRebuildEntries->GetNumPolicies();
+
+			for (int iRebuildLoop = 0; iRebuildLoop < iNumRebuildPolicies; iRebuildLoop++)
+			{
+				if (!pRebuildPolicies->HasPolicy((PolicyTypes)iRebuildLoop))
+					continue;
+
+				CvPolicyEntry* pRebuildPolicy = pRebuildEntries->GetPolicyEntry(iRebuildLoop);
+				if (!pRebuildPolicy)
+					continue;
+
+				const std::multimap<int, int>& kRebuildPromotions = pRebuildPolicy->GetCityStateGiftUnitFreePromotions();
+				for (auto it = kRebuildPromotions.begin(); it != kRebuildPromotions.end(); ++it)
+				{
+					m_mCityStateGiftUnitFreePromotions.insert(std::make_pair(it->first, it->second));
+				}
+			}
+		}
+	}
 
 	if(GetID() < MAX_MAJOR_CIVS)
 	{
@@ -28596,6 +33135,32 @@ void CvPlayer::Read(FDataStream& kStream)
 	if(m_bTurnActive)
 		GC.getGame().changeNumGameTurnActive(1, std::string("setTurnActive() [loading save game] for player ") + getName());
 
+	if (uiVersion >= 17)
+	{
+		kStream >> m_strPromotionRankState;
+	}
+	if (uiVersion >= 18)
+	{
+		kStream >> m_strPlayerChronicleState;
+	}
+	if (uiVersion >= 19)
+	{
+		kStream >> m_strPolicySlotState;
+	}
+	if (uiVersion >= 20)
+	{
+		kStream >> m_strPlayerFiefState;
+	}
+	if (uiVersion >= 21)
+	{
+		kStream >> m_strPlayerRelicState;
+	}
+	if (uiVersion >= 22)
+	{
+		kStream >> m_strPlayerEventState;
+	}
+	// Merged tdxjk field: read last to match the Write order.
+	MOD_SERIALIZE_READ(172, kStream, m_iProvinceMobilization, 0);
 }
 
 //	--------------------------------------------------------------------------------
@@ -28643,15 +33208,17 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iHappinessPerXPolicies;
 	kStream << m_iHappinessFromLeagues;
 	kStream << m_iEspionageModifier;
+	kStream << m_iEspionageSpeedModifier;
 	kStream << m_iSpyStartingRank;
-	kStream << m_iSpyLevelUpWhenRiggingCount;
 #if defined(MOD_RELIGION_CONVERSION_MODIFIERS)
 	MOD_SERIALIZE_WRITE(kStream, m_iConversionModifier);
 #endif
 	kStream << m_iExtraLeagueVotes;
+	MOD_SERIALIZE_WRITE(kStream, m_uiAidPointPermanentVoteMask);
 	kStream << m_iSpecialPolicyBuildingHappiness;
 	kStream << m_iWoundedUnitDamageMod;
 	kStream << m_iUnitUpgradeCostMod;
+	kStream << m_iAllowPuppetPurchase;
 	kStream << m_iBarbarianCombatBonus;
 	kStream << m_iAlwaysSeeBarbCampsCount;
 	kStream << m_iHappinessFromBuildings;
@@ -28692,20 +33259,16 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iGreatWritersCreated;
 	kStream << m_iGreatArtistsCreated;
 	kStream << m_iGreatMusiciansCreated;
-	kStream << m_iMerchantsFromFaith;
-	kStream << m_iScientistsFromFaith;
-	kStream << m_iWritersFromFaith;
-	kStream << m_iArtistsFromFaith;
-	kStream << m_iMusiciansFromFaith;
-	kStream << m_iGeneralsFromFaith;
-	kStream << m_iAdmiralsFromFaith;
-	kStream << m_iEngineersFromFaith;
+	kStream << m_mUnitClassesFromFaith;
 	kStream << m_iGreatPeopleThresholdModifier;
 	kStream << m_iGreatGeneralsThresholdModifier;
 	kStream << m_iGreatAdmiralsThresholdModifier;
 	kStream << m_iAlwaysWeLoveKindDayInGoldenAge;
 	kStream << m_iNoResistance;
+	MOD_SERIALIZE_WRITE(kStream, m_iTechBoostFromCityWonderBuildings);
 	kStream << m_iUpgradeAllTerritory;
+	kStream << m_iNoTechForWonder;
+	kStream << m_iNoTechForProject;
 	kStream << m_iCityCaptureHealGlobal;
 	kStream << m_iOriginalCapitalCaptureTech;
 	kStream << m_iOriginalCapitalCapturePolicy;
@@ -28727,6 +33290,16 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iGreatScientistRateModifier;
 	kStream << m_iGreatScientistBeakerModifier;
 	kStream << m_iGreatScientistBeakerPolicyModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_iInstantTourismBombWhenFirstConquerMajorCapital);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderTech);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderTech);
+	MOD_SERIALIZE_WRITE(kStream, m_iLastVeniceBuyFoodTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumWorldWondersBuilt);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumFollowersConverted);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumCitiesCaptured);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumGreatPeopleBorn);
 	kStream << m_iProductionBeakerMod;
 	kStream << m_iGreatEngineerRateModifier;
 	kStream << m_iGreatPersonExpendGold;
@@ -28745,19 +33318,19 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iDifferentIdeologyTourismModifier;
 	kStream << m_iHappinessPerPolicy;
 	kStream << m_iWaterBuildSpeedModifier;
-	kStream << m_iSettlerProductionEraModifier;
-	kStream << m_iSettlerProductionStartEra;
+	kStream << m_vSettlerProductionEraModifier;
+	kStream << m_vBuildSpeedModifier;
 #endif
 	kStream << m_iNullifyInfluenceModifier;
 	kStream << m_iNumTradeRouteBonus;
 	kStream << m_viTradeRouteDomainExtraRange;
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
 	kStream << m_iCityDefenseModifierGlobal;
-	kStream << m_iCityStateTradeRouteProductionModifierGlobal;
 	kStream << m_iLandmarksTourismPercentGlobal;
 	kStream << m_iGreatWorksTourismModifierGlobal;
 	kStream << m_iTradeRouteSeaGoldBonusGlobal;
 	kStream << m_iTradeRouteLandGoldBonusGlobal;
+	kStream << m_vCityStateTradeRouteYieldModifierGlobal;
 #endif
 	kStream << m_iImprovementCostModifier;
 	kStream << m_iImprovementUpgradeRateModifier;
@@ -28849,6 +33422,170 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iCapitalGrowthMod;
 	kStream << m_iNumPlotsBought;
 	kStream << m_iPlotGoldCostMod;
+#if defined(MOD_ROG_CORE)
+	kStream << m_iGlobalCityStrengthMod;
+	kStream << m_iGlobalRangedStrikeModifier;
+	kStream << m_iResearchTotalCostModifier;
+	kStream << m_iResearchTotalCostModifierGoldenAge;
+	MOD_SERIALIZE_WRITE(kStream, m_iImmigrationRegressandModifier);
+	kStream << m_iLiberatedInfluence;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_WRITE(kStream, m_iExtraDiplomaticPrestige);
+	MOD_SERIALIZE_WRITE(kStream, m_iCityStateAllyCount);
+	MOD_SERIALIZE_WRITE(kStream, m_iMinorCivAlliesThresholdModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iCityStateUASpyKillProgress);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumWarPeacesCompleted);
+	MOD_SERIALIZE_WRITE(kStream, m_iNumTimesDeclaredWarOn);
+	MOD_SERIALIZE_WRITE(kStream, m_eNextGreatPersonChoice);
+#endif
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPoints);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsTotal);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsThresholdModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsCreated);
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPointsPerTurn);
+	{
+		kStream << m_vecPermanentAllies;
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	kStream << m_eOverlord;
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalLoyalty);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalRank);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalRankTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalGiftCount);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalProtectHandled);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalMemorials);
+	MOD_SERIALIZE_WRITE(kStream, m_iVassalCourtPolicy);
+	MOD_SERIALIZE_WRITE(kStream, m_iCourtPolicyRewardTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerSubmissionTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerSubmissions);
+	MOD_SERIALIZE_WRITE(kStream, m_iPendingInviteFrom);
+	MOD_SERIALIZE_WRITE(kStream, m_iPendingInviteTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderFrom);
+	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderTarget);
+	MOD_SERIALIZE_WRITE(kStream, m_iPendingWarOrderTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiPendingDecrees);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalTitle);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiTributeRelief);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiLoanDueTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiLoanAmount);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiConcubines);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiConcubineFavor);
+	MOD_SERIALIZE_WRITE(kStream, m_iEmpress);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiConcubineKind);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiOfficials);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiOfficialCandidates);
+	MOD_SERIALIZE_WRITE(kStream, m_iOfficialAdvicePost);
+	MOD_SERIALIZE_WRITE(kStream, m_iOfficialAdviceTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iOfficialExamStart);
+	MOD_SERIALIZE_WRITE(kStream, m_iOfficialExamTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinces);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceCity);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceTreasury);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceAutonomy);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiOfficialAutonomy);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceWar);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceBorder);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceReport);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceChronicle);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceQueue);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiProvinceMission);
+	MOD_SERIALIZE_WRITE(kStream, m_iProvinceUnhappinessMod);
+	MOD_SERIALIZE_WRITE(kStream, m_iFavourBonusTurn);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalBreachCount);
+	MOD_SERIALIZE_WRITE(kStream, m_aiVassalPunishRight);
+	MOD_SERIALIZE_WRITE(kStream, m_aiVassalRevoltPrep);
+	MOD_SERIALIZE_WRITE(kStream, m_aiWorksOrder);
+	MOD_SERIALIZE_WRITE(kStream, m_aiMemorialDefault);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalBreachTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iMandate);
+	MOD_SERIALIZE_WRITE(kStream, m_iDaoPoints);
+	MOD_SERIALIZE_WRITE(kStream, m_iDaoPerks);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiChronicle);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiEmpireSnapshot);
+	MOD_SERIALIZE_WRITE(kStream, m_iDaoUCPicks);
+	MOD_SERIALIZE_WRITE(kStream, m_iFengshanEra);
+	MOD_SERIALIZE_WRITE(kStream, m_iChronicleEra);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiCourtGiftLog);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalWarSeen);
+	MOD_SERIALIZE_WRITE(kStream, m_iBlessingFood);
+	MOD_SERIALIZE_WRITE(kStream, m_iBlessingProduction);
+	MOD_SERIALIZE_WRITE(kStream, m_iBlessingCulture);
+	MOD_SERIALIZE_WRITE(kStream, m_iBlessingEndTurn);
+	{
+		int iPrayerCount = (int)m_vPrayerRequests.size();
+		MOD_SERIALIZE_WRITE(kStream, iPrayerCount);
+		for (int j = 0; j < iPrayerCount; j++)
+		{
+			const TiandaoPrayerRequest& req = m_vPrayerRequests[j];
+			int iVassal = (int)req.eVassal;
+			int iScience = req.iScience, iCulture = req.iCulture, iFaith = req.iFaith;
+			int iGold = req.iGold, iWish = req.iWish, iTurn = req.iTurn;
+			MOD_SERIALIZE_WRITE(kStream, iVassal);
+			MOD_SERIALIZE_WRITE(kStream, iScience);
+			MOD_SERIALIZE_WRITE(kStream, iCulture);
+			MOD_SERIALIZE_WRITE(kStream, iFaith);
+			MOD_SERIALIZE_WRITE(kStream, iGold);
+			MOD_SERIALIZE_WRITE(kStream, iWish);
+			MOD_SERIALIZE_WRITE(kStream, iTurn);
+		}
+	}
+	MOD_SERIALIZE_WRITE(kStream, m_aiPrayerDenyStreak);
+	MOD_SERIALIZE_WRITE(kStream, m_aiTruceUntil);
+	MOD_SERIALIZE_WRITE(kStream, m_aiPeaceRejects);
+	MOD_SERIALIZE_WRITE(kStream, m_aiPressureOnCiv);
+	MOD_SERIALIZE_WRITE(kStream, m_aiPrayerBlessing);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerBlessingEndTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerThresholdTurns);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerResearchCostModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerPolicyCostModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerHappinessEndTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerCorruptionTurns);
+	MOD_SERIALIZE_WRITE(kStream, m_iPrayerFreeTechs);
+	MOD_SERIALIZE_WRITE(kStream, m_iPunishEndTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iPunishBy);
+	MOD_SERIALIZE_WRITE(kStream, m_iPunishUnhappiness);
+	MOD_SERIALIZE_WRITE(kStream, m_iPunishFood);
+	MOD_SERIALIZE_WRITE(kStream, m_iPunishProduction);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiWonderPool);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderPoolEra);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderRequest);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderConditionType);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderConditionValue);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderConditionTarget);
+	MOD_SERIALIZE_WRITE(kStream, m_iWonderConditionDeadline);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiVassalWonderApproval);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiMonopolyResources);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiMonopolyYieldBonuses);
+	MOD_SERIALIZE_WRITE(kStream, m_iMonopolyHappiness);
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiEmbargoedResources);
+	MOD_SERIALIZE_WRITE(kStream, m_iEmbargoEndTurn);
+	MOD_SERIALIZE_WRITE(kStream, m_iEmbargoBy);
+	{
+		int iVassalCount = (int)m_vecVassals.size();
+		kStream << iVassalCount;
+		for (int i = 0; i < iVassalCount; i++)
+				kStream << m_vecVassals[i];
+	}
+	kStream << m_aScienceTimes100FromVassals;
+	kStream << m_aCultureFromVassals;
+	kStream << m_aFaithFromVassals;
+	kStream << m_aGoldFromVassals;
+	kStream << m_iScienceTimes100ToOverlord;
+	kStream << m_iCultureToOverlord;
+	kStream << m_iFaithToOverlord;
+	kStream << m_iGoldToOverlord;
+	kStream << m_iGoldPerTurnFromVassalDeals;
+#endif
+	}
+	kStream << m_iExtraUnitPlayerInstances;
+	MOD_SERIALIZE_WRITE(kStream, m_iConquestCasualtiesModifier);
+	kStream << m_iWaterTileDamageGlobal;
+	kStream << m_iWaterTileMovementReduceGlobal;
+	kStream << m_iWaterTileTurnDamageGlobal;
+	kStream << m_iLandTileDamageGlobal;
+	kStream << m_iLandTileMovementReduceGlobal;
+	kStream << m_iLandTileTurnDamageGlobal;
+#endif
 #if defined(MOD_TRAITS_CITY_WORKING) || defined(MOD_BUILDINGS_CITY_WORKING) || defined(MOD_POLICIES_CITY_WORKING) || defined(MOD_TECHS_CITY_WORKING)
 	MOD_SERIALIZE_WRITE(kStream, m_iCityWorkingChange);
 #endif
@@ -28919,9 +33656,13 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iCSFriends;
 #if defined(MOD_ROG_CORE)
 	kStream << m_aiDomainFreeExperiencePerGreatWorkGlobal;
+	kStream << m_aiDomainFreeExperiencesPerTurnGlobal;
+	kStream << m_aiDomainEnemyCombatModifierGlobal;
+	MOD_SERIALIZE_WRITE_VECTOR(kStream, m_aiDomainFriendsCombatModifierGlobal);
 	kStream << m_piDomainFreeExperience;
 	kStream << m_piUnitTypePrmoteHealGlobal;
 #endif
+	MOD_SERIALIZE_WRITE(kStream, m_mapEraUnitClassMaxInstances);
 
 	kStream << m_ownedNaturalWonders;
 
@@ -28931,23 +33672,23 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_aiYieldFromPillage;
 #endif
 	kStream << m_aiPolicyModifiers;
-
+	kStream << m_aiYieldFromNonSpecialistCitizens;
+	kStream << m_piYieldChangesPerReligion;
+	kStream << m_paiUnitClassProductionModifiers;
 	kStream << m_aiYieldModifierFromActiveSpies;
 	kStream << m_aiYieldModifierPerArtifacts;
 	kStream << m_aiGreatPersonOutputModifierPerGWs;
 	kStream << m_aiCoastalCityYieldChange;
 	kStream << m_aiCapitalYieldChange;
 	kStream << m_aiCapitalYieldPerPopChange;
+	kStream << m_aiYieldPerPopChange;
 	kStream << m_aiSeaPlotYield;
+	kStream << m_aiRiverPlotYield;
 	kStream << m_aiCityLoveKingDayYieldMod;
 	kStream << m_aiYieldRateModifier;
 	kStream << m_aiCapitalYieldRateModifier;
 
-
-
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	kStream << m_aiGoldenAgeYieldRateModifier;
-#endif
 
 	kStream << m_aiGreatWorkYieldChange;
 	kStream << m_aiExtraYieldThreshold;
@@ -28982,6 +33723,14 @@ void CvPlayer::Write(FDataStream& kStream) const
 
 	kStream << m_paiUnitCombatProductionModifiers;
 	kStream << m_paiUnitCombatFreeExperiences;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_WRITE(kStream, m_paiGoldDonatedToMinor);
+	MOD_SERIALIZE_WRITE(kStream, m_paiBornGreatPersonCount);
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalGoldDonated);
+	MOD_SERIALIZE_WRITE(kStream, m_paiImprovementHappinessFromPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_aiGreatPersonPointsFromPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_aiYieldPerGlobalPop);
+#endif
 	kStream << m_paiUnitClassCount;
 	kStream << m_paiUnitClassMaking;
 	kStream << m_paiBuildingClassCount;
@@ -29128,7 +33877,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	{
 		// trying to cut down how big saves are
 		int iSize = -1;
-		for(int i = m_aiPlots.size() - 1; i >= 0; i--)
+		for(int i = static_cast<int>(m_aiPlots.size()) - 1; i >= 0; i--)
 		{
 			if(m_aiPlots[i] != -1)
 			{
@@ -29164,7 +33913,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	}
 
 	kStream << m_strEmbarkedGraphicOverride;
-	kStream << m_piPerMajorReligionFollowerYieldModifier;
+	kStream << m_piPerMajorReligionFollowerYieldModifierTimes100;
 
 #ifdef MOD_RESOURCE_EXTRA_BUFF
 	kStream << m_iResourceUnhappinessModifier;
@@ -29190,6 +33939,7 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_vTradeRouteCityYieldModifier;
 	kStream << m_vCityNumberCityYieldModifier;
 	kStream << m_vHappinessYieldModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_vYieldPercentPerCityFollowingReligion);
 
 	kStream << m_vCityResourcesFromPolicy;
 
@@ -29207,6 +33957,10 @@ void CvPlayer::Write(FDataStream& kStream) const
 
 #ifdef MOD_GLOBAL_CORRUPTION
 	kStream << m_iCorruptionScoreModifierFromPolicy;
+	MOD_SERIALIZE_WRITE(kStream, m_iCorruptionScoreGlobalChangeFromBuilding);
+	MOD_SERIALIZE_WRITE(kStream, m_iGoldenAgeCorruptionScoreReduction);
+	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCorruptionScoreMod);
+	MOD_SERIALIZE_WRITE(kStream, m_iCorruptionUnhappinessModifier);
 	kStream << m_iCorruptionLevelReduceByOneRC;
 	kStream << m_iCorruptionPolicyCostModifier;
 
@@ -29216,7 +33970,18 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_iProductionNeededUnitModifier;
 	kStream << m_iProductionNeededBuildingModifier;
 	kStream << m_iProductionNeededProjectModifier;
+	kStream << m_iProductionNeededUnitMax;
+	kStream << m_iProductionNeededBuildingMax;
+	kStream << m_iProductionNeededProjectMax;
 
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	kStream << static_cast<unsigned int>(m_mAuraPromotionUnits.size());
+	for (auto iter = m_mAuraPromotionUnits.begin(); iter != m_mAuraPromotionUnits.end(); iter++)
+	{
+		kStream << (int) iter->first;
+		kStream << iter->second;
+	}
+#endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	kStream << m_aiDomainTroopsTotal;
 	kStream << m_aiDomainTroopsUsed;
@@ -29227,6 +33992,8 @@ void CvPlayer::Write(FDataStream& kStream) const
 #endif
 #if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
 	kStream << m_aiImmigrationCounter;
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsReceived);
+	MOD_SERIALIZE_WRITE(kStream, m_iTotalImmigrantsEmigrated);
 #endif
 	kStream << m_aiNegateWarmongerTurn;
 
@@ -29240,6 +34007,11 @@ void CvPlayer::Write(FDataStream& kStream) const
 	kStream << m_sUBFromDualEmpire;
 	kStream << m_sUIFromDualEmpire;
 
+	kStream << m_sUUFromExtra;
+	kStream << m_sUBFromExtra;
+	kStream << m_sUIFromExtra;
+	kStream << m_bLostUC;
+
 	kStream << m_aScienceTimes100FromMajorFriends;
 
 	kStream << m_iInstantResearchFromFriendlyGreatScientist;
@@ -29248,6 +34020,32 @@ void CvPlayer::Write(FDataStream& kStream) const
 
 	kStream << m_iBossLevel;
 	kStream << m_iNumGreatPersonSincePolicy;
+	kStream << m_iNumSpaceshipPartPurchased;
+
+	{
+		// Player-level open borders (appended to the tail). Write the valid-flag then the array; the
+		// versions-gated read on load keeps pre-feature saves recognizing this as legacy data.
+		MOD_SERIALIZE_WRITE(kStream, m_bPlayerOBsValid);
+		MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, &m_abPlayerOpenBorders[0], bool, REALLY_MAX_PLAYERS);
+	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Rome trait (GainConqueredCityStateUA): must stay positionally paired with the read above.
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abConqueredCityStateUA, bool, MAX_CIV_PLAYERS);
+	// Buyout (Venice unit / Austria UA): must stay positionally paired with the reads above.
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateAllyUA, bool, MAX_CIV_PLAYERS);
+	MOD_SERIALIZE_WRITE_CONSTARRAY(kStream, m_abBoughtCityStateFriendUA, bool, MAX_CIV_PLAYERS);
+#endif
+	MOD_SERIALIZE_WRITE(kStream, m_iLocalHappinessCapModifier);
+	kStream << m_strPromotionRankState;
+	kStream << m_strPlayerChronicleState;
+	kStream << m_strPolicySlotState;
+	kStream << m_strPlayerFiefState;
+	kStream << m_strPlayerRelicState;
+	kStream << m_strPlayerEventState;
+
+	// Must stay last: see the read side.
+	MOD_SERIALIZE_WRITE(kStream, m_iProvinceMobilization);
 }
 
 //	--------------------------------------------------------------------------------
@@ -29623,7 +34421,8 @@ int CvPlayer::getNewCityProductionValue() const
 
 	CvGame& kGame = GC.getGame();
 
-	iValue += (GC.getADVANCED_START_CITY_COST() * kGame.getGameSpeedInfo().getGrowthPercent()) / 100;
+	int iSetterPercent = kGame.getGameSpeedInfo().getGrowthPercent() + kGame.getGameSpeedInfo().getSetterExtraPercent();
+	iValue += (GC.getADVANCED_START_CITY_COST() * iSetterPercent) / 100;
 
 	int iPopulation = GC.getINITIAL_CITY_POPULATION() + kGame.getStartEraInfo().getFreePopulation();
 	for(int i = 1; i <= iPopulation; ++i)
@@ -29864,6 +34663,50 @@ void CvPlayer::ChangeGlobalRangedStrikeModifier(int iChange)
 
 
 //	--------------------------------------------------------------------------------
+int CvPlayer::GetResearchTotalCostModifier() const
+{
+	return m_iResearchTotalCostModifier;
+}
+
+void CvPlayer::ChangeResearchTotalCostModifier(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iResearchTotalCostModifier += iChange;
+	}
+}
+int CvPlayer::GetResearchTotalCostModifierGoldenAge() const
+{
+	return m_iResearchTotalCostModifierGoldenAge;
+}
+
+void CvPlayer::ChangeResearchTotalCostModifierGoldenAge(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iResearchTotalCostModifierGoldenAge += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetImmigrationRegressandModifier() const
+{
+	int iRtn = m_iImmigrationRegressandModifier;
+#if defined(MOD_SP_CITYSTATE_BASIC)
+	iRtn += GetCSImmigrationRegressandModifier();
+#endif
+	return iRtn;
+}
+
+void CvPlayer::ChangeImmigrationRegressandModifier(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iImmigrationRegressandModifier += iChange;
+	}
+}
+
+//	--------------------------------------------------------------------------------
 int CvPlayer::GetLiberatedInfluence() const
 {
 	return m_iLiberatedInfluence;
@@ -29885,7 +34728,10184 @@ void CvPlayer::ChangeLiberatedInfluence(int iChange)
 	}
 }
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetExtraDiplomaticPrestige() const
+{
+	return m_iExtraDiplomaticPrestige;
+}
 
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetExtraDiplomaticPrestige(int iValue)
+{
+	m_iExtraDiplomaticPrestige = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeExtraDiplomaticPrestige(int iChange)
+{
+	if (iChange != 0)
+	{
+		SetExtraDiplomaticPrestige(GetExtraDiplomaticPrestige() + iChange);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetDiplomaticPrestige() const
+{
+	int iResult = GetCurrentEra() + GetExtraDiplomaticPrestige();
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+	if (pUA)
+	{
+		int iPerCity = pUA->GetDiplomaticPrestigePerCity();
+		if (iPerCity > 0)
+			iResult += (getNumCities() * iPerCity) / 100;
+
+		// Geneva CS UA: "World Recognition" - +1 diplomatic prestige per 2 major civilizations
+		// whose majority religion is the religion the ally leads (counting the ally itself).
+		int iPerMajorityCiv = pUA->GetDiplomaticPrestigePerMajorityCiv();
+		if (iPerMajorityCiv > 0)
+		{
+			ReligionTypes eMyReligion = GetReligions()->GetReligionCreatedByPlayer();
+			if (eMyReligion != NO_RELIGION)
+			{
+				int iCount = 0;
+				for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+				{
+					CvPlayer& kCiv = GET_PLAYER((PlayerTypes)j);
+					if (kCiv.isAlive() && !kCiv.isMinorCiv() && kCiv.GetReligions()->HasReligionInMostCities(eMyReligion))
+						iCount++;
+				}
+				iResult += (iCount * iPerMajorityCiv) / 100;
+			}
+		}
+	}
+#endif
+
+	//Master Spy diplomat: every Master Spy we keep stationed abroad as a diplomat is worth +1 prestige.
+	//Computed on the fly so it tracks the diplomat's presence immediately, with no stored state.
+	//City-states have no spies and must not walk the per-major espionage arrays.
+	CvPlayerEspionage* pMasterSpyEspionage = GetEspionage();
+	if (!isMinorCiv() && pMasterSpyEspionage != NULL)
+	{
+		for (int iLoop = 0; iLoop < MAX_MAJOR_CIVS; iLoop++)
+		{
+			PlayerTypes eLoopMajor = (PlayerTypes) iLoop;
+			if (eLoopMajor == GetID())
+				continue;
+
+			if (GET_PLAYER(eLoopMajor).isAlive() && pMasterSpyEspionage->HasMasterSpyDiplomatVisitingThem(eLoopMajor))
+			{
+				iResult += 1;
+			}
+		}
+	}
+
+	return iResult;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNumCityStateAllies() const
+{
+	return m_iCityStateAllyCount;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNumCityStateAllies(int iValue)
+{
+	m_iCityStateAllyCount = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNumCityStateAllies(int iChange)
+{
+	if (iChange != 0)
+	{
+		SetNumCityStateAllies(GetNumCityStateAllies() + iChange);
+	}
+}
+
+	int CvPlayer::GetDiplomaticOverextensionCount() const
+	{
+		int iOver = (GetNumCityStateAllies() - GetPrestigeExemptAllyCount()) - GetDiplomaticPrestige();
+		return iOver > 0 ? iOver : 0;
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionDecayPenalty() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		// No cap: each ally over the prestige limit raises decay speed by the configured percentage.
+		return iOver * GC.getDIPLOMATIC_OVEREXTENSION_DECAY_MODIFIER();
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionRisePenalty() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		return (iOver * GC.getDIPLOMATIC_OVEREXTENSION_RISE_MODIFIER());
+	}
+
+	int CvPlayer::GetDiplomaticOverextensionUnhappinessPercent() const
+	{
+		int iOver = GetDiplomaticOverextensionCount();
+		return iOver * GC.getDIPLOMATIC_OVEREXTENSION_UNHAPPINESS_MODIFIER();
+	}
+
+	int CvPlayer::GetMinorCivAlliesThresholdModifier() const
+	{
+		int iMod = m_iMinorCivAlliesThresholdModifier;
+		CvPlayerCityStateUA* pUA = GetPlayerCityStateUA();
+		if (pUA)
+			iMod += pUA->GetAllyInfluenceModFromBornGreatPerson();
+#if defined(MOD_VOTING_NEW_EFFECT_FOR_SP)
+		// Non-Aligned Movement: global ally threshold percentage modifier
+		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+			iMod += GC.getGame().GetGameLeagues()->GetNonAlignedMovementAlliesThresholdModifier();
+		// Diplomatic Isolation: the targeted civilization's ally threshold is raised while active
+		if (MOD_VOTING_NEW_EFFECT_FOR_SP)
+			iMod += GC.getGame().GetGameLeagues()->GetDiplomaticIsolationAlliesThresholdModifier(GetID());
+#endif
+		// Cap reduction at 50% so the allies threshold never falls below the friends threshold (FRIENDSHIP_THRESHOLD_FRIENDS)
+		return max(iMod, -50);
+	}
+
+	void CvPlayer::SetMinorCivAlliesThresholdModifier(int iValue)
+	{
+		m_iMinorCivAlliesThresholdModifier = iValue;
+	}
+
+	void CvPlayer::ChangeMinorCivAlliesThresholdModifier(int iChange)
+	{
+		if (iChange != 0)
+		{
+			SetMinorCivAlliesThresholdModifier(m_iMinorCivAlliesThresholdModifier + iChange);
+		}
+	}
+
+	int CvPlayer::GetMinorCivAlliesThreshold() const
+	{
+		int iBase = GC.getFRIENDSHIP_THRESHOLD_ALLIES();
+		int iExtra = GC.getGame().GetMinorCivAlliesThresholdExtra();
+		int iMod = GetMinorCivAlliesThresholdModifier();
+		int iRaw = iBase + iExtra;
+		return (iRaw * (100 + iMod)) / 100;
+	}
+
+//	--------------------------------------------------------------------------------
+//	Buyout (unit fields GainAlly/FriendCityStateUAOnBuy, or the Austria UA trait GainAnnexedCityStateUA):
+//	permanently remember the purchased city-state so RefreshCSAllUAEffects keeps reapplying its
+//	ally/friend-tier UA effect. A bought-out city-state ceases to exist, so diplomacy can never
+//	supply these effects again.
+//	--------------------------------------------------------------------------------
+void CvPlayer::GainCityStateUAOnBuyout(PlayerTypes eMinor, bool bAlly, bool bFriend)
+{
+	// Same guard as the conquest record in acquireCity: keeps the MAX_CIV_PLAYERS index in bounds
+	// even if a caller passes a non-city-state slot.
+	if (eMinor < MAX_MAJOR_CIVS || eMinor >= MAX_CIV_PLAYERS)
+		return;
+
+	if (bAlly)
+		m_abBoughtCityStateAllyUA[eMinor] = true;
+	if (bFriend)
+		m_abBoughtCityStateFriendUA[eMinor] = true;
+}
+
+#endif // MOD_SP_UNIQUE_CITYSTATE
+
+#if defined(MOD_SP_CITYSTATE_BASIC)
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSAllyCountByTrait(MinorCivTraitTypes eTrait) const
+{
+	if (eTrait >= 0 && eTrait < 5)
+		return m_aiCSAllyCountByTrait[eTrait];
+	return 0;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSPolicyCostModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_CULTURED) * GC.getCS_CULTURED_POLICY_COST_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSImmigrationRegressandModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_CULTURED) * GC.getCS_CULTURED_IMMIGRATION_REGRESSAND_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLandXPPerTurn() const
+{
+	int iXP = GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MILITARISTIC) * GC.getCS_MILITARISTIC_LAND_XP_PER_TURN();
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Sidon UA: allied military city-states grant +X% per-turn XP
+	if (MOD_SP_UNIQUE_CITYSTATE)
+	{
+		int iMod = GetCSAMilitaryXPPerTurnModifier();
+		if (iMod != 0)
+			iXP = iXP * (100 + iMod) / 100;
+	}
+#endif
+
+	return iXP;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: portion (in %) of a defended city's building defense that this player's attacking units bypass
+int CvPlayer::GetCSACityAttackIgnoreBuildingDefensePercent() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	int iPercent = (pCSUA != NULL) ? pCSUA->GetCityAttackIgnoreBuildingDefensePercent() : 0;
+
+	// Dao war: siege permanently ignores a large share of building defense.
+	if (HasDaoPerk(4))
+	{
+		int iDaoPercent = GC.getDefineINT("SUZERAIN_DAO_WAR_CITY_DEFENSE", false);
+		if (iDaoPercent > iPercent)
+			iPercent = iDaoPercent;
+	}
+	return iPercent;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: percentage modifier on the per-turn XP granted by allied militaristic city-states
+int CvPlayer::GetCSAMilitaryXPPerTurnModifier() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) ? pCSUA->GetMilitaryXPPerTurnModifier() : 0;
+}
+
+//	------------------------------------------------------------------------
+// Sidon UA: whether the militaristic per-turn XP is extended to sea and air domains
+bool CvPlayer::IsCSAMilitaryXPSeaAir() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) && (pCSUA->GetMilitaryXPSeaAir() > 0);
+}
+
+//	------------------------------------------------------------------------
+// Budapest UA: extra flat damage this player's units deal against an already-wounded target
+int CvPlayer::GetCSAWoundedFixedDamage() const
+{
+	CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+	return (pCSUA != NULL) ? pCSUA->GetWoundedFixedDamage() : 0;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSSeaTradeGoldBonus() const
+{
+	int iAllies = GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MARITIME);
+	if (iAllies <= 0) return 0;
+	return iAllies * GC.getCS_MARITIME_SEA_TRADE_GOLD_PER_ERA() * (GetCurrentEra() + 1);
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSFaithCostModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_RELIGIOUS) * GC.getCS_RELIGIOUS_FAITH_COST_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSReligiousPressureModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_RELIGIOUS) * GC.getCS_RELIGIOUS_PRESSURE_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvPlayer::GetCapturedHolyCityCount()
+{
+	if (m_iCachedHolyCityCount < 0)
+		RefreshHolyCityCount();
+	return m_iCachedHolyCityCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: recompute the cached count of holy cities owned by the player (called once per turn in doTurn())
+void CvPlayer::RefreshHolyCityCount()
+{
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+	{
+		if (pLoopCity->GetCityReligions()->IsHolyCityAnyReligion())
+			iCount++;
+	}
+	m_iCachedHolyCityCount = iCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: religious pressure bonus for the founder's religion per holy city owned
+int CvPlayer::GetCSUAReligiousPressureModifier()
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerHolyCity = m_pCityStateUA->GetReligiousPressureModifierPerHolyCity();
+	if (iPerHolyCity == 0) return 0;
+	int iHolyCityCount = GetCapturedHolyCityCount();
+	if (iHolyCityCount == 0) return 0;
+	return iPerHolyCity * iHolyCityCount;
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem CS UA: player who is the ally of a DenounceImmunity city-state cannot be denounced
+bool CvPlayer::IsDenounceImmunity() const
+{
+	if (HasDaoPerk(6))
+		return true;
+	return m_pCityStateUA && m_pCityStateUA->IsDenounceImmunity();
+}
+
+//	------------------------------------------------------------------------
+// Jerusalem / Wittenberg CS UA: per city worldwide following the player's religion, capital gains +Modifier% of the yield (100 = +1%)
+int CvPlayer::GetCSUACapitalYieldModifierPerFollowingCity(YieldTypes eYield) const
+{
+	if (!m_pCityStateUA) return 0;
+	int iPerCity = m_pCityStateUA->GetCapitalYieldModifierPerFollowingCity(eYield);
+	if (iPerCity == 0) return 0;
+	CvPlayerReligions* pReligions = GetReligions();
+	if (!pReligions->HasCreatedReligion()) return 0;
+	ReligionTypes eReligion = pReligions->GetReligionCreatedByPlayer();
+	if (eReligion == NO_RELIGION) return 0;
+	int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eReligion);
+	return (iCities * iPerCity) / 100;
+}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: religion spread speed modifier (ally +50% / friend +20%)
+	int CvPlayer::GetCSUAReligionSpreadSpeedModifier() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetReligionSpreadSpeedModifier() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Ife CS UA: minimum remaining spread charges a great prophet still needs to construct a Holy Site
+	int CvPlayer::GetCSUAHolySiteMinSpreadsLeft() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetHolySiteMinSpreadsLeft() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: Papal Recognition league delegate votes granted to each following civilization (mainstream votes)
+	int CvPlayer::GetCSUAPapalRecognitionVotes() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetPapalRecognitionVotes() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: Papal Recognition league delegate votes granted to the ally per following civilization (including itself)
+	int CvPlayer::GetCSUAPapalRecognitionAllyVotes() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetPapalRecognitionAllyVotes() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: per city worldwide following the player's religion, the holy city gains +Modifier% of the yield (100 = +1% per city)
+	int CvPlayer::GetCSUAHolyCityYieldModifierPerFollowingCity(YieldTypes eYield) const
+	{
+		if (!m_pCityStateUA) return 0;
+		int iPerCity = m_pCityStateUA->GetHolyCityYieldModifierPerFollowingCity(eYield);
+		if (iPerCity == 0) return 0;
+		CvPlayerReligions* pReligions = GetReligions();
+		if (!pReligions->HasCreatedReligion()) return 0;
+		ReligionTypes eReligion = pReligions->GetReligionCreatedByPlayer();
+		if (eReligion == NO_RELIGION) return 0;
+		int iCities = GC.getGame().GetGameReligions()->GetNumCitiesFollowing(eReligion);
+		return (iCities * iPerCity) / 100;
+	}
+
+	//	------------------------------------------------------------------------
+	// Vatican CS UA: number of major civilizations (including this player) whose majority of cities
+	// follow the religion founded by this player. Cached once per turn in doTurn() like Jerusalem's
+	// holy-city count (lazy fallback: -1 triggers a recompute on first access).
+	int CvPlayer::GetCSUAPapalRecognitionFollowerCount()
+	{
+		if (m_iCachedPapalRecognitionFollowerCount < 0)
+			RefreshPapalRecognitionFollowerCount();
+		return m_iCachedPapalRecognitionFollowerCount;
+	}
+
+	//	------------------------------------------------------------------------
+	void CvPlayer::RefreshPapalRecognitionFollowerCount()
+	{
+		m_iCachedPapalRecognitionFollowerCount = 0;
+		if (GetCSUAPapalRecognitionVotes() <= 0 && GetCSUAPapalRecognitionAllyVotes() <= 0)
+			return; // not a papal ally: no followers to count
+		ReligionTypes eReligion = GetReligions()->GetReligionCreatedByPlayer();
+		if (eReligion == NO_RELIGION)
+			return;
+		int iCount = 0;
+		for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+		{
+			PlayerTypes eCiv = (PlayerTypes)j;
+			if (!GET_PLAYER(eCiv).isAlive() || GET_PLAYER(eCiv).isMinorCiv())
+				continue;
+			if (GET_PLAYER(eCiv).GetReligions()->HasReligionInMostCities(eReligion))
+				iCount++;
+		}
+		m_iCachedPapalRecognitionFollowerCount = iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: per city worldwide following the player's religion, global happiness (100 = +1 happiness per city)
+	int CvPlayer::GetCSUAHappinessPerFollowingCity() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetHappinessPerFollowingCity() : 0;
+	}
+
+	// Vancouver CS UA: global happiness per coastal city (100 = +1 happiness per coastal city)
+	int CvPlayer::GetCSUACoastalCityHappiness() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetCoastalCityHappiness() : 0;
+	}
+	// Vancouver CS UA: number of the player's coastal cities, cached once per turn (lazy on first access).
+	// -1 means "not computed yet"; the cache is rebuilt by RefreshCoastalCityCount().
+	int CvPlayer::GetNumCoastalCities() const
+	{
+		if (m_iCachedCoastalCityCount < 0)
+			const_cast<CvPlayer*>(this)->RefreshCoastalCityCount();
+		return m_iCachedCoastalCityCount;
+	}
+
+	// Vancouver CS UA: recompute the cached coastal-city count (called once per turn in RefreshCSAllUAEffects)
+	void CvPlayer::RefreshCoastalCityCount()
+	{
+		int iCount = 0;
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			if (pLoopCity->isCoastal())
+				iCount++;
+		}
+		m_iCachedCoastalCityCount = iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: buy influence at ANY city-state with faith (gold price / divisor faith; divisor > 0 enables the feature)
+	int CvPlayer::GetCSUAFaithInfluencePurchaseCostDivisor() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithInfluencePurchaseCostDivisor() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Gangtok CS UA: how many faith influence purchases the ally may make per turn (globally)
+	int CvPlayer::GetCSUAFaithInfluencePurchasePerTurnLimit() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithInfluencePurchasePerTurnLimit() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	int CvPlayer::GetCSUAFaithInfluencePurchaseUsed() const
+	{
+		return m_iCSUAFaithInfluencePurchaseUsed;
+	}
+
+	int CvPlayer::GetCSUAFaithInfluencePurchaseRemaining() const
+	{
+		int iLimit = GetCSUAFaithInfluencePurchasePerTurnLimit();
+		if (iLimit <= 0) return 0;
+		return max(0, iLimit - m_iCSUAFaithInfluencePurchaseUsed);
+	}
+
+	void CvPlayer::ChangeCSUAFaithInfluencePurchaseUsed(int iChange)
+	{
+		m_iCSUAFaithInfluencePurchaseUsed = max(0, m_iCSUAFaithInfluencePurchaseUsed + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Hanoi CS UA: cumulative completed war peace treaties (serialized, never decays)
+	int CvPlayer::GetNumWarPeacesCompleted() const
+	{
+		return m_iNumWarPeacesCompleted;
+	}
+
+	void CvPlayer::ChangeNumWarPeacesCompleted(int iChange)
+	{
+		m_iNumWarPeacesCompleted = max(0, m_iNumWarPeacesCompleted + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Hanoi CS UA: cumulative times this player has been declared war on (serialized, never decays)
+	int CvPlayer::GetNumTimesDeclaredWarOn() const
+	{
+		return m_iNumTimesDeclaredWarOn;
+	}
+
+	void CvPlayer::ChangeNumTimesDeclaredWarOn(int iChange)
+	{
+		m_iNumTimesDeclaredWarOn = max(0, m_iNumTimesDeclaredWarOn + iChange);
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: ally may spend faith to add one belief to the city-state's religion
+	bool CvPlayer::GetCSUAAnyFaithBeliefPurchase() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->AnyFaithBeliefPurchase() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: keep this % of the followers when an inquisitor clears the city-state's religion
+	int CvPlayer::GetCSUAInquisitorRetentionPercent() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetInquisitorRetentionPercent() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Wittenberg CS UA: the ally's inquisitors may remove heresy in any city-state city
+	bool CvPlayer::IsCSUAInquisitorCanUseOnCityState() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->IsInquisitorCanUseOnCityState() : false;
+	}
+
+	// Wittenberg CS UA: does this city-state's own UA grant the faith-belief-purchase ability?
+	bool CvPlayer::HasCSUABeliefPurchaseUA() const
+	{
+		if (!isMinorCiv()) return false;
+		CvMinorCivAI* pMinorAI = GetMinorCivAI();
+		if (!pMinorAI) return false;
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo) return false;
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes); an empty
+		// or unmatched UAType is stored as -1 and GetEntry returns NULL for it.
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry) return false;
+		CvCityStateUAEffectEntry* pEffect = GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+		return pEffect && pEffect->GetFaithBeliefPurchase();
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: +X% great-person rate per masterpiece/artifact the player owns
+	int CvPlayer::GetCSUAGreatPersonRateModifierPerGreatWork() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetGreatPersonRateModifierPerGreatWork() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: total great-person rate modifier from every masterpiece/artifact the player owns
+	int CvPlayer::GetCSUAGreatPersonRateModifierFromGreatWorks() const
+	{
+		const int iPerGreatWork = GetCSUAGreatPersonRateModifierPerGreatWork();
+		if (iPerGreatWork != 0)
+		{
+			return iPerGreatWork * GetCulture()->GetNumGreatWorks(false);
+		}
+		return 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: total great-person rate modifier from every national wonder the player has completed.
+	// The wonder count is cached once per doTurn (CvPlayerCityStateUA::CacheNationalWonderCount) because
+	// CvCity::getGreatPeopleRateModifier, the caller, runs per city; a national wonder completed this turn
+	// therefore starts counting on the next turn, same as the other cached CSUA counts.
+	int CvPlayer::GetCSUAGreatPersonRateModifierFromNationalWonders() const
+	{
+		if (!m_pCityStateUA) return 0;
+		const int iPerWonder = m_pCityStateUA->GetGreatPersonRateModifierPerNationalWonder();
+		if (iPerWonder == 0) return 0;
+		return iPerWonder * m_pCityStateUA->GetCachedNationalWonderCount();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: League delegate votes granted per civilization the player has a Declaration of
+	// Friendship with. Called from CvLeague::CalculateStartingVotesForMember; the DoF count is read live
+	// because it is cheap compared to the rest of that function.
+	int CvPlayer::GetCSUALeagueVotesFromDoF() const
+	{
+		if (!m_pCityStateUA) return 0;
+		const int iPerDoF = m_pCityStateUA->GetLeagueVotesPerDoF();
+		if (iPerDoF == 0) return 0;
+		if (!GetDiplomacyAI()) return 0;
+		return iPerDoF * GetDiplomacyAI()->GetNumDoF();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kiev CS UA: number of national wonders this player has completed, summed over all cities.
+	// Note: the palace counts as a national wonder (MaxPlayerInstances == 1), so any player with a
+	// capital always scores at least 1.
+	int CvPlayer::GetNumNationalWonders()
+	{
+		int iCount = 0;
+
+		int iLoop;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
+		{
+			iCount += pLoopCity->getNumNationalWonders();
+		}
+
+		return iCount;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: ally may spend faith to add an idle pantheon belief to the religion the ally leads
+	bool CvPlayer::GetCSUAAnyFaithPantheonPurchase() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->AnyFaithPantheonPurchase() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// La Venta CS UA: does this city-state's own UA grant the faith-pantheon-purchase ability?
+	bool CvPlayer::HasCSUAFaithPantheonPurchaseUA() const
+	{
+		if (!isMinorCiv()) return false;
+		CvMinorCivAI* pMinorAI = GetMinorCivAI();
+		if (!pMinorAI) return false;
+		CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+		if (!pkMinorCivInfo) return false;
+		// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes); an empty
+		// or unmatched UAType is stored as -1 and GetEntry returns NULL for it.
+		CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+		if (!pUAEntry) return false;
+		CvCityStateUAEffectEntry* pEffect = GC.getCityStateUAEffectEntry(pUAEntry->GetAllyEffectID());
+		return pEffect && pEffect->GetFaithPantheonPurchase();
+	}
+
+	//	------------------------------------------------------------------------
+	// Kathmandu CS UA: the first gold donation to the city-state each turn refunds this % of the amount as faith
+	int CvPlayer::GetCSUAFaithRefundPerDonationPercent() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetFaithRefundPerDonationPercent() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: does the player's activated CSUA grant the first-donation wager?
+	bool CvPlayer::HasCSUAGoldDonationGamble() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->HasGoldDonationGamble() : false;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: roll the first-donation wager, returning the refund multiplier (0 = no payout).
+	// Each row is one outcome with probability Weight / max(sum(Weight), 10000); any mass below 10000
+	// not covered by the rows is a "no payout" outcome.
+	int CvPlayer::GetCSUAGoldDonationGambleMultiplier() const
+	{
+		if (!m_pCityStateUA)
+			return 0;
+
+		const std::vector<GoldDonationGambleEntry>& vGamble = m_pCityStateUA->GetGoldDonationGambleEntries();
+		int iWeightTotal = 0;
+		for (size_t i = 0; i < vGamble.size(); i++)
+			iWeightTotal += vGamble[i].m_iWeight;
+
+		if (iWeightTotal <= 0)
+			return 0;
+
+		const int iDenom = (iWeightTotal > 10000) ? iWeightTotal : 10000;
+		const int iRoll = GC.getGame().getJonRandNum(iDenom, "Monaco gold donation gamble");
+
+		int iCumulative = 0;
+		for (size_t i = 0; i < vGamble.size(); i++)
+		{
+			iCumulative += vGamble[i].m_iWeight;
+			if (iRoll < iCumulative)
+				return vGamble[i].m_iMultiplier;
+		}
+
+		return 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// Monaco CS UA: building gold maintenance modifier applied while this player is in a golden age
+	int CvPlayer::GetCSUABuildingMaintenanceMod() const
+	{
+		const int iMod = m_pCityStateUA ? m_pCityStateUA->GetGoldenAgeBuildingMaintenanceMod() : 0;
+		if (iMod == 0 || !isGoldenAge())
+			return 0;
+
+		return iMod;
+	}
+
+	//	------------------------------------------------------------------------
+	// Quebec CS UA: percent by which this player's lifetime culture is inflated when another
+	// civilization computes its culture-victory progress against this player
+	int CvPlayer::GetCSUACultureVictoryProgressModifier() const
+	{
+		return m_pCityStateUA ? m_pCityStateUA->GetCultureVictoryProgressModifier() : 0;
+	}
+
+	//	------------------------------------------------------------------------
+	// CSUA: does any city-state whose UA this player has activated (ally/friend effect) grant the given effect id?
+	bool CvPlayer::HasCSUAEffect(int eEffect) const
+	{
+		if (eEffect < 0)
+			return false;
+
+		for (int iMinorLoop = MAX_MAJOR_CIVS; iMinorLoop < MAX_CIV_PLAYERS; iMinorLoop++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)iMinorLoop;
+			if (!GET_PLAYER(eMinor).isAlive() || !GET_PLAYER(eMinor).isMinorCiv())
+				continue;
+
+			CvMinorCivAI* pMinorAI = GET_PLAYER(eMinor).GetMinorCivAI();
+			CvMinorCivInfo* pkMinorCivInfo = GC.getMinorCivInfo(pMinorAI->GetMinorCivType());
+			if (!pkMinorCivInfo)
+				continue;
+
+			// O(1) lookup: the row index was resolved once at load time (ResolveMinorCivUAIndexes).
+			CvCityStateUAEntry* pUAEntry = GC.GetGameCityStateUAs()->GetEntry(pkMinorCivInfo->GetCityStateUAIndex());
+			if (!pUAEntry)
+				continue;
+
+			if (pMinorAI->IsAllies(GetID()) && pUAEntry->GetAllyEffectID() == eEffect)
+				return true;
+			if (pMinorAI->IsFriends(GetID()) && pUAEntry->GetFriendEffectID() == eEffect)
+				return true;
+		}
+		return false;
+	}
+#endif
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLuxuryHappinessModifier() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MERCANTILE) * GC.getCS_MERCANTILE_LUXURY_HAPPINESS_MODIFIER();
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSLuxuryHappinessValue() const
+{
+	int iMod = GetCSLuxuryHappinessModifier();
+	if (iMod <= 0) return 0;
+	return (GetLuxuryHappinessBaseTotal() * iMod) / 100;
+}
+
+//	------------------------------------------------------------------------
+int CvPlayer::GetCSTreasuryInterestRate() const
+{
+	return GetCSAllyCountByTrait(MINOR_CIV_TRAIT_MERCANTILE) * GC.getCS_MERCANTILE_TREASURY_INTEREST_RATE();
+}
+
+#endif
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetPrestigeExemptAllyCount() const
+{
+	// Derived from the synced list so the count can never drift from the allies themselves.
+	return (int)m_vecPermanentAllies.size();
+}
+
+//	--------------------------------------------------------------------------------
+bool CvPlayer::IsPermanentAlly(PlayerTypes eMinor) const
+{
+	for (size_t i = 0; i < m_vecPermanentAllies.size(); i++)
+		if (m_vecPermanentAllies[i] == (int)eMinor) return true;
+	return false;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetPermanentAlly(PlayerTypes eMinor, bool bValue)
+{
+	if (bValue)
+	{
+		if (!IsPermanentAlly(eMinor))
+		{
+			m_vecPermanentAllies.push_back((int)eMinor);
+		}
+	}
+	else
+	{
+		for (size_t i = 0; i < m_vecPermanentAllies.size(); i++)
+		{
+			if (m_vecPermanentAllies[i] == (int)eMinor)
+			{
+				m_vecPermanentAllies.erase(i);
+				break;
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetExtraUnitPlayerInstances() const
+{
+	return m_iExtraUnitPlayerInstances;
+}
+
+// Vassal Suzerain Relationship
+#if defined(MOD_GLOBAL_SUZERAIN)
+
+//--------------------------------------------------------------------------------
+// Reads a Tiandao balance value from Defines. A missing row reads as 0, which means
+// "feature off" for the new data columns; there is no hardcoded balance fallback.
+static int SuzerainDefineInt(const char* szName)
+{
+	return GC.getDefineINT(szName, false);
+}
+
+//--------------------------------------------------------------------------------
+// Number of entries in a comma separated STRING define.
+static int SuzerainDefineListCount(const char* szName)
+{
+	CvString sValue = GC.getDefineSTRING(szName, false);
+	if (sValue.empty()) return 0;
+
+	int iCount = 1;
+	const char* p = sValue.c_str();
+	for (; *p != '\0'; p++)
+	{
+		if (*p == ',')
+			iCount++;
+	}
+	return iCount;
+}
+
+//--------------------------------------------------------------------------------
+// Read the iIndex-th comma separated integer from a STRING define, so rank
+// tables (caps, promotion costs) live entirely in SQL and never need a rebuild.
+static int SuzerainDefineListInt(const char* szName, int iIndex, int iDefault)
+{
+	if (iIndex < 0) return iDefault;
+
+	CvString sValue = GC.getDefineSTRING(szName, false);
+	if (sValue.empty()) return iDefault;
+
+	const char* p = sValue.c_str();
+	int iCurrent = 0;
+	bool bNegative = false;
+	bool bInNumber = false;
+	int iValue = 0;
+
+	for (;; p++)
+	{
+		char c = *p;
+
+		if (c == ' ' || c == '\t')
+			continue;
+
+		if (c == ',' || c == '\0')
+		{
+			if (iCurrent == iIndex)
+				return bInNumber ? (bNegative ? -iValue : iValue) : iDefault;
+			if (c == '\0') break;
+			iCurrent++;
+			iValue = 0;
+			bNegative = false;
+			bInNumber = false;
+			continue;
+		}
+
+		if (c == '-')
+		{
+			bNegative = true;
+			continue;
+		}
+
+		if (c >= '0' && c <= '9')
+		{
+			iValue = iValue * 10 + (c - '0');
+			bInNumber = true;
+		}
+	}
+
+	return iDefault;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalLoyalty(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalLoyalty.size()) return 0;
+	return m_aiVassalLoyalty[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+// Loyalty ceiling per rank. The table lives in SUZERAIN_LOYALTY_MAX_RANK as a
+// comma separated list (60,75,90,105,120,140); ranks past the list reuse the
+// last value so adding ranks only touches SQL.
+int CvPlayer::GetVassalLoyaltyCap(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iCount = SuzerainDefineListCount("SUZERAIN_LOYALTY_MAX_RANK");
+	if (iCount <= 0) return 0;
+
+	int iRank = GetVassalRank(eVassal);
+	if (iRank < 0) iRank = 0;
+	if (iRank > iCount - 1) iRank = iCount - 1;
+	return SuzerainDefineListInt("SUZERAIN_LOYALTY_MAX_RANK", iRank, 0);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetVassalLoyalty(PlayerTypes eVassal, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalLoyalty.size())
+		m_aiVassalLoyalty.resize(MAX_MAJOR_CIVS, 0);
+
+	int iCap = GetVassalLoyaltyCap(eVassal);
+	if (iValue < 0) iValue = 0;
+	if (iValue > iCap) iValue = iCap;
+	m_aiVassalLoyalty.setAt((size_t)eVassal, iValue);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangeVassalLoyalty(PlayerTypes eVassal, int iDelta)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iDelta == 0) return;
+	SetVassalLoyalty(eVassal, GetVassalLoyalty(eVassal) + iDelta);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalRank(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalRank.size()) return 0;
+	return m_aiVassalRank[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetVassalRank(PlayerTypes eVassal, int iRank)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalRank.size())
+		m_aiVassalRank.resize(MAX_MAJOR_CIVS, 0);
+
+	if (iRank < 0) iRank = 0;
+	m_aiVassalRank.setAt((size_t)eVassal, iRank);
+
+	// Promote/demote may change the cap; re-clamp the current loyalty.
+	SetVassalLoyalty(eVassal, GetVassalLoyalty(eVassal));
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalRankTurn(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalRankTurn.size()) return 0;
+	return m_aiVassalRankTurn[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetVassalRankTurn(PlayerTypes eVassal, int iTurn)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalRankTurn.size())
+		m_aiVassalRankTurn.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalRankTurn.setAt((size_t)eVassal, iTurn);
+}
+
+//--------------------------------------------------------------------------------
+// Gold the overlord pays to promote a vassal one rank. The cost table lives in
+// SUZERAIN_RANK_UP_GOLD (200,300,400,500,600) keyed by the current rank.
+int CvPlayer::GetVassalRankUpGold(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+
+	int iCount = SuzerainDefineListCount("SUZERAIN_RANK_UP_GOLD");
+	if (iCount <= 0) return 0;
+
+	int iRank = GetVassalRank(eVassal);
+	if (iRank < 0) iRank = 0;
+	if (iRank >= iCount) return 0;
+	return SuzerainDefineListInt("SUZERAIN_RANK_UP_GOLD", iRank, 0);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanRankUpVassal(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	// The loyalty cap table also defines how many ranks exist.
+	int iCount = SuzerainDefineListCount("SUZERAIN_LOYALTY_MAX_RANK");
+	if (iCount <= 0) return false;
+	int iRank = GetVassalRank(eVassal);
+	if (iRank < 0) iRank = 0;
+	if (iRank >= iCount - 1) return false;
+
+	// Loyalty must be close to the current ceiling.
+	int iMargin = SuzerainDefineInt("SUZERAIN_RANK_UP_LOYALTY_MARGIN");
+	if (iMargin < 0) iMargin = 0;
+	if (GetVassalLoyalty(eVassal) < GetVassalLoyaltyCap(eVassal) - iMargin) return false;
+
+	// And the vassal must have served long enough since the last promotion.
+	int iTurns = SuzerainDefineInt("SUZERAIN_RANK_UP_TURNS");
+	if (iTurns > 0)
+	{
+		int iLast = GetVassalRankTurn(eVassal);
+		if (iLast > 0 && GC.getGame().getGameTurn() < iLast + iTurns) return false;
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalRankUp(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!CanRankUpVassal(eVassal)) return;
+
+	int iGold = GetVassalRankUpGold(eVassal);
+	if (iGold > 0)
+	{
+		if (GetTreasury()->GetGold() < iGold) return;
+		GetTreasury()->ChangeGold(-iGold);
+	}
+
+	int iOldRank = GetVassalRank(eVassal);
+	SetVassalRank(eVassal, iOldRank + 1);
+	SetVassalRankTurn(eVassal, GC.getGame().getGameTurn());
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_RANK"));
+	AddChronicle(CHRONICLE_RANK_UP, eVassal, iOldRank + 1, iGold);
+
+	// The overlord's cut grows with the rank just granted. Both tables are keyed
+	// by the old rank (its index 0 is the promotion out of being untitled).
+	int iMandate = SuzerainDefineListInt("SUZERAIN_RANK_UP_MANDATE", iOldRank, 0);
+	if (iMandate != 0)
+		ChangeMandate(iMandate);
+
+	int iDao = SuzerainDefineListInt("SUZERAIN_RANK_UP_DAO", iOldRank, 0);
+	if (iDao != 0)
+		ChangeDaoPoints(iDao);
+}
+
+//--------------------------------------------------------------------------------
+// A titled vassal brings its overlord a trickle of mandate every turn.
+void CvPlayer::DoVassalRankMandateTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+	if (!isAlive() || !isMajorCiv()) return;
+
+	int iPer = SuzerainDefineInt("SUZERAIN_RANK_MANDATE_PER_TURN");
+	if (iPer <= 0) return;
+
+	// Ranked vassals pay mandate in proportion to their rank, so a duke is worth
+	// more than a baron every turn.
+	int iRanks = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		iRanks += GetVassalRank(eVassal);
+	}
+
+	if (iRanks > 0)
+		ChangeMandate(iRanks * iPer);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalGiftLoyalty(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+	if ((size_t)eVassal >= m_aiVassalGiftCount.size()) return 0;
+
+	int iGift = SuzerainDefineInt("SUZERAIN_LOYALTY_GIFT");
+	if (iGift <= 0) return 0;
+
+	int iStep = SuzerainDefineInt("SUZERAIN_LOYALTY_GIFT_DECAY");
+	int iLoyalty = iGift - iStep * m_aiVassalGiftCount[eVassal];
+	return iLoyalty > 0 ? iLoyalty : 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalGift(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsOverlordOf(eVassal)) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+
+	int iGold = SuzerainDefineInt("SUZERAIN_GIFT_GOLD");
+	if (iGold <= 0) return; // no configured cost = gift off
+	if (GetTreasury()->GetGold() < iGold) return;
+
+	int iLoyalty = GetVassalGiftLoyalty(eVassal);
+	if (iLoyalty <= 0) return; // nothing left to gain this turn
+
+	if ((size_t)eVassal >= m_aiVassalGiftCount.size())
+		m_aiVassalGiftCount.resize(MAX_MAJOR_CIVS, 0);
+
+	TransferGoldTo(eVassal, iGold);
+	ChangeVassalLoyalty(eVassal, iLoyalty);
+	m_aiVassalGiftCount.setAt((size_t)eVassal, m_aiVassalGiftCount[eVassal] + 1);
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_GIFT"));
+	ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_REWARD"));
+	AddChronicle(CHRONICLE_GIFT, eVassal, 0, iGold);
+}
+
+//--------------------------------------------------------------------------------
+// Gift menu. Kind 0 is the daily gold grant; kinds 1 and 2 list the resources
+// and technologies the overlord can hand over. A resource or technology gift
+// is limited to one per vassal per day; the gold gift keeps its own decay.
+int CvPlayer::GetVassalGiftOptionCount(PlayerTypes eVassal, int iKind) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+
+	if (iKind == 0)
+		return (GetVassalGiftLoyalty(eVassal) > 0) ? 1 : 0;
+
+	// One resource or technology gift a day, counted by the gold gift.
+	if ((size_t)eVassal < m_aiVassalGiftCount.size() && m_aiVassalGiftCount[eVassal] > 0)
+		return 0;
+
+	if (iKind == 1)
+	{
+		int iCount = 0;
+		for (int r = 0; r < GC.getNumResourceInfos(); r++)
+		{
+			ResourceTypes eResource = (ResourceTypes)r;
+			CvResourceInfo* pInfo = GC.getResourceInfo(eResource);
+			if (pInfo == NULL) continue;
+			ResourceUsageTypes eUsage = pInfo->getResourceUsage();
+			if (eUsage != RESOURCEUSAGE_STRATEGIC && eUsage != RESOURCEUSAGE_LUXURY) continue;
+			if (getNumResourceAvailable(eResource, false) > 0) iCount++;
+		}
+		return iCount;
+	}
+
+	if (iKind == 2)
+	{
+		int iCount = 0;
+		for (int t = 0; t < GC.getNumTechInfos(); t++)
+		{
+			TechTypes eTech = (TechTypes)t;
+			if (!GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+			iCount++;
+		}
+		return iCount;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// iField: gold 0 cost / 1 loyalty; resource 0 type / 1 amount; tech 0 type.
+int CvPlayer::GetVassalGiftOptionField(PlayerTypes eVassal, int iKind, int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+	if (iIndex < 0) return 0;
+
+	if (iKind == 0)
+	{
+		if (iIndex != 0) return 0;
+		if (iField == 0) return SuzerainDefineInt("SUZERAIN_GIFT_GOLD");
+		if (iField == 1) return GetVassalGiftLoyalty(eVassal);
+		return 0;
+	}
+
+	if (iKind == 1)
+	{
+		int iSeen = 0;
+		for (int r = 0; r < GC.getNumResourceInfos(); r++)
+		{
+			ResourceTypes eResource = (ResourceTypes)r;
+			CvResourceInfo* pInfo = GC.getResourceInfo(eResource);
+			if (pInfo == NULL) continue;
+			ResourceUsageTypes eUsage = pInfo->getResourceUsage();
+			if (eUsage != RESOURCEUSAGE_STRATEGIC && eUsage != RESOURCEUSAGE_LUXURY) continue;
+			int iAvailable = getNumResourceAvailable(eResource, false);
+			if (iAvailable <= 0) continue;
+			if (iSeen++ != iIndex) continue;
+			if (iField == 0) return r;
+			if (iField == 1) return std::min(SuzerainDefineInt("SUZERAIN_GIFT_RESOURCE_AMOUNT"), iAvailable);
+			return 0;
+		}
+		return 0;
+	}
+
+	if (iKind == 2)
+	{
+		int iSeen = 0;
+		for (int t = 0; t < GC.getNumTechInfos(); t++)
+		{
+			TechTypes eTech = (TechTypes)t;
+			if (!GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+			if (iSeen++ != iIndex) continue;
+			return (iField == 0) ? t : 0;
+		}
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalGiftOption(PlayerTypes eVassal, int iKind, int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+	if (GetVassalGiftOptionCount(eVassal, iKind) <= iIndex) return false;
+
+	if (iKind == 0)
+	{
+		DoVassalGift(eVassal);
+		return true;
+	}
+
+	if (iKind == 1)
+	{
+		ResourceTypes eResource = (ResourceTypes)GetVassalGiftOptionField(eVassal, 1, iIndex, 0);
+		int iAmount = GetVassalGiftOptionField(eVassal, 1, iIndex, 1);
+		if (eResource == NO_RESOURCE || iAmount <= 0) return false;
+
+		// A timed deal, so the resource returns instead of moving for good.
+		CvDeal kDeal(GetID(), eVassal);
+		kDeal.AddResourceTrade(GetID(), eResource, iAmount, GC.getGame().GetDealDuration());
+		GC.getGame().GetGameDeals()->AddProposedDeal(kDeal);
+		GC.getGame().GetGameDeals()->FinalizeDeal(GetID(), eVassal, true);
+
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_GIFT_RESOURCE_LOYALTY"));
+		if ((size_t)eVassal >= m_aiVassalGiftCount.size())
+			m_aiVassalGiftCount.resize(MAX_MAJOR_CIVS, 0);
+		m_aiVassalGiftCount.setAt((size_t)eVassal, m_aiVassalGiftCount[eVassal] + 1);
+		ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_GIFT"));
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_REWARD"));
+		AddChronicle(CHRONICLE_GIFT, eVassal, 1, (int)eResource);
+		return true;
+	}
+
+	if (iKind == 2)
+	{
+		TechTypes eTech = (TechTypes)GetVassalGiftOptionField(eVassal, 2, iIndex, 0);
+		if (eTech == NO_TECH) return false;
+
+		GET_TEAM(GET_PLAYER(eVassal).getTeam()).setHasTech(eTech, true, eVassal, false, true);
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_GIFT_TECH_LOYALTY"));
+		if ((size_t)eVassal >= m_aiVassalGiftCount.size())
+			m_aiVassalGiftCount.resize(MAX_MAJOR_CIVS, 0);
+		m_aiVassalGiftCount.setAt((size_t)eVassal, m_aiVassalGiftCount[eVassal] + 1);
+		ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_GIFT"));
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_REWARD"));
+		AddChronicle(CHRONICLE_GIFT, eVassal, 2, (int)eTech);
+		return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ResetVassalGiftCounts()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	for (size_t i = 0; i < m_aiVassalGiftCount.size(); i++)
+	{
+		if (m_aiVassalGiftCount[i] != 0)
+			m_aiVassalGiftCount.setAt(i, 0);
+	}
+}
+
+//--------------------------------------------------------------------------------
+PlayerTypes CvPlayer::GetVassalAggressor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return NO_PLAYER;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return NO_PLAYER;
+	if (!IsOverlordOf(eVassal)) return NO_PLAYER;
+
+	TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+	TeamTypes eOurTeam = getTeam();
+	if (eVassalTeam == NO_TEAM || eVassalTeam == eOurTeam) return NO_PLAYER;
+
+	for (int i = 0; i < MAX_CIV_TEAMS; i++)
+	{
+		TeamTypes eTeam = (TeamTypes)i;
+		if (eTeam == eVassalTeam || eTeam == eOurTeam) continue;
+		if (!GET_TEAM(eTeam).isAggressor(eVassalTeam)) continue;
+		PlayerTypes eLeader = GET_TEAM(eTeam).getLeaderID();
+		if (eLeader != NO_PLAYER)
+			return eLeader;
+	}
+	return NO_PLAYER;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalProtect(PlayerTypes eVassal, bool bProtect)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return false;
+	if ((size_t)eVassal >= m_aiVassalProtectHandled.size())
+		m_aiVassalProtectHandled.resize(MAX_MAJOR_CIVS, 0);
+	if (m_aiVassalProtectHandled[eVassal] != 0) return false;
+
+	PlayerTypes eAggressor = GetVassalAggressor(eVassal);
+	if (eAggressor == NO_PLAYER) return false;
+
+	if (bProtect)
+	{
+		TeamTypes eAggressorTeam = GET_PLAYER(eAggressor).getTeam();
+		if (!GET_TEAM(getTeam()).isAtWar(eAggressorTeam))
+		{
+			if (!GET_TEAM(getTeam()).canDeclareWar(eAggressorTeam, GetID()))
+				return false;
+			GET_TEAM(getTeam()).declareWar(eAggressorTeam, false, GetID());
+		}
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_PROTECT"));
+		ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_PROTECT"));
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_PROTECT"));
+
+		// The daughter who begged for help is grateful.
+		int iFavorGain = SuzerainDefineInt("SUZERAIN_CONCUBINE_PROTECT_FAVOR_GAIN");
+		if (iFavorGain != 0)
+		{
+			for (int c = 0; c < GetConcubineCount(); c++)
+			{
+				if (GetConcubineField(c, 1) != (int)eVassal) continue;
+				ChangeConcubineFavor(c, iFavorGain);
+				break;
+			}
+		}
+	}
+	else
+	{
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_FAIL_PROTECT"));
+
+		// Abandoning her homeland costs the concubine's affection.
+		int iFavorLoss = SuzerainDefineInt("SUZERAIN_CONCUBINE_PROTECT_DENY_FAVOR");
+		if (iFavorLoss != 0)
+		{
+			for (int c = 0; c < GetConcubineCount(); c++)
+			{
+				if (GetConcubineField(c, 1) != (int)eVassal) continue;
+				ChangeConcubineFavor(c, iFavorLoss);
+				break;
+			}
+		}
+	}
+
+	m_aiVassalProtectHandled.setAt((size_t)eVassal, 1);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ResetVassalProtectFlags()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	for (size_t i = 0; i < m_aiVassalProtectHandled.size(); i++)
+	{
+		if (m_aiVassalProtectHandled[i] == 0) continue;
+		PlayerTypes eVassal = (PlayerTypes)i;
+		if (GetVassalAggressor(eVassal) == NO_PLAYER)
+			m_aiVassalProtectHandled.setAt(i, 0);
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanMediateVassals(PlayerTypes eA, PlayerTypes eB) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eA == eB) return false;
+	if (eA < 0 || eA >= MAX_MAJOR_CIVS) return false;
+	if (eB < 0 || eB >= MAX_MAJOR_CIVS) return false;
+	if (!IsOverlordOf(eA) || !IsOverlordOf(eB)) return false;
+
+	TeamTypes eTeamA = GET_PLAYER(eA).getTeam();
+	TeamTypes eTeamB = GET_PLAYER(eB).getTeam();
+	if (eTeamA == NO_TEAM || eTeamB == NO_TEAM || eTeamA == eTeamB) return false;
+	if (!GET_TEAM(eTeamA).isAtWar(eTeamB)) return false;
+	return GET_TEAM(eTeamA).canChangeWarPeace(eTeamB);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalMediate(PlayerTypes eA, PlayerTypes eB)
+{
+	if (!CanMediateVassals(eA, eB)) return false;
+
+	TeamTypes eTeamA = GET_PLAYER(eA).getTeam();
+	TeamTypes eTeamB = GET_PLAYER(eB).getTeam();
+	GET_TEAM(eTeamA).makePeace(eTeamB, true, false, GetID());
+
+	ChangeVassalLoyalty(eA, SuzerainDefineInt("SUZERAIN_LOYALTY_MEDIATE"));
+	ChangeVassalLoyalty(eB, SuzerainDefineInt("SUZERAIN_LOYALTY_MEDIATE"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_MEDIATE"));
+	ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_MEDIATE"));
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanReturnCityToVassal(CvCity* pCity) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (pCity == NULL) return false;
+	if (pCity->getOwner() != GetID()) return false;
+
+	PlayerTypes eVassal = pCity->getPreviousOwner();
+	if (eVassal == NO_PLAYER) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoReturnCityToVassal(CvCity* pCity)
+{
+	if (!CanReturnCityToVassal(pCity)) return false;
+
+	PlayerTypes eVassal = pCity->getPreviousOwner();
+	GET_PLAYER(eVassal).acquireCity(pCity, false, true);
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_RETURN_CITY"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_RETURN_CITY"));
+	ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_RETURN"));
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// City-ID wrapper so multiplayer Lua can pass a serializable argument.
+bool CvPlayer::DoReturnCityToVassalByID(int iCityID)
+{
+	CvCity* pCity = getCity(iCityID);
+	if (pCity == NULL) return false;
+	return DoReturnCityToVassal(pCity);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::TransferGoldTo(PlayerTypes eTo, int iGold)
+{
+	if (iGold <= 0) return;
+	if (eTo == NO_PLAYER || !GET_PLAYER(eTo).isAlive()) return;
+	GetTreasury()->ChangeGold(-iGold);
+	GET_PLAYER(eTo).GetTreasury()->ChangeGold(iGold);
+}
+
+//--------------------------------------------------------------------------------
+// Move an offering from a vassal to this overlord. Returns false (and moves
+// nothing) when any part of the offering cannot be paid.
+bool CvPlayer::TransferYieldToOverlord(PlayerTypes eVassal, int iScience, int iCulture, int iFaith, int iGold)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eVassal == NO_PLAYER) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (!kVassal.isAlive()) return false;
+
+	TechTypes eResearch = (iScience > 0) ? kVassal.GetPlayerTechs()->GetCurrentResearch() : NO_TECH;
+	if (iScience > 0)
+	{
+		if (eResearch == NO_TECH) return false;
+		if (kVassal.GetPlayerTechs()->GetResearchProgress(eResearch) < iScience) return false;
+	}
+	if (iGold > 0 && kVassal.GetTreasury()->GetGold() < iGold) return false;
+	if (iFaith > 0 && kVassal.GetFaith() < iFaith) return false;
+	if (iCulture > 0 && kVassal.getJONSCulture() < iCulture) return false;
+
+	if (iScience > 0)
+		GET_TEAM(kVassal.getTeam()).GetTeamTechs()->ChangeResearchProgress(eResearch, -iScience, eVassal);
+	if (iCulture > 0)
+		kVassal.changeJONSCulture(-iCulture);
+	if (iFaith > 0)
+		kVassal.ChangeFaith(-iFaith);
+	if (iGold > 0)
+		kVassal.GetTreasury()->ChangeGold(-iGold);
+
+	if (iScience > 0)
+	{
+		TechTypes eOurResearch = GetPlayerTechs()->GetCurrentResearch();
+		if (eOurResearch != NO_TECH)
+			GET_TEAM(getTeam()).GetTeamTechs()->ChangeResearchProgress(eOurResearch, iScience, GetID());
+	}
+	if (iCulture > 0)
+		changeJONSCulture(iCulture);
+	if (iFaith > 0)
+		ChangeFaith(iFaith);
+	if (iGold > 0)
+		GetTreasury()->ChangeGold(iGold);
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Prayer: a vassal offers part of its science, culture, faith and gold to the
+// overlord and asks for a grace. The offering is collected immediately; the
+// request waits in the overlord's court queue until adjudicated.
+bool CvPlayer::CanSubmitPrayer() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!isAlive() || !isMajorCiv()) return false;
+	return GetOverlord() != NO_PLAYER;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::SubmitPrayer(int iScience, int iCulture, int iFaith, int iGold, int iWish)
+{
+	if (!CanSubmitPrayer()) return false;
+	if (iWish < 0 || iWish >= PRAYER_WISH_COUNT) return false;
+	if (iScience < 0 || iCulture < 0 || iFaith < 0 || iGold < 0) return false;
+	if (iScience + iCulture + iFaith + iGold <= 0) return false;
+
+	PlayerTypes eOverlord = GetOverlord();
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	if (!kOverlord.isAlive()) return false;
+
+	int iTurn = GC.getGame().getGameTurn();
+	int iMaxPerTurn = SuzerainDefineInt("SUZERAIN_PRAYER_REQUESTS_PER_TURN");
+	const int iCount = m_iPrayerSubmissionTurn == iTurn ? (int)m_iPrayerSubmissions : 0;
+	if (iMaxPerTurn > 0 && iCount >= iMaxPerTurn) return false;
+
+	// The offering reaches the overlord immediately.
+	if (!kOverlord.TransferYieldToOverlord(GetID(), iScience, iCulture, iFaith, iGold))
+		return false;
+
+	TiandaoPrayerRequest req;
+	req.eVassal = GetID();
+	req.iScience = iScience;
+	req.iCulture = iCulture;
+	req.iFaith = iFaith;
+	req.iGold = iGold;
+	req.iWish = iWish;
+	req.iTurn = iTurn;
+	kOverlord.m_vPrayerRequests.push_back(req);
+	m_iPrayerSubmissionTurn = iTurn;
+	m_iPrayerSubmissions = iCount + 1;
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerCount() const
+{
+	return (int)m_vPrayerRequests.size();
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerVassal(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return NO_PLAYER;
+	return m_vPrayerRequests[iIndex].eVassal;
+}
+
+int CvPlayer::GetPrayerScience(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	return m_vPrayerRequests[iIndex].iScience;
+}
+
+int CvPlayer::GetPrayerCulture(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	return m_vPrayerRequests[iIndex].iCulture;
+}
+
+int CvPlayer::GetPrayerFaith(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	return m_vPrayerRequests[iIndex].iFaith;
+}
+
+int CvPlayer::GetPrayerGold(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	return m_vPrayerRequests[iIndex].iGold;
+}
+
+int CvPlayer::GetPrayerWish(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	return m_vPrayerRequests[iIndex].iWish;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerChanceForInvestment(int iTotal) const
+{
+	int iBase = SuzerainDefineInt("SUZERAIN_PRAYER_CHANCE_BASE");
+	int iUnit = SuzerainDefineInt("SUZERAIN_PRAYER_INVEST_UNIT");
+	int iMax = SuzerainDefineInt("SUZERAIN_PRAYER_CHANCE_MAX");
+	if (iUnit <= 0) return 0; // not configured = no prayer is ever granted
+
+	int iChance = iBase + iTotal / iUnit;
+	if (iChance > iMax) iChance = iMax;
+	if (iChance < 0) iChance = 0;
+	return iChance;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerChance(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return 0;
+	const TiandaoPrayerRequest& req = m_vPrayerRequests[iIndex];
+	return GetPrayerChanceForInvestment(req.iScience + req.iCulture + req.iFaith + req.iGold);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerDenyStreak(PlayerTypes eVassal) const
+{
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiPrayerDenyStreak.size()) return 0;
+	return m_aiPrayerDenyStreak[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerTechOptionCount() const
+{
+	int iCount = 0;
+	for (int i = 0; i < GC.getNumTechInfos(); i++)
+	{
+		TechTypes eTech = (TechTypes)i;
+		if (GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+		if (!GetPlayerTechs()->CanResearch(eTech, false)) continue;
+		iCount++;
+	}
+	return iCount;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPrayerTechOption(int iIndex) const
+{
+	if (iIndex < 0) return NO_TECH;
+	int iCount = 0;
+	for (int i = 0; i < GC.getNumTechInfos(); i++)
+	{
+		TechTypes eTech = (TechTypes)i;
+		if (GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+		if (!GetPlayerTechs()->CanResearch(eTech, false)) continue;
+		if (iCount == iIndex) return eTech;
+		iCount++;
+	}
+	return NO_TECH;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ChoosePrayerTech(TechTypes eTech)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (m_iPrayerFreeTechs <= 0) return false;
+	if (eTech == NO_TECH) return false;
+	if (GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) return false;
+	if (!GetPlayerTechs()->CanResearch(eTech, false)) return false;
+
+	GET_TEAM(getTeam()).setHasTech(eTech, true, GetID(), false, true);
+	m_iPrayerFreeTechs -= 1;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ResolvePrayer(int iIndex, bool bGrant)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= (int)m_vPrayerRequests.size()) return false;
+
+	int iChance = GetPrayerChance(iIndex);
+	TiandaoPrayerRequest req = m_vPrayerRequests[iIndex];
+	m_vPrayerRequests.erase(m_vPrayerRequests.begin() + iIndex);
+
+	if (req.eVassal == NO_PLAYER || !IsOverlordOf(req.eVassal)) return false;
+	CvPlayer& kVassal = GET_PLAYER(req.eVassal);
+	if (!kVassal.isAlive()) return false;
+
+	bool bSuccess = false;
+	if (bGrant)
+		bSuccess = (GC.getGame().getJonRandNum(100, "Tiandao prayer") < iChance);
+
+	if (bSuccess)
+	{
+		ApplyPrayerGrace(req.eVassal, req.iWish);
+		int iGrant = SuzerainDefineInt("SUZERAIN_PRAYER_LOYALTY_GRANT");
+		if (iGrant != 0)
+			ChangeVassalLoyalty(req.eVassal, iGrant);
+		if ((size_t)req.eVassal < m_aiPrayerDenyStreak.size())
+			m_aiPrayerDenyStreak[req.eVassal] = 0;
+
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_PRAYER"));
+	}
+	else if (!bGrant)
+	{
+		// Keeping the offering is a betrayal; repeated betrayals end in revolt.
+		int iDeny = SuzerainDefineInt("SUZERAIN_PRAYER_LOYALTY_DENY");
+		if (iDeny != 0)
+			ChangeVassalLoyalty(req.eVassal, iDeny);
+		if ((size_t)req.eVassal < m_aiPrayerDenyStreak.size())
+		{
+			m_aiPrayerDenyStreak[req.eVassal] += 1;
+			int iRevolt = SuzerainDefineInt("SUZERAIN_PRAYER_DENY_REVOLT");
+			if (iRevolt > 0 && m_aiPrayerDenyStreak[req.eVassal] >= iRevolt)
+				DoVassalRevolt(req.eVassal);
+		}
+	}
+
+	return bSuccess;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ApplyPrayerBlessing(int iYield, int iAmount, int iTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	RemovePrayerBlessing();
+	if (iTurns <= 0 || iAmount <= 0) return;
+	if (m_aiPrayerBlessing.size() != NUM_YIELD_TYPES)
+		m_aiPrayerBlessing.resize(NUM_YIELD_TYPES, 0);
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			if (iYield >= 0 && i != iYield) continue;
+			pCity->ChangeBaseYieldRateFromMisc((YieldTypes)i, iAmount);
+		}
+	}
+	for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		m_aiPrayerBlessing[i] = (iYield < 0 || i == iYield) ? iAmount : 0;
+	m_iPrayerBlessingEndTurn = GC.getGame().getGameTurn() + iTurns;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RemovePrayerBlessing()
+{
+	if (m_iPrayerBlessingEndTurn <= 0) return;
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			if (m_aiPrayerBlessing[i] != 0)
+				pCity->ChangeBaseYieldRateFromMisc((YieldTypes)i, -m_aiPrayerBlessing[i]);
+		}
+	}
+	for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		m_aiPrayerBlessing[i] = 0;
+	m_iPrayerBlessingEndTurn = 0;
+}
+
+//--------------------------------------------------------------------------------
+// Shared by the prayer great-person grace and the dao talent grace.
+void CvPlayer::SpawnRandomGreatPersonAtCapital()
+{
+	CvCity* pCapital = getCapitalCity();
+	if (pCapital == NULL) return;
+
+	static const char* aGreatPeople[] = {
+		"UNIT_GREAT_SCIENTIST", "UNIT_GREAT_ENGINEER", "UNIT_GREAT_MERCHANT",
+		"UNIT_GREAT_ARTIST", "UNIT_GREAT_PROPHET", "UNIT_GREAT_WRITER",
+		"UNIT_GREAT_MUSICIAN", "UNIT_GREAT_GENERAL"
+	};
+	int iNum = (int)(sizeof(aGreatPeople) / sizeof(aGreatPeople[0]));
+	int iStart = GC.getGame().getJonRandNum(iNum, "Tiandao great person");
+	for (int i = 0; i < iNum; i++)
+	{
+		UnitTypes eUnit = (UnitTypes)GC.getInfoTypeForString(aGreatPeople[(iStart + i) % iNum], true);
+		if (eUnit != NO_UNIT)
+		{
+			initUnit(eUnit, pCapital->getX(), pCapital->getY(), NO_UNITAI);
+			break;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ApplyPrayerGrace(PlayerTypes eVassal, int iWish)
+{
+	if (eVassal == NO_PLAYER) return;
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (!kVassal.isAlive()) return;
+
+	int iTurns = SuzerainDefineInt("SUZERAIN_PRAYER_BLESSING_TURNS");
+
+	switch (iWish)
+	{
+	case PRAYER_WISH_BLESSING:
+	{
+		int iAmount = SuzerainDefineInt("SUZERAIN_PRAYER_BLESSING_AMOUNT");
+		kVassal.ApplyPrayerBlessing(-1, iAmount, iTurns);
+		break;
+	}
+	case PRAYER_WISH_THRESHOLD:
+	{
+		int iPercent = SuzerainDefineInt("SUZERAIN_PRAYER_THRESHOLD_PERCENT");
+		kVassal.m_iPrayerResearchCostModifier = -iPercent;
+		kVassal.m_iPrayerPolicyCostModifier = -iPercent;
+		kVassal.m_iPrayerThresholdTurns = GC.getGame().getGameTurn() + iTurns;
+		break;
+	}
+	case PRAYER_WISH_GREAT_PERSON:
+		kVassal.SpawnRandomGreatPersonAtCapital();
+		break;
+	case PRAYER_WISH_POLICY:
+		kVassal.ChangeNumFreePolicies(1);
+		break;
+	case PRAYER_WISH_TECH:
+	{
+		// Revealed Knowledge works like a free policy: the vassal picks the tech
+		// later from its own list.
+		kVassal.m_iPrayerFreeTechs += 1;
+		break;
+	}
+	case PRAYER_WISH_BELIEF:
+	{
+		CvGameReligions* pReligions = GC.getGame().GetGameReligions();
+		ReligionTypes eReligion = kVassal.GetReligions()->GetReligionCreatedByPlayer();
+		if (pReligions != NULL && eReligion != NO_RELIGION && eReligion != RELIGION_PANTHEON)
+		{
+			std::vector<BeliefTypes> vBeliefs = pReligions->GetAvailableFollowerBeliefs(eVassal, eReligion);
+			if (!vBeliefs.empty())
+			{
+				int iPick = GC.getGame().getJonRandNum((int)vBeliefs.size(), "Tiandao prayer belief");
+				pReligions->AddBeliefToReligion(eVassal, eReligion, vBeliefs[iPick]);
+			}
+		}
+		break;
+	}
+	case PRAYER_WISH_HAPPINESS:
+	{
+		int iHappiness = SuzerainDefineInt("SUZERAIN_PRAYER_HAPPINESS");
+		if (kVassal.m_iPrayerHappinessEndTurn > 0)
+			kVassal.ChangeExtraHappinessPerCity(-1);
+		kVassal.ChangeExtraHappinessPerCity(iHappiness);
+		kVassal.m_iPrayerHappinessEndTurn = GC.getGame().getGameTurn() + iTurns;
+		kVassal.ChangeGoldenAgeProgressMeter(100);
+		break;
+	}
+	case PRAYER_WISH_PURCHASE:
+	{
+		// Clean governance: the whole realm sits one corruption level lower.
+		int iCorruptionTurns = SuzerainDefineInt("SUZERAIN_PRAYER_CORRUPTION_TURNS");
+		if (kVassal.m_iPrayerCorruptionTurns <= 0)
+			kVassal.ChangeCorruptionLevelReduceByOneRC(1);
+		kVassal.m_iPrayerCorruptionTurns = GC.getGame().getGameTurn() + iCorruptionTurns;
+		break;
+	}
+	case PRAYER_WISH_WAR:
+	{
+		int iNegateTurn = GC.getGame().getElapsedGameTurns() + iTurns;
+		for (int i = 0; i < MAX_CIV_PLAYERS; i++)
+		{
+			if (i != eVassal)
+				kVassal.SetNegateWarmongerTurn(i, iNegateTurn);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoPrayerTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+	if (m_iPrayerBlessingEndTurn > 0 && iTurn >= m_iPrayerBlessingEndTurn)
+		RemovePrayerBlessing();
+	if (m_iPrayerHappinessEndTurn > 0 && iTurn >= m_iPrayerHappinessEndTurn)
+	{
+		ChangeExtraHappinessPerCity(-1);
+		m_iPrayerHappinessEndTurn = 0;
+	}
+	if (m_iPrayerCorruptionTurns > 0 && iTurn >= m_iPrayerCorruptionTurns)
+	{
+		ChangeCorruptionLevelReduceByOneRC(-1);
+		m_iPrayerCorruptionTurns = 0;
+	}
+	if (m_iPrayerThresholdTurns > 0 && iTurn >= m_iPrayerThresholdTurns)
+	{
+		m_iPrayerResearchCostModifier = 0;
+		m_iPrayerPolicyCostModifier = 0;
+		m_iPrayerThresholdTurns = 0;
+	}
+
+	// A pending free tech: humans pick it in the prayer panel; AI picks now.
+	if (m_iPrayerFreeTechs > 0 && !isHuman())
+	{
+		TechTypes eChoice = NO_TECH;
+		TechTypes eCurrent = GetPlayerTechs()->GetCurrentResearch();
+		if (eCurrent != NO_TECH && !GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eCurrent)
+			&& GetPlayerTechs()->CanResearch(eCurrent, false))
+			eChoice = eCurrent;
+		else
+			eChoice = (TechTypes)GetPrayerTechOption(0);
+		if (eChoice != NO_TECH)
+			ChoosePrayerTech(eChoice);
+	}
+
+	// AI vassals offer a small share of their stock on a fixed rhythm.
+	if (isHuman() || GetOverlord() == NO_PLAYER) return;
+	int iInterval = SuzerainDefineInt("SUZERAIN_PRAYER_AI_INTERVAL");
+	if (iInterval <= 0 || (iTurn % iInterval) != 0) return;
+
+	int iPercent = SuzerainDefineInt("SUZERAIN_PRAYER_AI_PERCENT");
+
+	int iScience = 0;
+	TechTypes eTech = GetPlayerTechs()->GetCurrentResearch();
+	if (eTech != NO_TECH)
+		iScience = GetPlayerTechs()->GetResearchProgress(eTech) * iPercent / 100;
+	int iCulture = getJONSCulture() * iPercent / 100;
+	int iFaith = GetFaith() * iPercent / 100;
+	int iGold = GetTreasury()->GetGold() * iPercent / 100;
+	if (iScience + iCulture + iFaith + iGold <= 0) return;
+
+	// Prefer a grace that matches what the vassal lacks.
+	int iWish = GC.getGame().getJonRandNum(PRAYER_WISH_COUNT, "Tiandao prayer wish");
+	SubmitPrayer(iScience, iCulture, iFaith, iGold, iWish);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoPrayerOverlordTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman()) return;
+	if (m_vPrayerRequests.empty()) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+	int iInterval = SuzerainDefineInt("SUZERAIN_PRAYER_AI_INTERVAL");
+	if (iInterval <= 0 || (iTurn % iInterval) != 0) return;
+
+	// AI overlords grant most petitions, but not all, so loyalty still moves.
+	int iGrantPercent = SuzerainDefineInt("SUZERAIN_PRAYER_AI_GRANT_PERCENT");
+
+	while (!m_vPrayerRequests.empty())
+	{
+		bool bGrant = (GC.getGame().getJonRandNum(100, "Tiandao prayer ai") < iGrantPercent);
+		ResolvePrayer(0, bGrant);
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalCallToArms()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+
+	TeamTypes eOurTeam = getTeam();
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+		TeamTypes eVassalTeam = kVassal.getTeam();
+		if (eVassalTeam == NO_TEAM || eVassalTeam == eOurTeam) continue;
+
+		bool bHasUnansweredEnemy = false;
+		for (int j = 0; j < MAX_CIV_TEAMS; j++)
+		{
+			TeamTypes eEnemy = (TeamTypes)j;
+			if (eEnemy == eOurTeam || eEnemy == eVassalTeam) continue;
+			if (!GET_TEAM(eOurTeam).isAtWar(eEnemy)) continue;
+			if (GET_TEAM(eVassalTeam).isAtWar(eEnemy)) continue;
+			bHasUnansweredEnemy = true;
+			break;
+		}
+		if (!bHasUnansweredEnemy) continue;
+
+		// The execution framework decides whether the vassal answers the call.
+		// When the framework is not configured, keep the old automatic behavior.
+		bool bObey = true;
+		if (SuzerainDefineInt("SUZERAIN_EXECUTION_WEIGHT_LOYALTY") > 0)
+			bObey = GetVassalExecutionTier(eVassal) >= 3;
+
+		if (!bObey)
+		{
+			int iInterval = SuzerainDefineInt("SUZERAIN_BREACH_INTERVAL");
+			if (iInterval > 0)
+			{
+				if ((size_t)eVassal >= m_aiVassalBreachTurn.size())
+					m_aiVassalBreachTurn.resize(MAX_MAJOR_CIVS, 0);
+				int iTurn = GC.getGame().getGameTurn();
+				int iLast = m_aiVassalBreachTurn[eVassal];
+				if (iLast == 0 || iTurn - iLast >= iInterval)
+				{
+					ChangeVassalBreachCount(eVassal, 1);
+					m_aiVassalBreachTurn.setAt((size_t)eVassal, iTurn);
+				}
+			}
+			continue;
+		}
+
+		for (int j = 0; j < MAX_CIV_TEAMS; j++)
+		{
+			TeamTypes eEnemy = (TeamTypes)j;
+			if (eEnemy == eOurTeam || eEnemy == eVassalTeam) continue;
+			if (!GET_TEAM(eOurTeam).isAtWar(eEnemy)) continue;
+			if (GET_TEAM(eVassalTeam).isAtWar(eEnemy)) continue;
+			if (!GET_TEAM(eVassalTeam).canDeclareWar(eEnemy, eVassal)) continue;
+			GET_TEAM(eVassalTeam).declareWar(eEnemy, false, eVassal);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// AI overlords keep their court in order: mediate disputes, shore up shaky
+// vassals, and recruit a new one when there is room.
+void CvPlayer::DoVassalAIDiplomacyTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman() || !isAlive() || !isMajorCiv()) return;
+	if (!IsVassalCourtTurn()) return;
+
+	const int iTruceTurns = SuzerainDefineInt("SUZERAIN_AI_PEACE_TRUCE_TURNS");
+
+	// Mediate one dispute per court session.
+	for (size_t a = 0; a < m_vecVassals.size(); a++)
+	{
+		PlayerTypes eA = (PlayerTypes)m_vecVassals[a];
+		if (!IsLiveVassal(eA)) continue;
+		for (size_t b = a + 1; b < m_vecVassals.size(); b++)
+		{
+			PlayerTypes eB = (PlayerTypes)m_vecVassals[b];
+			if (!IsLiveVassal(eB)) continue;
+			if (CanMediateVassals(eA, eB))
+			{
+				DoVassalMediate(eA, eB);
+				break;
+			}
+		}
+	}
+
+	// Shore up a shaky vassal: rank first, then a gift if affordable.
+	int iGiftGold = SuzerainDefineInt("SUZERAIN_GIFT_GOLD");
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		if (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_LOYALTY_SHAKY")) continue;
+
+		if (CanRankUpVassal(eVassal)
+			&& GetTreasury()->GetGold() >= GetVassalRankUpGold(eVassal))
+		{
+			DoVassalRankUp(eVassal);
+			continue;
+		}
+		if (iGiftGold > 0 && GetVassalGiftLoyalty(eVassal) > 0
+			&& GetTreasury()->GetGold() >= iGiftGold)
+		{
+			DoVassalGift(eVassal);
+		}
+	}
+
+	// Demand tribute from content vassals. A demand costs no loyalty, so the
+	// overlord takes a share of the treasury while loyalty is comfortably high.
+	int iDemandLoyalty = SuzerainDefineInt("SUZERAIN_AI_DEMAND_MIN_LOYALTY");
+	int iDemandGold = SuzerainDefineInt("SUZERAIN_AI_DEMAND_MIN_GOLD");
+	if (iDemandLoyalty > 0 && iDemandGold > 0)
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (GetVassalLoyalty(eVassal) < iDemandLoyalty) continue;
+
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			int iVassalGold = (int)kVassal.GetTreasury()->GetGold();
+			if (iVassalGold < iDemandGold) continue;
+
+			int iPercent = GetVassalDemandGoldPercentFor(eVassal);
+			int iAmount = iVassalGold * iPercent / 100;
+			if (iAmount <= 0) continue;
+
+			CvDeal kDeal(eVassal, GetID());
+			kDeal.SetDemandingPlayer(GetID());
+			kDeal.AddGoldTrade(eVassal, iAmount);
+			GC.getGame().GetGameDeals()->AddProposedDeal(kDeal);
+			GC.getGame().GetGameDeals()->FinalizeDeal(eVassal, GetID(), true);
+		}
+	}
+
+	// Sell one technology to a loyal, solvent vassal: the overlord turns
+	// research it already owns into gold without giving it away.
+	int iSaleLoyalty = SuzerainDefineInt("SUZERAIN_AI_TECH_SALE_MIN_LOYALTY");
+	int iSaleGold = SuzerainDefineInt("SUZERAIN_AI_TECH_SALE_MIN_GOLD");
+	int iSaleCap = SuzerainDefineInt("SUZERAIN_AI_TECH_SALE_MAX_PERCENT");
+	if (iSaleLoyalty > 0 && iSaleGold > 0 && iSaleCap > 0)
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (GetVassalLoyalty(eVassal) < iSaleLoyalty) continue;
+
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			int iVassalGold = (int)kVassal.GetTreasury()->GetGold();
+			if (iVassalGold < iSaleGold) continue;
+
+			CvDeal kProbe(eVassal, GetID());
+			TechTypes eBestTech = NO_TECH;
+			int iBestCost = -1;
+			for (int iTech = 0; iTech < GC.getNumTechInfos(); iTech++)
+			{
+				TechTypes eTech = (TechTypes)iTech;
+				if (!GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+				if (GET_TEAM(kVassal.getTeam()).GetTeamTechs()->HasTech(eTech)) continue;
+				if (!kProbe.IsPossibleToTradeItem(GetID(), eVassal, TRADE_ITEM_TECHS, eTech)) continue;
+
+				// Pick the most valuable technology first, then price it once:
+				// GetTradeItemValue walks every unit, building and policy entry.
+				CvTechEntry* pTech = GC.getTechInfo(eTech);
+				int iCost = pTech ? pTech->GetResearchCost() : 0;
+				if (iCost > iBestCost)
+				{
+					iBestCost = iCost;
+					eBestTech = eTech;
+				}
+			}
+			if (eBestTech == NO_TECH) continue;
+
+			int iBestValue = GetDealAI()->GetTradeItemValue(TRADE_ITEM_TECHS, true, eVassal, eBestTech, -1, -1, false, -1, false);
+			if (iBestValue <= 0) continue;
+
+			int iPrice = GetDealAI()->GetGoldForForValueExchange(iBestValue, true, true, eVassal, false, false);
+			int iPriceCap = iVassalGold * iSaleCap / 100;
+			if (iPrice > iPriceCap) iPrice = iPriceCap;
+			if (iPrice <= 0) continue;
+
+			CvDeal kDeal(eVassal, GetID());
+			kDeal.AddGoldTrade(eVassal, iPrice);
+			kDeal.AddTechTrade(GetID(), eBestTech);
+			GC.getGame().GetGameDeals()->AddProposedDeal(kDeal);
+			GC.getGame().GetGameDeals()->FinalizeDeal(eVassal, GetID(), true);
+		}
+	}
+
+	// Recruit when under the cap.
+	int iMax = SuzerainDefineInt("SUZERAIN_AI_MAX_VASSALS");
+	if (iMax <= 0 || (int)m_vecVassals.size() >= iMax) return;
+
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eTarget = (PlayerTypes)i;
+		if (eTarget == GetID()) continue;
+		if (CanInviteVassal(eTarget))
+		{
+			// A human who is still deciding (or recently refused) must not stop
+			// the AI from recruiting someone else this turn.
+			if (DoInviteVassal(eTarget)) break;
+		}
+	}
+
+	// AI overlord settles wars between its vassals: side with the more loyal
+	// one; if neither stands out, impose a white peace.
+	for (size_t a = 0; a < m_vecVassals.size(); a++)
+	{
+		PlayerTypes eA = (PlayerTypes)m_vecVassals[a];
+		if (!IsLiveVassal(eA)) continue;
+		for (size_t b = a + 1; b < m_vecVassals.size(); b++)
+		{
+			PlayerTypes eB = (PlayerTypes)m_vecVassals[b];
+			if (!IsLiveVassal(eB)) continue;
+			if (!GET_TEAM(GET_PLAYER(eA).getTeam()).isAtWar(GET_PLAYER(eB).getTeam())) continue;
+
+			int iGap = SuzerainDefineInt("SUZERAIN_AI_PEACE_LOYALTY_GAP");
+			int iIndemnity = SuzerainDefineInt("SUZERAIN_AI_PEACE_INDEMNITY_PERCENT");
+			if (iIndemnity < 0) iIndemnity = 0;
+			int iMaxIndemnity = SuzerainDefineInt("SUZERAIN_PEACE_MAX_GOLD_PERCENT");
+			if (iIndemnity > iMaxIndemnity) iIndemnity = iMaxIndemnity;
+
+			int iLoyalA = GetVassalLoyalty(eA);
+			int iLoyalB = GetVassalLoyalty(eB);
+			int iResult = -1;
+			if (iLoyalA >= iLoyalB + iGap)
+				iResult = ProposeVassalPeace(eA, eB, eB, iIndemnity, true, iTruceTurns, eB);
+			else if (iLoyalB >= iLoyalA + iGap)
+				iResult = ProposeVassalPeace(eA, eB, eA, iIndemnity, true, iTruceTurns, eA);
+			else
+				iResult = ProposeVassalPeace(eA, eB, eA, 0, false, iTruceTurns, NO_PLAYER);
+
+			if (iResult != 0)
+			{
+				// Try the refusing side's counter terms, then fall back to white peace.
+				int iGold = 0;
+				PlayerTypes ePayerCounter = NO_PLAYER;
+				bool bReturn = false;
+				PlayerTypes eCensure = NO_PLAYER;
+				if (iResult == 3)
+				{
+					iGold = GetVassalPeaceCounterField(eA, eB, 0);
+					ePayerCounter = (PlayerTypes)GetVassalPeaceCounterField(eA, eB, 1);
+					bReturn = GetVassalPeaceCounterField(eA, eB, 2) == 1;
+					eCensure = (PlayerTypes)GetVassalPeaceCounterField(eA, eB, 3);
+				}
+				if (!AcceptVassalPeaceCounterEx(eA, eB, ePayerCounter, iGold, bReturn, eCensure))
+					ProposeVassalPeace(eA, eB, eA, 0, false, iTruceTurns, NO_PLAYER);
+			}
+		}
+	}
+
+	// AI overlords set a court policy once they hold vassals: war calls for a
+	// military policy, otherwise spread the choice by player id.
+	if (GetVassalCourtPolicy() == 0)
+	{
+		int iPolicy = 1;
+		if (GET_TEAM(getTeam()).getAtWarCount(true) == 0)
+			iPolicy = 2 + (GetID() % 3);
+		SetVassalCourtPolicy(iPolicy);
+	}
+
+	// Spend mandate by need, not by tier: punish breaches, steady disloyal
+	// vassals, fund a war, and only at the cap fall back to the cheap boon.
+	int iMandate = GetMandate();
+	bool bPunished = false;
+	if (iMandate >= SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_COST"))
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (HasVassalPunishRight(eVassal) && GetVassalBreachCount(eVassal) > 0
+				&& CanTianfa(eVassal))
+			{
+				DoTianfa(eVassal);
+				bPunished = true;
+				iMandate = GetMandate();
+				break;
+			}
+		}
+	}
+
+	if (!bPunished)
+	{
+		bool bLowLoyalty = false;
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (IsLiveVassal(eVassal) && GetVassalLoyalty(eVassal) < SuzerainDefineInt("SUZERAIN_MANDATE_LOW_LOYALTY"))
+			{
+				bLowLoyalty = true;
+				break;
+			}
+		}
+		bool bAtWar = GET_TEAM(getTeam()).getAtWarCount(true) > 0;
+
+		int iFengshanCost = SuzerainDefineInt("SUZERAIN_MANDATE_FENGSHAN_COST");
+		int iRangzaiCost = SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_COST");
+		int iQifengCost = SuzerainDefineInt("SUZERAIN_MANDATE_QIFENG_COST");
+		if (bLowLoyalty && iMandate >= iFengshanCost)
+			DoFengshan();
+		else if (bAtWar && iMandate >= iRangzaiCost)
+			DoRangzai();
+		else if (iMandate >= SuzerainDefineInt("SUZERAIN_MANDATE_SPEND_THRESHOLD"))
+		{
+			// About to overflow: spend on the best boon still affordable.
+			if (iMandate >= iRangzaiCost)
+				DoRangzai();
+			else if (iMandate >= iQifengCost)
+				DoQifeng();
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// A vassal may not start wars on its own, nor attack fellow vassals. Once every
+// turn, scan its wars and count any that the overlord did not authorize. Repeated
+// breaches grant the overlord the right to punish the vassal.
+void CvPlayer::DoVassalBreachTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+
+	int iUnauthorizedBreach = SuzerainDefineInt("SUZERAIN_BREACH_UNAUTHORIZED_WAR");
+	int iVassalAttackBreach = SuzerainDefineInt("SUZERAIN_BREACH_ATTACK_VASSAL");
+	int iLoyaltyPenalty = SuzerainDefineInt("SUZERAIN_BREACH_LOYALTY_PENALTY");
+	int iThreshold = SuzerainDefineInt("SUZERAIN_PUNISH_THRESHOLD");
+	int iRightTurns = SuzerainDefineInt("SUZERAIN_PUNISH_TURNS");
+
+	std::vector<int> vSeenNow;
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+		TeamTypes eVassalTeam = kVassal.getTeam();
+		if (eVassalTeam == NO_TEAM || eVassalTeam == getTeam()) continue;
+
+		for (int t = 0; t < MAX_CIV_TEAMS; t++)
+		{
+			TeamTypes eEnemy = (TeamTypes)t;
+			if (eEnemy == eVassalTeam || eEnemy == getTeam()) continue;
+			if (!GET_TEAM(eVassalTeam).isAggressor(eEnemy)) continue;
+			// A war we share is authorized; only private wars count.
+			if (GET_TEAM(getTeam()).isAtWar(eEnemy)) continue;
+
+			vSeenNow.push_back((int)eVassal);
+			vSeenNow.push_back((int)eEnemy);
+
+			bool bAlreadyCounted = false;
+			for (size_t k = 0; k + 1 < m_aiVassalWarSeen.size(); k += 2)
+			{
+				if (m_aiVassalWarSeen[k] == (int)eVassal && m_aiVassalWarSeen[k + 1] == (int)eEnemy)
+				{
+					bAlreadyCounted = true;
+					break;
+				}
+			}
+			if (bAlreadyCounted) continue;
+
+			bool bAgainstVassal = false;
+			for (size_t v = 0; v < m_vecVassals.size(); v++)
+			{
+				PlayerTypes eOther = (PlayerTypes)m_vecVassals[v];
+				if (eOther == eVassal) continue;
+				if (GET_PLAYER(eOther).getTeam() == eEnemy)
+				{
+					bAgainstVassal = true;
+					break;
+				}
+			}
+
+			ChangeVassalBreachCount(eVassal, bAgainstVassal ? iVassalAttackBreach : iUnauthorizedBreach);
+			if (iLoyaltyPenalty != 0)
+				ChangeVassalLoyalty(eVassal, iLoyaltyPenalty);
+
+			// A well-placed daughter learns of the private war and tells us whom
+			// her homeland is fighting, like a spy's report.
+			int iWarnFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_WARN_FAVOR");
+			for (int c = 0; c < GetConcubineCount(); c++)
+			{
+				if (GetConcubineField(c, 1) != (int)eVassal) continue;
+				if (GetConcubineFavor(c) < iWarnFavor) continue;
+
+				if (isHuman() && GetNotifications())
+				{
+					CvString szName = GetConcubineTemplateField(GetConcubineField(c, 0), 0);
+					Localization::String sMsg = Localization::Lookup(
+						bAgainstVassal ? "TXT_KEY_NOTIFICATION_CONCUBINE_WARN_FELLOW_VASSAL"
+						: "TXT_KEY_NOTIFICATION_CONCUBINE_WARN_PRIVATE_WAR");
+					sMsg << szName.c_str();
+					sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+					sMsg << GET_PLAYER(GET_TEAM(eEnemy).getLeaderID()).getCivilizationShortDescriptionKey();
+					Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_WARN_WAR");
+					GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+				}
+				break;
+			}
+		}
+
+		if (iThreshold > 0
+			&& GetVassalBreachCount(eVassal) >= iThreshold
+			&& !HasVassalPunishRight(eVassal))
+		{
+			GrantVassalPunishRight(eVassal, iRightTurns);
+		}
+	}
+
+	m_aiVassalWarSeen = vSeenNow;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasVassalPunishRight(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return false;
+	if ((size_t)eVassal >= m_aiVassalPunishRight.size()) return false;
+	int iUntil = m_aiVassalPunishRight[eVassal];
+	return iUntil > 0 && GC.getGame().getGameTurn() < iUntil;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::GrantVassalPunishRight(PlayerTypes eVassal, int iTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if (m_aiVassalPunishRight.size() != MAX_MAJOR_CIVS)
+		m_aiVassalPunishRight.resize(MAX_MAJOR_CIVS, 0);
+
+	m_aiVassalPunishRight[eVassal] = GC.getGame().getGameTurn() + iTurns;
+
+	int iPenalty = SuzerainDefineInt("SUZERAIN_PUNISH_LOYALTY");
+
+	// A beloved concubine from this vassal pleads for it, and the court relents:
+	// part of the loyalty penalty is waived.
+	int iMercyReduce = SuzerainDefineInt("SUZERAIN_CONCUBINE_MERCY_REDUCE");
+	if (iPenalty < 0 && iMercyReduce > 0)
+	{
+		int iMercyFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_MERCY_FAVOR");
+		for (int i = 0; i < GetConcubineCount(); i++)
+		{
+			if (GetConcubineField(i, 1) != (int)eVassal) continue;
+			if (GetConcubineFavor(i) < iMercyFavor) continue;
+
+			int iCut = iMercyReduce;
+			if (iCut > -iPenalty) iCut = -iPenalty;
+			iPenalty += iCut;
+			ChangeConcubineFavor(i, SuzerainDefineInt("SUZERAIN_CONCUBINE_MERCY_GAIN"));
+
+			if (isHuman() && GetNotifications())
+			{
+				CvString szName = GetConcubineTemplateField(GetConcubineField(i, 0), 0);
+				Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_MERCY");
+				sMsg << szName.c_str();
+				sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_MERCY");
+				GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+			}
+			break;
+		}
+	}
+
+	if (iPenalty != 0)
+		ChangeVassalLoyalty(eVassal, iPenalty);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalPunishRightTurns(PlayerTypes eVassal) const
+{
+	if (!HasVassalPunishRight(eVassal)) return 0;
+	return m_aiVassalPunishRight[eVassal] - GC.getGame().getGameTurn();
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ClearVassalPunishRight(PlayerTypes eVassal)
+{
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalPunishRight.size()) return;
+	m_aiVassalPunishRight[eVassal] = 0;
+}
+
+//--------------------------------------------------------------------------------
+// Five execution tiers: 0 refuse, 1 evade, 2 delay, 3 normal, 4 eager.
+// The loyalty weight is the master switch; a missing row keeps the framework off.
+// Military, distance and interest are reserved slots with zero weight for now.
+int CvPlayer::GetVassalExecutionTier(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+
+	int iLoyaltyWeight = SuzerainDefineInt("SUZERAIN_EXECUTION_WEIGHT_LOYALTY");
+	if (iLoyaltyWeight <= 0) return 0;
+
+	int iScore = GetVassalLoyalty(eVassal) * iLoyaltyWeight / 100;
+
+	int iTierActive = SuzerainDefineInt("SUZERAIN_EXECUTION_TIER_ACTIVE");
+	int iTierNormal = SuzerainDefineInt("SUZERAIN_EXECUTION_TIER_NORMAL");
+	int iTierDelay = SuzerainDefineInt("SUZERAIN_EXECUTION_TIER_DELAY");
+	int iTierEvade = SuzerainDefineInt("SUZERAIN_EXECUTION_TIER_EVADE");
+
+	if (iTierActive <= 0) return 0;
+	if (iScore >= iTierActive) return 4;
+	if (iTierNormal > 0 && iScore >= iTierNormal) return 3;
+	if (iTierDelay > 0 && iScore >= iTierDelay) return 2;
+	if (iTierEvade > 0 && iScore >= iTierEvade) return 1;
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// Revolt pressure combines the will to leave (low loyalty) with the ability to
+// dare (military share). There is no third-party patron and no garrison mechanic.
+int CvPlayer::GetVassalRevoltScore(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!IsOverlordOf(eVassal)) return 0;
+
+	int iLoyaltyWeight = SuzerainDefineInt("SUZERAIN_REVOLT_LOYALTY_WEIGHT");
+	int iMilitaryWeight = SuzerainDefineInt("SUZERAIN_REVOLT_MILITARY_WEIGHT");
+	if (iLoyaltyWeight <= 0 && iMilitaryWeight <= 0) return 0;
+
+	int iScore = (100 - GetVassalLoyalty(eVassal)) * iLoyaltyWeight;
+
+	if (iMilitaryWeight > 0)
+	{
+		int iOurMight = GetMilitaryMight();
+		int iVassalMight = GET_PLAYER(eVassal).GetMilitaryMight();
+		int iTotalMight = iOurMight + iVassalMight;
+		if (iTotalMight > 0)
+			iScore += (iVassalMight * 100 / iTotalMight) * iMilitaryWeight;
+	}
+
+	// A concubine who loves the palace is a hostage of affection: her homeland
+	// thinks twice before walking out on her.
+	int iHostageSuppress = SuzerainDefineInt("SUZERAIN_CONCUBINE_HOSTAGE_SUPPRESS");
+	if (iHostageSuppress > 0)
+	{
+		int iStayFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_HOSTAGE_STAY_FAVOR");
+		int iHostages = 0;
+		for (int i = 0; i < GetConcubineCount(); i++)
+		{
+			if (GetConcubineField(i, 1) != (int)eVassal) continue;
+			if (GetConcubineFavor(i) >= iStayFavor) iHostages++;
+		}
+		iScore -= iHostages * iHostageSuppress;
+		if (iScore < 0) iScore = 0;
+	}
+
+	// A capable justice minister cools tempers before they boil over.
+	if (GetOfficialField(5, 0) > 0)
+	{
+		int iPercent = GetOfficialEffectPercent(5);
+		int iReduce = GetOfficialField(5, 1) * iPercent / 100
+			* SuzerainDefineInt("SUZERAIN_OFFICIAL_JUSTICE_REVOLT_REDUCE");
+		iScore -= iReduce;
+		if (iScore < 0) iScore = 0;
+	}
+	return iScore;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanVassalRevolt(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	// Repeatedly keeping a vassal's offering leaves it no choice but to rise.
+	int iDenyRevolt = SuzerainDefineInt("SUZERAIN_PRAYER_DENY_REVOLT");
+	if (iDenyRevolt > 0 && GetPrayerDenyStreak(eVassal) >= iDenyRevolt)
+		return true;
+
+	// High loyalty means the vassal stays even if the overlord has no army.
+	int iLoyaltyFloor = SuzerainDefineInt("SUZERAIN_REVOLT_LOYALTY_FLOOR");
+	if (iLoyaltyFloor > 0 && GetVassalLoyalty(eVassal) >= iLoyaltyFloor)
+		return false;
+
+	int iThreshold = SuzerainDefineInt("SUZERAIN_REVOLT_THRESHOLD");
+	if (iThreshold <= 0) return false;
+	return GetVassalRevoltScore(eVassal) >= iThreshold;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalRevolt(PlayerTypes eVassal)
+{
+	if (!CanVassalRevolt(eVassal)) return false;
+
+	TeamTypes eOverlordTeam = getTeam();
+	TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+
+	// Her homeland has walked out. A concubine fond of the palace stays behind as
+	// a hostage and pleads for it; one with little fondness goes home with it.
+	// While at least one stays to plead, the court lets the vassal go in peace.
+	int iStayFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_HOSTAGE_STAY_FAVOR");
+
+	bool bPlea = false;
+	for (int i = GetConcubineCount() - 1; i >= 0; i--)
+	{
+		if (GetConcubineField(i, 1) != (int)eVassal) continue;
+
+		CvString szName = GetConcubineTemplateField(GetConcubineField(i, 0), 0);
+		if (GetConcubineFavor(i) >= iStayFavor)
+		{
+			// One notice is enough; the rest are mentioned only in the panel.
+			if (!bPlea && isHuman() && GetNotifications())
+			{
+				Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_HOSTAGE_STAY");
+				sMsg << szName.c_str();
+				sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_HOSTAGE_STAY");
+				sSum << szName.c_str();
+				GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+			}
+			bPlea = true;
+		}
+		else
+		{
+			if (isHuman() && GetNotifications())
+			{
+				CvString szLineKey = CvString::format("TXT_KEY_TIANDAO_CONCUBINE_TALK_%d_9", GetConcubineField(i, 0));
+				CvString szLine = Localization::Lookup(szLineKey.c_str()).toUTF8();
+				bool bHasLine = (!szLine.IsEmpty() && szLine != szLineKey);
+				Localization::String sMsg = Localization::Lookup(bHasLine
+					? "TXT_KEY_NOTIFICATION_CONCUBINE_HOSTAGE_LEAVE_LINE"
+					: "TXT_KEY_NOTIFICATION_CONCUBINE_HOSTAGE_LEAVE");
+				sMsg << szName.c_str();
+				sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+				if (bHasLine) sMsg << szLine.c_str();
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_HOSTAGE_LEAVE");
+				sSum << szName.c_str();
+				GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+			}
+			RemoveConcubine(i);
+		}
+	}
+
+	int iRevoltLoyalty = GetVassalLoyalty(eVassal);
+	RemoveVassal(eVassal);
+	GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+	AddChronicle(CHRONICLE_VASSAL_REVOLT, eVassal, bPlea ? 1 : 0, iRevoltLoyalty);
+
+	if (!bPlea && eVassalTeam != NO_TEAM && eVassalTeam != eOverlordTeam
+		&& !GET_TEAM(eVassalTeam).isAtWar(eOverlordTeam)
+		&& GET_TEAM(eVassalTeam).canDeclareWar(eOverlordTeam, eVassal))
+	{
+		GET_TEAM(eVassalTeam).declareWar(eOverlordTeam, false, eVassal);
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalRevoltCheck()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+
+	int iThreshold = SuzerainDefineInt("SUZERAIN_REVOLT_THRESHOLD");
+	int iMargin = SuzerainDefineInt("SUZERAIN_REVOLT_WARN_MARGIN");
+
+	if (m_aiVassalRevoltPrep.size() != MAX_MAJOR_CIVS)
+		m_aiVassalRevoltPrep.resize(MAX_MAJOR_CIVS, 0);
+
+	for (size_t i = m_vecVassals.size(); i > 0; i--)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i - 1];
+
+		// A well-loved concubine hears of trouble at home long before the court
+		// does, and whispers it to her overlord.
+		int iConcubineWarnEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_WARN_INTERVAL");
+		if (iThreshold > 0 && iConcubineWarnEvery > 0 && (GC.getGame().getGameTurn() % iConcubineWarnEvery) == 0)
+		{
+			int iFavorMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_WARN_FAVOR");
+			int iConcubineMargin = SuzerainDefineInt("SUZERAIN_CONCUBINE_WARN_MARGIN");
+			int iScore = GetVassalRevoltScore(eVassal);
+			// The ordinary warning covers the last stretch; this one starts earlier.
+			if (iScore >= iThreshold - iConcubineMargin && iScore < iThreshold - iMargin)
+			{
+				int iBest = -1;
+				for (int c = 0; c < GetConcubineCount(); c++)
+				{
+					if (GetConcubineField(c, 1) != (int)eVassal) continue;
+					if (GetConcubineFavor(c) < iFavorMin) continue;
+					if (iBest < 0 || GetConcubineFavor(c) > GetConcubineFavor(iBest)) iBest = c;
+				}
+				if (iBest >= 0 && isHuman() && GetNotifications())
+				{
+					CvString szName = GetConcubineTemplateField(GetConcubineField(iBest, 0), 0);
+					Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_WARN");
+					sMsg << szName.c_str();
+					sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+					sMsg << GetVassalLoyalty(eVassal);
+					sMsg << iScore;
+					sMsg << (iThreshold - iScore);
+					Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_WARN");
+					GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+				}
+			}
+		}
+
+		// A bond that is about to snap should not do so without warning. Every
+		// few turns, tell a human vassal or overlord that revolt is close.
+		int iWarnEvery = SuzerainDefineInt("SUZERAIN_REVOLT_WARN_INTERVAL");
+		if (iThreshold > 0 && iWarnEvery > 0 && (GC.getGame().getGameTurn() % iWarnEvery) == 0)
+		{
+			int iScore = GetVassalRevoltScore(eVassal);
+			if (iScore >= iThreshold - iMargin && iScore < iThreshold)
+				WarnVassalRevolt(eVassal);
+		}
+
+		// A vassal that has decided to rise musters first: the court gets a few
+		// turns to mend the bond or prepare, and a fond concubine reports the
+		// muster in detail. If loyalty recovers, the preparation is abandoned.
+		if (!CanVassalRevolt(eVassal))
+		{
+			if ((size_t)eVassal < m_aiVassalRevoltPrep.size())
+				m_aiVassalRevoltPrep[eVassal] = 0;
+			continue;
+		}
+
+		int iTurn = GC.getGame().getGameTurn();
+		int iPrepEnd = ((size_t)eVassal < m_aiVassalRevoltPrep.size()) ? m_aiVassalRevoltPrep[eVassal] : 0;
+		if (iPrepEnd <= 0)
+		{
+			int iPrepTurns = SuzerainDefineInt("SUZERAIN_REVOLT_PREP_TURNS");
+			if (m_aiVassalRevoltPrep.size() != MAX_MAJOR_CIVS)
+				m_aiVassalRevoltPrep.resize(MAX_MAJOR_CIVS, 0);
+			m_aiVassalRevoltPrep[eVassal] = iTurn + iPrepTurns;
+			WarnConcubineRevoltPrep(eVassal, iPrepTurns);
+			continue;
+		}
+
+		if (iTurn < iPrepEnd) continue;
+
+		m_aiVassalRevoltPrep[eVassal] = 0;
+		DoVassalRevolt(eVassal);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Public works orders come due: a vassal that built the named building gains
+// loyalty, one that never got around to it loses it.
+void CvPlayer::DoVassalWorksCheck()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (m_aiWorksOrder.size() < (size_t)(MAX_MAJOR_CIVS * 2))
+		m_aiWorksOrder.resize((size_t)(MAX_MAJOR_CIVS * 2), 0);
+
+	int iTurn = GC.getGame().getGameTurn();
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) continue;
+		int iBuilding = m_aiWorksOrder[eVassal * 2];
+		int iDue = m_aiWorksOrder[eVassal * 2 + 1];
+		if (iBuilding <= 0 || iDue <= 0 || iTurn < iDue) continue;
+
+		if (IsLiveVassal(eVassal))
+		{
+			bool bDone = false;
+			CvPlayer& kV = GET_PLAYER(eVassal);
+			int iLoop = 0;
+			for (CvCity* pCity = kV.firstCity(&iLoop); pCity != NULL; pCity = kV.nextCity(&iLoop))
+			{
+				if (pCity->HasBuilding((BuildingTypes)iBuilding))
+				{
+					bDone = true;
+					break;
+				}
+			}
+			ChangeVassalLoyalty(eVassal, bDone
+				? SuzerainDefineInt("SUZERAIN_DECREE_WORKS_SUCCESS")
+				: SuzerainDefineInt("SUZERAIN_DECREE_WORKS_FAIL"));
+			AddChronicle(CHRONICLE_DECREE_DONE, eVassal, bDone ? 1 : 0, iBuilding);
+		}
+		m_aiWorksOrder[eVassal * 2] = 0;
+		m_aiWorksOrder[eVassal * 2 + 1] = 0;
+	}
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialField(int iPost, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return 0;
+	if (iField < 0 || iField > 4) return 0;
+	if (m_aiOfficials.size() < (size_t)(OFFICIAL_POSTS * 5)) return 0;
+	return m_aiOfficials[iPost * 5 + iField];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialCandidateCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiOfficialCandidates.size() / 4;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialCandidateField(int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetOfficialCandidateCount()) return 0;
+	if (iField < 0 || iField > 3) return 0;
+	return m_aiOfficialCandidates[iIndex * 4 + iField];
+}
+
+//--------------------------------------------------------------------------------
+// The official's ability adjusted for satisfaction and leaning. Satisfaction
+// below the threshold halves the effect; a leaning that matches the post's
+// preference adds a bonus.
+int CvPlayer::GetOfficialEffectPercent(int iPost) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return 0;
+	if (GetOfficialField(iPost, 0) <= 0) return 0;
+
+	int iPercent = 100;
+	int iSat = GetOfficialField(iPost, 4);
+	int iLow = SuzerainDefineInt("SUZERAIN_OFFICIAL_LOW_SATISFACTION");
+	if (iLow > 0 && iSat < iLow)
+		iPercent = SuzerainDefineInt("SUZERAIN_OFFICIAL_LOW_SATISFACTION_PERCENT");
+
+	int iPreferred = SuzerainDefineListInt("SUZERAIN_OFFICIAL_PREFERRED_LEAN", iPost, 0);
+	int iLean = GetOfficialField(iPost, 3);
+	if (iPreferred > 0 && iLean == iPreferred)
+		iPercent = iPercent + SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_MATCH_BONUS");
+	return iPercent;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::AppointOfficial(int iPost, int iCandidate)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return false;
+	if (iCandidate < 0 || iCandidate >= GetOfficialCandidateCount()) return false;
+	if (m_aiOfficials.size() < (size_t)(OFFICIAL_POSTS * 5))
+		m_aiOfficials.resize((size_t)(OFFICIAL_POSTS * 5), 0);
+
+	int iBase = iPost * 5;
+	m_aiOfficials.setAt((size_t)(iBase + 0), GetOfficialCandidateField(iCandidate, 0));
+	m_aiOfficials.setAt((size_t)(iBase + 1), GetOfficialCandidateField(iCandidate, 1));
+	m_aiOfficials.setAt((size_t)(iBase + 2), GetOfficialCandidateField(iCandidate, 2));
+	m_aiOfficials.setAt((size_t)(iBase + 3), GetOfficialCandidateField(iCandidate, 3));
+	m_aiOfficials.setAt((size_t)(iBase + 4), SuzerainDefineInt("SUZERAIN_OFFICIAL_START_SATISFACTION"));
+
+	std::vector<int> v;
+	int iCount = GetOfficialCandidateCount();
+	for (int i = 0; i < iCount; i++)
+	{
+		if (i == iCandidate) continue;
+		for (int f = 0; f < 4; f++)
+			v.push_back(GetOfficialCandidateField(i, f));
+	}
+	m_aiOfficialCandidates = v;
+	AddChronicle(CHRONICLE_OFFICIAL_APPOINT, iPost, GetOfficialField(iPost, 0), GetOfficialField(iPost, 1));
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DismissOfficial(int iPost)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return false;
+	if (m_aiOfficials.size() < (size_t)(OFFICIAL_POSTS * 5)) return false;
+
+	// A dismissed official returns to the candidate pool, so he can be
+	// appointed again instead of vanishing from the game.
+	int iName = GetOfficialField(iPost, 0);
+	if (iName > 0)
+	{
+		int iMax = SuzerainDefineInt("SUZERAIN_OFFICIAL_CANDIDATE_MAX");
+		if (iMax <= 0 || GetOfficialCandidateCount() < iMax)
+		{
+			std::vector<int> v = m_aiOfficialCandidates;
+			for (int f = 0; f < 4; f++)
+				v.push_back(GetOfficialField(iPost, f));
+			m_aiOfficialCandidates = v;
+		}
+	}
+
+	for (int f = 0; f < 5; f++)
+		m_aiOfficials.setAt((size_t)(iPost * 5 + f), 0);
+	AddChronicle(CHRONICLE_OFFICIAL_DISMISS, iPost, iName, 0);
+	if (m_iOfficialAdvicePost == iPost)
+	{
+		m_iOfficialAdvicePost = -1;
+		m_iOfficialAdviceTurn = 0;
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Remove one candidate from the pool (the exam cohort can be trimmed this way).
+bool CvPlayer::RemoveOfficialCandidate(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetOfficialCandidateCount()) return false;
+
+	std::vector<int> v;
+	int iCount = GetOfficialCandidateCount();
+	for (int i = 0; i < iCount; i++)
+	{
+		if (i == iIndex) continue;
+		for (int f = 0; f < 4; f++)
+			v.push_back(GetOfficialCandidateField(i, f));
+	}
+	m_aiOfficialCandidates = v;
+	if (m_iOfficialExamStart > iIndex)
+		m_iOfficialExamStart = m_iOfficialExamStart - 1;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialExamStart() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	return m_iOfficialExamStart;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialExamCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (m_iOfficialExamStart < 0) return 0;
+	int iCount = GetOfficialCandidateCount() - m_iOfficialExamStart;
+	return (iCount > 0) ? iCount : 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ClearOfficialExam()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	m_iOfficialExamStart = -1;
+	m_iOfficialExamTurn = 0;
+}
+
+//--------------------------------------------------------------------------------
+// Provinces: cities grouped under a governor, a justice and a garrison chief.
+// Stride 13: name index, then three officials x (name, ability, character, lean).
+int CvPlayer::GetProvinceCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
+	return (int)m_aiProvinces.size() / 13;
+}
+
+int CvPlayer::GetProvinceField(int iProv, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if (iField < 0 || iField >= 13) return 0;
+	return m_aiProvinces[iProv * 13 + iField];
+}
+
+void CvPlayer::SetProvinceField(int iProv, int iField, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+	if (iField < 0 || iField >= 13) return;
+	m_aiProvinces.setAt((size_t)iProv * 13 + iField, iValue);
+}
+
+bool CvPlayer::CreateProvince(int iNameIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (iNameIndex <= 0) return false;
+	int iMax = SuzerainDefineInt("SUZERAIN_PROVINCE_MAX");
+	if (iMax > 0 && GetProvinceCount() >= iMax) return false;
+	for (int i = 0; i < GetProvinceCount(); i++)
+	{
+		if (m_aiProvinces[i * 13] == iNameIndex) return false;
+	}
+	std::vector<int> v = m_aiProvinces;
+	for (int k = 0; k < 13; k++) v.push_back(0);
+	v[(int)v.size() - 13] = iNameIndex;
+	m_aiProvinces = v;
+	AddChronicle(CHRONICLE_PROVINCE_FOUND, GetProvinceCount() - 1, iNameIndex, 0);
+	return true;
+}
+
+bool CvPlayer::SetCityProvince(int iCityID, int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iCityID < 0) return false;
+	if (iProv >= GetProvinceCount()) return false;
+	if ((size_t)iCityID >= m_aiProvinceCity.size())
+	{
+		std::vector<int> v = m_aiProvinceCity;
+		v.resize((size_t)iCityID + 1, -1);
+		m_aiProvinceCity = v;
+	}
+	m_aiProvinceCity.setAt((size_t)iCityID, iProv);
+	AddChronicle(CHRONICLE_PROVINCE_CITY, iProv, iCityID, 0);
+	return true;
+}
+
+int CvPlayer::GetCityProvince(int iCityID) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (iCityID < 0 || (size_t)iCityID >= m_aiProvinceCity.size()) return -1;
+	return m_aiProvinceCity[iCityID];
+}
+
+int CvPlayer::GetProvinceCityCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0) return 0;
+	int iCount = 0;
+	for (size_t i = 0; i < m_aiProvinceCity.size(); i++)
+	{
+		if (m_aiProvinceCity[i] == iProv) iCount++;
+	}
+	return iCount;
+}
+
+bool CvPlayer::AppointProvinceOfficial(int iProv, int iPost, int iCandidate)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return false;
+	if (iPost < 0 || iPost >= 3) return false;
+	if (iCandidate < 0 || iCandidate >= GetOfficialCandidateCount()) return false;
+	if (m_aiProvinces.size() < (size_t)((iProv + 1) * 13))
+	{
+		std::vector<int> v = m_aiProvinces;
+		v.resize((size_t)(iProv + 1) * 13, 0);
+		m_aiProvinces = v;
+	}
+	int iBase = iProv * 13 + 1 + iPost * 4;
+	for (int f = 0; f < 4; f++)
+		m_aiProvinces.setAt((size_t)(iBase + f), GetOfficialCandidateField(iCandidate, f));
+
+	// Consume the candidate, as the central appointment does, so one person
+	// cannot hold several posts at the same time.
+	std::vector<int> vCandidates;
+	int iCount = GetOfficialCandidateCount();
+	for (int i = 0; i < iCount; i++)
+	{
+		if (i == iCandidate) continue;
+		for (int f = 0; f < 4; f++)
+			vCandidates.push_back(GetOfficialCandidateField(i, f));
+	}
+	m_aiOfficialCandidates = vCandidates;
+	if (m_iOfficialExamStart > iCandidate)
+		m_iOfficialExamStart = m_iOfficialExamStart - 1;
+
+	AddChronicle(CHRONICLE_PROVINCE_APPOINT, iProv, iPost, GetProvinceField(iProv, 1 + iPost * 4));
+	AddProvinceReport(iProv, SuzerainReportType("SUZERAIN_REPORT_OFFICIAL_APPOINTED", 13), iPost, 0);
+	return true;
+}
+
+void CvPlayer::DismissProvinceOfficial(int iProv, int iPost)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+	if (iPost < 0 || iPost >= 3) return;
+	int iBase = iProv * 13 + 1 + iPost * 4;
+
+	// A dismissed province official returns to the candidate pool, matching
+	// the central appointment rules.
+	if (GetProvinceField(iProv, 1 + iPost * 4) > 0)
+	{
+		int iMax = SuzerainDefineInt("SUZERAIN_OFFICIAL_CANDIDATE_MAX");
+		if (iMax <= 0 || GetOfficialCandidateCount() < iMax)
+		{
+			std::vector<int> v = m_aiOfficialCandidates;
+			for (int f = 0; f < 4; f++)
+				v.push_back(GetProvinceField(iProv, 1 + iPost * 4 + f));
+			m_aiOfficialCandidates = v;
+		}
+	}
+
+	AddChronicle(CHRONICLE_PROVINCE_DISMISS, iProv, iPost, 0);
+	for (int f = 0; f < 4; f++)
+		m_aiProvinces.setAt((size_t)(iBase + f), 0);
+}
+
+//--------------------------------------------------------------------------------
+// Daily provincial yield: governor gold, garrison mandate, justice calm.
+//	--------------------------------------------------------------------------------
+// Migrate old save data: convert loyalty (50-100) to ability (0-5)
+void CvPlayer::MigrateProvinceOfficialData()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iProvinceCount = GetProvinceCount();
+	for (int iProv = 0; iProv < iProvinceCount; iProv++)
+	{
+		for (int iPost = 0; iPost < 3; iPost++)
+		{
+			int iFieldIndex = 2 + iPost * 4;
+			int iValue = GetProvinceField(iProv, iFieldIndex);
+
+			// If value is 50-100, it's old "loyalty" data
+			if (iValue >= 50 && iValue <= 100)
+			{
+				// Convert to ability (0-5 stars)
+				int iAbility = 0;
+				if (iValue >= 90) iAbility = 5;
+				else if (iValue >= 80) iAbility = 4;
+				else if (iValue >= 70) iAbility = 3;
+				else if (iValue >= 60) iAbility = 2;
+				else iAbility = 1;
+
+				// Write back
+				SetProvinceField(iProv, iFieldIndex, iAbility);
+			}
+			// If value is 0-5, it's already new "ability" data
+			else if (iValue >= 0 && iValue <= 5)
+			{
+				// No conversion needed
+			}
+			// Invalid value, set to default 3 stars
+			else
+			{
+				SetProvinceField(iProv, iFieldIndex, 3);
+			}
+		}
+	}
+}
+
+//	--------------------------------------------------------------------------------
+CvNationalMilitaryDispatcher* CvPlayer::GetNationalMilitaryDispatcher() const
+{
+	return m_pNationalMilitaryDispatcher;
+}
+
+//	--------------------------------------------------------------------------------
+CvProvinceProductionAI* CvPlayer::GetProvinceProductionAI() const
+{
+	return m_pProvinceProductionAI;
+}
+
+//	--------------------------------------------------------------------------------
+CvCentralTreasury* CvPlayer::GetCentralTreasury() const
+{
+	return m_pCentralTreasury;
+}
+
+//	--------------------------------------------------------------------------------
+CvProvinceChronicle* CvPlayer::GetProvinceChronicle() const
+{
+	return m_pProvinceChronicle;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceChronicleCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
+	// Guard against a partially written or corrupted vector: only count
+	// complete entries. A save file that ends mid-entry should not report
+	// the incomplete one as a valid chronicle item.
+	return (int)(m_aiProvinceChronicle.size() / CHRONICLE_STRIDE);
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceChronicleField(int iIndex, int iField) const
+{
+	if (iIndex < 0 || iField < 0 || iField >= CHRONICLE_FIELD_EVENT_COUNT) return 0;
+	size_t iBase = (size_t)iIndex * CHRONICLE_STRIDE;
+	if (iBase + CHRONICLE_STRIDE > m_aiProvinceChronicle.size()) return 0;
+	return m_aiProvinceChronicle[iBase + iField];
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceChronicleEventCount(int iIndex) const
+{
+	if (iIndex < 0) return 0;
+	size_t iBase = (size_t)iIndex * CHRONICLE_STRIDE;
+	if (iBase + CHRONICLE_STRIDE > m_aiProvinceChronicle.size()) return 0;
+	int iCount = m_aiProvinceChronicle[iBase + CHRONICLE_FIELD_EVENT_COUNT];
+	// Clamp the reported count to the maximum the layout can hold, so Lua
+	// loops never attempt to read beyond the allocated event area.
+	if (iCount > CHRONICLE_MAX_EVENTS) iCount = CHRONICLE_MAX_EVENTS;
+	return iCount;
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceChronicleEventField(int iIndex, int iEvent, int iField) const
+{
+	if (iIndex < 0 || iEvent < 0 || iField < 0 || iField >= CHRONICLE_EVENT_STRIDE) return 0;
+	size_t iBase = (size_t)iIndex * CHRONICLE_STRIDE;
+	if (iBase + CHRONICLE_STRIDE > m_aiProvinceChronicle.size()) return 0;
+	int iCount = m_aiProvinceChronicle[iBase + CHRONICLE_FIELD_EVENT_COUNT];
+	if (iEvent >= iCount) return 0;
+	// Guard against a corrupted event count in an old save: never read past
+	// the entry's own event area, even if EVENT_COUNT claims there are more.
+	if (iEvent >= CHRONICLE_MAX_EVENTS) return 0;
+	return m_aiProvinceChronicle[iBase + CHRONICLE_FIELD_EVENTS + iEvent * CHRONICLE_EVENT_STRIDE + iField];
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetNationalStrategy() const
+{
+	return m_iNationalStrategy;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNationalStrategy(int iStrategy)
+{
+	if (iStrategy < 0 || iStrategy > 4) return;
+	int iOld = m_iNationalStrategy;
+	m_iNationalStrategy = iStrategy;
+
+	// Log strategy change: type 12, A = old strategy, B = new strategy
+	CvCity* pCapital = getCapitalCity();
+	if (iOld != iStrategy && pCapital != NULL && GetProvinceCount() > 0)
+	{
+		int iCapitalProvince = GetCityProvince(pCapital->GetID());
+		if (iCapitalProvince >= 0)
+			AddProvinceReport(iCapitalProvince,
+				SuzerainReportType("SUZERAIN_REPORT_STRATEGY_CHANGED", 12), iOld, iStrategy);
+	}
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::DoProvinceTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+
+	if (m_iProvinceUnhappinessMod != 0)
+	{
+		ChangeUnhappinessMod(-m_iProvinceUnhappinessMod);
+		m_iProvinceUnhappinessMod = 0;
+	}
+
+	// Found a province once enough cities sit outside one, then assign a
+	// bounded batch. One province per turn keeps the map readable and avoids
+	// a single session swallowing every city. Human players opt in via SQL so
+	// they can leave autonomous provinces to develop on their own.
+	if (!isHuman() || SuzerainDefineInt("SUZERAIN_AUTO_CREATE_PROVINCE_HUMAN") > 0)
+	{
+		int iNameMax = SuzerainDefineInt("SUZERAIN_PROVINCE_MAX");
+		int iCityMin = SuzerainDefineInt("SUZERAIN_AI_PROVINCE_CITY_MIN");
+		int iCityMax = SuzerainDefineInt("SUZERAIN_AI_PROVINCE_CITY_MAX");
+		if (iCityMax < iCityMin) iCityMax = iCityMin;
+
+		if (iNameMax > 0 && iCityMin > 0 && GetProvinceCount() < iNameMax)
+		{
+			std::vector<int> vFreeCities;
+			int iLoop = 0;
+			for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+			{
+				if (GetCityProvince(pCity->GetID()) < 0)
+					vFreeCities.push_back(pCity->GetID());
+			}
+
+			if ((int)vFreeCities.size() >= iCityMin)
+			{
+				int iName = 0;
+				for (int n = 1; n <= iNameMax && iName == 0; n++)
+				{
+					bool bUsed = false;
+					for (int p = 0; p < GetProvinceCount(); p++)
+					{
+						if (GetProvinceField(p, 0) == n)
+						{
+							bUsed = true;
+							break;
+						}
+					}
+					if (!bUsed) iName = n;
+				}
+
+				if (iName > 0 && CreateProvince(iName))
+				{
+					int iProv = GetProvinceCount() - 1;
+					int iTake = std::min((int)vFreeCities.size(), iCityMax);
+					for (int k = 0; k < iTake; k++)
+						SetCityProvince(vFreeCities[k], iProv);
+				}
+			}
+		}
+	}
+
+	int iCount = GetProvinceCount();
+	if (iCount <= 0) return;
+
+	// AI overlords staff every vacant provincial post with the ablest candidate
+	// already in the pool, and replace an incumbent when the pool clearly
+	// offers a better man. Appointing costs no gold either way.
+	if ((!isHuman() || SuzerainDefineInt("SUZERAIN_AUTO_APPOINT_OFFICIALS_HUMAN") > 0)
+		&& GetOfficialCandidateCount() > 0)
+	{
+		int iMargin = SuzerainDefineInt("SUZERAIN_AI_OFFICIAL_UPGRADE_MARGIN");
+
+		for (int p = 0; p < iCount; p++)
+		{
+			if (GetProvinceCityCount(p) <= 0) continue;
+			for (int iPost = 0; iPost < 3; iPost++)
+			{
+				int iBest = -1;
+				int iBestAbility = -1;
+				for (int c = 0; c < GetOfficialCandidateCount(); c++)
+				{
+					int iAbility = GetOfficialCandidateField(c, 1);
+					if (iAbility > iBestAbility)
+					{
+						iBestAbility = iAbility;
+						iBest = c;
+					}
+				}
+				if (iBest < 0) break;
+
+				int iIncumbentName = GetProvinceField(p, 1 + iPost * 4);
+				if (iIncumbentName != 0)
+				{
+					int iIncumbentAbility = GetProvinceField(p, 2 + iPost * 4);
+					if (iBestAbility * 100 < iIncumbentAbility * (100 + iMargin))
+						continue;
+					DismissProvinceOfficial(p, iPost);
+				}
+				AppointProvinceOfficial(p, iPost, iBest);
+			}
+		}
+	}
+
+	int iGoldPer = SuzerainDefineInt("SUZERAIN_PROVINCE_GOLD_PER_ABILITY");
+	int iMandateDiv = SuzerainDefineInt("SUZERAIN_PROVINCE_MANDATE_DIVISOR");
+	int iUnhappyPer = SuzerainDefineInt("SUZERAIN_PROVINCE_UNHAPPINESS_PER_ABILITY");
+	int iUnhappyTotal = 0;
+
+	for (int p = 0; p < iCount; p++)
+	{
+		int iCities = GetProvinceCityCount(p);
+		if (iCities <= 0) continue;
+
+		int iGovernorAbility = GetProvinceField(p, 2);
+		int iJusticeAbility = GetProvinceField(p, 6);
+		int iGarrisonAbility = GetProvinceField(p, 10);
+
+		// New ability-based efficiency formula (Phase 6)
+		// Ability ranges from 0-5, efficiency from 50%-100%
+		// No negative penalty, only positive bonus
+		float fGovEfficiency = 0.5f + (iGovernorAbility * 0.1f);
+		float fJusEfficiency = 0.5f + (iJusticeAbility * 0.1f);
+		float fGarEfficiency = 0.5f + (iGarrisonAbility * 0.1f);
+
+		if (iGovernorAbility > 0 && iGoldPer > 0)
+			GetTreasury()->ChangeGold((int)(iGovernorAbility * iCities * iGoldPer * fGovEfficiency));
+		if (iGarrisonAbility > 0 && iMandateDiv > 0)
+			ChangeMandate((int)(iGarrisonAbility * iCities * fGarEfficiency / iMandateDiv));
+		// One justice reduces unhappiness by its ability alone; provinces do not
+		// multiply it, and the total is capped below.
+		if (iJusticeAbility > 0 && iUnhappyPer > 0)
+			iUnhappyTotal += (int)(iJusticeAbility * iUnhappyPer * fJusEfficiency);
+	}
+
+	int iUnhappyCap = SuzerainDefineInt("SUZERAIN_PROVINCE_UNHAPPINESS_CAP");
+	if (iUnhappyCap > 0 && iUnhappyTotal > iUnhappyCap)
+		iUnhappyTotal = iUnhappyCap;
+
+	if (iUnhappyTotal > 0)
+	{
+		ChangeUnhappinessMod(-iUnhappyTotal);
+		m_iProvinceUnhappinessMod = -iUnhappyTotal;
+	}
+
+	DoProvinceWarTurn();
+
+	// AI provinces raise their own raid missions before dispatch
+	DoAIProvinceMissionTurn();
+
+	// Unified military dispatcher: sole owner of garrison unit orders
+	if (m_pNationalMilitaryDispatcher != NULL && MOD_GLOBAL_SUZERAIN)
+	{
+		m_pNationalMilitaryDispatcher->DoTurn();
+	}
+
+	// Player-ordered raid missions execute independently, run them after the
+	// dispatcher so they override any stale AI orders.
+	DoProvinceMissionTurn();
+
+	// Levied units are excluded from the dispatcher, so their local defence is
+	// handled here. Patrol and province defence stay folded into the dispatcher.
+	DoLevyDefenseTurn();
+	// DoProvinceDefenseTurn();
+	// DoProvincePatrolTurn();
+
+	DoAutoProductionTurn();
+	DoBackstabWarningTurn();
+}
+
+//--------------------------------------------------------------------------------
+// Civ5 blocks the end of a turn while any city has an empty production queue.
+// Only autonomous provinces are filled here: the capital and directly ruled
+// provinces stay under the player's hand.
+void CvPlayer::AutoFillProvinceProduction()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	// One production path for every player: the province production AI owns
+	// autonomous province choices, so AI realms no longer diverge from humans.
+	if (SuzerainDefineInt("SUZERAIN_AUTO_FILL_PRODUCTION") <= 0) return;
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		const int iProv = GetCityProvince(pCity->GetID());
+		if (iProv < 0 || iProv >= GetProvinceCount()) continue;
+		if (IsCapitalProvince(iProv)) continue;
+		if (GetProvinceAutonomy(iProv) < 1) continue;
+		if (pCity->getOrderQueueLength() > 0) continue;
+
+		// Use new Province Production AI instead of generic AI_chooseProduction
+		if (m_pProvinceProductionAI != NULL)
+		{
+			m_pProvinceProductionAI->ChooseProduction(iProv, pCity);
+		}
+		else
+		{
+			// Fallback to old system
+			pCity->AI_chooseProduction(false);
+		}
+	}
+}
+
+void CvPlayer::DoAutoProductionTurn()
+{
+	AutoFillProvinceProduction();
+}
+
+//--------------------------------------------------------------------------------
+// Wartime defence: idle provincial garrisons engage enemy units that come near
+// their cities, keeping the minimum garrison at home. Ranged units fire when
+// in range, melee units move in; nothing chases across the map.
+void CvPlayer::DoProvinceDefenseTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iInterval = SuzerainDefineInt("SUZERAIN_PROVINCE_DEFENSE_INTERVAL");
+	if (iInterval <= 0) return;
+	if ((GC.getGame().getGameTurn() % iInterval) != 0) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_DEFENSE_RADIUS");
+	if (iRadius <= 0) return;
+	int iMinDefend = SuzerainDefineInt("SUZERAIN_PROVINCE_DEFEND_MIN_PER_CITY");
+	if (iMinDefend < 0) iMinDefend = 0;
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceWar(p) == 0) continue;
+		if (GetProvinceAutonomy(p) < 1) continue;
+
+		const int iCities = GetProvinceCityCount(p);
+		if (iCities <= 0) continue;
+
+		int iCanSend = GetProvinceGarrisonCount(p) - iCities * iMinDefend;
+		if (iCanSend <= 0) continue;
+
+		// Nearest enemy unit near any city of this province.
+		CvPlot* pTarget = NULL;
+		int iBestDistance = INT_MAX;
+		for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+		{
+			PlayerTypes eOther = (PlayerTypes)iPlayer;
+			if (eOther == GetID()) continue;
+
+			CvPlayer& kOther = GET_PLAYER(eOther);
+			if (!kOther.isAlive()) continue;
+			if (!GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+			int iEnemyLoop = 0;
+			for (CvUnit* pEnemy = kOther.firstUnit(&iEnemyLoop); pEnemy != NULL; pEnemy = kOther.nextUnit(&iEnemyLoop))
+			{
+				if (pEnemy->IsDead()) continue;
+
+				int iCityLoop = 0;
+				for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+				{
+					if (GetCityProvince(pCity->GetID()) != p) continue;
+					int iDistance = plotDistance(pEnemy->getX(), pEnemy->getY(), pCity->getX(), pCity->getY());
+					if (iDistance <= iRadius && iDistance < iBestDistance)
+					{
+						iBestDistance = iDistance;
+						pTarget = pEnemy->plot();
+					}
+				}
+			}
+		}
+		if (pTarget == NULL) continue;
+
+		int iSent = 0;
+		int iUnitLoop = 0;
+		for (CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+		{
+			if (iSent >= iCanSend) break;
+			if (pUnit->IsDead()) continue;
+			if (!pUnit->IsCombatUnit()) continue;
+			if (pUnit->getDomainType() != DOMAIN_LAND) continue;
+			if (pUnit->GetProvinceLevy() >= 0) continue;
+			if (pUnit->IsAutomated()) continue;
+			if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+			if (!pUnit->canMove()) continue;
+
+			CvCity* pNearest = NULL;
+			int iBest = INT_MAX;
+			int iCityLoop = 0;
+			for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+			{
+				int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+				if (iDistance < iBest)
+				{
+					iBest = iDistance;
+					pNearest = pCity;
+				}
+			}
+			if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != p) continue;
+
+			if (pUnit->isRanged()
+				&& plotDistance(pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY()) <= pUnit->GetRange())
+			{
+				pUnit->PushMission(CvTypes::getMISSION_RANGE_ATTACK(), pTarget->getX(), pTarget->getY());
+			}
+			else
+			{
+				pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pTarget->getX(), pTarget->getY());
+			}
+			iSent++;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Backstab warning: a peaceful neighbour massing visible combat units near our
+// cities is reported. Only what the player can actually see is counted.
+void CvPlayer::DoBackstabWarningTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!isHuman()) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_BACKSTAB_CHECK_INTERVAL");
+	if (iEvery <= 0) return;
+	const int iTurn = GC.getGame().getGameTurn();
+	if ((iTurn % iEvery) != 0) return;
+
+	int iCooldown = SuzerainDefineInt("SUZERAIN_BACKSTAB_WARN_COOLDOWN");
+	if (iCooldown > 0 && m_iLastBackstabWarnTurn > 0 && iTurn - m_iLastBackstabWarnTurn < iCooldown) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_BACKSTAB_RADIUS");
+	int iThreshold = SuzerainDefineInt("SUZERAIN_BACKSTAB_UNIT_THRESHOLD");
+	if (iRadius <= 0 || iThreshold <= 0) return;
+
+	for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		PlayerTypes eOther = (PlayerTypes)iPlayer;
+		if (eOther == GetID()) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		if (GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue; // already at war is not a backstab
+
+		int iNear = 0;
+		int iEnemyLoop = 0;
+		for (CvUnit* pUnit = kOther.firstUnit(&iEnemyLoop); pUnit != NULL; pUnit = kOther.nextUnit(&iEnemyLoop))
+		{
+			if (pUnit->IsDead()) continue;
+			if (!pUnit->IsCombatUnit()) continue;
+
+			CvPlot* pPlot = pUnit->plot();
+			if (pPlot == NULL || !pPlot->isVisibleToWatchingHuman()) continue; // only visible troops
+
+			int iCityLoop = 0;
+			for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+			{
+				if (plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY()) <= iRadius)
+				{
+					iNear++;
+					break;
+				}
+			}
+			if (iNear >= iThreshold) break;
+		}
+
+		if (iNear >= iThreshold)
+		{
+			m_iLastBackstabWarnTurn = iTurn;
+			CvNotifications* pNotifications = GetNotifications();
+			if (pNotifications != NULL)
+			{
+				Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_BACKSTAB_WARNING");
+				sMsg << kOther.getCivilizationShortDescriptionKey() << iNear;
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_BACKSTAB_WARNING");
+				pNotifications->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eOther);
+			}
+			return; // one warning per check
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Levied troops are the player's standing reserve: each one engages the nearest
+// enemy inside the levy defence radius of its own position. A reserve split
+// between several provinces therefore answers local attacks instead of only
+// guarding the capital. Offensive campaigns stay in the player's hands.
+void CvPlayer::DoLevyDefenseTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iInterval = SuzerainDefineInt("SUZERAIN_LEVY_DEFENSE_INTERVAL");
+	if (iInterval <= 0) return;
+	if ((GC.getGame().getGameTurn() % iInterval) != 0) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_LEVY_DEFENSE_RADIUS");
+	if (iRadius <= 0) return;
+
+	int iUnitLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		if (pUnit->getDomainType() != DOMAIN_LAND) continue;
+		if (pUnit->GetProvinceLevy() < 0) continue;
+		if (pUnit->IsAutomated()) continue;
+		// Holding (fortified) means the player has taken command: do not wake
+		// the unit up to chase an enemy it was told to sit out.
+		if (pUnit->GetActivityType() == ACTIVITY_HOLD) continue;
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+		if (pUnit->GetLengthMissionQueue() > 0) continue;
+		if (!pUnit->canMove()) continue;
+
+		CvPlot* pTarget = NULL;
+		int iBestDistance = INT_MAX;
+		for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+		{
+			PlayerTypes eOther = (PlayerTypes)iPlayer;
+			if (eOther == GetID()) continue;
+
+			CvPlayer& kOther = GET_PLAYER(eOther);
+			if (!kOther.isAlive()) continue;
+			if (!GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+			int iEnemyLoop = 0;
+			for (CvUnit* pEnemy = kOther.firstUnit(&iEnemyLoop); pEnemy != NULL; pEnemy = kOther.nextUnit(&iEnemyLoop))
+			{
+				if (pEnemy->IsDead()) continue;
+				if (pEnemy->getDomainType() == DOMAIN_SEA) continue; // land reserve
+				int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pEnemy->getX(), pEnemy->getY());
+				if (iDistance <= iRadius && iDistance < iBestDistance)
+				{
+					iBestDistance = iDistance;
+					pTarget = pEnemy->plot();
+				}
+			}
+		}
+		if (pTarget == NULL) continue;
+
+		if (pUnit->isRanged()
+			&& plotDistance(pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY()) <= pUnit->GetRange())
+		{
+			pUnit->PushMission(CvTypes::getMISSION_RANGE_ATTACK(), pTarget->getX(), pTarget->getY());
+		}
+		else
+		{
+			pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pTarget->getX(), pTarget->getY());
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Province patrol: idle garrison units stay near their province's cities. A
+// unit that strays past the patrol radius walks back to the nearest city,
+// borrowing the homeland AI's "wander only nearby" rule.
+void CvPlayer::DoProvincePatrolTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iInterval = SuzerainDefineInt("SUZERAIN_PROVINCE_PATROL_INTERVAL");
+	if (iInterval > 0 && (GC.getGame().getGameTurn() % iInterval) != 0) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_PATROL_RADIUS");
+	if (iRadius <= 0) return; // not configured = no patrol
+
+	const int iCount = GetProvinceCount();
+	for (int p = 0; p < iCount; p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceAutonomy(p) < 1) continue;
+		if (GetProvinceCityCount(p) <= 0) continue;
+		// Units sent on a raid must not be pulled home by the patrol.
+		if (GetProvinceMissionField(p, 0) == 1 && GetProvinceMissionField(p, 4) == 1) continue;
+		// A province at war keeps its orders; patrol is a peacetime habit.
+		if (GetProvinceWar(p) > 0) continue;
+
+		int iUnitLoop = 0;
+		for (CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+		{
+			if (pUnit->IsDead()) continue;
+			if (!pUnit->IsCombatUnit()) continue;
+			if (pUnit->GetProvinceLevy() >= 0) continue;
+			if (pUnit->IsAutomated()) continue;
+			if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+			if (!pUnit->canMove()) continue;
+
+			// The unit belongs to the province of its nearest city.
+			CvCity* pNearest = NULL;
+			int iBestDistance = INT_MAX;
+			int iCityLoop = 0;
+			for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+			{
+				int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+				if (iDistance < iBestDistance)
+				{
+					iBestDistance = iDistance;
+					pNearest = pCity;
+				}
+			}
+			if (pNearest == NULL) continue;
+			if (GetCityProvince(pNearest->GetID()) != p) continue;
+
+			// Too far from home: walk back instead of ranging across the map.
+			if (iBestDistance > iRadius)
+			{
+				pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pNearest->getX(), pNearest->getY());
+			}
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Garrison helpers for the province panel: how many combat units the province
+// currently keeps, and the target set by the per-city garrison define.
+int CvPlayer::GetProvinceGarrisonCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	int iCount = 0;
+	int iUnitLoop = 0;
+	for (const CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		const DomainTypes eDomain = pUnit->getDomainType();
+		if (eDomain != DOMAIN_LAND && eDomain != DOMAIN_SEA) continue;
+
+		const CvCity* pNearest = NULL;
+		int iBestDistance = INT_MAX;
+		int iCityLoop = 0;
+		for (const CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+			if (iDistance < iBestDistance)
+			{
+				iBestDistance = iDistance;
+				pNearest = pCity;
+			}
+		}
+		if (pUnit->GetProvinceLevy() >= 0) continue;
+		// Units already marching or on a mission are not on garrison duty:
+		// counting them made production AI believe a province was defended
+		// while its troops were away fighting.
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+		if (pUnit->GetLengthMissionQueue() > 0) continue;
+		if (pNearest != NULL && GetCityProvince(pNearest->GetID()) == iProv)
+			iCount++;
+	}
+	return iCount;
+}
+
+int CvPlayer::GetProvinceGarrisonTarget(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	// National mobilisation overrides the local threat picture: every province
+	// is treated as a front while it is active.
+	if (GetProvinceMobilization() > 0)
+	{
+		return GetProvinceCityCount(iProv)
+			* SuzerainDefineInt("SUZERAIN_PROVINCE_MOBILIZATION_GARRISON_PER_CITY");
+	}
+
+	const bool bBorder = (GetProvinceBorder(iProv) > 0);
+	const bool bWar = (GetProvinceWar(iProv) > 0);
+	const bool bAnyWar = (GET_TEAM(getTeam()).getAtWarCount(true) > 0);
+
+	int iPerCity;
+	if (bWar)
+	{
+		iPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_WAR_GARRISON_PER_CITY");
+	}
+	else if (bAnyWar)
+	{
+		iPerCity = bBorder
+			? SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_GARRISON_PER_CITY")
+			: SuzerainDefineInt("SUZERAIN_PROVINCE_INLAND_WAR_GARRISON_PER_CITY");
+	}
+	else
+	{
+		iPerCity = bBorder
+			? SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_GARRISON_PER_CITY")
+			: SuzerainDefineInt("SUZERAIN_PROVINCE_INLAND_GARRISON_PER_CITY");
+	}
+	return GetProvinceCityCount(iProv) * iPerCity;
+}
+
+//--------------------------------------------------------------------------------
+// Levy: mark the province's garrison as centrally commanded and muster it at
+// the province capital, where it fortifies as a standing reserve. Levied units
+// are left to the player and ignored by the provincial patrol, raid and
+// garrison count, so the province will train replacements on its own.
+int CvPlayer::LevyProvinceGarrison(int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if (IsCapitalProvince(iProv)) return 0;
+
+	// Muster point: the province capital (its most populous city). Ships use
+	// the largest coastal city, since they cannot enter an inland capital.
+	CvCity* pGather = NULL;
+	CvCity* pGatherSea = NULL;
+	int iBestPop = -1;
+	int iBestCoastal = -1;
+	int iCityLoop = 0;
+	for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+	{
+		if (GetCityProvince(pCity->GetID()) != iProv) continue;
+		if (pCity->getPopulation() > iBestPop)
+		{
+			iBestPop = pCity->getPopulation();
+			pGather = pCity;
+		}
+		if (pCity->isCoastal() && pCity->getPopulation() > iBestCoastal)
+		{
+			iBestCoastal = pCity->getPopulation();
+			pGatherSea = pCity;
+		}
+	}
+
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		if (pUnit->GetProvinceLevy() >= 0) continue;
+		// A unit already executing a provincial order finishes it first.
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+		if (pUnit->GetLengthMissionQueue() > 0) continue;
+
+		CvCity* pNearest = NULL;
+		int iBest = INT_MAX;
+		int iNearestLoop = 0;
+		for (CvCity* pCity = firstCity(&iNearestLoop); pCity != NULL; pCity = nextCity(&iNearestLoop))
+		{
+			int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+			if (iDistance < iBest)
+			{
+				iBest = iDistance;
+				pNearest = pCity;
+			}
+		}
+		if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != iProv) continue;
+
+		pUnit->SetProvinceLevy(iProv);
+		pUnit->SetLevyTarget(-1);
+		iCount++;
+
+		// Levied troops muster at the province capital and fortify there, so the
+		// player sees them as a standing reserve instead of idle stragglers.
+		const DomainTypes eDomain = pUnit->getDomainType();
+		CvCity* pMuster = (eDomain == DOMAIN_SEA) ? pGatherSea : pGather;
+		if (eDomain != DOMAIN_LAND && eDomain != DOMAIN_SEA) pMuster = NULL;
+		if (pMuster == NULL) continue;
+
+		QueueProvinceMove(pUnit, pMuster->plot(), iProv);
+	}
+	DoProvinceUnitOrders();
+	if (iCount > 0)
+		AddProvinceReport(iProv, SuzerainReportType("SUZERAIN_REPORT_LEVY", 3), iCount, 0);
+	return iCount;
+}
+
+void CvPlayer::ReturnProvinceGarrison(int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->GetProvinceLevy() == iProv)
+		{
+			pUnit->CancelProvinceOrder(false);
+			pUnit->SetProvinceTask(PROVINCE_TASK_NONE);
+			pUnit->SetProvinceLevy(-1);
+			pUnit->SetLevyTarget(-1);
+		}
+	}
+}
+
+int CvPlayer::GetProvinceLevyCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iCount = 0;
+	int iLoop = 0;
+	for (const CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->GetProvinceLevy() == iProv) iCount++;
+	}
+	return iCount;
+}
+
+//--------------------------------------------------------------------------------
+// Levy only the surplus, leaving the minimum guards at home. Units already on
+// a mission are not pulled away.
+int CvPlayer::LevyProvinceGarrisonUpTo(int iProv, int iCount, bool bMarchToBorder)
+{
+	if (!MOD_GLOBAL_SUZERAIN || iCount <= 0) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if (IsCapitalProvince(iProv)) return 0;
+
+	int iTaken = 0;
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (iTaken >= iCount) break;
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		if (pUnit->GetProvinceLevy() >= 0) continue;
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+
+		CvCity* pNearest = NULL;
+		int iBest = INT_MAX;
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+			if (iDistance < iBest)
+			{
+				iBest = iDistance;
+				pNearest = pCity;
+			}
+		}
+		if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != iProv) continue;
+
+		pUnit->SetProvinceLevy(iProv);
+		pUnit->SetLevyTarget(-1);
+		iTaken++;
+
+		// Levied troops march to the nearest border province on their own.
+		if (bMarchToBorder)
+		{
+			CvCity* pMarchTarget = NULL;
+			int iBestMarch = INT_MAX;
+			int iMarchLoop = 0;
+			for (CvCity* pCity = firstCity(&iMarchLoop); pCity != NULL; pCity = nextCity(&iMarchLoop))
+			{
+				int iProvince = GetCityProvince(pCity->GetID());
+				if (iProvince < 0) continue;
+				if (GetProvinceBorder(iProvince) == 0) continue;
+				int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+				if (iDistance < iBestMarch)
+				{
+					iBestMarch = iDistance;
+					pMarchTarget = pCity;
+				}
+			}
+			if (pMarchTarget == NULL)
+			{
+				iMarchLoop = 0;
+				for (CvCity* pCity = firstCity(&iMarchLoop); pCity != NULL; pCity = nextCity(&iMarchLoop))
+				{
+					int iProvince = GetCityProvince(pCity->GetID());
+					if (iProvince < 0 || GetProvinceWar(iProvince) == 0) continue;
+					int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+					if (iDistance < iBestMarch)
+					{
+						iBestMarch = iDistance;
+						pMarchTarget = pCity;
+					}
+				}
+			}
+			if (pMarchTarget != NULL)
+				pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pMarchTarget->getX(), pMarchTarget->getY());
+		}
+	}
+	return iTaken;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceWar(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if ((size_t)iProv >= m_aiProvinceWar.size()) return 0;
+	return m_aiProvinceWar[iProv] > 0 ? 1 : 0;
+}
+
+void CvPlayer::SetProvinceWar(int iProv, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	if ((size_t)iProv >= m_aiProvinceWar.size())
+	{
+		std::vector<int> v = m_aiProvinceWar;
+		v.resize((size_t)iProv + 1, 0);
+		m_aiProvinceWar = v;
+	}
+	m_aiProvinceWar.setAt((size_t)iProv, iValue > 0 ? 1 : 0);
+}
+
+//--------------------------------------------------------------------------------
+// National mobilisation. While active every province uses the wartime
+// garrison target, treasury share and military production, even if no enemy
+// is inside its detection radius.
+int CvPlayer::GetProvinceMobilization() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iProvinceMobilization > 0 ? 1 : 0;
+}
+
+void CvPlayer::SetProvinceMobilization(int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	m_iProvinceMobilization = iValue > 0 ? 1 : 0;
+}
+
+bool CvPlayer::IsProvinceInWar(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return false;
+	if (GET_TEAM(getTeam()).getAtWarCount(true) <= 0) return false;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_WAR_RADIUS");
+	if (iRadius <= 0) return false; // not configured = no wartime detection
+
+	// Collect the province's cities once.
+	std::vector<const CvCity*> vCities;
+	int iCityLoop = 0;
+	for (const CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+	{
+		if (GetCityProvince(pCity->GetID()) == iProv)
+			vCities.push_back(pCity);
+	}
+	if (vCities.empty()) return false;
+
+	for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS; iPlayer++)
+	{
+		PlayerTypes eOther = (PlayerTypes)iPlayer;
+		if (eOther == GetID()) continue;
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive()) continue;
+		if (!GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+		int iUnitLoop = 0;
+		for (CvUnit* pUnit = kOther.firstUnit(&iUnitLoop); pUnit != NULL; pUnit = kOther.nextUnit(&iUnitLoop))
+		{
+			if (pUnit->IsDead()) continue;
+			for (size_t c = 0; c < vCities.size(); c++)
+			{
+				if (plotDistance(pUnit->getX(), pUnit->getY(), vCities[c]->getX(), vCities[c]->getY()) <= iRadius)
+					return true;
+			}
+		}
+
+		int iEnemyCityLoop = 0;
+		for (CvCity* pCity = kOther.firstCity(&iEnemyCityLoop); pCity != NULL; pCity = kOther.nextCity(&iEnemyCityLoop))
+		{
+			for (size_t c = 0; c < vCities.size(); c++)
+			{
+				if (plotDistance(pCity->getX(), pCity->getY(), vCities[c]->getX(), vCities[c]->getY()) <= iRadius)
+					return true;
+			}
+		}
+	}
+	return false;
+}
+
+void CvPlayer::DoProvinceWarTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	// AI realms re-evaluate which provinces face a foreign neighbour.
+	if (IsVassalCourtTurn())
+		UpdateProvinceBorderFlags();
+
+	const bool bAnyWar = (GET_TEAM(getTeam()).getAtWarCount(true) > 0);
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+
+		const bool bWar = IsProvinceInWar(p);
+		const int iOld = GetProvinceWar(p);
+		if (bWar != (iOld > 0))
+		{
+			SetProvinceWar(p, bWar ? 1 : 0);
+			AddProvinceReport(p, bWar
+				? SuzerainReportType("SUZERAIN_REPORT_WAR_ON", 1)
+				: SuzerainReportType("SUZERAIN_REPORT_WAR_OFF", 2), 0, 0);
+		}
+
+		// Warn the player the first time a province comes under threat.
+		if (bWar && iOld == 0 && isHuman())
+		{
+			CvNotifications* pNotifications = GetNotifications();
+			if (pNotifications != NULL)
+			{
+				CvString szProvinceKey;
+				szProvinceKey.Format("TXT_KEY_TIANDAO_PROVINCE_%d", GetProvinceField(p, 0));
+				Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_PROVINCE_WAR");
+				sMsg << Localization::Lookup(szProvinceKey.c_str()).toUTF8();
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_PROVINCE_WAR");
+				pNotifications->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+			}
+		}
+
+		if (!bWar && !bAnyWar && iOld > 0)
+		{
+			// The war is over: the levies go home.
+			ReturnProvinceGarrison(p);
+		}
+	}
+
+	// Levies that reached their target province join its garrison.
+	int iArriveLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iArriveLoop); pUnit != NULL; pUnit = nextUnit(&iArriveLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		const int iTarget = pUnit->GetLevyTarget();
+		if (pUnit->GetProvinceLevy() < 0 || iTarget < 0) continue;
+
+		CvPlot* pPlot = pUnit->plot();
+		CvCity* pNear = (pPlot != NULL) ? pPlot->getWorkingCity() : NULL;
+		if (pNear == NULL) continue;
+		if (GetCityProvince(pNear->GetID()) == iTarget)
+		{
+			pUnit->SetProvinceLevy(-1);
+			pUnit->SetLevyTarget(-1);
+		}
+	}
+
+}
+
+//--------------------------------------------------------------------------------
+// Levy one unit from a province and send it to the given target province.
+//--------------------------------------------------------------------------------
+// Recall every levied unit to a province (the player's "回防" order).
+int CvPlayer::OrderLevyToProvince(int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	CvCity* pTarget = NULL;
+	int iBestPop = -1;
+	int iCityLoop = 0;
+	for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+	{
+		if (GetCityProvince(pCity->GetID()) != iProv) continue;
+		if (pCity->getPopulation() > iBestPop)
+		{
+			iBestPop = pCity->getPopulation();
+			pTarget = pCity;
+		}
+	}
+	if (pTarget == NULL) return 0;
+
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->GetProvinceLevy() < 0) continue;
+		// Only auto-levied reinforcements are recalled; manual levies stay
+		// under the player's direct control.
+		if (pUnit->GetLevyTarget() < 0) continue;
+		pUnit->SetLevyTarget(iProv);
+		QueueProvinceMove(pUnit, pTarget->plot(), iProv);
+		iCount++;
+	}
+	DoProvinceUnitOrders();
+	if (iCount > 0)
+		AddProvinceReport(iProv, SuzerainReportType("SUZERAIN_REPORT_RECALL", 4), iCount, 0);
+	return iCount;
+}
+
+//--------------------------------------------------------------------------------
+// Province report log, kept for the whole game. Entries are stored flat:
+// province, turn, type, a, b — five ints each, in chronological order.
+static const int PROVINCE_REPORT_STRIDE = 5;
+
+int CvPlayer::SuzerainReportType(const char* szName, int iDefault)
+{
+	int iValue = GC.getDefineINT(szName, false);
+	return iValue > 0 ? iValue : iDefault;
+}
+
+void CvPlayer::AddProvinceReport(int iProv, int iType, int iA, int iB)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	std::vector<int> v = m_aiProvinceReport;
+	v.push_back(iProv);
+	v.push_back(GC.getGame().getGameTurn());
+	v.push_back(iType);
+	v.push_back(iA);
+	v.push_back(iB);
+	m_aiProvinceReport = v;
+}
+
+int CvPlayer::GetProvinceReportCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	int iCount = 0;
+	for (size_t i = 0; i + PROVINCE_REPORT_STRIDE <= m_aiProvinceReport.size(); i += PROVINCE_REPORT_STRIDE)
+	{
+		if (m_aiProvinceReport[i] == iProv)
+			iCount++;
+	}
+	return iCount;
+}
+
+int CvPlayer::GetProvinceReportField(int iProv, int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iField < 0 || iField >= 4) return 0;
+
+	int iSeen = 0;
+	for (size_t i = 0; i + PROVINCE_REPORT_STRIDE <= m_aiProvinceReport.size(); i += PROVINCE_REPORT_STRIDE)
+	{
+		if (m_aiProvinceReport[i] != iProv) continue;
+		if (iSeen == iIndex)
+		{
+			// field 0 = turn, 1 = type, 2 = a, 3 = b
+			return m_aiProvinceReport[i + 1 + iField];
+		}
+		iSeen++;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// Rally every levied unit on a plot (the player's "集结" order).
+void CvPlayer::OrderLevyRally(int iX, int iY)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (GC.getMap().plot(iX, iY) == NULL) return;
+
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (pUnit->GetProvinceLevy() < 0) continue;
+
+		// Bug fix: don't interrupt units that are already on a mission
+		if (pUnit->GetLengthMissionQueue() > 0) continue;
+
+		pUnit->SetLevyTarget(-1);
+		CvCity* pNearest = findClosestCity(*GC.getMap().plot(iX, iY));
+		if (pNearest != NULL) QueueProvinceMove(pUnit, GC.getMap().plot(iX, iY), GetCityProvince(pNearest->GetID()));
+	}
+	DoProvinceUnitOrders();
+}
+
+bool CvPlayer::LevyProvinceUnitTo(int iSourceProv, int iTargetProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iSourceProv < 0 || iSourceProv >= GetProvinceCount()) return false;
+	if (iTargetProv < 0 || iTargetProv >= GetProvinceCount()) return false;
+	if (IsCapitalProvince(iSourceProv)) return false;
+
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		if (pUnit->GetProvinceLevy() >= 0) continue;
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+
+		CvCity* pNearest = NULL;
+		int iBest = INT_MAX;
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+			if (iDistance < iBest)
+			{
+				iBest = iDistance;
+				pNearest = pCity;
+			}
+		}
+		if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != iSourceProv) continue;
+
+		// Pick the nearest city of the target province.
+		CvCity* pMarchTarget = NULL;
+		int iBestMarch = INT_MAX;
+		iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != iTargetProv) continue;
+			int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+			if (iDistance < iBestMarch)
+			{
+				iBestMarch = iDistance;
+				pMarchTarget = pCity;
+			}
+		}
+		if (pMarchTarget == NULL) return false;
+
+		pUnit->SetProvinceLevy(iSourceProv);
+		pUnit->SetLevyTarget(iTargetProv);
+		QueueProvinceMove(pUnit, pMarchTarget->plot(), iTargetProv);
+		DoProvinceUnitOrders();
+		return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+// Manual support order: rush the nearest idle garrisons from the rest of the
+// realm into a province under attack. They are re-tagged as levied by the
+// target province so the national dispatcher leaves them under player control,
+// and they fortify on arrival.
+// Persistent provincial orders use existing synchronized unit task fields.
+// TaskProvince identifies the province; TaskPriority stores the anchor plot.
+static void QueueProvinceMove(CvUnit* pUnit, CvPlot* pTarget, int iProvince)
+{
+	if (pUnit == NULL || pTarget == NULL) return;
+	pUnit->ClearMissionQueue();
+	pUnit->SetProvinceTask(PROVINCE_TASK_ORDER_MOVE);
+	pUnit->SetTaskProvince(iProvince);
+	pUnit->SetTaskPriority(pTarget->GetPlotIndex());
+}
+
+// Pick a reachable staging tile instead of sending every soldier into one city.
+static CvPlot* FindProvinceOrderDestination(CvUnit* pUnit, CvPlot* pTarget, bool bRaid)
+{
+	CvPlot* pBest = NULL;
+	int iBestScore = INT_MAX;
+	for (int dx = -2; dx <= 2; dx++)
+	{
+		for (int dy = -2; dy <= 2; dy++)
+		{
+			CvPlot* pPlot = GC.getMap().plot(pTarget->getX() + dx, pTarget->getY() + dy);
+			if (pPlot == NULL) continue;
+			int iTargetDistance = plotDistance(pPlot->getX(), pPlot->getY(), pTarget->getX(), pTarget->getY());
+			if (iTargetDistance > 2) continue;
+			// A melee raid must enter its target; ranged units take firing positions.
+			if (bRaid && !pUnit->isRanged() && pPlot != pTarget) continue;
+			if (pUnit->getDomainType() == DOMAIN_SEA && !pPlot->isWater() && !pPlot->isCity()) continue;
+			if (pUnit->getDomainType() == DOMAIN_LAND && pPlot->isWater()) continue;
+			int iFlags = CvUnit::MOVEFLAG_DESTINATION;
+			bool bCanEnter = (bRaid && pPlot == pTarget)
+				? pUnit->canMoveOrAttackInto(*pPlot, (byte)iFlags)
+				: pUnit->canMoveInto(*pPlot, (byte)iFlags);
+			if (pPlot != pUnit->plot() && (!bCanEnter
+				|| !pUnit->GeneratePath(pPlot, 0, false))) continue;
+			int iScore = iTargetDistance * 100 + plotDistance(pUnit->getX(), pUnit->getY(), pPlot->getX(), pPlot->getY());
+			if (iScore < iBestScore)
+			{
+				iBestScore = iScore;
+				pBest = pPlot;
+			}
+		}
+	}
+	return pBest;
+}
+
+void CvPlayer::DoProvinceUnitOrders()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !isAlive() || !isTurnActive()) return;
+	// Mission execution can kill or transfer a unit. Keep IDs, never stale pointers.
+	std::vector<int> vUnits;
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+		if (pUnit->HasProvinceOrder()) vUnits.push_back(pUnit->GetID());
+
+	const bool bWasDispatching = CvUnit::dispatchingNetMessage();
+	CvUnit::dispatchingNetMessage(true);
+	for (size_t i = 0; i < vUnits.size(); i++)
+	{
+		CvUnit* pUnit = getUnit(vUnits[i]);
+		if (pUnit == NULL || pUnit->IsDead() || !pUnit->HasProvinceOrder()) continue;
+		int iProv = pUnit->GetTaskProvince();
+		CvPlot* pAnchor = GC.getMap().plotByIndex(pUnit->GetTaskPriority());
+		if (iProv < 0 || iProv >= GetProvinceCount() || GetProvinceCityCount(iProv) <= 0 || pAnchor == NULL)
+		{
+			pUnit->CancelProvinceOrder(false);
+			continue;
+		}
+		bool bRaid = pUnit->GetProvinceTask() == PROVINCE_TASK_ORDER_RAID;
+		CvPlot* pTarget = pAnchor;
+		if (bRaid)
+		{
+			int iSlot = -1;
+			for (int s = 0; s < GetProvinceMissionCount(iProv); s++)
+			{
+				int iState = GetProvinceMissionFieldAt(iProv, s, 4);
+				int iDeadline = GetProvinceMissionFieldAt(iProv, s, 3);
+				if (GetProvinceMissionFieldAt(iProv, s, 0) == 1 && iState != 2 && iState != 3
+					&& (iDeadline <= 0 || GC.getGame().getGameTurn() <= iDeadline)
+					&& GetProvinceMissionFieldAt(iProv, s, 1) == pAnchor->getX()
+					&& GetProvinceMissionFieldAt(iProv, s, 2) == pAnchor->getY())
+				{ iSlot = s; break; }
+			}
+			if (iSlot < 0)
+			{
+				pUnit->CancelProvinceOrder(false);
+				pUnit->PushMission(CvTypes::getMISSION_SLEEP());
+				continue;
+			}
+			if (SuzerainDefineInt("SUZERAIN_RAID_PAUSE_AT_WAR") > 0
+				&& (GetProvinceWar(iProv) > 0 || GetProvinceMobilization() > 0))
+			{
+				pUnit->ClearMissionQueue();
+				pUnit->SetActivityType(ACTIVITY_HOLD);
+				continue;
+			}
+			int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_RAID_RADIUS");
+			int iBest = INT_MAX;
+			pTarget = NULL;
+			int iBarbLoop = 0;
+			CvPlayer& kBarb = GET_PLAYER(BARBARIAN_PLAYER);
+			for (CvUnit* pBarb = kBarb.firstUnit(&iBarbLoop); pBarb != NULL; pBarb = kBarb.nextUnit(&iBarbLoop))
+			{
+				if (pBarb->IsDead()) continue;
+				int iDistance = plotDistance(pAnchor->getX(), pAnchor->getY(), pBarb->getX(), pBarb->getY());
+				if (iDistance <= iRadius && iDistance < iBest)
+				{ iBest = iDistance; pTarget = pBarb->plot(); }
+			}
+			for (int dx = -iRadius; dx <= iRadius && pTarget == NULL; dx++)
+				for (int dy = -iRadius; dy <= iRadius && pTarget == NULL; dy++)
+				{
+					CvPlot* pPlot = GC.getMap().plot(pAnchor->getX() + dx, pAnchor->getY() + dy);
+					if (pPlot != NULL && pPlot->HasBarbarianCamp()) pTarget = pPlot;
+				}
+			if (pTarget == NULL)
+			{
+				SetProvinceMissionStateAt(iProv, iSlot, 2);
+				AddProvinceReport(iProv, SuzerainReportType("SUZERAIN_REPORT_RAID_DONE", 5), 0, 0);
+				pUnit->CancelProvinceOrder(false);
+				pUnit->PushMission(CvTypes::getMISSION_SLEEP());
+				continue;
+			}
+			if (pTarget->getOwner() != GetID() && GetProvinceMissionFieldAt(iProv, iSlot, 5) == 0)
+			{
+				pUnit->ClearMissionQueue();
+				pUnit->SetActivityType(ACTIVITY_HOLD);
+				continue;
+			}
+		}
+		else if (pAnchor->getOwner() != GetID() && pAnchor->isCity())
+		{
+			// Losing the destination city must not silently turn support into an assault.
+			pUnit->CancelProvinceOrder(false);
+			continue;
+		}
+
+		if (pUnit->IsBusy() || !pUnit->canMove()) continue;
+		if (bRaid && pUnit->isRanged() && pUnit->canRangeStrikeAt(pTarget->getX(), pTarget->getY()))
+		{
+			pUnit->ClearMissionQueue();
+			pUnit->PushMission(CvTypes::getMISSION_RANGE_ATTACK(), pTarget->getX(), pTarget->getY());
+			continue;
+		}
+		// Keep an ongoing movement order; retarget a raid if the enemy moved.
+		const MissionData* pMission = pUnit->GetHeadMissionData();
+		if (pMission != NULL)
+		{
+			if (!bRaid || (pMission->iData1 == pTarget->getX() && pMission->iData2 == pTarget->getY())) continue;
+			pUnit->ClearMissionQueue();
+		}
+		if (!bRaid && plotDistance(pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY()) <= 2)
+		{
+			pUnit->CancelProvinceOrder(false);
+			pUnit->PushMission(CvTypes::getMISSION_SLEEP());
+			continue;
+		}
+		CvPlot* pMove = FindProvinceOrderDestination(pUnit, pTarget, bRaid);
+		if (pMove != NULL && pMove != pUnit->plot())
+			pUnit->PushMission(CvTypes::getMISSION_MOVE_TO(), pMove->getX(), pMove->getY());
+		pUnit = getUnit(vUnits[i]);
+		if (pUnit != NULL && !pUnit->IsDead() && pUnit->HasProvinceOrder()
+			&& pUnit->GetLengthMissionQueue() == 0 && !pUnit->IsBusy())
+			pUnit->SetActivityType(ACTIVITY_HOLD);
+	}
+	CvUnit::dispatchingNetMessage(bWasDispatching);
+}
+
+int CvPlayer::DispatchSupportToProvince(int iTargetProv, int iSourceProv, int iCount)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iTargetProv < 0 || iTargetProv >= GetProvinceCount()) return 0;
+	if (iSourceProv >= GetProvinceCount()) return 0;
+	if (iSourceProv == iTargetProv) return 0;
+
+	// Muster point: the target province's most populous city.
+	CvCity* pTarget = NULL;
+	int iBestPop = -1;
+	int iCityLoop = 0;
+	for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+	{
+		if (GetCityProvince(pCity->GetID()) != iTargetProv) continue;
+		if (pCity->getPopulation() > iBestPop)
+		{
+			iBestPop = pCity->getPopulation();
+			pTarget = pCity;
+		}
+	}
+	if (pTarget == NULL) return 0;
+
+	int iMaxUnits = (iCount > 0) ? iCount : SuzerainDefineInt("SUZERAIN_SUPPORT_DISPATCH_MAX_UNITS");
+	if (iMaxUnits <= 0) return 0;
+
+	struct SupportCandidate
+	{
+		CvUnit* pUnit;
+		int iDistance;
+	};
+	std::vector<SupportCandidate> vCandidates;
+
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+	{
+		if (pUnit->IsDead()) continue;
+		if (pUnit->HasProvinceOrder()) continue;
+		if (!pUnit->IsCombatUnit()) continue;
+		if (pUnit->IsAutomated()) continue;
+		if (!pUnit->canMove()) continue;
+		if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+		if (pUnit->GetLengthMissionQueue() > 0) continue;
+
+		const DomainTypes eDomain = pUnit->getDomainType();
+		if (eDomain != DOMAIN_LAND && eDomain != DOMAIN_SEA) continue;
+		if (eDomain == DOMAIN_SEA && !pTarget->isCoastal()) continue;
+
+		// Units already stationed in the target province stay where they are.
+		CvPlot* pPlot = pUnit->plot();
+		if (pPlot == NULL) continue;
+		CvCity* pNearest = findClosestCity(*pPlot);
+		if (pNearest != NULL && GetCityProvince(pNearest->GetID()) == iTargetProv) continue;
+
+		// A named source province only contributes its own garrison.
+		if (iSourceProv >= 0)
+		{
+			if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != iSourceProv) continue;
+		}
+
+		SupportCandidate kCandidate;
+		kCandidate.pUnit = pUnit;
+		kCandidate.iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pTarget->getX(), pTarget->getY());
+		vCandidates.push_back(kCandidate);
+	}
+
+	std::sort(vCandidates.begin(), vCandidates.end(),
+		[](const SupportCandidate& a, const SupportCandidate& b) { return a.iDistance < b.iDistance; });
+
+	int iSent = 0;
+	for (size_t i = 0; i < vCandidates.size() && iSent < iMaxUnits; i++)
+	{
+		CvUnit* pUnit = vCandidates[i].pUnit;
+		if (pUnit == NULL || pUnit->IsDead()) continue;
+
+		pUnit->SetProvinceLevy(iTargetProv);
+		pUnit->SetLevyTarget(-1);
+		QueueProvinceMove(pUnit, pTarget->plot(), iTargetProv);
+		iSent++;
+	}
+
+	DoProvinceUnitOrders();
+	if (iSent > 0)
+		AddProvinceReport(iTargetProv, SuzerainReportType("SUZERAIN_REPORT_DISPATCH_DEFEND", 10),
+			GetProvinceWar(iTargetProv), iSent);
+	return iSent;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetProvinceBorder(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if ((size_t)iProv >= m_aiProvinceBorder.size()) return 0;
+	return m_aiProvinceBorder[iProv] > 0 ? 1 : 0;
+}
+
+void CvPlayer::SetProvinceBorder(int iProv, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	if ((size_t)iProv >= m_aiProvinceBorder.size())
+	{
+		std::vector<int> v = m_aiProvinceBorder;
+		v.resize((size_t)iProv + 1, 0);
+		m_aiProvinceBorder = v;
+	}
+	m_aiProvinceBorder.setAt((size_t)iProv, iValue > 0 ? 1 : 0);
+}
+
+// AI realms mark a province as a border province when one of its cities sits
+// close to a foreign city. Humans set their own flags from the panel.
+void CvPlayer::UpdateProvinceBorderFlags()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman()) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_RADIUS");
+	if (iRadius <= 0) return; // not configured = no automatic border flags
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+
+		bool bBorder = false;
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL && !bBorder; pCity = nextCity(&iCityLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != p) continue;
+
+			for (int iPlayer = 0; iPlayer < MAX_CIV_PLAYERS && !bBorder; iPlayer++)
+			{
+				PlayerTypes eOther = (PlayerTypes)iPlayer;
+				if (eOther == GetID()) continue;
+
+				CvPlayer& kOther = GET_PLAYER(eOther);
+				if (!kOther.isAlive()) continue;
+				if (kOther.getTeam() == getTeam()) continue;
+				if (kOther.isBarbarian()) continue;
+
+				int iEnemyCityLoop = 0;
+				for (CvCity* pEnemyCity = kOther.firstCity(&iEnemyCityLoop); pEnemyCity != NULL; pEnemyCity = kOther.nextCity(&iEnemyCityLoop))
+				{
+					if (plotDistance(pCity->getX(), pCity->getY(), pEnemyCity->getX(), pEnemyCity->getY()) <= iRadius)
+					{
+						bBorder = true;
+						break;
+					}
+				}
+			}
+		}
+		SetProvinceBorder(p, bBorder ? 1 : 0);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Province military mission. Type 0 is idle, type 1 hunts barbarians near the
+// target plot. State 0 pending, 1 marching, 2 done, 3 expired, 4 waiting for
+// troops. A province can run several missions at once; slots are packed from 0
+// and a type of 0 marks the end of the list.
+static const int PROVINCE_MISSION_FIELDS = 8;
+
+// Slots per province come from SUZERAIN_PROVINCE_RAID_SLOTS. They define the
+// save layout, so changing the define requires a DLL version bump.
+static int ProvinceMissionSlots()
+{
+	int iSlots = GC.getDefineINT("SUZERAIN_PROVINCE_RAID_SLOTS", false);
+	if (iSlots < 1) iSlots = 3;
+	if (iSlots > 8) iSlots = 8;
+	return iSlots;
+}
+
+static int ProvinceMissionBlock()
+{
+	return ProvinceMissionSlots() * PROVINCE_MISSION_FIELDS;
+}
+
+int CvPlayer::GetProvinceMissionFieldAt(int iProv, int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if (iIndex < 0 || iIndex >= ProvinceMissionSlots()) return 0;
+	if (iField < 0 || iField >= PROVINCE_MISSION_FIELDS) return 0;
+
+	size_t iPos = (size_t)iProv * ProvinceMissionBlock()
+		+ (size_t)iIndex * PROVINCE_MISSION_FIELDS + iField;
+	if (iPos >= m_aiProvinceMission.size()) return 0;
+	return m_aiProvinceMission[iPos];
+}
+
+int CvPlayer::GetProvinceMissionCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	int iCount = 0;
+	for (int s = 0; s < ProvinceMissionSlots(); s++)
+	{
+		if (GetProvinceMissionFieldAt(iProv, s, 0) == 0) break;
+		iCount++;
+	}
+	return iCount;
+}
+
+// Legacy accessor: the first mission of the province.
+int CvPlayer::GetProvinceMissionField(int iProv, int iField) const
+{
+	return GetProvinceMissionFieldAt(iProv, 0, iField);
+}
+
+void CvPlayer::SetProvinceMission(int iProv, int iType, int iX, int iY, int iDeadline, bool bCrossBorder)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+	if (IsCapitalProvince(iProv)) return;
+	if (iType != 1) return; // only the exterminate mission exists
+
+	// Recycle slots held by finished or expired missions so they do not block
+	// new orders.
+	for (int s = GetProvinceMissionCount(iProv) - 1; s >= 0; s--)
+	{
+		const int iState = GetProvinceMissionFieldAt(iProv, s, 4);
+		if (iState == 2 || iState == 3)
+			RemoveProvinceMissionAt(iProv, s);
+	}
+
+	const int iCount = GetProvinceMissionCount(iProv);
+
+	// Do not queue the same target twice.
+	for (int s = 0; s < iCount; s++)
+	{
+		if (GetProvinceMissionFieldAt(iProv, s, 0) == iType
+			&& GetProvinceMissionFieldAt(iProv, s, 1) == iX
+			&& GetProvinceMissionFieldAt(iProv, s, 2) == iY)
+			return;
+	}
+	if (iCount >= ProvinceMissionSlots()) return;
+
+	size_t iBase = (size_t)iProv * ProvinceMissionBlock();
+	if (iBase + ProvinceMissionBlock() > m_aiProvinceMission.size())
+	{
+		std::vector<int> v = m_aiProvinceMission;
+		v.resize(iBase + ProvinceMissionBlock(), 0);
+		m_aiProvinceMission = v;
+	}
+
+	size_t iPos = iBase + (size_t)iCount * PROVINCE_MISSION_FIELDS;
+	m_aiProvinceMission.setAt(iPos + 0, iType);
+	m_aiProvinceMission.setAt(iPos + 1, iX);
+	m_aiProvinceMission.setAt(iPos + 2, iY);
+	m_aiProvinceMission.setAt(iPos + 3, iDeadline);
+	m_aiProvinceMission.setAt(iPos + 4, 0);
+	m_aiProvinceMission.setAt(iPos + 5, bCrossBorder ? 1 : 0);
+	m_aiProvinceMission.setAt(iPos + 6, 0);
+	m_aiProvinceMission.setAt(iPos + 7, 0);
+	if (isHuman() && isTurnActive()) DoProvinceMissionTurn();
+}
+
+void CvPlayer::SetProvinceMissionStateAt(int iProv, int iIndex, int iState)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+	if (iIndex < 0 || iIndex >= ProvinceMissionSlots()) return;
+
+	size_t iPos = (size_t)iProv * ProvinceMissionBlock()
+		+ (size_t)iIndex * PROVINCE_MISSION_FIELDS + 4;
+	if (iPos >= m_aiProvinceMission.size()) return;
+	m_aiProvinceMission.setAt(iPos, iState);
+}
+
+// Used by the dispatcher, which knows the province but not the slot: mark every
+// mission that is still running.
+void CvPlayer::SetProvinceMissionState(int iProv, int iState)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	const int iCount = GetProvinceMissionCount(iProv);
+	for (int s = 0; s < iCount; s++)
+	{
+		if (GetProvinceMissionFieldAt(iProv, s, 0) == 0) continue;
+		const int iOld = GetProvinceMissionFieldAt(iProv, s, 4);
+		if (iOld == 2 || iOld == 3) continue;
+		SetProvinceMissionStateAt(iProv, s, iState);
+	}
+}
+
+bool CvPlayer::RemoveProvinceMissionAt(int iProv, int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return false;
+
+	const int iCount = GetProvinceMissionCount(iProv);
+	if (iIndex < 0 || iIndex >= iCount) return false;
+
+	CvPlot* pAnchor = GC.getMap().plot(GetProvinceMissionFieldAt(iProv, iIndex, 1), GetProvinceMissionFieldAt(iProv, iIndex, 2));
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+		if (pAnchor != NULL && pUnit->GetProvinceTask() == PROVINCE_TASK_ORDER_RAID
+			&& pUnit->GetTaskProvince() == iProv && pUnit->GetTaskPriority() == pAnchor->GetPlotIndex())
+			pUnit->CancelProvinceOrder(false);
+	size_t iBase = (size_t)iProv * ProvinceMissionBlock();
+	for (int s = iIndex; s < iCount - 1; s++)
+	{
+		for (int f = 0; f < PROVINCE_MISSION_FIELDS; f++)
+		{
+			m_aiProvinceMission.setAt(
+				iBase + (size_t)s * PROVINCE_MISSION_FIELDS + f,
+				m_aiProvinceMission[iBase + (size_t)(s + 1) * PROVINCE_MISSION_FIELDS + f]);
+		}
+	}
+	for (int f = 0; f < PROVINCE_MISSION_FIELDS; f++)
+		m_aiProvinceMission.setAt(iBase + (size_t)(iCount - 1) * PROVINCE_MISSION_FIELDS + f, 0);
+	return true;
+}
+
+void CvPlayer::ClearProvinceMission(int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	int iLoop = 0;
+	for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+		if (pUnit->GetProvinceTask() == PROVINCE_TASK_ORDER_RAID && pUnit->GetTaskProvince() == iProv)
+			pUnit->CancelProvinceOrder(false);
+	size_t iBase = (size_t)iProv * ProvinceMissionBlock();
+	if (iBase >= m_aiProvinceMission.size()) return;
+	for (int i = 0; i < ProvinceMissionBlock() && iBase + (size_t)i < m_aiProvinceMission.size(); i++)
+		m_aiProvinceMission.setAt(iBase + i, 0);
+}
+
+//--------------------------------------------------------------------------------
+// One-click raid: raise a mission in every province that has a barbarian unit
+// or camp within the raid radius, up to each province's mission cap.
+int CvPlayer::LaunchGlobalRaidMissions()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_RAID_RADIUS");
+	int iDeadlineTurns = SuzerainDefineInt("SUZERAIN_AI_RAID_DEADLINE_TURNS");
+	if (iRadius <= 0 || iDeadlineTurns <= 0) return 0;
+
+	const int iTurn = GC.getGame().getGameTurn();
+	int iAdded = 0;
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceMissionCount(p) >= ProvinceMissionSlots()) continue;
+
+		// Province centre: the most populous city of the province.
+		CvCity* pCentre = NULL;
+		int iBestPop = -1;
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != p) continue;
+			if (pCity->getPopulation() > iBestPop)
+			{
+				iBestPop = pCity->getPopulation();
+				pCentre = pCity;
+			}
+		}
+		if (pCentre == NULL) continue;
+
+		CvPlot* pTarget = NULL;
+		int iBestDistance = INT_MAX;
+
+		CvPlayer& kBarb = GET_PLAYER(BARBARIAN_PLAYER);
+		int iBarbLoop = 0;
+		for (CvUnit* pBarb = kBarb.firstUnit(&iBarbLoop); pBarb != NULL; pBarb = kBarb.nextUnit(&iBarbLoop))
+		{
+			if (pBarb->IsDead()) continue;
+			int iDistance = plotDistance(pCentre->getX(), pCentre->getY(), pBarb->getX(), pBarb->getY());
+			if (iDistance <= iRadius && iDistance < iBestDistance)
+			{
+				iBestDistance = iDistance;
+				pTarget = pBarb->plot();
+			}
+		}
+
+		if (pTarget == NULL)
+		{
+			for (int dx = -iRadius; dx <= iRadius && pTarget == NULL; dx++)
+			{
+				for (int dy = -iRadius; dy <= iRadius; dy++)
+				{
+					CvPlot* pPlot = GC.getMap().plot(pCentre->getX() + dx, pCentre->getY() + dy);
+					if (pPlot == NULL) continue;
+					if (!pPlot->HasBarbarianCamp()) continue;
+					pTarget = pPlot;
+					break;
+				}
+			}
+		}
+		if (pTarget == NULL) continue;
+
+		const int iBefore = GetProvinceMissionCount(p);
+		SetProvinceMission(p, 1, pTarget->getX(), pTarget->getY(),
+			iTurn + iDeadlineTurns, pTarget->getOwner() != GetID());
+		if (GetProvinceMissionCount(p) > iBefore) iAdded++;
+	}
+	return iAdded;
+}
+
+//--------------------------------------------------------------------------------
+// One-click aid: send the default reinforcement batch to every province at war.
+int CvPlayer::ReinforceAllWarProvinces()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iTotal = 0;
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceWar(p) == 0) continue;
+		if (GetProvinceCityCount(p) <= 0) continue;
+		iTotal += DispatchSupportToProvince(p, -1, -1);
+	}
+	return iTotal;
+}
+
+// AI provinces raise their own extermination missions when barbarians or camps
+// sit near a provincial centre. Without this the unified dispatcher would never
+// see a raid task for AI players, because only the human UI sets missions.
+void CvPlayer::DoAIProvinceMissionTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	// Human players may opt in so autonomous provinces hunt barbarians on
+	// their own instead of waiting for a manual order.
+	if (isHuman() && SuzerainDefineInt("SUZERAIN_AUTO_RAID_MISSIONS_HUMAN") <= 0) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_RAID_RADIUS");
+	if (iRadius <= 0) return;
+
+	int iDeadlineTurns = SuzerainDefineInt("SUZERAIN_AI_RAID_DEADLINE_TURNS");
+	if (iDeadlineTurns <= 0) return; // not configured = no AI raid missions
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceAutonomy(p) < 1) continue;
+		// War takes priority over hunting barbarians: hold the garrison home
+		// instead of raising a new raid mission.
+		if (SuzerainDefineInt("SUZERAIN_RAID_PAUSE_AT_WAR") > 0
+			&& (GetProvinceWar(p) > 0 || GetProvinceMobilization() > 0)) continue;
+
+		// Leave the province alone while any of its missions is still running.
+		bool bActive = false;
+		for (int s = 0; s < GetProvinceMissionCount(p); s++)
+		{
+			const int iState = GetProvinceMissionFieldAt(p, s, 4);
+			if (iState != 2 && iState != 3)
+			{
+				bActive = true;
+				break;
+			}
+		}
+		if (bActive) continue;
+
+		// Province centre: the most populous city of the province.
+		CvCity* pCentre = NULL;
+		int iBestPop = -1;
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != p) continue;
+			if (pCity->getPopulation() > iBestPop)
+			{
+				iBestPop = pCity->getPopulation();
+				pCentre = pCity;
+			}
+		}
+		if (pCentre == NULL) continue;
+
+		// Nearest barbarian unit, then nearest camp, inside the raid radius.
+		CvPlot* pTarget = NULL;
+		int iBestDistance = INT_MAX;
+		CvPlayer& kBarb = GET_PLAYER(BARBARIAN_PLAYER);
+		int iBarbLoop = 0;
+		for (CvUnit* pBarb = kBarb.firstUnit(&iBarbLoop); pBarb != NULL; pBarb = kBarb.nextUnit(&iBarbLoop))
+		{
+			if (pBarb->IsDead()) continue;
+			int iDistance = plotDistance(pCentre->getX(), pCentre->getY(), pBarb->getX(), pBarb->getY());
+			if (iDistance <= iRadius && iDistance < iBestDistance)
+			{
+				iBestDistance = iDistance;
+				pTarget = pBarb->plot();
+			}
+		}
+
+		if (pTarget == NULL)
+		{
+			for (int dx = -iRadius; dx <= iRadius && pTarget == NULL; dx++)
+			{
+				for (int dy = -iRadius; dy <= iRadius; dy++)
+				{
+					CvPlot* pPlot = GC.getMap().plot(pCentre->getX() + dx, pCentre->getY() + dy);
+					if (pPlot == NULL) continue;
+					if (pPlot->HasBarbarianCamp())
+					{
+						pTarget = pPlot;
+						break;
+					}
+				}
+			}
+		}
+
+		if (pTarget == NULL) continue;
+
+		bool bCrossBorder = (pTarget->getOwner() != GetID());
+		SetProvinceMission(p, 1, pTarget->getX(), pTarget->getY(),
+			GC.getGame().getGameTurn() + iDeadlineTurns, bCrossBorder);
+	}
+}
+
+void CvPlayer::DoProvinceMissionTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iRadius = SuzerainDefineInt("SUZERAIN_PROVINCE_RAID_RADIUS");
+	int iMinUnits = SuzerainDefineInt("SUZERAIN_PROVINCE_RAID_MIN_UNITS");
+	int iMinDefend = SuzerainDefineInt("SUZERAIN_PROVINCE_DEFEND_MIN_PER_CITY");
+	if (iRadius <= 0 || iMinUnits <= 0) return; // not configured = no raids
+	if (iMinDefend < 0) iMinDefend = 0;
+
+	const int iTurn = GC.getGame().getGameTurn();
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		// Existing raid missions pause while the province is at war; they
+		// resume once the fighting moves away.
+		if (SuzerainDefineInt("SUZERAIN_RAID_PAUSE_AT_WAR") > 0
+			&& (GetProvinceWar(p) > 0 || GetProvinceMobilization() > 0)) continue;
+
+		const int iMissionCount = GetProvinceMissionCount(p);
+		for (int s = 0; s < iMissionCount; s++)
+		{
+			if (GetProvinceMissionFieldAt(p, s, 0) != 1) continue;
+
+			// State 4 = waiting for enough troops; it keeps the mission alive
+			// and is retried every turn.
+			const int iState = GetProvinceMissionFieldAt(p, s, 4);
+			if (iState == 2 || iState == 3) continue;
+
+			const int iDeadline = GetProvinceMissionFieldAt(p, s, 3);
+			if (iDeadline > 0 && iTurn > iDeadline)
+			{
+				SetProvinceMissionStateAt(p, s, 3);
+				AddProvinceReport(p, SuzerainReportType("SUZERAIN_REPORT_RAID_TIMEOUT", 6), 0, 0);
+				continue;
+			}
+
+			const int iX = GetProvinceMissionFieldAt(p, s, 1);
+			const int iY = GetProvinceMissionFieldAt(p, s, 2);
+
+
+			// Nearest barbarian unit first, then a camp, within the raid radius.
+			CvPlot* pTarget = NULL;
+			int iBestDistance = INT_MAX;
+
+			CvPlayer& kBarb = GET_PLAYER(BARBARIAN_PLAYER);
+			int iBarbLoop = 0;
+			for (CvUnit* pBarb = kBarb.firstUnit(&iBarbLoop); pBarb != NULL; pBarb = kBarb.nextUnit(&iBarbLoop))
+			{
+				if (pBarb->IsDead()) continue;
+				int iDistance = plotDistance(iX, iY, pBarb->getX(), pBarb->getY());
+				if (iDistance <= iRadius && iDistance < iBestDistance)
+				{
+					iBestDistance = iDistance;
+					pTarget = pBarb->plot();
+				}
+			}
+
+			if (pTarget == NULL)
+			{
+				for (int dx = -iRadius; dx <= iRadius && pTarget == NULL; dx++)
+				{
+					for (int dy = -iRadius; dy <= iRadius; dy++)
+					{
+						CvPlot* pPlot = GC.getMap().plot(iX + dx, iY + dy);
+						if (pPlot == NULL) continue;
+						if (!pPlot->HasBarbarianCamp()) continue;
+						pTarget = pPlot;
+						break;
+					}
+				}
+			}
+
+			if (pTarget == NULL)
+			{
+				// Nothing left to hunt: the mission is complete.
+				SetProvinceMissionStateAt(p, s, 2);
+				AddProvinceReport(p, SuzerainReportType("SUZERAIN_REPORT_RAID_DONE", 5), 0, 0);
+				continue;
+			}
+
+			// Crossing the border requires the player's permission.
+			if (pTarget->getOwner() != GetID() && GetProvinceMissionFieldAt(p, s, 5) == 0)
+			{
+				// Target outside borders, but cross-border not allowed: fail silently
+				// so the mission hangs until the player checks the cross-border box or
+				// the deadline expires.
+				continue;
+			}
+
+			int iAssigned = 0;
+			int iAssignedLoop = 0;
+			CvPlot* pAnchor = GC.getMap().plot(iX, iY);
+			if (pAnchor == NULL) continue;
+			for (CvUnit* pAssigned = firstUnit(&iAssignedLoop); pAssigned != NULL; pAssigned = nextUnit(&iAssignedLoop))
+			{
+				if (!pAssigned->IsDead() && pAssigned->GetProvinceTask() == PROVINCE_TASK_ORDER_RAID
+					&& pAssigned->GetTaskProvince() == p && pAssigned->GetTaskPriority() == pAnchor->GetPlotIndex()) iAssigned++;
+			}
+			if (iAssigned > 0)
+			{
+				SetProvinceMissionStateAt(p, s, 1);
+				continue;
+			}
+
+			// Keep a minimum garrison at home; the rest march out.
+			const int iKeep = GetProvinceCityCount(p) * iMinDefend;
+			const int iSend = GetProvinceGarrisonCount(p) - iKeep;
+			if (iSend < iMinUnits)
+			{
+				// Not enough troops. State 4 marks "waiting for troops" so the
+				// report is logged only when the mission first runs dry, not every
+				// turn while the province trains replacements.
+				if (iState != 4)
+				{
+					SetProvinceMissionStateAt(p, s, 4);
+					AddProvinceReport(p, SuzerainReportType("SUZERAIN_REPORT_RAID_NO_TROOPS", 17),
+						iSend + iKeep, iMinUnits + iKeep);
+				}
+				continue;
+			}
+
+			int iSent = 0;
+			int iUnitLoop = 0;
+			for (CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+			{
+				if (iSent >= iSend) break;
+				if (pUnit->IsDead()) continue;
+				if (pUnit->HasProvinceOrder() || pUnit->GetProvinceTask() == PROVINCE_TASK_PLAYER) continue;
+				if (!pUnit->IsCombatUnit()) continue;
+				if (pUnit->GetProvinceLevy() >= 0) continue;
+				if (pUnit->getDomainType() != DOMAIN_LAND) continue;
+				if (pUnit->IsAutomated()) continue;
+				if (pUnit->GetActivityType() == ACTIVITY_MISSION) continue;
+				if (pUnit->GetLengthMissionQueue() > 0) continue;
+				if (!pUnit->canMove()) continue;
+
+				// Only units whose nearest city belongs to this province.
+				CvCity* pNearest = NULL;
+				int iBest = INT_MAX;
+				int iCityLoop = 0;
+				for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+				{
+					int iDistance = plotDistance(pUnit->getX(), pUnit->getY(), pCity->getX(), pCity->getY());
+					if (iDistance < iBest)
+					{
+						iBest = iDistance;
+						pNearest = pCity;
+					}
+				}
+				if (pNearest == NULL || GetCityProvince(pNearest->GetID()) != p) continue;
+
+				pUnit->SetProvinceTask(PROVINCE_TASK_ORDER_RAID);
+				pUnit->SetTaskProvince(p);
+				pUnit->SetTaskPriority(pAnchor->GetPlotIndex());
+				iSent++;
+			}
+
+			if (iSent > 0)
+				SetProvinceMissionStateAt(p, s, 1);
+		}
+	}
+	DoProvinceUnitOrders();
+}
+
+//--------------------------------------------------------------------------------
+// Province treasury: a share of each province's city gold stays local for
+// development instead of flowing into the national treasury. The capital
+// province is directly administered, so it keeps nothing.
+int CvPlayer::GetProvinceTreasury(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if ((size_t)iProv >= m_aiProvinceTreasury.size()) return 0;
+	return m_aiProvinceTreasury[iProv];
+}
+
+int CvPlayer::GetProvinceTreasuryCap(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	int iCities = GetProvinceCityCount(iProv);
+	int iAbility = GetProvinceField(iProv, 2); // governor ability
+	int iCap = SuzerainDefineInt("SUZERAIN_PROVINCE_TREASURY_BASE")
+		+ iCities * SuzerainDefineInt("SUZERAIN_PROVINCE_TREASURY_PER_CITY")
+		+ iAbility * SuzerainDefineInt("SUZERAIN_PROVINCE_TREASURY_PER_ABILITY");
+	return std::max(0, iCap);
+}
+
+void CvPlayer::ChangeProvinceTreasury(int iProv, int iChange)
+{
+	if (!MOD_GLOBAL_SUZERAIN || iChange == 0) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	if ((size_t)iProv >= m_aiProvinceTreasury.size())
+	{
+		std::vector<int> v = m_aiProvinceTreasury;
+		v.resize((size_t)iProv + 1, 0);
+		m_aiProvinceTreasury = v;
+	}
+
+	int iValue = m_aiProvinceTreasury[iProv] + iChange;
+	iValue = std::min(iValue, GetProvinceTreasuryCap(iProv));
+	iValue = std::max(0, iValue);
+	m_aiProvinceTreasury.setAt((size_t)iProv, iValue);
+}
+
+bool CvPlayer::SpendProvinceTreasury(int iProv, int iGold)
+{
+	if (!MOD_GLOBAL_SUZERAIN || iGold <= 0) return false;
+	if (iGold > GetProvinceTreasury(iProv)) return false;
+	ChangeProvinceTreasury(iProv, -iGold);
+	return true;
+}
+
+bool CvPlayer::DepositProvinceTreasury(int iProv, int iGold)
+{
+	if (!MOD_GLOBAL_SUZERAIN || iGold <= 0) return false;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return false;
+	iGold = std::min(iGold, GetProvinceTreasuryCap(iProv) - GetProvinceTreasury(iProv));
+	if (iGold <= 0 || GetTreasury()->GetGold() < iGold) return false;
+	ChangeProvinceTreasury(iProv, iGold);
+	GetTreasury()->ChangeGold(-iGold);
+	return true;
+}
+
+bool CvPlayer::IsCapitalProvince(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	const CvCity* pCapital = getCapitalCity();
+	if (pCapital == NULL) return false;
+	return GetCityProvince(pCapital->GetID()) == iProv;
+}
+
+//--------------------------------------------------------------------------------
+// Autonomy: 0 = the player runs the province by hand, 1 = the province builds
+// but asks before spending gold, 2 = full autonomy. The capital is always 0.
+int CvPlayer::GetProvinceAutonomy(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+	if (IsCapitalProvince(iProv)) return 0;
+	if ((size_t)iProv >= m_aiProvinceAutonomy.size()) return 2;
+
+	int iValue = m_aiProvinceAutonomy[iProv];
+	if (iValue < 0) iValue = 0;
+	if (iValue > 2) iValue = 2;
+	return iValue;
+}
+
+void CvPlayer::SetProvinceAutonomy(int iProv, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	if (iValue < 0) iValue = 0;
+	if (iValue > 2) iValue = 2;
+	if (IsCapitalProvince(iProv)) iValue = 0;
+
+	if ((size_t)iProv >= m_aiProvinceAutonomy.size())
+	{
+		std::vector<int> v = m_aiProvinceAutonomy;
+		v.resize((size_t)iProv + 1, 2);
+		m_aiProvinceAutonomy = v;
+	}
+	m_aiProvinceAutonomy.setAt((size_t)iProv, iValue);
+}
+
+//--------------------------------------------------------------------------------
+// Province production queue. The player orders a list; the province farms out
+// the head item to any city with an empty queue. Slots are fixed so the data
+// stays a plain int vector and serializes with the existing save version.
+static const int PROVINCE_QUEUE_SLOTS = 64;
+static const int PROVINCE_QUEUE_STRIDE = 1 + PROVINCE_QUEUE_SLOTS * 3;
+
+int CvPlayer::GetProvinceQueueCount(int iProv) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return 0;
+
+	size_t iBase = (size_t)iProv * PROVINCE_QUEUE_STRIDE;
+	if (iBase >= m_aiProvinceQueue.size()) return 0;
+
+	int iCount = m_aiProvinceQueue[iBase];
+	if (iCount < 0) iCount = 0;
+	if (iCount > PROVINCE_QUEUE_SLOTS) iCount = PROVINCE_QUEUE_SLOTS;
+	return iCount;
+}
+
+int CvPlayer::GetProvinceQueueField(int iProv, int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (iIndex < 0 || iIndex >= GetProvinceQueueCount(iProv)) return -1;
+	if (iField < 0 || iField >= 3) return -1;
+
+	size_t iPos = (size_t)iProv * PROVINCE_QUEUE_STRIDE + 1 + (size_t)iIndex * 3 + iField;
+	if (iPos >= m_aiProvinceQueue.size()) return -1;
+	return m_aiProvinceQueue[iPos];
+}
+
+bool CvPlayer::AddProvinceQueueItem(int iProv, int iType, int iTarget, int iCount)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iType < 0 || iType > 2 || iTarget < 0 || iCount <= 0) return false;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return false;
+
+	size_t iBase = (size_t)iProv * PROVINCE_QUEUE_STRIDE;
+	if (iBase + PROVINCE_QUEUE_STRIDE > m_aiProvinceQueue.size())
+	{
+		std::vector<int> v = m_aiProvinceQueue;
+		v.resize(iBase + PROVINCE_QUEUE_STRIDE, 0);
+		m_aiProvinceQueue = v;
+	}
+
+	int iQueueCount = m_aiProvinceQueue[iBase];
+	if (iQueueCount < 0) iQueueCount = 0;
+	if (iQueueCount >= PROVINCE_QUEUE_SLOTS) return false;
+
+	// Merge with the tail when ordering the same item again.
+	if (iQueueCount > 0)
+	{
+		size_t iTail = iBase + 1 + (size_t)(iQueueCount - 1) * 3;
+		if (m_aiProvinceQueue[iTail] == iType && m_aiProvinceQueue[iTail + 1] == iTarget)
+		{
+			m_aiProvinceQueue.setAt(iTail + 2, m_aiProvinceQueue[iTail + 2] + iCount);
+			return true;
+		}
+	}
+
+	size_t iPos = iBase + 1 + (size_t)iQueueCount * 3;
+	m_aiProvinceQueue.setAt(iPos, iType);
+	m_aiProvinceQueue.setAt(iPos + 1, iTarget);
+	m_aiProvinceQueue.setAt(iPos + 2, iCount);
+	m_aiProvinceQueue.setAt(iBase, iQueueCount + 1);
+	return true;
+}
+
+void CvPlayer::RemoveProvinceQueueItem(int iProv, int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	int iCount = GetProvinceQueueCount(iProv);
+	if (iIndex < 0 || iIndex >= iCount) return;
+
+	size_t iBase = (size_t)iProv * PROVINCE_QUEUE_STRIDE;
+	for (int i = iIndex; i < iCount - 1; i++)
+	{
+		for (int f = 0; f < 3; f++)
+		{
+			m_aiProvinceQueue.setAt(iBase + 1 + (size_t)i * 3 + f,
+				m_aiProvinceQueue[iBase + 1 + (size_t)(i + 1) * 3 + f]);
+		}
+	}
+	m_aiProvinceQueue.setAt(iBase, iCount - 1);
+}
+
+void CvPlayer::ClearProvinceQueue(int iProv)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iProv < 0 || iProv >= GetProvinceCount()) return;
+
+	size_t iBase = (size_t)iProv * PROVINCE_QUEUE_STRIDE;
+	if (iBase >= m_aiProvinceQueue.size()) return;
+	m_aiProvinceQueue.setAt(iBase, 0);
+}
+
+//--------------------------------------------------------------------------------
+// Farm the head of each province queue out to empty city queues. One item per
+// city per call; the head stays put when no city can take it yet.
+void CvPlayer::DoProvinceQueueTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	for (int p = 0; p < GetProvinceCount(); p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+		if (GetProvinceAutonomy(p) < 1) continue;
+
+		while (GetProvinceQueueCount(p) > 0)
+		{
+			const int iType = GetProvinceQueueField(p, 0, 0);
+			const int iTarget = GetProvinceQueueField(p, 0, 1);
+			int iCountLeft = GetProvinceQueueField(p, 0, 2);
+
+			bool bStarted = false;
+			int iLoop = 0;
+			for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+			{
+				if (GetCityProvince(pCity->GetID()) != p) continue;
+				if (pCity->getOrderQueueLength() > 0) continue;
+
+				if (iType == 0)
+				{
+					BuildingTypes eBuilding = (BuildingTypes)iTarget;
+					// This city already has it, but another city of the province
+					// may still need it: try the next city instead of dropping
+					// the whole order.
+					if (pCity->GetCityBuildings()->GetNumBuilding(eBuilding) > 0)
+						continue;
+					if (pCity->canConstruct(eBuilding, false, false, false, false))
+					{
+						pCity->pushOrder(ORDER_CONSTRUCT, eBuilding, -1, false, false, true);
+						bStarted = true;
+					}
+				}
+				else if (iType == 1)
+				{
+					UnitTypes eUnit = (UnitTypes)iTarget;
+					if (pCity->canTrain(eUnit, false, false, false, false))
+					{
+						pCity->pushOrder(ORDER_TRAIN, eUnit, -1, false, false, true);
+						bStarted = true;
+					}
+				}
+				else
+				{
+					ProjectTypes eProject = (ProjectTypes)iTarget;
+					if (pCity->canCreate(eProject, false, false))
+					{
+						pCity->pushOrder(ORDER_CREATE, eProject, -1, false, false, true);
+						bStarted = true;
+					}
+				}
+
+				if (bStarted)
+				{
+					iCountLeft--;
+					if (iCountLeft <= 0)
+						RemoveProvinceQueueItem(p, 0);
+					else
+					{
+						size_t iBase = (size_t)p * PROVINCE_QUEUE_STRIDE;
+						m_aiProvinceQueue.setAt(iBase + 3, iCountLeft);
+					}
+					break;
+				}
+			}
+
+			if (!bStarted)
+			{
+				// A building that every city of the province already owns is a
+				// dead order: recycle it and try the next queue item. Anything
+				// else waits (tech, resources or an occupied queue may free up).
+				if (iType == 0)
+				{
+					bool bAllHave = true;
+					int iScanLoop = 0;
+					for (CvCity* pCity = firstCity(&iScanLoop); pCity != NULL; pCity = nextCity(&iScanLoop))
+					{
+						if (GetCityProvince(pCity->GetID()) != p) continue;
+						if (pCity->GetCityBuildings()->GetNumBuilding((BuildingTypes)iTarget) <= 0)
+						{
+							bAllHave = false;
+							break;
+						}
+					}
+					if (bAllHave)
+					{
+						RemoveProvinceQueueItem(p, 0);
+						continue;
+					}
+				}
+				break; // no city can take the head right now
+			}
+		}
+	}
+}
+
+void CvPlayer::DoProvinceTreasuryTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	const int iBaseKeepPercent = SuzerainDefineInt("SUZERAIN_PROVINCE_KEEP_PERCENT");
+	if (iBaseKeepPercent <= 0) return;
+	const int iWarKeepPercent = SuzerainDefineInt("SUZERAIN_PROVINCE_KEEP_WAR_PERCENT");
+	const int iBorderKeepPercent = SuzerainDefineInt("SUZERAIN_PROVINCE_KEEP_BORDER_PERCENT");
+
+	const int iCount = GetProvinceCount();
+	for (int p = 0; p < iCount; p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+
+		// Wartime and border provinces keep a larger share of city gold for
+		// local defence; the multiplier is a percentage of the base share.
+		int iKeepPercent = iBaseKeepPercent;
+		if ((GetProvinceWar(p) > 0 || GetProvinceMobilization() > 0) && iWarKeepPercent > 0)
+			iKeepPercent = iBaseKeepPercent * iWarKeepPercent / 100;
+		else if (GetProvinceBorder(p) > 0 && iBorderKeepPercent > 0)
+			iKeepPercent = iBaseKeepPercent * iBorderKeepPercent / 100;
+		if (iKeepPercent > 100) iKeepPercent = 100;
+
+		int iSpace = GetProvinceTreasuryCap(p) - GetProvinceTreasury(p);
+		if (iSpace <= 0) continue;
+
+		int iCityGoldTimes100 = 0;
+		int iLoop = 0;
+		for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != p) continue;
+			// Only the city's own gold; trade-route gold belongs to the centre.
+			iCityGoldTimes100 += pCity->getYieldRateTimes100(YIELD_GOLD, true);
+		}
+		if (iCityGoldTimes100 <= 0) continue;
+
+		// Keep a share of city gold; gold rates are in x100 space.
+		int iKeep = iCityGoldTimes100 * iKeepPercent / 10000;
+		if (iKeep <= 0) continue;
+		if (iKeep > iSpace) iKeep = iSpace;
+
+		// Never push the national treasury below zero.
+		int iTreasuryGold = (int)GetTreasury()->GetGold();
+		if (iKeep > iTreasuryGold) iKeep = iTreasuryGold;
+		if (iKeep <= 0) continue;
+
+		GetTreasury()->ChangeGold(-iKeep);
+		ChangeProvinceTreasury(p, iKeep);
+	}
+
+	// Run central treasury for resource allocation
+	if (m_pCentralTreasury != NULL)
+	{
+		m_pCentralTreasury->DoTurn();
+	}
+
+	// Run province chronicle system
+	if (m_pProvinceChronicle != NULL)
+	{
+		m_pProvinceChronicle->DoTurn();
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Province build turn: with gold in its own treasury a province staffs and
+// improves its cities without troubling the capital. Workers first, then the
+// building it most needs, then a combat unit. Anything already queued can be
+// bought outright when it would otherwise take too long.
+void CvPlayer::DoProvinceBuildTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	// Player-ordered queue first; only empty cities fall back to AI choice.
+	DoProvinceQueueTurn();
+
+	int iReservePercent = SuzerainDefineInt("SUZERAIN_PROVINCE_TREASURY_RESERVE_PERCENT");
+	if (iReservePercent < 0) iReservePercent = 0;
+	if (iReservePercent > 100) iReservePercent = 100;
+	int iBuyTurns = SuzerainDefineInt("SUZERAIN_PROVINCE_BUY_TURNS");
+	int iWorkersPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_WORKERS_PER_CITY");
+	int iBorderPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_GARRISON_PER_CITY");
+	int iInlandPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_INLAND_GARRISON_PER_CITY");
+	int iBorderWarPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_BORDER_WAR_GARRISON_PER_CITY");
+	int iInlandWarPerCity = SuzerainDefineInt("SUZERAIN_PROVINCE_INLAND_WAR_GARRISON_PER_CITY");
+
+	const int iCount = GetProvinceCount();
+	for (int p = 0; p < iCount; p++)
+	{
+		if (IsCapitalProvince(p)) continue;
+
+		const int iAutonomy = GetProvinceAutonomy(p);
+		if (iAutonomy < 1) continue; // directly ruled by the player
+
+		const int iCities = GetProvinceCityCount(p);
+		if (iCities <= 0) continue;
+
+		const bool bWarProvince = (GetProvinceWar(p) > 0) || (GetProvinceMobilization() > 0);
+		const bool bBorderProvince = (GetProvinceBorder(p) > 0);
+		const bool bAnyWar = (GET_TEAM(getTeam()).getAtWarCount(true) > 0)
+			|| (GetProvinceMobilization() > 0);
+		int iPerCity;
+		if (bWarProvince)
+			iPerCity = iBorderWarPerCity; // a province under attack always stands at full strength
+		else if (bAnyWar)
+			iPerCity = bBorderProvince ? iBorderPerCity : iInlandWarPerCity; // quiet rear keeps a lower guard
+		else
+			iPerCity = bBorderProvince ? iBorderPerCity : iInlandPerCity;
+		const int iGarrisonTarget = iCities * iPerCity;
+
+		int iCoastalCities = 0;
+		int iCoastLoop = 0;
+		for (CvCity* pCoastCity = firstCity(&iCoastLoop); pCoastCity != NULL; pCoastCity = nextCity(&iCoastLoop))
+		{
+			if (GetCityProvince(pCoastCity->GetID()) == p && pCoastCity->isCoastal())
+				iCoastalCities++;
+		}
+
+		int iWorkers = 0;
+		int iMilitaryUnits = 0;
+		int iNavalUnits = 0;
+		int iUnitLoop = 0;
+		for (CvUnit* pUnit = firstUnit(&iUnitLoop); pUnit != NULL; pUnit = nextUnit(&iUnitLoop))
+		{
+			if (pUnit->IsDead()) continue;
+			if (pUnit->GetProvinceLevy() >= 0) continue;
+			CvPlot* pPlot = pUnit->plot();
+			CvCity* pNear = (pPlot != NULL) ? pPlot->getWorkingCity() : NULL;
+			if (pNear == NULL || GetCityProvince(pNear->GetID()) != p)
+				continue;
+
+			if (pUnit->AI_getUnitAIType() == UNITAI_WORKER)
+				iWorkers++;
+			else if (pUnit->IsCombatUnit() && pUnit->getDomainType() == DOMAIN_LAND)
+				iMilitaryUnits++;
+			else if (pUnit->IsCombatUnit() && pUnit->getDomainType() == DOMAIN_SEA)
+				iNavalUnits++;
+		}
+
+		int iReserve = GetProvinceTreasuryCap(p) * iReservePercent / 100;
+		int iTreasury = GetProvinceTreasury(p);
+
+		int iCityLoop = 0;
+		for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+		{
+			if (GetCityProvince(pCity->GetID()) != p) continue;
+
+			if (pCity->getOrderQueueLength() > 0)
+			{
+				// Only buy an urgent item that has not been worked on yet:
+				// paying gold for a partly built project wastes that production.
+				if (pCity->getProduction() > 0) continue;
+				if (iBuyTurns <= 0 || pCity->getProductionTurnsLeft() < iBuyTurns) continue;
+
+				UnitTypes eUnit = pCity->getProductionUnit();
+				BuildingTypes eBuilding = pCity->getProductionBuilding();
+				ProjectTypes eProject = pCity->getProductionProject();
+
+				bool bUrgent = false;
+				if (eBuilding != NO_BUILDING)
+				{
+					CvBuildingEntry* pInfo = GC.getBuildingInfo(eBuilding);
+					if (pInfo != NULL && (pInfo->GetHappiness() > 0 || pInfo->GetDefenseModifier() > 0))
+						bUrgent = true;
+				}
+				else if (eUnit != NO_UNIT)
+				{
+					CvUnitEntry* pInfo = GC.getUnitInfo(eUnit);
+					if (pInfo != NULL)
+					{
+						if (pInfo->GetDefaultUnitAIType() == UNITAI_WORKER && iWorkers < iCities * iWorkersPerCity)
+							bUrgent = true;
+						else if (pInfo->GetDomainType() == DOMAIN_SEA && pCity->isCoastal() && iNavalUnits < iCoastalCities)
+							bUrgent = true;
+						else if (pInfo->GetCombat() > 0 && pInfo->GetDomainType() == DOMAIN_LAND && iMilitaryUnits < iGarrisonTarget)
+							bUrgent = true;
+					}
+				}
+
+				int iCost = 0;
+				if (eUnit != NO_UNIT) iCost = pCity->GetPurchaseCost(eUnit);
+				else if (eBuilding != NO_BUILDING) iCost = pCity->GetPurchaseCost(eBuilding);
+				else if (eProject != NO_PROJECT) iCost = pCity->GetPurchaseCost(eProject);
+
+				if (iAutonomy >= 2 && bUrgent && iCost > 0 && iTreasury - iReserve >= iCost
+					&& pCity->IsCanPurchase(true, true, eUnit, eBuilding, eProject, YIELD_GOLD))
+				{
+					pCity->Purchase(eUnit, eBuilding, eProject, YIELD_GOLD);
+					AddProvinceReport(p, SuzerainReportType("SUZERAIN_REPORT_BUY", 7), iCost, 0);
+					iTreasury = GetProvinceTreasury(p);
+				}
+				continue;
+			}
+
+			const bool bNeedGarrison = iMilitaryUnits < iGarrisonTarget;
+
+			// Unified path: the province production AI chooses for every
+			// autonomous city, human or AI. The legacy fallback below only runs
+			// when that AI is unavailable or auto-fill is switched off.
+			if (m_pProvinceProductionAI != NULL && SuzerainDefineInt("SUZERAIN_AUTO_FILL_PRODUCTION") > 0)
+			{
+				m_pProvinceProductionAI->ChooseProduction(p, pCity);
+				continue;
+			}
+
+			// AI cities run their own city AI, but the province still tops up
+			// their garrison: that is the one thing the city AI will not keep.
+			if (!isHuman() && !bNeedGarrison) continue;
+
+			if (isHuman() && iWorkersPerCity > 0 && iWorkers < iCities * iWorkersPerCity)
+			{
+				UnitTypes eWorker = (UnitTypes)GC.getInfoTypeForString("UNIT_WORKER", true);
+				if (eWorker != NO_UNIT && pCity->canTrain(eWorker, false, false, false, false))
+				{
+					pCity->pushOrder(ORDER_TRAIN, eWorker, -1, false, false, true);
+					iWorkers++;
+					continue;
+				}
+			}
+
+			// Buildings: start from the city AI's production weight, then apply
+			// province priorities: no wonders, stability first, be thrifty.
+			// A province short of its garrison builds troops before anything else.
+			BuildingTypes ePick = NO_BUILDING;
+			int iBestWeight = 0;
+			CvBuildingProductionAI* pBldgAI = pCity->GetCityStrategyAI()->GetBuildingProductionAI();
+			for (int b = 0; b < GC.getNumBuildingInfos() && isHuman() && !bNeedGarrison; b++)
+			{
+				BuildingTypes eBuilding = (BuildingTypes)b;
+				CvBuildingEntry* pInfo = GC.getBuildingInfo(eBuilding);
+				if (pInfo == NULL) continue;
+				if (!pCity->canConstruct(eBuilding, false, false, false, false)) continue;
+
+				const CvBuildingClassInfo& kClass = pInfo->GetBuildingClassInfo();
+				if (isWorldWonderClass(kClass) || isNationalWonderClass(kClass)
+					|| isTeamWonderClass(kClass) || isLimitedWonderClass(kClass))
+					continue;
+				// At war a province only builds defences, not its usual portfolio.
+				if (bWarProvince && pInfo->GetDefenseModifier() <= 0)
+					continue;
+
+				int iWeight = (pBldgAI != NULL) ? pBldgAI->GetWeight(eBuilding) : 1;
+				if (iWeight <= 0) continue;
+				if (pInfo->GetHappiness() > 0) iWeight += SuzerainDefineInt("SUZERAIN_PROVINCE_BUILD_HAPPINESS_WEIGHT");
+				if (pInfo->GetDefenseModifier() > 0) iWeight += SuzerainDefineInt("SUZERAIN_PROVINCE_BUILD_DEFENSE_WEIGHT");
+				iWeight -= pInfo->GetGoldMaintenance() * SuzerainDefineInt("SUZERAIN_PROVINCE_BUILD_MAINTENANCE_WEIGHT");
+				if (iWeight > iBestWeight)
+				{
+					iBestWeight = iWeight;
+					ePick = eBuilding;
+				}
+			}
+			if (ePick != NO_BUILDING)
+			{
+				pCity->pushOrder(ORDER_CONSTRUCT, ePick, -1, false, false, true);
+				continue;
+			}
+
+			// Units: use the unit production AI, but never settlers, workers or
+			// sea units (a province does not expand or sail).
+			UnitTypes eBestUnit = NO_UNIT;
+			int iBestUnitWeight = 0;
+			CvUnitProductionAI* pUnitAI = pCity->GetCityStrategyAI()->GetUnitProductionAI();
+			for (int u = 0; u < GC.getNumUnitInfos(); u++)
+			{
+				UnitTypes eUnit = (UnitTypes)u;
+				CvUnitEntry* pInfo = GC.getUnitInfo(eUnit);
+				if (pInfo == NULL) continue;
+				if (pInfo->GetDefaultUnitAIType() == UNITAI_SETTLE) continue;
+				if (pInfo->GetDefaultUnitAIType() == UNITAI_WORKER) continue;
+				const DomainTypes eDomain = (DomainTypes)pInfo->GetDomainType();
+				if (eDomain == DOMAIN_SEA)
+				{
+					if (!pCity->isCoastal()) continue;
+				}
+				else if (eDomain != DOMAIN_LAND)
+				{
+					continue;
+				}
+				if (!pCity->canTrain(eUnit, false, false, false, false)) continue;
+
+				int iWeight = (pUnitAI != NULL) ? pUnitAI->GetWeight(eUnit) : pInfo->GetCombat();
+				if (iWeight > iBestUnitWeight)
+				{
+					iBestUnitWeight = iWeight;
+					eBestUnit = eUnit;
+				}
+			}
+			if (eBestUnit != NO_UNIT)
+				pCity->pushOrder(ORDER_TRAIN, eBestUnit, -1, false, false, true);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialAdvicePost() const
+{
+	return m_iOfficialAdvicePost;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetOfficialAdviceTurn() const
+{
+	return m_iOfficialAdviceTurn;
+}
+
+//--------------------------------------------------------------------------------
+// Hear the advice: adopting costs a little satisfaction repair and grants a
+// one-off benefit by ministry; declining simply costs satisfaction.
+bool CvPlayer::ResolveOfficialAdvice(bool bAdopt)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iPost = m_iOfficialAdvicePost;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return false;
+	if (GetOfficialField(iPost, 0) <= 0)
+	{
+		m_iOfficialAdvicePost = -1;
+		m_iOfficialAdviceTurn = 0;
+		return false;
+	}
+
+	int iBase = iPost * 5;
+	int iSat = GetOfficialField(iPost, 4)
+		+ SuzerainDefineInt(bAdopt ? "SUZERAIN_OFFICIAL_ADVICE_ADOPT" : "SUZERAIN_OFFICIAL_ADVICE_DECLINE");
+	if (iSat < 0) iSat = 0;
+	int iMaxSat = SuzerainDefineInt("SUZERAIN_OFFICIAL_MAX_SATISFACTION");
+	if (iSat > iMaxSat) iSat = iMaxSat;
+	m_aiOfficials.setAt((size_t)(iBase + 4), iSat);
+
+	if (bAdopt)
+	{
+		CvCity* pCapital = getCapitalCity();
+		switch (iPost)
+		{
+		case 0: ChangeMandate(SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_CHANCELLOR_MANDATE")); break;
+		case 1:
+			for (size_t i = 0; i < m_vecVassals.size(); i++)
+			{
+				PlayerTypes eV = (PlayerTypes)m_vecVassals[i];
+				if (IsLiveVassal(eV)) ChangeVassalLoyalty(eV, SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_PERSONNEL_LOYALTY"));
+			}
+			break;
+		case 2: GetTreasury()->ChangeGold(SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_REVENUE_GOLD")); break;
+		case 3:
+			if (pCapital != NULL) pCapital->ChangeJONSCultureStored(SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_RITES_CULTURE"));
+			break;
+		case 4: GetTreasury()->ChangeGold(SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_MILITARY_GOLD")); break;
+		case 5:
+			for (size_t i = 0; i < m_vecVassals.size(); i++)
+			{
+				PlayerTypes eV = (PlayerTypes)m_vecVassals[i];
+				if (IsLiveVassal(eV) && GetVassalBreachCount(eV) > 0)
+				{
+					ChangeVassalBreachCount(eV, -1);
+					break;
+				}
+			}
+			break;
+		case 6:
+			if (pCapital != NULL) pCapital->ChangeJONSCultureStored(SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_WORKS_CULTURE"));
+			break;
+		}
+	}
+
+	m_iOfficialAdvicePost = -1;
+	m_iOfficialAdviceTurn = 0;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Palace officials: a candidate pool, per-post effects, satisfaction decay and
+// one pending petition. Post order: 0 chancellor, 1 personnel, 2 revenue,
+// 3 rites, 4 military, 5 justice, 6 works.
+void CvPlayer::DoOfficialTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (m_aiOfficials.size() < (size_t)(OFFICIAL_POSTS * 5))
+		m_aiOfficials.resize((size_t)(OFFICIAL_POSTS * 5), 0);
+
+	int iTurn = GC.getGame().getGameTurn();
+
+	// Imperial examination: a whole cohort arrives on the exam turn. The pool
+	// has no cap; the player keeps or dismisses each candidate.
+	int iExamEvery = SuzerainDefineListInt("SUZERAIN_OFFICIAL_EXAM_INTERVAL_BY_SPEED",
+		GC.getGame().getGameSpeedType(), 0);
+	if (iExamEvery <= 0)
+		iExamEvery = SuzerainDefineInt("SUZERAIN_OFFICIAL_CANDIDATE_INTERVAL");
+	int iExamCount = SuzerainDefineInt("SUZERAIN_OFFICIAL_EXAM_COUNT");
+	if (iExamEvery > 0 && iExamCount > 0 && (iTurn % iExamEvery) == 0)
+	{
+		int iNames = SuzerainDefineInt("SUZERAIN_OFFICIAL_NAME_COUNT");
+		int iAbilityMax = SuzerainDefineInt("SUZERAIN_OFFICIAL_ABILITY_MAX");
+		int iCharMax = SuzerainDefineInt("SUZERAIN_OFFICIAL_CHARACTER_MAX");
+		int iLeanMax = SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_MAX");
+		if (iNames > 0 && iAbilityMax > 0 && iCharMax > 0 && iLeanMax > 0)
+		{
+			int iStart = GetOfficialCandidateCount();
+			std::vector<int> v = m_aiOfficialCandidates;
+			for (int k = 0; k < iExamCount; k++)
+			{
+				v.push_back(GC.getGame().getJonRandNum(iNames, "Official name") + 1);
+				v.push_back(GC.getGame().getJonRandNum(iAbilityMax, "Official ability") + 1);
+				v.push_back(GC.getGame().getJonRandNum(iCharMax, "Official character") + 1);
+				v.push_back(GC.getGame().getJonRandNum(iLeanMax, "Official lean") + 1);
+			}
+			m_aiOfficialCandidates = v;
+			m_iOfficialExamStart = iStart;
+			m_iOfficialExamTurn = iTurn;
+			AddChronicle(CHRONICLE_EXAM, iStart, iExamCount, 0);
+		}
+	}
+
+	// Per-post effects.
+	int iPersonnelEvery = SuzerainDefineInt("SUZERAIN_OFFICIAL_PERSONNEL_INTERVAL");
+	int iJusticeScore = SuzerainDefineInt("SUZERAIN_OFFICIAL_JUSTICE_REVOLT_REDUCE");
+	int iSatDecayEvery = SuzerainDefineInt("SUZERAIN_OFFICIAL_SATISFACTION_INTERVAL");
+	int iSatDecay = SuzerainDefineInt("SUZERAIN_OFFICIAL_SATISFACTION_DECAY");
+
+	for (int p = 0; p < OFFICIAL_POSTS; p++)
+	{
+		if (GetOfficialField(p, 0) <= 0) continue;
+		int iAbility = GetOfficialField(p, 1);
+		int iPercent = GetOfficialEffectPercent(p);
+		int iPower = iAbility * iPercent / 100;
+		if (iPower < 0) iPower = 0;
+
+		CvCity* pCapital = getCapitalCity();
+		switch (p)
+		{
+		case 0: // chancellor
+			ChangeMandate(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_CHANCELLOR_MANDATE"));
+			break;
+		case 1: // personnel
+			if (iPersonnelEvery > 0 && (iTurn % iPersonnelEvery) == 0)
+			{
+				for (size_t i = 0; i < m_vecVassals.size(); i++)
+				{
+					PlayerTypes eV = (PlayerTypes)m_vecVassals[i];
+					if (IsLiveVassal(eV)) ChangeVassalLoyalty(eV, SuzerainDefineInt("SUZERAIN_OFFICIAL_PERSONNEL_LOYALTY"));
+				}
+			}
+			break;
+		case 2: // revenue
+			GetTreasury()->ChangeGold(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_REVENUE_GOLD"));
+			break;
+		case 3: // rites
+			if (pCapital != NULL)
+				pCapital->ChangeJONSCultureStored(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_RITES_CULTURE"));
+			break;
+		case 4: // military
+			GetTreasury()->ChangeGold(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_MILITARY_GOLD"));
+			break;
+		case 5: // justice: the reduction is applied in GetVassalRevoltScore
+			break;
+		case 6: // works
+			if (pCapital != NULL)
+				pCapital->ChangeJONSCultureStored(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_WORKS_CULTURE"));
+			break;
+		}
+
+		// Leaning: 1 farmer, 2 merchant, 3 war, 4 peace.
+		int iLean = GetOfficialField(p, 3);
+		switch (iLean)
+		{
+		case 1:
+			if (pCapital != NULL)
+				pCapital->ChangeJONSCultureStored(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_FARMER_CULTURE"));
+			break;
+		case 2:
+			GetTreasury()->ChangeGold(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_MERCHANT_GOLD"));
+			break;
+		case 3:
+			GetTreasury()->ChangeGold(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_WAR_GOLD"));
+			break;
+		case 4:
+			ChangeMandate(iPower * SuzerainDefineInt("SUZERAIN_OFFICIAL_LEAN_PEACE_MANDATE"));
+			break;
+		}
+
+		// Satisfaction decays; an official with none left resigns.
+		if (iSatDecayEvery > 0 && (iTurn % iSatDecayEvery) == 0)
+		{
+			// Character: 1 honest (slower decay), 2 middling, 3 corrupt (faster).
+			int iCharacter = GetOfficialField(p, 2);
+			int iDecay = iSatDecay;
+			if (iCharacter == 1) iDecay -= 1;
+			else if (iCharacter == 3) iDecay += 1;
+			if (iDecay < 0) iDecay = 0;
+
+			int iSat = GetOfficialField(p, 4) - iDecay;
+			if (iSat < 0) iSat = 0;
+			m_aiOfficials.setAt((size_t)(p * 5 + 4), iSat);
+			if (iSat <= 0)
+			{
+				AddChronicle(CHRONICLE_OFFICIAL_RESIGN, p, GetOfficialField(p, 0), 0);
+				DismissOfficial(p);
+			}
+		}
+	}
+
+	// One petition at a time, from the least contented official.
+	int iAdviceEvery = SuzerainDefineInt("SUZERAIN_OFFICIAL_ADVICE_INTERVAL");
+	if (iAdviceEvery > 0 && (iTurn % iAdviceEvery) == 0 && m_iOfficialAdvicePost < 0)
+	{
+		int iPick = -1;
+		int iWorst = SuzerainDefineInt("SUZERAIN_OFFICIAL_MAX_SATISFACTION") + 1;
+		for (int p = 0; p < OFFICIAL_POSTS; p++)
+		{
+			if (GetOfficialField(p, 0) <= 0) continue;
+			int iSat = GetOfficialField(p, 4);
+			if (iSat < iWorst)
+			{
+				iWorst = iSat;
+				iPick = p;
+			}
+		}
+		if (iPick >= 0)
+		{
+			m_iOfficialAdvicePost = iPick;
+			m_iOfficialAdviceTurn = iTurn;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// AI overlords fill vacancies with the ablest candidate and accept advice.
+void CvPlayer::DoOfficialAITurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv() || isHuman()) return;
+
+	if (GetOfficialCandidateCount() > 0)
+	{
+		int iBest = 0;
+		for (int c = 1; c < GetOfficialCandidateCount(); c++)
+		{
+			if (GetOfficialCandidateField(c, 1) > GetOfficialCandidateField(iBest, 1))
+				iBest = c;
+		}
+		int iBestAbility = GetOfficialCandidateField(iBest, 1);
+		int iMargin = SuzerainDefineInt("SUZERAIN_AI_OFFICIAL_UPGRADE_MARGIN");
+
+		// Fill the first vacancy; if every post is taken, replace the weakest
+		// official only when the pool offers a clearly better candidate.
+		int iTarget = -1;
+		for (int p = 0; p < OFFICIAL_POSTS; p++)
+		{
+			if (GetOfficialField(p, 0) <= 0)
+			{
+				iTarget = p;
+				break;
+			}
+			if (iTarget < 0 || GetOfficialField(p, 1) < GetOfficialField(iTarget, 1))
+				iTarget = p;
+		}
+		if (iTarget >= 0 && GetOfficialField(iTarget, 0) > 0)
+		{
+			if (iBestAbility * 100 < GetOfficialField(iTarget, 1) * (100 + iMargin))
+				iTarget = -1;
+			else
+				DismissOfficial(iTarget);
+		}
+		if (iTarget >= 0)
+			AppointOfficial(iTarget, iBest);
+	}
+
+	if (m_iOfficialAdvicePost >= 0)
+		ResolveOfficialAdvice(true);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::WarnVassalRevolt(PlayerTypes eVassal)
+{
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+	if (kVassal.isHuman() && kVassal.GetNotifications())
+	{
+		Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_REVOLT_WARNING_TO_VASSAL");
+		sMsg << getCivilizationShortDescriptionKey();
+		Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_REVOLT_WARNING");
+		sSum << getCivilizationShortDescriptionKey();
+		kVassal.GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, GetID());
+	}
+
+	if (isHuman() && GetNotifications())
+	{
+		Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_VASSAL_REVOLT_WARNING_TO_OVERLORD");
+		sMsg << kVassal.getCivilizationShortDescriptionKey();
+		Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_REVOLT_WARNING");
+		sSum << kVassal.getCivilizationShortDescriptionKey();
+		GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// The muster behind a coming revolt. A beloved concubine names the city the army
+// gathers in, its size and composition, the city it means to strike, and how
+// many turns the court has left to act.
+void CvPlayer::WarnConcubineRevoltPrep(PlayerTypes eVassal, int iPrepTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!isHuman() || !GetNotifications()) return;
+
+	int iFavorMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_FAVOR");
+	int iBest = -1;
+	for (int c = 0; c < GetConcubineCount(); c++)
+	{
+		if (GetConcubineField(c, 1) != (int)eVassal) continue;
+		if (GetConcubineFavor(c) < iFavorMin) continue;
+		if (iBest < 0 || GetConcubineFavor(c) > GetConcubineFavor(iBest)) iBest = c;
+	}
+	if (iBest < 0) return;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	CvCity* pTheirCapital = kVassal.getCapitalCity();
+	if (pTheirCapital == NULL) return;
+
+	// Ask the vassal's own military AI which of our cities it would attack and
+	// where it would muster. This is the same routine that picks the real target
+	// once the revolt fires, so the report matches what the army will actually do.
+	CvMilitaryTarget kTarget;
+	if (kVassal.GetMilitaryAI() != NULL)
+		kTarget = kVassal.GetMilitaryAI()->FindBestAttackTarget(AI_OPERATION_BASIC_CITY_ATTACK, GetID());
+
+	CvCity* pTargetCity = kTarget.m_pTargetCity;
+	CvCity* pFromCity = kTarget.m_pMusterCity;
+
+	if (pTargetCity == NULL)
+	{
+		// No AI pick: fall back to our city nearest their capital.
+		int iBestDist = 0;
+		int iLoop = 0;
+		for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+		{
+			int iDist = plotDistance(pCity->getX(), pCity->getY(), pTheirCapital->getX(), pTheirCapital->getY());
+			if (pTargetCity == NULL || iDist < iBestDist)
+			{
+				pTargetCity = pCity;
+				iBestDist = iDist;
+			}
+		}
+	}
+	if (pTargetCity == NULL) return;
+
+	// The column is measured from the muster city the AI picked. Every combat
+	// unit is sorted by distance to it; by default the report covers all of them,
+	// and SUZERAIN_CONCUBINE_INTEL_UNITS can cap how many are counted.
+	CvCity* pMusterBase = (pFromCity != NULL) ? pFromCity : pTargetCity;
+	std::vector<CvUnit*> vUnits;
+	std::vector<int> vDists;
+	int iUnitLoop = 0;
+	for (CvUnit* pUnit = kVassal.firstUnit(&iUnitLoop); pUnit != NULL; pUnit = kVassal.nextUnit(&iUnitLoop))
+	{
+		if (!pUnit->IsCombatUnit()) continue;
+		vUnits.push_back(pUnit);
+		vDists.push_back(plotDistance(pUnit->getX(), pUnit->getY(), pMusterBase->getX(), pMusterBase->getY()));
+	}
+	if (vUnits.empty()) return;
+
+	// Nearest first.
+	for (size_t a = 0; a + 1 < vDists.size(); a++)
+	{
+		size_t iMin = a;
+		for (size_t b = a + 1; b < vDists.size(); b++)
+		{
+			if (vDists[b] < vDists[iMin]) iMin = b;
+		}
+		if (iMin != a)
+		{
+			CvUnit* pSwapUnit = vUnits[a]; vUnits[a] = vUnits[iMin]; vUnits[iMin] = pSwapUnit;
+			int iSwapDist = vDists[a]; vDists[a] = vDists[iMin]; vDists[iMin] = iSwapDist;
+		}
+	}
+
+	int iLeadCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_UNITS");
+	if (iLeadCount <= 0 || iLeadCount > (int)vUnits.size()) iLeadCount = (int)vUnits.size();
+
+	// The van's real distance to the target city.
+	int iLeadDist = plotDistance(vUnits[0]->getX(), vUnits[0]->getY(), pTargetCity->getX(), pTargetCity->getY());
+
+	// Composition of the leading group, with every kind represented.
+	std::vector<int> vTypes;
+	std::vector<int> vCounts;
+	for (int u = 0; u < iLeadCount; u++)
+	{
+		int iType = vUnits[u]->getUnitType();
+		bool bFound = false;
+		for (size_t t = 0; t < vTypes.size(); t++)
+		{
+			if (vTypes[t] != iType) continue;
+			vCounts[t]++;
+			bFound = true;
+			break;
+		}
+		if (!bFound)
+		{
+			vTypes.push_back(iType);
+			vCounts.push_back(1);
+		}
+	}
+
+	// If the AI did not name a muster city, use the vassal city nearest the van.
+	if (pFromCity == NULL)
+	{
+		int iBestFrom = 0;
+		int iFromLoop = 0;
+		for (CvCity* pCity = kVassal.firstCity(&iFromLoop); pCity != NULL; pCity = kVassal.nextCity(&iFromLoop))
+		{
+			int iDist = plotDistance(pCity->getX(), pCity->getY(), vUnits[0]->getX(), vUnits[0]->getY());
+			if (pFromCity == NULL || iDist < iBestFrom)
+			{
+				pFromCity = pCity;
+				iBestFrom = iDist;
+			}
+		}
+	}
+	if (pFromCity == NULL) pFromCity = pTheirCapital;
+	if (pFromCity == NULL) return;
+
+	// Most numerous kinds first.
+	for (size_t a = 0; a + 1 < vTypes.size(); a++)
+	{
+		size_t iMax = a;
+		for (size_t b = a + 1; b < vTypes.size(); b++)
+		{
+			if (vCounts[b] > vCounts[iMax]) iMax = b;
+		}
+		if (iMax != a)
+		{
+			int iSwap = vTypes[a]; vTypes[a] = vTypes[iMax]; vTypes[iMax] = iSwap;
+			iSwap = vCounts[a]; vCounts[a] = vCounts[iMax]; vCounts[iMax] = iSwap;
+		}
+	}
+
+	int iShow = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_TYPES");
+	if (iShow <= 0 || iShow > (int)vTypes.size()) iShow = (int)vTypes.size();
+	CvString sComp;
+	for (int t = 0; t < iShow && t < (int)vTypes.size(); t++)
+	{
+		CvUnitEntry* pEntry = GC.getUnitInfo((UnitTypes)vTypes[t]);
+		if (pEntry == NULL) continue;
+		if (t > 0) sComp += ", ";
+		sComp += Localization::Lookup(pEntry->GetDescription()).toUTF8();
+		sComp += " x";
+		sComp += CvString::format("%d", vCounts[t]);
+	}
+	if (sComp.empty()) return;
+
+	CvString szName = GetConcubineTemplateField(GetConcubineField(iBest, 0), 0);
+	Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_REVOLT_PREP");
+	sMsg << szName.c_str();
+	sMsg << kVassal.getCivilizationShortDescriptionKey();
+	sMsg << pFromCity->getNameKey();
+	sMsg << iLeadCount;
+	sMsg << sComp.c_str();
+	sMsg << pTargetCity->getNameKey();
+	sMsg << iLeadDist;
+	sMsg << iPrepTurns;
+	Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_REVOLT_PREP");
+	GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), pTargetCity->getX(), pTargetCity->getY(), eVassal);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalMemorialCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiVassalMemorials.size() / SUZERAIN_MEMORIAL_STRIDE;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalMemorialField(int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iField < 0 || iField >= SUZERAIN_MEMORIAL_STRIDE) return 0;
+
+	int iOffset = iIndex * SUZERAIN_MEMORIAL_STRIDE + iField;
+	if ((size_t)iOffset >= m_aiVassalMemorials.size()) return 0;
+	return m_aiVassalMemorials[iOffset];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::AddVassalMemorial(int iType, int iLevel, int iMinistry, PlayerTypes eVassal, PlayerTypes eTarget, int iDeadlineTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (iDeadlineTurns <= 0) return -1;
+
+	int iIndex = GetVassalMemorialCount();
+	m_aiVassalMemorials.push_back(iType);
+	m_aiVassalMemorials.push_back(iLevel);
+	m_aiVassalMemorials.push_back(iMinistry);
+	m_aiVassalMemorials.push_back((int)eVassal);
+	m_aiVassalMemorials.push_back((int)eTarget);
+	m_aiVassalMemorials.push_back(GC.getGame().getGameTurn());
+	m_aiVassalMemorials.push_back(GC.getGame().getGameTurn() + iDeadlineTurns);
+	m_aiVassalMemorials.push_back(0);
+	return iIndex;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ResolveVassalMemorial(int iIndex, bool bApprove)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetVassalMemorialCount()) return false;
+
+	int iStateOffset = iIndex * SUZERAIN_MEMORIAL_STRIDE + SUZERAIN_MEMORIAL_STATE;
+	if (m_aiVassalMemorials[iStateOffset] != 0) return false;
+
+	int iType = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TYPE);
+	PlayerTypes eVassal = (PlayerTypes)GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_VASSAL);
+
+	bool bOk = false;
+	switch (iType)
+	{
+	case 0: // protect request
+		bOk = DoVassalProtect(eVassal, bApprove);
+		break;
+	case 4: // personnel ministry: request for a title
+	{
+		if (bApprove)
+		{
+			bOk = CanRankUpVassal(eVassal);
+			if (bOk) DoVassalRankUp(eVassal);
+		}
+		else
+		{
+			int iLoss = SuzerainDefineInt("SUZERAIN_MEMORIAL_RANK_DENY_LOYALTY");
+			if (iLoss != 0) ChangeVassalLoyalty(eVassal, iLoss);
+			bOk = true;
+		}
+		break;
+	}
+	case 5: // rites ministry: request for a gift
+	{
+		if (bApprove)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_GOLD");
+			int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+			if (iPay > 0)
+				TransferGoldTo(eVassal, iPay);
+
+			int iGain = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_LOYALTY");
+			if (iGain != 0) ChangeVassalLoyalty(eVassal, iGain);
+			bOk = true;
+		}
+		else
+		{
+			// A gift request is not a demand; refusing it costs no loyalty.
+			bOk = true;
+		}
+		break;
+	}
+	case 6: // justice ministry: plea for forgiveness
+	{
+		if (bApprove)
+		{
+			ClearVassalPunishRight(eVassal);
+			int iBreach = GetVassalBreachCount(eVassal);
+			if (iBreach > 0)
+			{
+				int iCut = (iBreach / 2 > 0) ? iBreach / 2 : 1;
+				ChangeVassalBreachCount(eVassal, -iCut);
+			}
+			int iGain = SuzerainDefineInt("SUZERAIN_MEMORIAL_APOLOGY_LOYALTY");
+			if (iGain != 0) ChangeVassalLoyalty(eVassal, iGain);
+			bOk = true;
+		}
+		else
+		{
+			int iLoss = SuzerainDefineInt("SUZERAIN_MEMORIAL_APOLOGY_DENY_LOYALTY");
+			if (iLoss != 0) ChangeVassalLoyalty(eVassal, iLoss);
+			bOk = true;
+		}
+		break;
+	}
+	case 14: // personnel ministry: request for a named title
+		if (bApprove)
+		{
+			int iTitle = PickFreeTitle();
+			if (iTitle > 0)
+			{
+				SetVassalTitle(eVassal, iTitle);
+				ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TITLE_LOYALTY"));
+				bOk = true;
+			}
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TITLE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 12: // rites ministry: intercede with a third party; terms are set by the UI
+		if (bApprove)
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_PEACE_LOYALTY"));
+		else
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_PEACE_DENY"));
+		bOk = true;
+		break;
+	case 15: // personnel ministry: request for an appraisal
+		ChangeVassalLoyalty(eVassal, bApprove
+			? SuzerainDefineInt("SUZERAIN_MEMORIAL_APPRAISAL_LOYALTY")
+			: SuzerainDefineInt("SUZERAIN_MEMORIAL_APPRAISAL_DENY"));
+		bOk = true;
+		break;
+	case 16: // personnel ministry: offering a great person
+		if (bApprove)
+		{
+			CvUnit* pGreat = NULL;
+			int iLoop = 0;
+			CvPlayer& kV = GET_PLAYER(eVassal);
+			for (CvUnit* pUnit = kV.firstUnit(&iLoop); pUnit != NULL; pUnit = kV.nextUnit(&iLoop))
+			{
+				if (!pUnit->IsGreatPerson()) continue;
+				pGreat = pUnit;
+				break;
+			}
+			if (pGreat != NULL)
+			{
+				pGreat->kill(false);
+				ChangeMandate(SuzerainDefineInt("SUZERAIN_MEMORIAL_RECOMMEND_MANDATE"));
+			}
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RECOMMEND_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RECOMMEND_DENY"));
+			bOk = true;
+		}
+		break;
+	case 17: // personnel ministry: asking for an old city back
+		if (bApprove)
+		{
+			int iCity = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TARGET);
+			if (iCity >= 0)
+			{
+				DoReturnCityToVassalByID(iCity);
+				ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_FIEF_LOYALTY"));
+				bOk = true;
+			}
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_FIEF_DENY"));
+			bOk = true;
+		}
+		break;
+	case 18: // revenue ministry: relief from tribute
+		if (bApprove)
+		{
+			int iTurns = SuzerainDefineInt("SUZERAIN_TRIBUTE_RELIEF_TURNS");
+			SetTributeRelief(eVassal, iTurns);
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIEF_LOYALTY"));
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIEF_DENY"));
+		}
+		bOk = true;
+		break;
+	case 19: // revenue ministry: a loan
+		if (bApprove)
+		{
+			int iLoan = SuzerainDefineInt("SUZERAIN_LOAN_GOLD");
+			int iRepay = SuzerainDefineInt("SUZERAIN_LOAN_REPAY");
+			int iTurns = SuzerainDefineInt("SUZERAIN_LOAN_TURNS");
+			if (iLoan > 0 && GetTreasury()->GetGold() >= iLoan)
+			{
+				TransferGoldTo(eVassal, iLoan);
+				SetLoan(eVassal, GC.getGame().getGameTurn() + iTurns, iRepay);
+				ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_LOAN_LOYALTY"));
+				bOk = true;
+			}
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_LOAN_DENY"));
+			bOk = true;
+		}
+		break;
+	case 20: // revenue ministry: open trade
+		if (bApprove)
+		{
+			// A trade route when the vassal has a trade unit; otherwise fund one.
+			if (!DoVassalTradeRoute(eVassal))
+			{
+				int iGold = SuzerainDefineInt("SUZERAIN_TRADE_GOLD");
+				int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+				if (iPay > 0) TransferGoldTo(eVassal, iPay);
+			}
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TRADE_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TRADE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 21: // revenue ministry: a rich vassal offers gold
+		if (bApprove)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_TRIBUTE_GIFT_GOLD");
+			CvPlayer& kV = GET_PLAYER(eVassal);
+			int iPay = std::min(iGold, (int)kV.GetTreasury()->GetGold());
+			if (iPay > 0)
+			{
+				kV.GetTreasury()->ChangeGold(-iPay);
+				GetTreasury()->ChangeGold(iPay);
+			}
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_OFFER_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			// Declining a gift is gracious, not insulting.
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_OFFER_DECLINE"));
+			bOk = true;
+		}
+		break;
+	case 22: // revenue ministry: famine relief
+		if (bApprove)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_DISASTER_AID_GOLD");
+			int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+			if (iPay > 0) TransferGoldTo(eVassal, iPay);
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_FAMINE_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_FAMINE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 23: // rites ministry: a vassal offers a woman to the palace
+		if (bApprove)
+		{
+			int iTemplate = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TARGET);
+			if (iTemplate > 0 && ReceiveConcubine(eVassal, iTemplate))
+			{
+				ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_CONCUBINE_LOYALTY"));
+				bOk = true;
+			}
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_CONCUBINE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 24: // rites ministry: intercede and make peace
+	{
+		PlayerTypes eTarget = (PlayerTypes)GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TARGET);
+		if (bApprove)
+		{
+			bOk = true;
+			if (eTarget != NO_PLAYER && eTarget != GetID() && GET_PLAYER(eTarget).isAlive())
+			{
+				TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+				TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+				if (eTargetTeam != getTeam() && GET_TEAM(getTeam()).isAtWar(eTargetTeam))
+					GET_TEAM(getTeam()).makePeace(eTargetTeam, true, false, GetID());
+				if (eVassalTeam != eTargetTeam && GET_TEAM(eVassalTeam).isAtWar(eTargetTeam))
+					GET_TEAM(eVassalTeam).makePeace(eTargetTeam, true, false, eVassal);
+
+				int iPct = SuzerainDefineInt("SUZERAIN_CONCUBINE_PEACE_TRIBUTE_PERCENT");
+				if (iPct > 0 && GET_PLAYER(eTarget).isMajorCiv()
+					&& GC.getGame().getJonRandNum(100, "Concubine peace tribute") < iPct)
+				{
+					int iTpl = PickFreeConcubineTemplate();
+					if (iTpl > 0) ReceiveConcubine(eTarget, iTpl, false, 2);
+				}
+			}
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_PEACE_LOYALTY"));
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_PEACE_DENY"));
+			bOk = true;
+		}
+		break;
+	}
+	case 25: // rites ministry: arrange a marriage
+		if (bApprove)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_MEMORIAL_MARRY_GOLD");
+			int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+			if (iPay > 0) TransferGoldTo(eVassal, iPay);
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_MARRY_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_MARRY_DENY"));
+			bOk = true;
+		}
+		break;
+	case 26: // rites ministry: attend the sacrifice
+		if (bApprove)
+		{
+			ChangeMandate(SuzerainDefineInt("SUZERAIN_MEMORIAL_RITE_MANDATE"));
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RITE_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RITE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 27: // rites ministry: a gift of ritual vessels
+		if (bApprove)
+		{
+			CvCity* pCapital = GET_PLAYER(eVassal).getCapitalCity();
+			int iCulture = SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIC_CULTURE");
+			if (pCapital != NULL && iCulture > 0)
+				pCapital->ChangeJONSCultureStored(iCulture);
+			ChangeMandate(SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIC_MANDATE"));
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIC_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIC_DENY"));
+			bOk = true;
+		}
+		break;
+	case 28: // rites ministry: a temple and a posthumous name
+		if (bApprove)
+		{
+			ChangeMandate(SuzerainDefineInt("SUZERAIN_MEMORIAL_TEMPLE_MANDATE"));
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TEMPLE_LOYALTY"));
+			bOk = true;
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_MEMORIAL_TEMPLE_DENY"));
+			bOk = true;
+		}
+		break;
+	case 1: // material aid while losing a war
+	case 2: // request for a reward
+	case 3: // report of hardship
+	{
+		if (bApprove)
+		{
+			int iGold = (iType == 3)
+				? SuzerainDefineInt("SUZERAIN_MEMORIAL_CRISIS_GOLD")
+				: SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_GOLD");
+			if (iGold > 0)
+			{
+				int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+				if (iPay > 0)
+				{
+					TransferGoldTo(eVassal, iPay);
+				}
+			}
+
+			int iGain = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_LOYALTY");
+			if (iGain != 0)
+				ChangeVassalLoyalty(eVassal, iGain);
+			bOk = true;
+		}
+		else
+		{
+			// A hardship report is not a demand; refusing it costs no loyalty.
+			if (iType != 3)
+			{
+				int iLoss = SuzerainDefineInt("SUZERAIN_MEMORIAL_DENY_LOYALTY");
+				if (iLoss != 0)
+					ChangeVassalLoyalty(eVassal, iLoss);
+			}
+			bOk = true;
+		}
+		break;
+	}
+	case 7: // justice ministry: dispute; the treaty itself is handled by ProposeVassalPeace
+		bOk = true;
+		break;
+	case 8: // military ministry: unit aid; the unit is handed over from the UI
+		bOk = true;
+		break;
+	case 13: // rites ministry: a proud vassal asks to leave
+		if (bApprove)
+		{
+			RemoveVassal(eVassal);
+			GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_INDEPENDENCE_DENY"));
+		}
+		bOk = true;
+		break;
+	case 11: // revenue ministry: the court UI picks the blockade measures
+		bOk = true;
+		break;
+	case 9: // military ministry: the court UI picks which vassals to call
+		bOk = true;
+		break;
+	case 10: // works ministry: grant a technology
+	{
+		PlayerTypes eTargetPlayer = (PlayerTypes)GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TARGET);
+		TechTypes eTech = (TechTypes)(int)eTargetPlayer;
+		if (bApprove && eTech >= 0 && eTech < GC.getNumTechInfos()
+			&& GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)
+			&& !GET_TEAM(GET_PLAYER(eVassal).getTeam()).GetTeamTechs()->HasTech(eTech))
+		{
+			GET_TEAM(GET_PLAYER(eVassal).getTeam()).setHasTech(eTech, true, eVassal, false, true);
+			int iGain = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_LOYALTY");
+			if (iGain != 0) ChangeVassalLoyalty(eVassal, iGain);
+		}
+		bOk = true;
+		break;
+	}
+	default:
+		break;
+	}
+
+	if (bApprove && bOk)
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_MEMORIAL"));
+
+	// A favoured concubine from this vassal quietly pleads its case.
+	if (bApprove && bOk)
+	{
+		int iDoorFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_DOOR_FAVOR");
+		int iDoorLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_DOOR_LOYALTY");
+		if (iDoorFavor > 0 && iDoorLoyalty > 0)
+		{
+			for (int i = 0; i < GetConcubineCount(); i++)
+			{
+				if (GetConcubineField(i, 1) != (int)eVassal) continue;
+				if (GetConcubineFavor(i) < iDoorFavor) continue;
+				ChangeVassalLoyalty(eVassal, iDoorLoyalty);
+				break;
+			}
+		}
+	}
+
+	m_aiVassalMemorials.setAt(iStateOffset, (bApprove && bOk) ? 1 : 2);
+	AddChronicle((bApprove && bOk) ? CHRONICLE_MEMORIAL_APPROVED : CHRONICLE_MEMORIAL_REJECTED,
+		eVassal, iType, bOk ? 1 : 0);
+	return bOk;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMemorialDefault(int iType) const
+{
+	if (iType < 0 || iType >= (int)m_aiMemorialDefault.size()) return 0;
+	return m_aiMemorialDefault[iType];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetMemorialDefault(int iType, int iValue)
+{
+	if (iType < 0 || iType >= 7) return;
+	if (m_aiMemorialDefault.size() != 7)
+		m_aiMemorialDefault.resize(7, 0);
+	m_aiMemorialDefault[iType] = (iValue != 0) ? 1 : 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasPendingMemorial(PlayerTypes eVassal, int iType) const
+{
+	int iCount = GetVassalMemorialCount();
+	for (int m = 0; m < iCount; m++)
+	{
+		if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE) == iType
+			&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL) == (int)eVassal
+			&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) == 0)
+			return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalMilitarilyOvermatched(PlayerTypes eVassal) const
+{
+	int iPercent = SuzerainDefineInt("SUZERAIN_MEMORIAL_CRISIS_PERCENT");
+	if (iPercent <= 0) return false;
+
+	PlayerTypes eEnemy = GetVassalAggressor(eVassal);
+	if (eEnemy == NO_PLAYER) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	CvPlayer& kEnemy = GET_PLAYER(eEnemy);
+	if (!kEnemy.isAlive()) return false;
+
+	return kVassal.GetMilitaryMight() * 100 < kEnemy.GetMilitaryMight() * iPercent;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalMemorialTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iDeadlineTurns = SuzerainDefineInt("SUZERAIN_MEMORIAL_URGENT_TURNS");
+	if (iDeadlineTurns <= 0) return; // not configured = memorials off
+
+	int iMemorialsBefore = GetVassalMemorialCount();
+
+	// One urgent protect memorial per threatened vassal.
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		if ((size_t)eVassal < m_aiVassalProtectHandled.size() && m_aiVassalProtectHandled[eVassal] != 0)
+			continue;
+
+		PlayerTypes eAggressor = GetVassalAggressor(eVassal);
+		if (eAggressor == NO_PLAYER) continue;
+
+		bool bPending = false;
+		int iCount = GetVassalMemorialCount();
+		for (int m = 0; m < iCount; m++)
+		{
+			if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE) == 0
+				&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL) == (int)eVassal
+				&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) == 0)
+			{
+				bPending = true;
+				break;
+			}
+		}
+		if (bPending) continue;
+
+		AddVassalMemorial(0, 0, 3, eVassal, eAggressor, iDeadlineTurns);
+	}
+
+	// One material-aid memorial while losing a war (urgent, military ministry).
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+		PlayerTypes eAggressor = GetVassalAggressor(eVassal);
+		if (eAggressor == NO_PLAYER) continue;
+		if (HasPendingMemorial(eVassal, 0) || HasPendingMemorial(eVassal, 1)) continue;
+		if (!IsVassalMilitarilyOvermatched(eVassal)) continue;
+
+		AddVassalMemorial(1, 0, 3, eVassal, eAggressor, iDeadlineTurns);
+
+		// Military ministry: ask the overlord for a unit when badly outmatched.
+		if (!HasPendingMemorial(eVassal, 8))
+			AddVassalMemorial(8, 0, 3, eVassal, eAggressor, iDeadlineTurns);
+
+		// Military ministry: ask the overlord to call the other vassals to war.
+		if (HasAnyVassal() && !HasPendingMemorial(eVassal, 9))
+			AddVassalMemorial(9, 0, 3, eVassal, eAggressor, iDeadlineTurns);
+
+		// Revenue ministry: ask the overlord to blockade the aggressor.
+		if (!HasPendingMemorial(eVassal, 11))
+			AddVassalMemorial(11, 0, 1, eVassal, eAggressor, iDeadlineTurns);
+	}
+
+	// Justice ministry: two vassals at war — one complaint per pair.
+	if (IsVassalCourtTurn())
+	{
+		int iWarDeadline = SuzerainDefineInt("SUZERAIN_MEMORIAL_NORMAL_TURNS");
+		for (size_t a = 0; a < m_vecVassals.size(); a++)
+		{
+			PlayerTypes eA = (PlayerTypes)m_vecVassals[a];
+			if (!IsLiveVassal(eA)) continue;
+			for (size_t b = a + 1; b < m_vecVassals.size(); b++)
+			{
+				PlayerTypes eB = (PlayerTypes)m_vecVassals[b];
+				if (!IsLiveVassal(eB)) continue;
+				if (!GET_TEAM(GET_PLAYER(eA).getTeam()).isAtWar(GET_PLAYER(eB).getTeam())) continue;
+
+				bool bPending = false;
+				int iCount = GetVassalMemorialCount();
+				for (int m = 0; m < iCount; m++)
+				{
+					if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE) != 7) continue;
+					if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+					int iV = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL);
+					int iT = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TARGET);
+					if ((iV == eA && iT == eB) || (iV == eB && iT == eA)) { bPending = true; break; }
+				}
+				if (bPending) continue;
+				AddVassalMemorial(7, 0, 4, eA, eB, iWarDeadline);
+			}
+		}
+	}
+
+	// Court turns only: reward requests (revenue ministry) and hardship reports.
+	if (IsVassalCourtTurn())
+	{
+		int iNormalTurns = SuzerainDefineInt("SUZERAIN_MEMORIAL_NORMAL_TURNS");
+		int iGiftMinLoyalty = SuzerainDefineInt("SUZERAIN_MEMORIAL_GIFT_MIN_LOYALTY");
+
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+			if (iGiftMinLoyalty > 0 && GetVassalLoyalty(eVassal) >= iGiftMinLoyalty
+				&& !HasPendingMemorial(eVassal, 2))
+			{
+				AddVassalMemorial(2, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			if (kVassal.GetTreasury()->GetGold() < 0 && !HasPendingMemorial(eVassal, 3))
+			{
+				AddVassalMemorial(3, 1, 5, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Personnel ministry: an unranked, content vassal asks for a title.
+			int iRankMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_RANK_MIN_LOYALTY");
+			if (iRankMin > 0 && GetVassalLoyalty(eVassal) >= iRankMin
+				&& CanRankUpVassal(eVassal) && !HasPendingMemorial(eVassal, 4))
+			{
+				AddVassalMemorial(4, 1, 0, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Personnel ministry: a loyal vassal asks for a named title.
+			if (GetVassalTitle(eVassal) == 0 && GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_MEMORIAL_TITLE_MIN_LOYALTY")
+				&& PickFreeTitle() > 0 && !HasPendingMemorial(eVassal, 14))
+			{
+				AddVassalMemorial(14, 1, 0, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Personnel ministry: a wavering vassal asks for an appraisal.
+			{
+				int iAppraise = GetVassalLoyalty(eVassal);
+				int iAppraiseCap = GetVassalLoyaltyCap(eVassal);
+				if (iAppraise >= 40 && iAppraise * 100 <= iAppraiseCap * 70
+					&& !HasPendingMemorial(eVassal, 15))
+				{
+					AddVassalMemorial(15, 1, 0, eVassal, NO_PLAYER, iNormalTurns);
+				}
+			}
+
+			// Personnel ministry: a vassal offers a great person to the court.
+			{
+				bool bHasGreat = false;
+				int iGreatLoop = 0;
+				for (CvUnit* pUnit = kVassal.firstUnit(&iGreatLoop); pUnit != NULL; pUnit = kVassal.nextUnit(&iGreatLoop))
+				{
+					if (pUnit->IsGreatPerson()) { bHasGreat = true; break; }
+				}
+				if (bHasGreat && !HasPendingMemorial(eVassal, 16))
+					AddVassalMemorial(16, 1, 0, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Personnel ministry: a vassal asks for an old city back.
+			{
+				int iOldCity = -1;
+				int iCityLoop = 0;
+				for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+				{
+					if (pCity->getOriginalOwner() == eVassal)
+					{
+						iOldCity = pCity->GetID();
+						break;
+					}
+				}
+				if (iOldCity >= 0 && !HasPendingMemorial(eVassal, 17))
+					AddVassalMemorial(17, 1, 0, eVassal, (PlayerTypes)iOldCity, iNormalTurns);
+			}
+
+			// Revenue ministry: relief from tribute.
+			if (kVassal.calculateGoldRate() < 0 && GetTributeRelief(eVassal) <= 0
+				&& !HasPendingMemorial(eVassal, 18))
+			{
+				AddVassalMemorial(18, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Revenue ministry: a loan.
+			if (kVassal.GetTreasury()->GetGold() < 0 && GetLoanAmount(eVassal) <= 0
+				&& !HasPendingMemorial(eVassal, 19))
+			{
+				AddVassalMemorial(19, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Revenue ministry: opening trade.
+			if (!GET_TEAM(getTeam()).isAtWar(kVassal.getTeam())
+				&& !HasPendingMemorial(eVassal, 20))
+			{
+				AddVassalMemorial(20, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Revenue ministry: a rich vassal offers gold.
+			{
+				int iOfferGold = SuzerainDefineInt("SUZERAIN_TRIBUTE_GIFT_GOLD");
+				if (iOfferGold > 0 && kVassal.GetTreasury()->GetGold() >= iOfferGold
+					&& !HasPendingMemorial(eVassal, 21))
+				{
+					AddVassalMemorial(21, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+				}
+			}
+
+			// Revenue ministry: famine relief.
+			{
+				bool bFamine = false;
+				int iFoodLoop = 0;
+				for (CvCity* pFoodCity = kVassal.firstCity(&iFoodLoop); pFoodCity != NULL; pFoodCity = kVassal.nextCity(&iFoodLoop))
+				{
+					if (pFoodCity->getFood() <= 0) { bFamine = true; break; }
+				}
+				if (bFamine && !HasPendingMemorial(eVassal, 22))
+					AddVassalMemorial(22, 1, 1, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Rites ministry: a vassal offers a woman to the palace.
+			{
+				int iPool = SuzerainDefineInt("SUZERAIN_CONCUBINE_COUNT");
+				int iFree = 0;
+				for (int t = 1; t <= iPool; t++)
+				{
+					CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+					if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+					bool bHeld = false;
+					for (int i = 0; i < GetConcubineCount(); i++)
+					{
+						if (GetConcubineField(i, 0) == t) { bHeld = true; break; }
+					}
+					if (!bHeld) iFree++;
+				}
+				if (iFree > 0 && !HasPendingMemorial(eVassal, 23))
+				{
+					int iWant = GC.getGame().getJonRandNum(iFree, "Concubine offer memorial") + 1;
+					int iTemplate = 0;
+					for (int t = 1; t <= iPool && iTemplate == 0; t++)
+					{
+						CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+						if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+						bool bHeld = false;
+						for (int i = 0; i < GetConcubineCount(); i++)
+						{
+							if (GetConcubineField(i, 0) == t) { bHeld = true; break; }
+						}
+						if (bHeld) continue;
+						iWant--;
+						if (iWant <= 0) iTemplate = t;
+					}
+					if (iTemplate > 0)
+						AddVassalMemorial(23, 1, 2, eVassal, (PlayerTypes)iTemplate, iNormalTurns);
+				}
+			}
+
+			// Rites ministry: newer petitions.
+			int iRitesLoyalty = GetVassalLoyalty(eVassal);
+
+			// Arrange a marriage while the bond is warm but not at its ceiling.
+			int iMarryMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_MARRY_MIN_LOYALTY");
+			int iMarryMax = SuzerainDefineInt("SUZERAIN_MEMORIAL_MARRY_MAX_LOYALTY");
+			if (iRitesLoyalty >= iMarryMin && iRitesLoyalty <= iMarryMax
+				&& !HasPendingMemorial(eVassal, 25))
+			{
+				AddVassalMemorial(25, 1, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Intercede in a war the vassal is losing.
+			if (!HasPendingMemorial(eVassal, 24))
+			{
+				for (int e = 0; e < MAX_MAJOR_CIVS; e++)
+				{
+					PlayerTypes eEnemy = (PlayerTypes)e;
+					if (eEnemy == eVassal || eEnemy == GetID()) continue;
+					if (!GET_PLAYER(eEnemy).isAlive() || !GET_PLAYER(eEnemy).isMajorCiv()) continue;
+					if (!GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(GET_PLAYER(eEnemy).getTeam())) continue;
+					AddVassalMemorial(24, 0, 2, eVassal, eEnemy, iNormalTurns);
+					break;
+				}
+			}
+
+			// Attend the sacrifice at court.
+			int iRiteMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_RITE_MIN_LOYALTY");
+			if (iRitesLoyalty >= iRiteMin && IsVassalCourtTurn()
+				&& !HasPendingMemorial(eVassal, 26))
+			{
+				AddVassalMemorial(26, 1, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// A gift of ritual vessels.
+			int iRelicMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_RELIC_MIN_LOYALTY");
+			if (iRitesLoyalty >= iRelicMin && !HasPendingMemorial(eVassal, 27))
+			{
+				AddVassalMemorial(27, 1, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// A temple and a posthumous name, for a truly loyal vassal.
+			int iTempleMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_TEMPLE_MIN_LOYALTY");
+			if (iRitesLoyalty >= iTempleMin && !HasPendingMemorial(eVassal, 28))
+			{
+				AddVassalMemorial(28, 1, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Rites ministry: a content vassal asks for a gift in return.
+			int iGiftMin = SuzerainDefineInt("SUZERAIN_MEMORIAL_GIFT_REQUEST_MIN_LOYALTY");
+			if (iGiftMin > 0 && GetVassalLoyalty(eVassal) >= iGiftMin
+				&& !HasPendingMemorial(eVassal, 5))
+			{
+				AddVassalMemorial(5, 1, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Justice ministry: a vassal under the punishment right pleads for mercy.
+			if (HasVassalPunishRight(eVassal) && GetVassalBreachCount(eVassal) > 0
+				&& !HasPendingMemorial(eVassal, 6))
+			{
+				AddVassalMemorial(6, 1, 4, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// A proud but not yet mutinous vassal asks to leave when the overlord
+			// looks weaker than itself. Loyal vassals (at or above the upper bound)
+			// stay even if they could win.
+			int iIndepMin = SuzerainDefineInt("SUZERAIN_INDEPENDENCE_MIN_LOYALTY");
+			int iIndepMax = SuzerainDefineInt("SUZERAIN_INDEPENDENCE_MAX_LOYALTY");
+			int iLoyalty = GetVassalLoyalty(eVassal);
+			if (iLoyalty >= iIndepMin && iLoyalty < iIndepMax
+				&& GetMilitaryMight() * 100 < kVassal.GetMilitaryMight() * SuzerainDefineInt("SUZERAIN_MEMORIAL_YIELD_MILITARY_PERCENT")
+				&& !HasPendingMemorial(eVassal, 13))
+			{
+				AddVassalMemorial(13, 0, 2, eVassal, NO_PLAYER, iNormalTurns);
+			}
+
+			// Works ministry: ask for a technology the overlord already knows.
+			if (!HasPendingMemorial(eVassal, 10))
+			{
+				TechTypes ePick = NO_TECH;
+				for (int iT = 0; iT < GC.getNumTechInfos(); iT++)
+				{
+					TechTypes e = (TechTypes)iT;
+					if (!GET_TEAM(getTeam()).GetTeamTechs()->HasTech(e)) continue;
+					if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).GetTeamTechs()->HasTech(e)) continue;
+					ePick = e;
+					break;
+				}
+				if (ePick != NO_TECH)
+					AddVassalMemorial(10, 0, 5, eVassal, (PlayerTypes)ePick, iNormalTurns);
+			}
+		}
+	}
+
+	// Diplomacy: an independent civ ground down by blockade may be ready to talk.
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eTarget = (PlayerTypes)i;
+		if (!CanDemandPeaceFrom(eTarget)) continue;
+		bool bPending = false;
+		int iCount = GetVassalMemorialCount();
+		for (int m = 0; m < iCount; m++)
+		{
+			if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE) == 12
+				&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) == 0
+				&& GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL) == eTarget)
+			{
+				bPending = true;
+				break;
+			}
+		}
+		if (bPending) continue;
+		int iDays = SuzerainDefineInt("SUZERAIN_MEMORIAL_NORMAL_TURNS");
+		AddVassalMemorial(12, 0, 1, eTarget, NO_PLAYER, iDays);
+	}
+
+	// Tell a human overlord that new memorials are waiting: the panel is a
+	// manual entry point and is easy to miss.
+	if (isHuman() && GetNotifications())
+	{
+		int iNewMemorials = GetVassalMemorialCount() - iMemorialsBefore;
+		if (iNewMemorials > 0)
+		{
+			Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_MEMORIAL_NEW");
+			sMsg << iNewMemorials;
+			Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_MEMORIAL_NEW");
+			GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+		}
+	}
+
+	// Expire overdue memorials.
+	int iNeglect = SuzerainDefineInt("SUZERAIN_LOYALTY_NEGLECT");
+	int iTurn = GC.getGame().getGameTurn();
+	int iCount = GetVassalMemorialCount();
+	bool bAnyExpired = false;
+	for (int m = 0; m < iCount; m++)
+	{
+		if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+
+		int iDeadline = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_DEADLINE);
+		if (iDeadline <= 0 || iTurn < iDeadline) continue;
+
+		bAnyExpired = true;
+
+		PlayerTypes eVassal = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL);
+
+		// The sender may have left the realm while the memorial waited. Settle
+		// nothing then: no default verdict, no loyalty write, no mandate loss.
+		if (!IsLiveVassal(eVassal))
+		{
+			m_aiVassalMemorials.setAt(m * SUZERAIN_MEMORIAL_STRIDE + SUZERAIN_MEMORIAL_STATE, 3);
+			continue;
+		}
+
+		int iType = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE);
+		int iDefault = GetMemorialDefault(iType);
+
+		// The minister settles the expired memorial with the pre-set verdict.
+		ResolveVassalMemorial(m, iDefault > 0);
+		if (iNeglect != 0)
+			ChangeVassalLoyalty(eVassal, iNeglect);
+		ChangeMandate(SuzerainDefineInt("SUZERAIN_MINISTER_NEGLECT_MANDATE"));
+
+		m_aiVassalMemorials.setAt(m * SUZERAIN_MEMORIAL_STRIDE + SUZERAIN_MEMORIAL_STATE, 3);
+	}
+
+	// A court that cleared every memorial earns dao points.
+	if (!bAnyExpired && IsVassalCourtTurn())
+		ChangeDaoPoints(SuzerainDefineInt("SUZERAIN_DAO_POINT_COURT_CLEAN"));
+
+	// AI overlords run their own court: settle every pending memorial now,
+	// judging each by the vassal's loyalty instead of the player's defaults.
+	if (!isHuman())
+	{
+		int iAiCount = GetVassalMemorialCount();
+		for (int m = 0; m < iAiCount; m++)
+		{
+			if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+			int iType = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE);
+			PlayerTypes eVassal = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL);
+
+			bool bApprove = false;
+			switch (iType)
+			{
+			case 0: // call to arms
+			case 1: // material aid
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID"));
+				break;
+			case 2: // reward
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_REWARD"));
+				break;
+			case 3: // hardship
+				bApprove = true;
+				break;
+			case 4: // request for a title
+				bApprove = CanRankUpVassal(eVassal)
+					&& GetTreasury()->GetGold() >= GetVassalRankUpGold(eVassal);
+				break;
+			case 5: // request for a gift
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_GIFT"));
+				break;
+			case 6: // plea for forgiveness
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_APOLOGY"));
+				break;
+			case 24: // intercede in a war
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_PEACE"));
+				break;
+			case 25: // arrange a marriage
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_MARRY"));
+				break;
+			case 26: // attend the sacrifice
+				bApprove = true;
+				break;
+			case 27: // ritual vessels
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_RELIC"));
+				break;
+			case 28: // temple and posthumous name
+				bApprove = (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_TEMPLE"));
+				break;
+			default:
+				bApprove = (GetMemorialDefault(iType) > 0);
+				break;
+			}
+			ResolveVassalMemorial(m, bApprove);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalCourtInterval() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	// A game-speed table keeps the court at roughly the same amount of game
+	// progress on Quick and Marathon as it is on Standard.
+	int iSpeed = (int)GC.getGame().getGameSpeedType();
+	int iCount = SuzerainDefineListCount("SUZERAIN_COURT_INTERVAL_BY_SPEED");
+	if (iSpeed >= 0 && iSpeed < iCount)
+	{
+		int iValue = SuzerainDefineListInt("SUZERAIN_COURT_INTERVAL_BY_SPEED", iSpeed, 0);
+		if (iValue > 0) return iValue;
+	}
+	return SuzerainDefineInt("SUZERAIN_COURT_INTERVAL");
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalCourtTurn() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+
+	int iInterval = GetVassalCourtInterval();
+	if (iInterval <= 0) return false;
+
+	int iTurn = GC.getGame().getGameTurn();
+	return iTurn > 0 && (iTurn % iInterval) == 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalLosingWar(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+	if ((size_t)eVassal < m_aiVassalProtectHandled.size() && m_aiVassalProtectHandled[eVassal] != 0)
+		return false;
+
+	PlayerTypes eAggressor = GetVassalAggressor(eVassal);
+	if (eAggressor == NO_PLAYER) return false;
+
+	return GET_PLAYER(eVassal).GetMilitaryMight() < GET_PLAYER(eAggressor).GetMilitaryMight();
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalMismanaging(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (!kVassal.isAlive()) return false;
+	return kVassal.calculateGoldRate() < 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalAid(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	int iAid = SuzerainDefineInt("SUZERAIN_AID_GOLD");
+	if (iAid <= 0) return false;
+	if (GetTreasury()->GetGold() < iAid) return false;
+
+	GetTreasury()->ChangeGold(-iAid);
+	GET_PLAYER(eVassal).GetTreasury()->ChangeGold(iAid);
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_AID"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_MANDATE_AID"));
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalCourtPolicy() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iVassalCourtPolicy;
+}
+
+//--------------------------------------------------------------------------------
+// Civilizations listed in SUZERAIN_CIVILIZATIONS (comma separated, or ALL) may
+// act as overlords: hold vassals, run courts, collect mandate and dao points.
+bool CvPlayer::IsSuzerainCiv() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+
+	CvString sCivs = GC.getDefineSTRING("SUZERAIN_CIVILIZATIONS", false);
+	if (sCivs.empty()) return false;
+
+	// "ALL" lets every major civilization act as an overlord.
+	if (sCivs == "ALL") return isAlive() && isMajorCiv();
+
+	const char* p = sCivs.c_str();
+	while (p != NULL && *p != '\0')
+	{
+		const char* pEnd = strchr(p, ',');
+		std::string sOne(p, pEnd != NULL ? (size_t)(pEnd - p) : strlen(p));
+
+		size_t iStart = sOne.find_first_not_of(" 	");
+		size_t iStop = sOne.find_last_not_of(" 	");
+		if (iStart != std::string::npos)
+		{
+			sOne = sOne.substr(iStart, iStop - iStart + 1);
+			CivilizationTypes eCiv = (CivilizationTypes)GC.getInfoTypeForString(sOne.c_str(), true);
+			if (eCiv != NO_CIVILIZATION && getCivilizationType() == eCiv)
+				return true;
+		}
+
+		if (pEnd == NULL) break;
+		p = pEnd + 1;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+// Court policy in force for this player: vassals follow their overlord's policy.
+int CvPlayer::GetCourtPolicyType() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (GetOverlord() != NO_PLAYER)
+		return GET_PLAYER(GetOverlord()).GetVassalCourtPolicy();
+	return GetVassalCourtPolicy();
+}
+
+//--------------------------------------------------------------------------------
+// Vassals get the configured bonus, the overlord gets double of it.
+int CvPlayer::GetCourtPolicyPercent() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (GetCourtPolicyType() <= 0) return 0;
+
+	int iBase = SuzerainDefineInt("SUZERAIN_COURT_POLICY_PERCENT");
+	if (iBase <= 0) return 0;
+
+	int iOverlordMult = SuzerainDefineInt("SUZERAIN_COURT_POLICY_OVERLORD_MULTIPLIER");
+
+	int iPercent = 0;
+	if (GetOverlord() != NO_PLAYER) iPercent = iBase;
+	else if (HasAnyVassal()) iPercent = iBase * iOverlordMult;
+	else return 0;
+
+	// The empress and the senior consorts attend court in person, so the policy
+	// it produces carries further.
+	int iEmpress = GetEmpress();
+	if (iEmpress >= 0)
+		iPercent += SuzerainDefineInt("SUZERAIN_CONCUBINE_COURT_EMPRESS");
+	int iCourtRank = SuzerainDefineInt("SUZERAIN_CONCUBINE_COURT_RANK");
+	for (int i = 0; i < GetConcubineCount(); i++)
+	{
+		if (i == iEmpress) continue;
+		if (GetConcubineRank(i) < iCourtRank) continue;
+		iPercent += SuzerainDefineInt("SUZERAIN_CONCUBINE_COURT_TOP");
+	}
+	return iPercent;
+}
+
+//--------------------------------------------------------------------------------
+// Military policy pays back part of the unit maintenance as gold each turn.
+void CvPlayer::DoCourtPolicyTurn()
+{
+	if (GetCourtPolicyType() != 1) return;
+
+	int iBonus = GetCourtPolicyPercent();
+	if (iBonus <= 0) return;
+
+	int iMaintenance = GetTreasury()->GetExpensePerTurnUnitMaintenance();
+	if (iMaintenance > 0)
+		GetTreasury()->ChangeGold(iMaintenance * iBonus / 100);
+}
+
+//--------------------------------------------------------------------------------
+// 1 military, 2 science, 3 culture, 4 economy. Loyal vassals follow and gain
+// loyalty; the same policy cannot be re-applied to farm the bonus.
+bool CvPlayer::SetVassalCourtPolicy(int iPolicy)
+{
+	if (!IsSuzerainCiv()) return false;
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iPolicy < 1 || iPolicy > 4) return false;
+	if (m_vecVassals.empty()) return false;
+	if (iPolicy == m_iVassalCourtPolicy) return false;
+
+	m_iVassalCourtPolicy = iPolicy;
+	const int iTurn = GC.getGame().getGameTurn();
+	if (m_iCourtPolicyRewardTurn == iTurn) return true;
+	m_iCourtPolicyRewardTurn = iTurn;
+
+	int iMinLoyalty = SuzerainDefineInt("SUZERAIN_COURT_POLICY_MIN_LOYALTY");
+	int iGain = SuzerainDefineInt("SUZERAIN_COURT_POLICY_LOYALTY");
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		if (GetVassalLoyalty(eVassal) >= iMinLoyalty)
+			ChangeVassalLoyalty(eVassal, iGain);
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalBreachCount(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalBreachCount.size()) return 0;
+	return m_aiVassalBreachCount[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangeVassalBreachCount(PlayerTypes eVassal, int iChange)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalBreachCount.size())
+		m_aiVassalBreachCount.resize(MAX_MAJOR_CIVS, 0);
+
+	int iValue = m_aiVassalBreachCount[eVassal] + iChange;
+	if (iValue < 0) iValue = 0;
+	m_aiVassalBreachCount.setAt((size_t)eVassal, iValue);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalIncompetent(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	int iThreshold = SuzerainDefineInt("SUZERAIN_BREACH_THRESHOLD");
+	if (iThreshold <= 0) return false;
+	return GetVassalBreachCount(eVassal) >= iThreshold;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanPunishVassal(PlayerTypes eVassal) const
+{
+	return IsLiveVassal(eVassal) && IsVassalIncompetent(eVassal)
+		&& GET_TEAM(getTeam()).canDeclareWar(GET_PLAYER(eVassal).getTeam(), GetID(), true);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalPunish(PlayerTypes eVassal)
+{
+	if (!CanPunishVassal(eVassal)) return false;
+
+	TeamTypes eOverlordTeam = getTeam();
+	TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+
+	RemoveVassal(eVassal);
+	GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+
+	if (eVassalTeam != NO_TEAM && eVassalTeam != eOverlordTeam
+		&& !GET_TEAM(eOverlordTeam).isAtWar(eVassalTeam)
+		&& GET_TEAM(eOverlordTeam).canDeclareWar(eVassalTeam, GetID()))
+	{
+		GET_TEAM(eOverlordTeam).declareWar(eVassalTeam, false, GetID());
+	}
+	AddChronicle(CHRONICLE_VASSAL_PUNISH, eVassal, 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Chronicle: one row per event, five integers (turn, type, subject, object,
+// value). Append-only and never trimmed: the whole game is the history.
+void CvPlayer::AddChronicle(int iType, int iSubject, int iObject, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (iType <= CHRONICLE_NONE) return;
+
+	std::vector<int> v = m_aiChronicle;
+	v.push_back(GC.getGame().getGameTurn());
+	v.push_back(iType);
+	v.push_back(iSubject);
+	v.push_back(iObject);
+	v.push_back(iValue);
+	m_aiChronicle = v;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetChronicleCount() const
+{
+	// Guard against a corrupted vector: only count complete 5-int entries.
+	// If a save was written with a shifted stream, the size might not be a
+	// multiple of 5, and reporting the partial entry would let Lua read past
+	// the actual data.
+	return (int)(m_aiChronicle.size() / 5);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetChronicleValue(int iIndex, int iField) const
+{
+	if (iIndex < 0 || iField < 0 || iField > 4) return 0;
+	size_t iBase = (size_t)(iIndex * 5);
+	// The check must be ">=" not ">" because we access [iBase + iField], and
+	// iField can be 4. If the vector was corrupted by a shifted stream, this
+	// guards against reading past the allocated memory.
+	if (iBase + 4 >= m_aiChronicle.size()) return 0;
+	return m_aiChronicle[iBase + iField];
+}
+
+//--------------------------------------------------------------------------------
+// Empire snapshot: one row per turn, eight integers, so the overview can show
+// the empire growing rather than only its current state.
+void CvPlayer::RecordEmpireSnapshot()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	int iVassals = 0;
+	int iRankSum = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eOther = (PlayerTypes)i;
+		if (eOther == GetID()) continue;
+		if (!GET_PLAYER(eOther).isAlive()) continue;
+		if (GET_PLAYER(eOther).IsVassalOf(GetID()))
+		{
+			iVassals++;
+			iRankSum += GetVassalRank(eOther);
+		}
+	}
+
+	int iOfficials = 0;
+	for (int iPost = 0; iPost < OFFICIAL_POSTS; iPost++)
+	{
+		size_t iBase = (size_t)(iPost * 5);
+		if (iBase < m_aiOfficials.size() && m_aiOfficials[iBase] != 0)
+			iOfficials++;
+	}
+
+	std::vector<int> v = m_aiEmpireSnapshot;
+	v.push_back(GC.getGame().getGameTurn());
+	v.push_back(iVassals);
+	v.push_back(iRankSum);
+	v.push_back(GetConcubineCount());
+	v.push_back(iOfficials);
+	v.push_back(GetMandate());
+	v.push_back(GetDaoPoints());
+	v.push_back(getNumCities());
+	m_aiEmpireSnapshot = v;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetEmpireSnapshotCount() const
+{
+	return (int)m_aiEmpireSnapshot.size() / 8;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetEmpireSnapshotValue(int iIndex, int iField) const
+{
+	if (iIndex < 0 || iField < 0 || iField > 7) return 0;
+	size_t iBase = (size_t)(iIndex * 8);
+	if (iBase + 7 >= m_aiEmpireSnapshot.size()) return 0;
+	return m_aiEmpireSnapshot[iBase + iField];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMandate() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iMandate;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMandateMax() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return SuzerainDefineInt("SUZERAIN_MANDATE_MAX");
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangeMandate(int iChange)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iChange == 0) return;
+
+	int iMax = GetMandateMax();
+	if (iMax <= 0) return; // not configured = mandate off
+
+	int iValue = m_iMandate + iChange;
+	if (iValue < 0) iValue = 0;
+	if (iValue > iMax) iValue = iMax;
+	m_iMandate = iValue;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoPoints() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iDaoPoints;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangeDaoPoints(int iChange)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iChange == 0) return;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_DAO_POINT_MAX");
+
+	int iValue = m_iDaoPoints + iChange;
+	if (iValue < 0) iValue = 0;
+	if (iValue > iMax) iValue = iMax;
+	m_iDaoPoints = iValue;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanSpendDaoPoints(int iCost) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	return iCost > 0 && m_iDaoPoints >= iCost;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoCombatModifier() const
+{
+	if (!HasDaoPerk(4)) return 0;
+	return SuzerainDefineInt("SUZERAIN_DAO_WAR_COMBAT");
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasDaoSiegeNoHeal() const
+{
+	return HasDaoPerk(4);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasDaoFaithGreatPeople() const
+{
+	// The teaching perk also opens faith purchase of every great person.
+	return HasDaoPerk(5);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasDaoDenounceImmunity() const
+{
+	return HasDaoPerk(6);
+}
+
+//--------------------------------------------------------------------------------
+static const char* TiandaoDaoGraceCostKey(int iGrace)
+{
+	switch (iGrace)
+	{
+	case 0: return "SUZERAIN_DAO_COST_BLESSING";
+	case 1: return "SUZERAIN_DAO_COST_GROWTH";
+	case 2: return "SUZERAIN_DAO_COST_WORKS";
+	case 3: return "SUZERAIN_DAO_COST_RESEARCH";
+	case 4: return "SUZERAIN_DAO_COST_WAR";
+	case 5: return "SUZERAIN_DAO_COST_EDUCATION";
+	case 6: return "SUZERAIN_DAO_COST_INSIGHT";
+	case 7: return "SUZERAIN_DAO_COST_TALENT";
+	case 8: return "SUZERAIN_DAO_COST_WONDER";
+	case 9: return "SUZERAIN_DAO_COST_SPY";
+	case 10: return "SUZERAIN_DAO_COST_UC";
+	default: return NULL;
+	}
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoGraceCost(int iGrace) const
+{
+	const char* szCostKey = TiandaoDaoGraceCostKey(iGrace);
+	if (szCostKey == NULL) return 0;
+	return SuzerainDefineInt(szCostKey);
+}
+
+//--------------------------------------------------------------------------------
+// 0 = abundant blessing, 1 = great person + rate boost, 2 = free policy + cost cut.
+// Dao graces are stronger than a vassal's prayer and never fail.
+bool CvPlayer::DoDaoGrace(int iGrace)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	// Capability graces (1-6 and wonder access at 8) are permanent and bought
+	// once. Abundance (0) stacks, and Talent (7) repeats for another free batch.
+	if (((iGrace >= 1 && iGrace <= 6) || iGrace == 8) && HasDaoPerk(iGrace)) return false;
+
+	const char* szCostKey = TiandaoDaoGraceCostKey(iGrace);
+	if (szCostKey == NULL) return false;
+
+	int iCost = SuzerainDefineInt(szCostKey);
+	if (!CanSpendDaoPoints(iCost)) return false;
+
+	int iTurns = SuzerainDefineInt("SUZERAIN_DAO_GRACE_TURNS");
+	if (iGrace == 0)
+	{
+		// Abundance: permanent flat yields in every city.
+		int iAmount = SuzerainDefineInt("SUZERAIN_DAO_BLESSING_AMOUNT");
+		int iLoop = 0;
+		for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+		{
+			for (int y = 0; y < NUM_YIELD_TYPES; y++)
+				pCity->ChangeBaseYieldRateFromMisc((YieldTypes)y, iAmount);
+		}
+	}
+	else if (iGrace == 1)
+	{
+		// Diligence: lower growth threshold; growth has no one-per-turn cap.
+		GrantDaoPerk(1);
+	}
+	else if (iGrace == 2)
+	{
+		// Industry: up to three production projects finish per city per turn.
+		GrantDaoPerk(2);
+	}
+	else if (iGrace == 3)
+	{
+		// Learning: cheaper research; science may finish several techs per turn.
+		GrantDaoPerk(3);
+	}
+	else if (iGrace == 4)
+	{
+		// War: siege ignores building defense; enemy bonuses are voided.
+		GrantDaoPerk(4);
+	}
+	else if (iGrace == 5)
+	{
+		// Teaching: stronger religious spread and permanent ideology pressure.
+		GrantDaoPerk(5);
+
+		int iPressure = SuzerainDefineInt("SUZERAIN_DAO_IDEOLOGY_PRESSURE");
+		if (iPressure != 0)
+			ChangeIdeologyPressureModifier(iPressure);
+	}
+	else if (iGrace == 6)
+	{
+		// Insight: permanent denounce immunity.
+		GrantDaoPerk(6);
+	}
+	else if (iGrace == 7)
+	{
+		// Talent: a free tech, a free policy and a free great person. Repeatable.
+		TechTypes eTech = GetPlayerTechs()->GetCurrentResearch();
+		if (eTech != NO_TECH)
+			GET_TEAM(getTeam()).setHasTech(eTech, true, GetID(), false, true);
+		ChangeNumFreePolicies(1);
+
+		SpawnRandomGreatPersonAtCapital();
+	}
+	else if (iGrace == 8)
+	{
+		// Wonder access: faith may buy world wonders (see GetFaithPurchaseCost).
+		GrantDaoPerk(8);
+	}
+	else if (iGrace == 9)
+	{
+		// A master spy joins the realm. Repeatable.
+		if (GetEspionage() != NULL)
+			GetEspionage()->CreateSpyWithRank(SPY_RANK_MASTER_SPY);
+	}
+	else if (iGrace == 10)
+	{
+		// One more unique-content pick. Repeatable. Humans pick later; AI picks
+		// immediately at random.
+		if (isHuman())
+			m_iDaoUCPicks += 1;
+		else
+			AutoPickDaoUC();
+	}
+	else
+	{
+		return false;
+	}
+	ChangeDaoPoints(-iCost);
+	AddChronicle(CHRONICLE_MANDATE_GRACE, iGrace, iCost, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoDaoTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	// Observatory: +1 dao point each court session while a city has one.
+	// Observatory: +1 dao point per court session if any city has the building.
+	if (IsVassalCourtTurn() && HasAnyVassal())
+	{
+		CvString sBuildingType = GC.getDefineSTRING("SUZERAIN_OBSERVATORY_BUILDING", false);
+		if (!sBuildingType.empty())
+		{
+			BuildingTypes eObs = (BuildingTypes)GC.getInfoTypeForString(sBuildingType.c_str(), true);
+			if (eObs != NO_BUILDING)
+			{
+				int iLoop = 0;
+				for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+				{
+					if (pCity->GetCityBuildings()->GetNumBuilding(eObs) > 0)
+					{
+						int iDaoPoints = GC.getDefineINT("SUZERAIN_OBSERVATORY_DAO_PER_COURT", false);
+						if (iDaoPoints > 0)
+							ChangeDaoPoints(iDaoPoints);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	// AI overlords spend their points at court, cheapest unreached grace first.
+	if (!isHuman() && IsVassalCourtTurn() && HasAnyVassal())
+	{
+		for (int iGrace = 0; iGrace < 11; iGrace++)
+		{
+			if (((iGrace >= 1 && iGrace <= 6) || iGrace == 8) && HasDaoPerk(iGrace)) continue;
+			int iCost = GetDaoGraceCost(iGrace);
+			if (iCost <= 0 || GetDaoPoints() < iCost) continue;
+			DoDaoGrace(iGrace);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsMandateFull() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iMax = GetMandateMax();
+	return iMax > 0 && m_iMandate >= iMax;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanFengshan() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+
+	int iCost = SuzerainDefineInt("SUZERAIN_MANDATE_FENGSHAN_COST");
+	if (iCost <= 0) return false;
+	if (m_iMandate < iCost) return false;
+	return m_iFengshanEra != (int)GetCurrentEra();
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoFengshan()
+{
+	if (!CanFengshan()) return false;
+
+	ChangeMandate(-SuzerainDefineInt("SUZERAIN_MANDATE_FENGSHAN_COST"));
+	ChangeNumFreeGreatPeople(1);
+
+	int iLoyalty = SuzerainDefineInt("SUZERAIN_MANDATE_FENGSHAN_LOYALTY");
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		ChangeVassalLoyalty(eVassal, iLoyalty);
+	}
+
+	m_iFengshanEra = (int)GetCurrentEra();
+	AddChronicle(CHRONICLE_MANDATE_FENGSHAN, (int)GetCurrentEra(), 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanQifeng() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iCost = SuzerainDefineInt("SUZERAIN_MANDATE_QIFENG_COST");
+	return iCost > 0 && m_iMandate >= iCost;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoQifeng()
+{
+	if (!CanQifeng()) return false;
+
+	ChangeMandate(-SuzerainDefineInt("SUZERAIN_MANDATE_QIFENG_COST"));
+	ApplyMandateBlessing(SuzerainDefineInt("SUZERAIN_MANDATE_QIFENG_FOOD"), 0, 0,
+		SuzerainDefineInt("SUZERAIN_MANDATE_QIFENG_TURNS"));
+	AddChronicle(CHRONICLE_MANDATE_QIFENG, 0, 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanRangzai() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iCost = SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_COST");
+	return iCost > 0 && m_iMandate >= iCost;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoRangzai()
+{
+	if (!CanRangzai()) return false;
+
+	ChangeMandate(-SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_COST"));
+	ApplyMandateBlessing(0,
+		SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_PRODUCTION"),
+		SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_CULTURE"),
+		SuzerainDefineInt("SUZERAIN_MANDATE_RANGZAI_TURNS"));
+	AddChronicle(CHRONICLE_MANDATE_RANGZAI, 0, 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RemoveMandateBlessing()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iBlessingEndTurn <= 0) return;
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		if (m_iBlessingFood != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_FOOD, -m_iBlessingFood);
+		if (m_iBlessingProduction != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_PRODUCTION, -m_iBlessingProduction);
+		if (m_iBlessingCulture != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_CULTURE, -m_iBlessingCulture);
+	}
+
+	m_iBlessingFood = 0;
+	m_iBlessingProduction = 0;
+	m_iBlessingCulture = 0;
+	m_iBlessingEndTurn = 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ApplyMandateBlessing(int iFood, int iProduction, int iCulture, int iTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	RemoveMandateBlessing();
+	if (iTurns <= 0) return;
+	if (iFood == 0 && iProduction == 0 && iCulture == 0) return;
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		if (iFood != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_FOOD, iFood);
+		if (iProduction != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_PRODUCTION, iProduction);
+		if (iCulture != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_CULTURE, iCulture);
+	}
+
+	m_iBlessingFood = iFood;
+	m_iBlessingProduction = iProduction;
+	m_iBlessingCulture = iCulture;
+	m_iBlessingEndTurn = GC.getGame().getGameTurn() + iTurns;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoMandateBlessingTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iBlessingEndTurn <= 0) return;
+	if (GC.getGame().getGameTurn() >= m_iBlessingEndTurn)
+		RemoveMandateBlessing();
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanTianfa(PlayerTypes eTarget) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eTarget == NO_PLAYER || eTarget == GetID()) return false;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return false;
+	// Heaven's punishment falls on our own vassals, not on foreign civs.
+	if (!IsOverlordOf(eTarget)) return false;
+	if (kTarget.IsUnderMandatePunishment()) return false;
+
+	int iCost = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_COST");
+	return iCost > 0 && m_iMandate >= iCost;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoTianfa(PlayerTypes eTarget)
+{
+	if (!CanTianfa(eTarget)) return false;
+
+	ChangeMandate(-SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_COST"));
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	int iTurns = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_TURNS");
+
+	kTarget.m_iPunishEndTurn = GC.getGame().getGameTurn() + iTurns;
+	kTarget.m_iPunishBy = GetID();
+
+	int iUnhappinessPercent = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_UNHAPPINESS_PERCENT");
+	if (iUnhappinessPercent != 0)
+	{
+		kTarget.ChangeUnhappinessMod(iUnhappinessPercent);
+		kTarget.m_iPunishUnhappiness = iUnhappinessPercent;
+	}
+
+	int iFood = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_FOOD");
+	int iProduction = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_PRODUCTION");
+	kTarget.m_iPunishFood = iFood;
+	kTarget.m_iPunishProduction = iProduction;
+
+	int iLoop = 0;
+	for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+	{
+		if (iFood != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_FOOD, -iFood);
+		if (iProduction != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_PRODUCTION, -iProduction);
+	}
+
+	int iCSInfluence = SuzerainDefineInt("SUZERAIN_MANDATE_TIANFA_CS_INFLUENCE");
+	if (iCSInfluence > 0)
+	{
+		for (int iMinor = 0; iMinor < MAX_CIV_PLAYERS; iMinor++)
+		{
+			CvPlayer& kMinor = GET_PLAYER((PlayerTypes)iMinor);
+			if (!kMinor.isAlive() || !kMinor.isMinorCiv()) continue;
+			CvMinorCivAI* pMinorAI = kMinor.GetMinorCivAI();
+			if (pMinorAI != NULL)
+				pMinorAI->ChangeFriendshipWithMajor(eTarget, -iCSInfluence);
+		}
+	}
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsUnderMandatePunishment() const
+{
+	return MOD_GLOBAL_SUZERAIN && m_iPunishEndTurn > 0;
+}
+
+//--------------------------------------------------------------------------------
+PlayerTypes CvPlayer::GetPunishBy() const
+{
+	return (PlayerTypes)(int)m_iPunishBy;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsTradeBlockedWith(PlayerTypes eOther) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eOther == NO_PLAYER) return false;
+
+	int iPunishEndTurn = m_iPunishEndTurn;
+	int iPunishBy = m_iPunishBy;
+
+	if (iPunishEndTurn > 0 && iPunishBy != (int)NO_PLAYER)
+	{
+		if ((int)eOther == iPunishBy) return true;
+		if (GET_PLAYER(eOther).IsVassalOf((PlayerTypes)iPunishBy)) return true;
+	}
+
+	CvPlayer& kOther = GET_PLAYER(eOther);
+	if (kOther.IsUnderMandatePunishment())
+	{
+		PlayerTypes eBy = kOther.GetPunishBy();
+		if (eBy != NO_PLAYER)
+		{
+			if (GetID() == eBy) return true;
+			if (IsVassalOf(eBy)) return true;
+		}
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoMandatePunishmentTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iPunishEndTurn <= 0) return;
+	if (GC.getGame().getGameTurn() < m_iPunishEndTurn) return;
+
+	if (m_iPunishUnhappiness != 0)
+		ChangeUnhappinessMod(-m_iPunishUnhappiness);
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		if (m_iPunishFood != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_FOOD, m_iPunishFood);
+		if (m_iPunishProduction != 0)
+			pCity->ChangeBaseYieldRateFromMisc(YIELD_PRODUCTION, m_iPunishProduction);
+	}
+
+	m_iPunishEndTurn = 0;
+	m_iPunishBy = NO_PLAYER;
+	m_iPunishUnhappiness = 0;
+	m_iPunishFood = 0;
+	m_iPunishProduction = 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanMandateVictory() const
+{
+	const VictoryTypes eVictory = (VictoryTypes)GC.getInfoTypeForString("VICTORY_DIPLOMATIC", true);
+	if (eVictory == NO_VICTORY || !GC.getGame().isVictoryValid(eVictory) || GC.getGame().getWinner() != NO_TEAM) return false;
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsMandateFull()) return false;
+
+	// Early eras may spend a full mandate on rewards, but cannot end the game.
+	CvString sRequiredEra = GC.getDefineSTRING("SUZERAIN_MANDATE_VICTORY_ERA", false);
+	if (sRequiredEra.empty()) return false;
+	EraTypes eRequiredEra = (EraTypes)GC.getInfoTypeForString(sRequiredEra.c_str(), true);
+	if (eRequiredEra == NO_ERA || GetCurrentEra() < eRequiredEra)
+		return false;
+
+	// The mandate must actually be backed by enough vassals.
+	int iPercent = SuzerainDefineInt("SUZERAIN_MANDATE_VICTORY_VASSAL_PERCENT");
+	if (iPercent <= 0) return false;
+
+	int iAliveMajors = 0;
+	int iVassals = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		if (i == GetID()) continue;
+		CvPlayer& kOther = GET_PLAYER((PlayerTypes)i);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		iAliveMajors++;
+		if (kOther.IsVassalOf(GetID())) iVassals++;
+	}
+	if (iAliveMajors <= 0) return false;
+	return iVassals * 100 >= iAliveMajors * iPercent;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoMandateVictory()
+{
+	if (!CanMandateVictory()) return false;
+
+	VictoryTypes eVictory = (VictoryTypes)GC.getInfoTypeForString("VICTORY_DIPLOMATIC", true);
+	if (eVictory == NO_VICTORY) return false;
+
+	ChangeMandate(-GetMandateMax());
+	GC.getGame().setWinner(getTeam(), eVictory);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanVassalOverlordVictory() const
+{
+	const VictoryTypes eVictory = (VictoryTypes)GC.getInfoTypeForString("VICTORY_DOMINATION", true);
+	if (eVictory == NO_VICTORY || !GC.getGame().isVictoryValid(eVictory) || GC.getGame().getWinner() != NO_TEAM) return false;
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!isAlive() || !isMajorCiv()) return false;
+
+	int iAliveMajors = 0;
+	int iVassals = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		if (i == GetID()) continue;
+		CvPlayer& kOther = GET_PLAYER((PlayerTypes)i);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		iAliveMajors++;
+		if (kOther.IsVassalOf(GetID())) iVassals++;
+	}
+	return iAliveMajors > 0 && iVassals == iAliveMajors;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalOverlordVictory()
+{
+	if (!CanVassalOverlordVictory()) return false;
+
+	VictoryTypes eVictory = (VictoryTypes)GC.getInfoTypeForString("VICTORY_DOMINATION", true);
+	if (eVictory == NO_VICTORY) return false;
+
+	GC.getGame().setWinner(getTeam(), eVictory);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalOverlordVictoryCheck()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!isAlive() || !isMajorCiv()) return;
+	if (GC.getGame().getWinner() != NO_TEAM) return;
+	if (CanVassalOverlordVictory())
+		DoVassalOverlordVictory();
+
+	// AI overlords do not sit on a full mandate once the victory conditions
+	// are met; humans still press the button themselves.
+	if (!isHuman() && GC.getGame().getWinner() == NO_TEAM && CanMandateVictory())
+		DoMandateVictory();
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalCourtGiftTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+	if (!IsVassalCourtTurn()) return;
+
+	int iGoldBase = SuzerainDefineInt("SUZERAIN_COURT_GIFT_GOLD");
+	int iResource = SuzerainDefineInt("SUZERAIN_COURT_GIFT_RESOURCE");
+	int iGiftLoyalty = SuzerainDefineInt("SUZERAIN_COURT_GIFT_LOYALTY");
+	int iMinLoyalty = SuzerainDefineInt("SUZERAIN_COURT_GIFT_MIN_LOYALTY");
+
+	m_aiCourtGiftLog.clear();
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+
+		// Court gifts are voluntary: a content vassal comes to pay respects, a
+		// disaffected one simply stays home.
+		int iCurrentLoyalty = GetVassalLoyalty(eVassal);
+		if (iMinLoyalty > 0 && iCurrentLoyalty < iMinLoyalty) continue;
+
+		bool bGave = false;
+		int iPaidGold = 0;
+		int iFirstResource = NO_RESOURCE;
+		int iFirstAmount = 0;
+
+		// Gold gift scales with contentment.
+		const int iLoyaltyDivisor = SuzerainDefineInt("SUZERAIN_COURT_GIFT_LOYALTY_DIVISOR");
+		int iGold = iGoldBase + (iLoyaltyDivisor > 0 ? iCurrentLoyalty / iLoyaltyDivisor : 0);
+		if (iGold > 0)
+		{
+			int iPay = std::min(iGold, (int)kVassal.GetTreasury()->GetGold());
+			if (iPay > 0)
+			{
+				kVassal.TransferGoldTo(GetID(), iPay);
+				iPaidGold = iPay;
+				bGave = true;
+			}
+		}
+
+		// Resource gifts go through a timed deal, so they return to the vassal
+		// instead of being transferred away permanently.
+		if (iResource > 0)
+		{
+			CvDeal kDeal(eVassal, GetID());
+			bool bHasResource = false;
+			for (int r = 0; r < GC.getNumResourceInfos(); r++)
+			{
+				ResourceTypes eResource = (ResourceTypes)r;
+				CvResourceInfo* pInfo = GC.getResourceInfo(eResource);
+				if (pInfo == NULL) continue;
+
+				ResourceUsageTypes eUsage = pInfo->getResourceUsage();
+				if (eUsage != RESOURCEUSAGE_STRATEGIC && eUsage != RESOURCEUSAGE_LUXURY) continue;
+
+				int iAvailable = kVassal.getNumResourceAvailable(eResource, false);
+				if (iAvailable <= 0) continue;
+
+				int iGift = std::min(iResource, iAvailable);
+				kDeal.AddResourceTrade(eVassal, eResource, iGift, GC.getGame().GetDealDuration());
+				if (iFirstResource == NO_RESOURCE)
+				{
+					iFirstResource = (int)eResource;
+					iFirstAmount = iGift;
+				}
+				bHasResource = true;
+			}
+			if (bHasResource)
+			{
+				GC.getGame().GetGameDeals()->AddProposedDeal(kDeal);
+				GC.getGame().GetGameDeals()->FinalizeDeal(eVassal, GetID(), true);
+				bGave = true;
+			}
+		}
+
+		if (bGave)
+		{
+			m_aiCourtGiftLog.push_back((int)eVassal);
+			m_aiCourtGiftLog.push_back(iPaidGold);
+			m_aiCourtGiftLog.push_back(iFirstResource);
+			m_aiCourtGiftLog.push_back(iFirstAmount);
+
+			CvNotifications* pNotifications = GetNotifications();
+			if (pNotifications != NULL)
+			{
+				Localization::String strText = Localization::Lookup("TXT_KEY_NOTIFICATION_TIANDAO_COURT_GIFT");
+				strText << kVassal.getCivilizationShortDescriptionKey() << iPaidGold;
+				Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_TIANDAO_COURT_GIFT_SUMMARY");
+				pNotifications->Add(NOTIFICATION_GENERIC, strText.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+			}
+
+			if (iGiftLoyalty != 0)
+				ChangeVassalLoyalty(eVassal, iGiftLoyalty);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Court gift log accessors. Layout: vassal, gold, resource, amount per entry.
+int CvPlayer::GetCourtGiftCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiCourtGiftLog.size() / 4;
+}
+
+int CvPlayer::GetCourtGiftVassal(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= GetCourtGiftCount()) return NO_PLAYER;
+	return m_aiCourtGiftLog[iIndex * 4];
+}
+
+int CvPlayer::GetCourtGiftGold(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= GetCourtGiftCount()) return 0;
+	return m_aiCourtGiftLog[iIndex * 4 + 1];
+}
+
+int CvPlayer::GetCourtGiftResource(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= GetCourtGiftCount()) return NO_RESOURCE;
+	return m_aiCourtGiftLog[iIndex * 4 + 2];
+}
+
+int CvPlayer::GetCourtGiftAmount(int iIndex) const
+{
+	if (iIndex < 0 || iIndex >= GetCourtGiftCount()) return 0;
+	return m_aiCourtGiftLog[iIndex * 4 + 3];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalWonderPoolCapacity() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iPerOverlord = SuzerainDefineInt("SUZERAIN_WONDER_POOL_PER_OVERLORD");
+	int iPerVassal = SuzerainDefineInt("SUZERAIN_WONDER_POOL_PER_VASSAL");
+	int iCapacity = iPerOverlord + (int)m_vecVassals.size() * iPerVassal;
+
+	// Each rank a vassal holds widens the shared pool a little.
+	int iPerRank = SuzerainDefineInt("SUZERAIN_RANK_WONDER_POOL");
+	if (iPerRank > 0)
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+			iCapacity += GetVassalRank((PlayerTypes)m_vecVassals[i]) * iPerRank;
+	}
+
+	return iCapacity > 0 ? iCapacity : 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalWonderPoolCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiWonderPool.size();
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalWonderPoolEntry(int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (iIndex < 0 || (size_t)iIndex >= m_aiWonderPool.size()) return -1;
+	return m_aiWonderPool[iIndex];
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanAddVassalWonderToPool(BuildingTypes eBuilding) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eBuilding == NO_BUILDING) return false;
+	if (GetVassalWonderPoolCount() >= GetVassalWonderPoolCapacity()) return false;
+
+	CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+	if (pBuilding == NULL) return false;
+
+	BuildingClassTypes eClass = (BuildingClassTypes)pBuilding->GetBuildingClassType();
+	CvBuildingClassInfo* pClass = GC.getBuildingClassInfo(eClass);
+	if (pClass == NULL || !isWorldWonderClass(*pClass)) return false;
+	if (GC.getGame().isBuildingClassMaxedOut(eClass)) return false;
+
+	// Only wonders of the current era or earlier may enter the pool; future
+	// era wonders stay hidden until their era begins.
+	TechTypes ePrereqTech = (TechTypes)pBuilding->GetPrereqAndTech();
+	if (ePrereqTech != NO_TECH)
+	{
+		CvTechEntry* pTech = GC.getTechInfo(ePrereqTech);
+		if (pTech != NULL && (int)pTech->GetEra() > (int)GetCurrentEra())
+			return false;
+	}
+
+	for (size_t i = 0; i < m_aiWonderPool.size(); i++)
+		if (m_aiWonderPool[i] == (int)eBuilding) return false;
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::AddVassalWonderToPool(BuildingTypes eBuilding)
+{
+	if (!CanAddVassalWonderToPool(eBuilding)) return false;
+	m_aiWonderPool.push_back((int)eBuilding);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::RemoveVassalWonderFromPool(BuildingTypes eBuilding)
+{
+	for (size_t i = 0; i < m_aiWonderPool.size(); i++)
+	{
+		if (m_aiWonderPool[i] == (int)eBuilding)
+		{
+			m_aiWonderPool.erase(i);
+			return true;
+		}
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::RequestVassalWonder(BuildingTypes eBuilding)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eBuilding == NO_BUILDING) return false;
+
+	PlayerTypes eOverlord = GetOverlord();
+	if (eOverlord == NO_PLAYER) return false;
+
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	if (!kOverlord.IsVassalWonderAvailable(eBuilding)) return false;
+	if (m_iWonderRequest != (int)eBuilding)
+	{
+		m_iWonderConditionType = 0;
+		m_iWonderConditionDeadline = 0;
+	}
+
+	m_iWonderRequest = (int)eBuilding;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalWonderAvailable(BuildingTypes eBuilding) const
+{
+	if (eBuilding < 0 || eBuilding >= GC.getNumBuildingInfos()) return false;
+	CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+	if (!pBuilding || GC.getGame().isBuildingClassMaxedOut((BuildingClassTypes)pBuilding->GetBuildingClassType())) return false;
+	for (int i = 0; i < GetVassalWonderPoolCount(); ++i)
+		if (GetVassalWonderPoolEntry(i) == (int)eBuilding) return true;
+	return false;
+}
+
+int CvPlayer::GetWonderRequest() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return NO_BUILDING;
+	return m_iWonderRequest;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ApproveVassalWonderRequest(PlayerTypes eVassal, bool bApprove)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	BuildingTypes eBuilding = (BuildingTypes)kVassal.GetWonderRequest();
+	if (eBuilding == NO_BUILDING) return false;
+
+	bool bApproved = false;
+
+	if (bApprove && IsVassalWonderAvailable(eBuilding))
+	{
+		if ((size_t)eVassal >= m_aiVassalWonderApproval.size())
+			m_aiVassalWonderApproval.resize(MAX_MAJOR_CIVS, NO_BUILDING);
+		m_aiVassalWonderApproval.setAt((size_t)eVassal, (int)eBuilding);
+		RemoveVassalWonderFromPool(eBuilding);
+		bApproved = true;
+	}
+
+	kVassal.m_iWonderConditionType = 0;
+	kVassal.m_iWonderConditionDeadline = 0;
+	kVassal.m_iWonderRequest = NO_BUILDING;
+	AddChronicle(CHRONICLE_WONDER, eVassal, (int)eBuilding, bApproved ? 1 : 0);
+	return bApproved;
+}
+
+//--------------------------------------------------------------------------------
+// The overlord may refuse a wonder request and ask the vassal for something in
+// return. Meeting the condition within the deadline approves the request.
+void CvPlayer::SetWonderRequestCondition(PlayerTypes eVassal, int iType, int iValue, PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsOverlordOf(eVassal)) return;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (kVassal.GetWonderRequest() == NO_BUILDING) return;
+	if (iType < 0 || iType > 5) return;
+
+	int iTurns = SuzerainDefineInt("SUZERAIN_WONDER_CONDITION_TURNS");
+
+	kVassal.m_iWonderConditionType = iType;
+	kVassal.m_iWonderConditionValue = (iValue > 0) ? iValue : 0;
+	kVassal.m_iWonderConditionTarget = (int)eTarget;
+	kVassal.m_iWonderConditionDeadline = GC.getGame().getGameTurn() + iTurns;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CheckWonderRequestCondition(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (kVassal.GetWonderRequest() == NO_BUILDING) return false;
+	if (kVassal.m_iWonderConditionType <= 0) return false;
+	if (!IsVassalWonderAvailable((BuildingTypes)kVassal.GetWonderRequest()))
+	{
+		ApproveVassalWonderRequest(eVassal, false);
+		return false;
+	}
+
+	int iTurn = GC.getGame().getGameTurn();
+	if (kVassal.m_iWonderConditionDeadline > 0 && iTurn >= kVassal.m_iWonderConditionDeadline)
+	{
+		kVassal.m_iWonderRequest = NO_BUILDING;
+		kVassal.m_iWonderConditionType = 0;
+		kVassal.m_iWonderConditionDeadline = 0;
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_WONDER_CONDITION_DENY_LOYALTY"));
+		return false;
+	}
+
+	bool bMet = false;
+	switch (kVassal.m_iWonderConditionType)
+	{
+	case 1: // gold
+	case 2: // science
+	case 3: // culture
+	case 4: // faith
+	{
+		int iValue = kVassal.m_iWonderConditionValue;
+		if (iValue > 0)
+		{
+			int iSci = (kVassal.m_iWonderConditionType == 2) ? iValue : 0;
+			int iCul = (kVassal.m_iWonderConditionType == 3) ? iValue : 0;
+			int iFai = (kVassal.m_iWonderConditionType == 4) ? iValue : 0;
+			int iGold = (kVassal.m_iWonderConditionType == 1) ? iValue : 0;
+			if (TransferYieldToOverlord(eVassal, iSci, iCul, iFai, iGold))
+				bMet = true;
+		}
+		break;
+	}
+	case 5: // declare war
+	{
+		PlayerTypes eTarget = (PlayerTypes)kVassal.m_iWonderConditionTarget;
+		if (eTarget >= 0 && eTarget < MAX_MAJOR_CIVS && GET_PLAYER(eTarget).isAlive()
+			&& GET_TEAM(kVassal.getTeam()).isAtWar(GET_PLAYER(eTarget).getTeam()))
+			bMet = true;
+		break;
+	}
+	default:
+		break;
+	}
+
+	if (bMet && ApproveVassalWonderRequest(eVassal, true))
+	{
+		kVassal.m_iWonderConditionType = 0;
+		kVassal.m_iWonderConditionDeadline = 0;
+		int iGain = SuzerainDefineInt("SUZERAIN_WONDER_CONDITION_APPROVE_LOYALTY");
+		if (iGain != 0)
+			ChangeVassalLoyalty(eVassal, iGain);
+		return true;
+	}
+
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetWonderConditionType() const
+{
+	return m_iWonderConditionType;
+}
+
+int CvPlayer::GetWonderConditionValue() const
+{
+	return m_iWonderConditionValue;
+}
+
+int CvPlayer::GetWonderConditionTarget() const
+{
+	return m_iWonderConditionTarget;
+}
+
+int CvPlayer::GetWonderConditionTurns() const
+{
+	if (m_iWonderConditionType <= 0) return 0;
+	if (m_iWonderConditionDeadline <= 0) return 0;
+	int iLeft = m_iWonderConditionDeadline - GC.getGame().getGameTurn();
+	return (iLeft > 0) ? iLeft : 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanVassalBuildWonder(PlayerTypes eVassal, BuildingTypes eBuilding) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return true;
+	if (!IsOverlordOf(eVassal)) return false;
+	if ((size_t)eVassal >= m_aiVassalWonderApproval.size()) return false;
+	return m_aiVassalWonderApproval[eVassal] == (int)eBuilding;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalWonderPoolTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+
+	// Drop entries that were built by anyone.
+	for (size_t i = m_aiWonderPool.size(); i > 0; i--)
+	{
+		BuildingTypes eBuilding = (BuildingTypes)m_aiWonderPool[i - 1];
+		CvBuildingEntry* pBuilding = GC.getBuildingInfo(eBuilding);
+		if (pBuilding == NULL)
+		{
+			m_aiWonderPool.erase(i - 1);
+			continue;
+		}
+
+		BuildingClassTypes eClass = (BuildingClassTypes)pBuilding->GetBuildingClassType();
+		if (GC.getGame().isBuildingClassMaxedOut(eClass))
+			m_aiWonderPool.erase(i - 1);
+	}
+
+	// A new era starts with an empty pool; the overlord picks again.
+	if (m_iWonderPoolEra != (int)GetCurrentEra())
+	{
+		m_iWonderPoolEra = (int)GetCurrentEra();
+		m_aiWonderPool.clear();
+	}
+
+	// Settle any pending wonder conditions.
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		CheckWonderRequestCondition(eVassal);
+	}
+
+	// AI overlords answer unconditional wonder requests on their own. A loyal
+	// vassal gets the wonder; a less loyal one is first asked for tribute,
+	// which is both a test of obedience and a real gain.
+	if (!isHuman())
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			CvPlayer& kVassal = GET_PLAYER(eVassal);
+			if (kVassal.GetWonderRequest() == NO_BUILDING) continue;
+			if (kVassal.m_iWonderConditionType > 0) continue;
+
+			if (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_WONDER"))
+			{
+				ApproveVassalWonderRequest(eVassal, true);
+				continue;
+			}
+
+			int iPercent = GC.getDefineINT("SUZERAIN_AI_WONDER_CONDITION_GOLD_PERCENT", false);
+			int iMin = GC.getDefineINT("SUZERAIN_AI_WONDER_CONDITION_GOLD_MIN", false);
+			if (iPercent <= 0 || iMin <= 0)
+			{
+				ApproveVassalWonderRequest(eVassal, false); // not configured = no tribute terms
+				continue;
+			}
+
+			int iVassalGold = (int)kVassal.GetTreasury()->GetGold();
+			int iDemand = iVassalGold * iPercent / 100;
+			if (iDemand < iMin) iDemand = iMin;
+
+			if (iVassalGold >= iDemand)
+				SetWonderRequestCondition(eVassal, 1, iDemand, NO_PLAYER);
+			else
+				ApproveVassalWonderRequest(eVassal, false);
+		}
+
+		// Keep the pool stocked so vassals have something to request.
+		int iCapacity = GetVassalWonderPoolCapacity();
+		while ((int)m_aiWonderPool.size() < iCapacity)
+		{
+			BuildingTypes ePick = NO_BUILDING;
+			for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+			{
+				BuildingTypes e = (BuildingTypes)iI;
+				CvBuildingEntry* p = GC.getBuildingInfo(e);
+				if (p == NULL) continue;
+				BuildingClassTypes eClass = (BuildingClassTypes)p->GetBuildingClassType();
+				CvBuildingClassInfo* pClass = GC.getBuildingClassInfo(eClass);
+				if (pClass == NULL || pClass->getMaxGlobalInstances() != 1) continue;
+				if (CanAddVassalWonderToPool(e))
+				{
+					ePick = e;
+					break;
+				}
+			}
+			if (ePick == NO_BUILDING) break;
+			AddVassalWonderToPool(ePick);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanInviteVassal(PlayerTypes eTarget) const
+{
+	if (!IsSuzerainCiv()) return false;
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!isAlive() || !isMajorCiv() || GetOverlord() != NO_PLAYER) return false;
+	if (eTarget == GetID() || eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return false;
+	if (kTarget.GetOverlord() != NO_PLAYER) return false;
+	// A civ that already rules vassals of its own cannot also be one.
+	if (kTarget.HasAnyVassal()) return false;
+	if (!GET_TEAM(getTeam()).isHasMet(kTarget.getTeam())) return false;
+	if (GET_TEAM(getTeam()).isAtWar(kTarget.getTeam())) return false;
+
+	int iPercent = SuzerainDefineInt("SUZERAIN_JOIN_SUZERAIN_INVITE_MILITARY_PERCENT");
+	if (iPercent <= 0) return false;
+
+	long long iOurMight = GetMilitaryMight();
+	long long iTargetMight = kTarget.GetMilitaryMight();
+	return iOurMight * 100 >= iTargetMight * iPercent;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoInviteVassal(PlayerTypes eTarget)
+{
+	if (!CanInviteVassal(eTarget)) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+
+	// A human target decides for itself: leave a pending invitation. A still-live
+	// invitation (or a refusal cooldown, which stores NO_PLAYER as the sender)
+	// suppresses a fresh one so the AI does not re-ask every turn.
+	if (kTarget.isHuman())
+	{
+		if (kTarget.m_iPendingInviteTurn >= GC.getGame().getGameTurn()) return false;
+
+		kTarget.m_iPendingInviteFrom = GetID();
+		kTarget.m_iPendingInviteTurn = GC.getGame().getGameTurn() + 5;
+		return false;
+	}
+
+	long long iOurMight = GetMilitaryMight();
+	long long iTargetMight = kTarget.GetMilitaryMight();
+
+	int iAcceptPercent = SuzerainDefineInt("SUZERAIN_JOIN_SUZERAIN_INVITE_ACCEPT_PERCENT");
+	int iThreatPercent = SuzerainDefineInt("SUZERAIN_JOIN_SUZERAIN_INVITE_THREAT_PERCENT");
+
+	bool bAccept = (iAcceptPercent > 0 && iOurMight * 100 >= iTargetMight * iAcceptPercent);
+	bool bThreatAccept = false;
+
+	if (!bAccept && iThreatPercent > 0)
+	{
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		{
+			PlayerTypes eOther = (PlayerTypes)i;
+			if (eOther == GetID() || eOther == eTarget) continue;
+
+			CvPlayer& kOther = GET_PLAYER(eOther);
+			if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+			// Only a live war is a real threat. A strong third party that is
+			// merely standing around must not make every invitation succeed.
+			if (!GET_TEAM(kOther.getTeam()).isAtWar(kTarget.getTeam())) continue;
+			if (kOther.GetMilitaryMight() * 100 >= iTargetMight * iThreatPercent)
+			{
+				bThreatAccept = true;
+				break;
+			}
+		}
+	}
+
+	if (bThreatAccept) bAccept = true;
+	if (!bAccept) return false;
+
+	// A civ that wants to fight or deceive us only bends when it is actually
+	// under attack; overwhelming odds alone are not an invitation it accepts.
+	MajorCivApproachTypes eApproach = kTarget.GetDiplomacyAI()->GetMajorCivApproach(GetID(), false);
+	if (!bThreatAccept && (eApproach == MAJOR_CIV_APPROACH_WAR
+		|| eApproach == MAJOR_CIV_APPROACH_HOSTILE
+		|| eApproach == MAJOR_CIV_APPROACH_DECEPTIVE))
+	{
+		return false;
+	}
+
+	kTarget.SetOverlord(GetID());
+	AddVassal(eTarget, 1);
+	RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_INVITE_START");
+	if (iStart > 0)
+		ChangeVassalLoyalty(eTarget, iStart);
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// May this player ask eProtector to take it in as a vassal?
+// 0 = the request may be made; otherwise the reason it cannot:
+// 1 already sworn or holding vassals, 2 not a suzerain, 3 at war,
+// 4 protector is at its vassal cap, 5 not applicable.
+int CvPlayer::CanRequestSubmission(PlayerTypes eProtector) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 5;
+	if (!isAlive() || !isMajorCiv()) return 5;
+	if (eProtector == NO_PLAYER || eProtector == GetID()) return 5;
+	if (GetOverlord() != NO_PLAYER) return 1;
+	if (HasAnyVassal()) return 1;
+	if (eProtector < 0 || eProtector >= MAX_MAJOR_CIVS) return 5;
+
+	CvPlayer& kProtector = GET_PLAYER(eProtector);
+	if (!kProtector.isAlive() || !kProtector.isMajorCiv()) return 5;
+	if (!GET_TEAM(getTeam()).isHasMet(kProtector.getTeam())) return 5;
+	if (!kProtector.IsSuzerainCiv() || kProtector.GetOverlord() != NO_PLAYER) return 2;
+	// Another human decides for itself through its own client; not supported yet.
+	if (kProtector.isHuman()) return 5;
+	if (GET_TEAM(getTeam()).isAtWar(kProtector.getTeam())) return 3;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_AI_MAX_VASSALS");
+	if (iMax > 0 && (int)kProtector.GetVassals().size() >= iMax) return 4;
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// A civ offers itself to a suzerain. Unlike DoInviteVassal, the petitioner is
+// the weak side: the protector only accepts if it is not weaker and does not
+// hold the petitioner in contempt.
+// Returns 0 on acceptance, 2 when the protector declines.
+int CvPlayer::RequestVassalSubmission(PlayerTypes eProtector)
+{
+	if (CanRequestSubmission(eProtector) != 0) return 1;
+
+	CvPlayer& kProtector = GET_PLAYER(eProtector);
+
+	long long iOurMight = GetMilitaryMight();
+	long long iTheirMight = kProtector.GetMilitaryMight();
+	int iAcceptPercent = SuzerainDefineInt("SUZERAIN_SEEK_ACCEPT_PERCENT");
+	if (iTheirMight * 100 < iOurMight * iAcceptPercent) return 2;
+
+	MajorCivApproachTypes eApproach = kProtector.GetDiplomacyAI()->GetMajorCivApproach(GetID(), false);
+	if (eApproach == MAJOR_CIV_APPROACH_WAR || eApproach == MAJOR_CIV_APPROACH_HOSTILE
+		|| eApproach == MAJOR_CIV_APPROACH_DECEPTIVE)
+	{
+		return 2;
+	}
+
+	SetOverlord(eProtector);
+	kProtector.AddVassal(GetID(), 2);
+	kProtector.RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_SEEK_START");
+	if (iStart > 0)
+		kProtector.ChangeVassalLoyalty(GetID(), iStart);
+
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// A civ that is losing a war to a suzerain may offer to submit. It must be at
+// war, losing badly enough, and have already lost its original capital, which
+// mirrors CanSubjugate from the loser's side.
+// 0 = the offer may be made; otherwise the reason it cannot.
+int CvPlayer::CanSurrenderTo(PlayerTypes eWinner) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 5;
+	if (!isAlive() || !isMajorCiv()) return 5;
+	if (eWinner == NO_PLAYER || eWinner == GetID()) return 5;
+	if (GetOverlord() != NO_PLAYER) return 1;
+
+	CvPlayer& kWinner = GET_PLAYER(eWinner);
+	if (!kWinner.isAlive() || !kWinner.isMajorCiv()) return 5;
+	if (!kWinner.IsSuzerainCiv()) return 2;
+	if (!GET_TEAM(getTeam()).isAtWar(kWinner.getTeam())) return 3;
+	if (!GET_TEAM(kWinner.getTeam()).canChangeWarPeace(getTeam())) return 4;
+	// Another human decides for itself; not supported yet.
+	if (kWinner.isHuman()) return 5;
+
+	int iTurns = SuzerainDefineInt("SUZERAIN_SUBJUGATE_TURNS");
+	int iMilPercent = SuzerainDefineInt("SUZERAIN_SUBJUGATE_MILITARY_PERCENT");
+	if (iTurns <= 0 || iMilPercent <= 0) return 5;
+
+	// The winner must be holding our original capital right now.
+	int iCapitalX = GetOriginalCapitalX();
+	int iCapitalY = GetOriginalCapitalY();
+	if (iCapitalX < 0 || iCapitalY < 0) return 6;
+	CvPlot* pOriginalCapital = GC.getMap().plot(iCapitalX, iCapitalY);
+	if (pOriginalCapital == NULL || pOriginalCapital->getOwner() != eWinner) return 6;
+
+	if (kWinner.GetDiplomacyAI()->GetPlayerNumTurnsAtWar(GetID()) < iTurns) return 6;
+	if (kWinner.GetMilitaryMight() * 100 < GetMilitaryMight() * iMilPercent) return 6;
+
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// Peace on the winner's terms: the loser swears fealty and stops fighting. Its
+// original capital stays with the winner, who may return it later for loyalty.
+int CvPlayer::SurrenderTo(PlayerTypes eWinner)
+{
+	if (CanSurrenderTo(eWinner) != 0) return 1;
+
+	CvPlayer& kWinner = GET_PLAYER(eWinner);
+
+	GET_TEAM(getTeam()).makePeace(kWinner.getTeam(), true, false, GetID());
+
+	SetOverlord(eWinner);
+	kWinner.AddVassal(GetID(), 3);
+	kWinner.RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_SUBJUGATE_START");
+	if (iStart > 0)
+		kWinner.ChangeVassalLoyalty(GetID(), iStart);
+
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// An AI major civ that is losing a war looks for a stronger protector and
+// submits to it. Humans decide for themselves.
+void CvPlayer::DoSeekProtectionTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman()) return;
+	if (!isAlive() || !isMajorCiv()) return;
+	if (GetOverlord() != NO_PLAYER) return;
+	if (HasAnyVassal()) return;
+
+	int iThreatPercent = SuzerainDefineInt("SUZERAIN_SEEK_THREAT_PERCENT");
+	int iProtectorPercent = SuzerainDefineInt("SUZERAIN_SEEK_PROTECTOR_PERCENT");
+	if (iThreatPercent <= 0 || iProtectorPercent <= 0) return;
+
+	long long iOurMight = GetMilitaryMight();
+
+	PlayerTypes eThreat = NO_PLAYER;
+	long long iThreatMight = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eOther = (PlayerTypes)i;
+		if (eOther == GetID()) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		if (!GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+		if (kOther.GetMilitaryMight() > iThreatMight)
+		{
+			eThreat = eOther;
+			iThreatMight = kOther.GetMilitaryMight();
+		}
+	}
+	if (eThreat == NO_PLAYER) return;
+	if (iThreatMight * 100 < iOurMight * iThreatPercent) return;
+
+	PlayerTypes eProtector = NO_PLAYER;
+	long long iBestMight = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eOther = (PlayerTypes)i;
+		if (eOther == GetID() || eOther == eThreat) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		if (!kOther.IsSuzerainCiv() || kOther.GetOverlord() != NO_PLAYER) continue;
+		if (!GET_TEAM(getTeam()).isHasMet(kOther.getTeam())) continue;
+		if (GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+		long long iMight = kOther.GetMilitaryMight();
+		if (iMight * 100 < iThreatMight * iProtectorPercent) continue;
+
+		if (iMight > iBestMight)
+		{
+			iBestMight = iMight;
+			eProtector = eOther;
+		}
+	}
+	if (eProtector == NO_PLAYER) return;
+
+	SetOverlord(eProtector);
+	GET_PLAYER(eProtector).AddVassal(GetID(), 2);
+	GET_PLAYER(eProtector).RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_SEEK_START");
+	if (iStart > 0)
+		GET_PLAYER(eProtector).ChangeVassalLoyalty(GetID(), iStart);
+}
+
+//--------------------------------------------------------------------------------
+// A war that has dragged on long enough for us to hold the target's original
+// capital, with an overwhelming power gap, lets the loser submit as a vassal.
+// The capital stays in our hands; the overlord may later return it via
+// DoReturnCityToVassal for loyalty. Human targets are exempt.
+bool CvPlayer::CanSubjugate(PlayerTypes eTarget) const
+{
+	if (!IsSuzerainCiv()) return false;
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eTarget == GetID() || eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return false;
+	if (!isAlive() || !isMajorCiv() || GetOverlord() != NO_PLAYER) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return false;
+	if (kTarget.isHuman()) return false;
+	if (kTarget.GetOverlord() != NO_PLAYER) return false;
+	// A civ that already rules vassals of its own cannot also be one.
+	if (kTarget.HasAnyVassal()) return false;
+	if (!GET_TEAM(getTeam()).isAtWar(kTarget.getTeam())) return false;
+	if (!GET_TEAM(getTeam()).canChangeWarPeace(kTarget.getTeam())) return false;
+
+	int iTurns = SuzerainDefineInt("SUZERAIN_SUBJUGATE_TURNS");
+	int iMilPercent = SuzerainDefineInt("SUZERAIN_SUBJUGATE_MILITARY_PERCENT");
+	if (iTurns <= 0 || iMilPercent <= 0) return false;
+
+	// We must be holding the target's original capital right now. The capital
+	// remains ours after submission, so the overlord can return it afterwards.
+	int iCapitalX = kTarget.GetOriginalCapitalX();
+	int iCapitalY = kTarget.GetOriginalCapitalY();
+	if (iCapitalX < 0 || iCapitalY < 0) return false;
+	CvPlot* pOriginalCapital = GC.getMap().plot(iCapitalX, iCapitalY);
+	if (pOriginalCapital == NULL || pOriginalCapital->getOwner() != GetID()) return false;
+
+	if (GetDiplomacyAI()->GetPlayerNumTurnsAtWar(eTarget) < iTurns) return false;
+	if (GetMilitaryMight() * 100 < kTarget.GetMilitaryMight() * iMilPercent) return false;
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoSubjugate(PlayerTypes eTarget)
+{
+	if (!CanSubjugate(eTarget)) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+
+	GET_TEAM(getTeam()).makePeace(kTarget.getTeam(), true, false, GetID());
+
+	kTarget.SetOverlord(GetID());
+	AddVassal(eTarget, 3);
+	RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_SUBJUGATE_START");
+	if (iStart > 0)
+		ChangeVassalLoyalty(eTarget, iStart);
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// AI overlords take submission on their own. A human overlord decides in court
+// through DoSubjugate, so that finishing a civ off is never forced into vassalage.
+void CvPlayer::DoSubjugateTurn()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!isAlive() || !isMajorCiv()) return;
+	if (isHuman()) return;
+
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eTarget = (PlayerTypes)i;
+		if (CanSubjugate(eTarget))
+			DoSubjugate(eTarget);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// A weak AI civ may join an overlord on its own when the overlord has built up
+// enough standing (mandate, existing vassals, military weight).
+void CvPlayer::DoSeekAllegianceTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman()) return;
+	if (!isAlive() || !isMajorCiv()) return;
+	if (GetOverlord() != NO_PLAYER) return;
+	if (HasAnyVassal()) return;
+
+	int iMandateReq = SuzerainDefineInt("SUZERAIN_MERIT_MANDATE");
+	int iVassalsReq = SuzerainDefineInt("SUZERAIN_MERIT_VASSALS");
+	int iMilPercent = SuzerainDefineInt("SUZERAIN_MERIT_MILITARY_PERCENT");
+	if (iMandateReq <= 0 || iVassalsReq <= 0 || iMilPercent <= 0) return;
+
+	long long iOurMight = GetMilitaryMight();
+
+	PlayerTypes eBest = NO_PLAYER;
+	int iBestScore = -1;
+
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eOther = (PlayerTypes)i;
+		if (eOther == GetID()) continue;
+
+		CvPlayer& kOther = GET_PLAYER(eOther);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		if (!kOther.IsSuzerainCiv() || kOther.GetOverlord() != NO_PLAYER) continue;
+		if (!GET_TEAM(getTeam()).isHasMet(kOther.getTeam())) continue;
+		if (GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+		if (kOther.GetMandate() < iMandateReq) continue;
+		if ((int)kOther.GetVassals().size() < iVassalsReq) continue;
+		if (kOther.GetMilitaryMight() * 100 < iOurMight * iMilPercent) continue;
+
+		int iScore = kOther.GetMandate() + (int)kOther.GetVassals().size() * 10;
+		if (iScore > iBestScore)
+		{
+			iBestScore = iScore;
+			eBest = eOther;
+		}
+	}
+	if (eBest == NO_PLAYER) return;
+
+	SetOverlord(eBest);
+	GET_PLAYER(eBest).AddVassal(GetID(), 4);
+	GET_PLAYER(eBest).RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_MERIT_START");
+	if (iStart > 0)
+		GET_PLAYER(eBest).ChangeVassalLoyalty(GetID(), iStart);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMonopolyResourceCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiMonopolyResources.size();
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasMonopolyResource(ResourceTypes eResource) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	for (size_t i = 0; i < m_aiMonopolyResources.size(); i++)
+	{
+		if (m_aiMonopolyResources[i] == (int)eResource)
+			return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMonopolyYieldBonus(YieldTypes eYield) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eYield < 0 || eYield >= NUM_YIELD_TYPES) return 0;
+	if ((size_t)eYield >= m_aiMonopolyYieldBonuses.size()) return 0;
+	return m_aiMonopolyYieldBonuses[eYield];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetMonopolyHappiness() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iMonopolyHappiness;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoMonopolyTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!isAlive() || !isMajorCiv()) return;
+	if (!HasAnyVassal()) return;
+
+	m_aiMonopolyResources.clear();
+	m_aiMonopolyYieldBonuses.clear();
+	m_aiMonopolyYieldBonuses.resize(NUM_YIELD_TYPES, 0);
+	m_iMonopolyHappiness = 0;
+
+	int iThreshold = SuzerainDefineInt("SUZERAIN_MONOPOLY_PERCENT");
+	if (iThreshold <= 0) return;
+
+	for (int r = 0; r < GC.getNumResourceInfos(); r++)
+	{
+		ResourceTypes eResource = (ResourceTypes)r;
+		CvResourceInfo* pInfo = GC.getResourceInfo(eResource);
+		if (pInfo == NULL) continue;
+
+		ResourceUsageTypes eUsage = pInfo->getResourceUsage();
+		if (eUsage != RESOURCEUSAGE_STRATEGIC && eUsage != RESOURCEUSAGE_LUXURY) continue;
+
+		int iGlobal = 0;
+		for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+		{
+			CvPlayer& kOther = GET_PLAYER((PlayerTypes)i);
+			if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+			iGlobal += kOther.getNumResourceTotal(eResource, false);
+		}
+		if (iGlobal <= 0) continue;
+
+		int iOurs = getNumResourceTotal(eResource, false);
+		for (size_t v = 0; v < m_vecVassals.size(); v++)
+		{
+			CvPlayer& kVassal = GET_PLAYER((PlayerTypes)m_vecVassals[v]);
+			if (kVassal.isAlive())
+				iOurs += kVassal.getNumResourceTotal(eResource, false);
+		}
+
+		if (iOurs * 100 < iGlobal * iThreshold) continue;
+
+		m_aiMonopolyResources.push_back((int)eResource);
+
+		// Read this resource's per-yield bonuses, e.g.
+		// SUZERAIN_MONOPOLY_WINE_CULTURE or SUZERAIN_MONOPOLY_SILK_GOLD.
+		CvString sResource = pInfo->GetType();
+		if (sResource.compare(0, 9, "RESOURCE_") == 0)
+			sResource = sResource.substr(9);
+
+		for (int y = 0; y < NUM_YIELD_TYPES; y++)
+		{
+			CvYieldInfo* pYieldInfo = GC.getYieldInfo((YieldTypes)y);
+			if (pYieldInfo == NULL) continue;
+
+			CvString sYield = pYieldInfo->GetType();
+			if (sYield.compare(0, 6, "YIELD_") == 0)
+				sYield = sYield.substr(6);
+
+			CvString sKey = "SUZERAIN_MONOPOLY_";
+			sKey += sResource;
+			sKey += "_";
+			sKey += sYield;
+
+			int iBonus = GC.getDefineINT(sKey.c_str(), false);
+			if (iBonus != 0)
+				m_aiMonopolyYieldBonuses.setAt((size_t)y, m_aiMonopolyYieldBonuses[y] + iBonus);
+		}
+
+		CvString sHappyKey = "TIANDAO_MONOPOLY_";
+		sHappyKey += sResource;
+		sHappyKey += "_HAPPINESS";
+
+		int iHappy = GC.getDefineINT(sHappyKey.c_str(), false);
+		if (iHappy != 0)
+			m_iMonopolyHappiness += iHappy;
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanEmbargoResource(PlayerTypes eTarget, ResourceTypes eResource) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eTarget == NO_PLAYER || eTarget == GetID()) return false;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return false;
+	if (eResource < 0 || eResource >= GC.getNumResourceInfos()) return false;
+	if (!HasMonopolyResource(eResource)) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return false;
+
+	int iPercent = SuzerainDefineInt("SUZERAIN_TRADE_EMBARGO_PERCENT");
+	if (iPercent <= 0) return false;
+
+	int iGlobal = 0;
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		CvPlayer& kOther = GET_PLAYER((PlayerTypes)i);
+		if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+		iGlobal += kOther.getNumResourceTotal(eResource, false);
+	}
+	if (iGlobal <= 0) return false;
+
+	int iTargetAmount = kTarget.getNumResourceTotal(eResource, false);
+	return iTargetAmount * 100 <= iGlobal * iPercent;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoEmbargoResource(PlayerTypes eTarget, ResourceTypes eResource)
+{
+	if (!CanEmbargoResource(eTarget, eResource)) return false;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	for (size_t i = 0; i < kTarget.m_aiEmbargoedResources.size(); i++)
+	{
+		if (kTarget.m_aiEmbargoedResources[i] == (int)eResource)
+			return false;
+	}
+
+	kTarget.m_aiEmbargoedResources.push_back((int)eResource);
+	kTarget.m_iEmbargoBy = GetID();
+	kTarget.m_iEmbargoEndTurn = GC.getGame().getGameTurn() + SuzerainDefineInt("SUZERAIN_TRADE_EMBARGO_TURNS");
+
+	// Same as the World Congress trade embargo: drop existing routes immediately.
+	GC.getGame().GetGameTrade()->ClearAllCivTradeRoutes(eTarget);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsResourceEmbargoed(ResourceTypes eResource) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	for (size_t i = 0; i < m_aiEmbargoedResources.size(); i++)
+	{
+		if (m_aiEmbargoedResources[i] == (int)eResource)
+			return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoEmbargoTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iEmbargoEndTurn <= 0) return;
+	if (GC.getGame().getGameTurn() < m_iEmbargoEndTurn)
+	{
+		// Economic blockade: the embargoed side bleeds gold each turn.
+		int iPenalty = SuzerainDefineInt("SUZERAIN_TRADE_EMBARGO_GOLD");
+		if (iPenalty > 0) GetTreasury()->ChangeGold(-iPenalty);
+		return;
+	}
+
+	m_aiEmbargoedResources.clear();
+	m_iEmbargoEndTurn = 0;
+	m_iEmbargoBy = NO_PLAYER;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoVassalLoyaltyDecay()
+{
+	if (!IsSuzerainCiv()) return;
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+
+	int iInterval = SuzerainDefineInt("SUZERAIN_LOYALTY_DECAY_INTERVAL");
+	if (iInterval <= 0) return; // 0 or missing = decay disabled
+
+	int iAmount = SuzerainDefineInt("SUZERAIN_LOYALTY_DECAY_AMOUNT");
+	if (iAmount <= 0) return; // 0 or missing = decay disabled
+
+	if ((GC.getGame().getGameTurn() % iInterval) != 0) return;
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		ChangeVassalLoyalty(eVassal, -iAmount);
+	}
+}
+
+//--------------------------------------------------------------------------------
+PlayerTypes CvPlayer::GetOverlord() const
+{
+	return m_eOverlord;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetOverlord(PlayerTypes e)
+{
+	if (m_eOverlord != NO_PLAYER && m_eOverlord != e)
+	{
+		CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+		if (pLeague) pLeague->EndVassalSubmission(m_eOverlord, GetID());
+	}
+	m_eOverlord = e;
+	// When released from overlordship, clear any residual tax owed to the former
+	// overlord so the vassal's output is not permanently reduced with nobody collecting it
+	if (e == NO_PLAYER)
+	{
+		m_iScienceTimes100ToOverlord = 0;
+		m_iCultureToOverlord = 0;
+		m_iFaithToOverlord = 0;
+		m_iGoldToOverlord = 0;
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalOf(PlayerTypes e) const
+{
+	return m_eOverlord == e;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsOverlordOf(PlayerTypes e) const
+{
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+		if (m_vecVassals[i] == (int)e) return true;
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsLiveVassal(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+	return GET_PLAYER(eVassal).isAlive();
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::HasAnyVassal() const
+{
+	return !m_vecVassals.empty();
+}
+
+//--------------------------------------------------------------------------------
+const std::vector<int>& CvPlayer::GetVassals() const
+{
+	return m_vecVassals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::AddVassal(PlayerTypes e, int iHow)
+{
+	if (e < 0 || e >= MAX_MAJOR_CIVS || e == GetID()) return;
+	if (!IsOverlordOf(e))
+	{
+		m_vecVassals.push_back((int)e);
+		GET_TEAM(getTeam()).UpdateVassalVisionSources();
+		// Initialize this vassal's tax cache slot so it reads as zero before the first taxation pass
+		m_aScienceTimes100FromVassals[e] = 0;
+		m_aCultureFromVassals[e] = 0;
+		m_aFaithFromVassals[e] = 0;
+		m_aGoldFromVassals[e] = 0;
+		AddChronicle(CHRONICLE_VASSAL_BECOME, e, iHow, GetVassalLoyalty(e));
+	}
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RemoveVassal(PlayerTypes e)
+{
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		if (m_vecVassals[i] == (int)e)
+		{
+			m_vecVassals.erase(m_vecVassals.begin() + i);
+			GET_TEAM(getTeam()).UpdateVassalVisionSources();
+			break;
+		}
+	}
+	// Clear tax caches for this vassal
+	m_aScienceTimes100FromVassals[e] = 0;
+	m_aCultureFromVassals[e] = 0;
+	m_aFaithFromVassals[e] = 0;
+	m_aGoldFromVassals[e] = 0;
+
+	// Clear per-vassal loyalty state so a later re-submission starts from zero.
+	if ((size_t)e < m_aiVassalLoyalty.size())
+		m_aiVassalLoyalty.setAt((size_t)e, 0);
+	if ((size_t)e < m_aiVassalRank.size())
+		m_aiVassalRank.setAt((size_t)e, 0);
+	if ((size_t)e < m_aiVassalRankTurn.size())
+		m_aiVassalRankTurn.setAt((size_t)e, 0);
+	if ((size_t)e < m_aiVassalGiftCount.size())
+		m_aiVassalGiftCount.setAt((size_t)e, 0);
+	if ((size_t)e < m_aiVassalProtectHandled.size())
+		m_aiVassalProtectHandled.setAt((size_t)e, 0);
+	RefreshUCFromVassals();
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RefreshUCFromVassals()
+{
+	ClearUCFromVassals();
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+		std::tr1::unordered_set<UnitTypes> uuSet;
+		std::tr1::unordered_set<BuildingTypes> ubSet;
+		std::tr1::unordered_set<ImprovementTypes> uiSet;
+		GetUCTypesFromPlayer(kVassal, &uuSet, &ubSet, &uiSet);
+		m_sUUFromVassals.insert(uuSet.begin(), uuSet.end());
+		m_sUBFromVassals.insert(ubSet.begin(), ubSet.end());
+		m_sUIFromVassals.insert(uiSet.begin(), uiSet.end());
+	}
+}
+
+//--------------------------------------------------------------------------------
+// The extra-UC sets already serialize and unlock use, so the dao claim only
+// has to insert into them.
+int CvPlayer::GetDaoUCPicks() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iDaoUCPicks;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::AddDaoUC(int iType, int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iDaoUCPicks <= 0) return;
+
+	// Picking the same content twice must not burn a second pick.
+	bool bUsed = false;
+	if (iType == 0)
+	{
+		UnitTypes eUnit = (UnitTypes)iIndex;
+		if (eUnit != NO_UNIT && m_sUUFromExtra.count(eUnit) == 0)
+		{
+			m_sUUFromExtra.insert(eUnit);
+			bUsed = true;
+		}
+	}
+	else if (iType == 1)
+	{
+		BuildingTypes eBuilding = (BuildingTypes)iIndex;
+		if (eBuilding != NO_BUILDING && m_sUBFromExtra.count(eBuilding) == 0)
+		{
+			m_sUBFromExtra.insert(eBuilding);
+			bUsed = true;
+		}
+	}
+	else if (iType == 2)
+	{
+		ImprovementTypes eImprovement = (ImprovementTypes)iIndex;
+		if (eImprovement != NO_IMPROVEMENT && m_sUIFromExtra.count(eImprovement) == 0)
+		{
+			m_sUIFromExtra.insert(eImprovement);
+			bUsed = true;
+		}
+	}
+
+	if (bUsed) m_iDaoUCPicks -= 1;
+}
+
+//--------------------------------------------------------------------------------
+// AI claims one random unique unit, building or improvement it does not have.
+void CvPlayer::AutoPickDaoUC()
+{
+	std::vector<int> vTypes;
+	std::vector<int> vIds;
+
+	for (int iCiv = 0; iCiv < MAX_MAJOR_CIVS; iCiv++)
+	{
+		PlayerTypes eCiv = (PlayerTypes)iCiv;
+		CvPlayer& kCiv = GET_PLAYER(eCiv);
+		if (!kCiv.isAlive() || !kCiv.isMajorCiv()) continue;
+
+		std::tr1::unordered_set<UnitTypes> uu;
+		std::tr1::unordered_set<BuildingTypes> ub;
+		std::tr1::unordered_set<ImprovementTypes> ui;
+		GetUCTypesFromPlayer(kCiv, &uu, &ub, &ui);
+
+		for (std::tr1::unordered_set<UnitTypes>::const_iterator it = uu.begin(); it != uu.end(); ++it)
+		{
+			if (m_sUUFromExtra.count(*it) > 0) continue;
+			vTypes.push_back(0);
+			vIds.push_back((int)*it);
+		}
+		for (std::tr1::unordered_set<BuildingTypes>::const_iterator it = ub.begin(); it != ub.end(); ++it)
+		{
+			if (m_sUBFromExtra.count(*it) > 0) continue;
+			vTypes.push_back(1);
+			vIds.push_back((int)*it);
+		}
+		for (std::tr1::unordered_set<ImprovementTypes>::const_iterator it = ui.begin(); it != ui.end(); ++it)
+		{
+			if (m_sUIFromExtra.count(*it) > 0) continue;
+			vTypes.push_back(2);
+			vIds.push_back((int)*it);
+		}
+	}
+
+	if (vTypes.empty()) return;
+
+	int iPick = GC.getGame().getJonRandNum((int)vTypes.size(), "Tiandao dao unique content");
+	if (vTypes[iPick] == 0)
+		m_sUUFromExtra.insert((UnitTypes)vIds[iPick]);
+	else if (vTypes[iPick] == 1)
+		m_sUBFromExtra.insert((BuildingTypes)vIds[iPick]);
+	else if (vTypes[iPick] == 2)
+		m_sUIFromExtra.insert((ImprovementTypes)vIds[iPick]);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoBeliefCost() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!HasDaoPerk(5)) return 0;
+	int iCost = SuzerainDefineInt("SUZERAIN_DAO_BELIEF_FAITH_COST");
+	return (iCost > 0) ? iCost : 300;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoBeliefOptionCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (!HasDaoPerk(5)) return 0;
+
+	CvGameReligions* pReligions = GC.getGame().GetGameReligions();
+	if (pReligions == NULL) return 0;
+
+	ReligionTypes eReligion = GetReligions()->GetReligionCreatedByPlayer(false);
+	if (eReligion == NO_RELIGION)
+	{
+		if (pReligions->HasCreatedPantheon(GetID())) return 0;
+		return (int)pReligions->GetAvailablePantheonBeliefs(GetID()).size();
+	}
+
+	return (int)pReligions->GetAvailableFollowerBeliefs(GetID(), eReligion).size();
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetDaoBeliefOption(int iIndex) const
+{
+	if (iIndex < 0) return NO_BELIEF;
+	CvGameReligions* pReligions = GC.getGame().GetGameReligions();
+	if (pReligions == NULL) return NO_BELIEF;
+
+	ReligionTypes eReligion = GetReligions()->GetReligionCreatedByPlayer(false);
+	std::vector<BeliefTypes> v;
+	if (eReligion == NO_RELIGION)
+	{
+		if (pReligions->HasCreatedPantheon(GetID())) return NO_BELIEF;
+		v = pReligions->GetAvailablePantheonBeliefs(GetID());
+	}
+	else
+	{
+		v = pReligions->GetAvailableFollowerBeliefs(GetID(), eReligion);
+	}
+
+	if (iIndex >= (int)v.size()) return NO_BELIEF;
+	return v[iIndex];
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::PurchaseDaoBelief(BeliefTypes eBelief)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!HasDaoPerk(5)) return false;
+	if (eBelief == NO_BELIEF) return false;
+
+	int iCost = GetDaoBeliefCost();
+	if (iCost <= 0 || GetFaith() < iCost) return false;
+
+	CvGameReligions* pReligions = GC.getGame().GetGameReligions();
+	if (pReligions == NULL) return false;
+
+	ReligionTypes eReligion = GetReligions()->GetReligionCreatedByPlayer(false);
+	if (eReligion == NO_RELIGION)
+	{
+		if (pReligions->HasCreatedPantheon(GetID())) return false;
+
+		std::vector<BeliefTypes> v = pReligions->GetAvailablePantheonBeliefs(GetID());
+		bool bFound = false;
+		for (size_t i = 0; i < v.size(); i++)
+		{
+			if (v[i] == eBelief) { bFound = true; break; }
+		}
+		if (!bFound) return false;
+
+		ChangeFaith(-iCost);
+		pReligions->FoundPantheon(GetID(), eBelief);
+		return true;
+	}
+
+	std::vector<BeliefTypes> v = pReligions->GetAvailableFollowerBeliefs(GetID(), eReligion);
+	bool bFound = false;
+	for (size_t i = 0; i < v.size(); i++)
+	{
+		if (v[i] == eBelief) { bFound = true; break; }
+	}
+	if (!bFound) return false;
+
+	ChangeFaith(-iCost);
+	pReligions->AddBeliefToReligion(GetID(), eReligion, eBelief);
+	return true;
+}
+
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ClearUCFromVassals()
+{
+	m_sUUFromVassals.clear();
+	m_sUBFromVassals.clear();
+	m_sUIFromVassals.clear();
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<UnitTypes>& CvPlayer::GetUUFromVassals()
+{
+	return m_sUUFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<BuildingTypes>& CvPlayer::GetUBFromVassals()
+{
+	return m_sUBFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+std::tr1::unordered_set<ImprovementTypes>& CvPlayer::GetUIFromVassals()
+{
+	return m_sUIFromVassals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::UpdateVassalTaxation()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_vecVassals.empty()) return;
+	// Find active vassal suzerain resolution affecting this player
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	ActiveResolutionList vActiveResolutions;
+	if (pLeague != NULL)
+		vActiveResolutions = pLeague->GetActiveResolutions();
+	// Each active suzerain resolution targets exactly one vassal (its decision) and
+	// carries its own tax rate, so levy taxes per-resolution rather than applying a
+	// single rate to all vassals.
+	for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+	{
+		CvActiveResolution* pRes = &vActiveResolutions[iRes];
+		if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+		if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+		PlayerTypes e = (PlayerTypes)pRes->GetProposerDecision()->GetDecision();
+		if (!IsLiveVassal(e) || GET_PLAYER(e).GetOverlord() != GetID()) continue;
+		CvPlayer& v = GET_PLAYER(e);
+		if (!v.isAlive()) continue;
+		int iTaxPercent = pRes->GetEffects()->iVassalTaxPercent;
+		if (iTaxPercent <= 0) continue; // no configured rate = no tax
+
+		// Tribute rate per rank comes from SQL when configured; the resolution
+		// rate is only the fallback for an unlisted rank.
+		int iListed = SuzerainDefineListInt("SUZERAIN_TRIBUTE_RATE_BY_RANK", GetVassalRank(e), -1);
+		if (iListed >= 0) iTaxPercent = iListed;
+
+		// A granted tribute relief waives the whole tithe for its duration.
+		if (GetTributeRelief(e) > 0) iTaxPercent = 0;
+		// Taxes are levied on gross output. The vassal's per-turn getters already net out its own
+		// downstream vassal taxes, so re-adding the amount it pays to us makes the base "tax-on-tax":
+		// a vassal tithes a share of everything it produces, including what it receives from its own
+		// vassals. This is intentional.
+		// Science tax: gross output = net output + tax already paid to overlord
+		if (pRes->GetEffects()->bVassalTaxScience)
+		{
+			unsigned long long iScienceGross = v.GetScienceTimes100(true) + v.GetScienceTimes100ToOverlord();
+			// Science is tracked in x100 space; multiply before dividing so the fractional beakers are not truncated
+			unsigned long long iScienceTax = iScienceGross * iTaxPercent / 100;
+			m_aScienceTimes100FromVassals[e] = iScienceTax;
+			v.m_iScienceTimes100ToOverlord = iScienceTax;
+		}
+		else
+		{
+			m_aScienceTimes100FromVassals[e] = 0;
+			v.m_iScienceTimes100ToOverlord = 0;
+		}
+		// Culture tax
+		if (pRes->GetEffects()->bVassalTaxCulture)
+		{
+			int iCultureGross = v.GetTotalJONSCulturePerTurn() + v.GetCultureToOverlord();
+			int iCultureTax = iCultureGross * iTaxPercent / 100;
+			m_aCultureFromVassals[e] = iCultureTax;
+			v.m_iCultureToOverlord = iCultureTax;
+		}
+		else
+		{
+			m_aCultureFromVassals[e] = 0;
+			v.m_iCultureToOverlord = 0;
+		}
+		// Faith tax
+		if (pRes->GetEffects()->bVassalTaxFaith)
+		{
+			int iFaithGross = v.GetTotalFaithPerTurn() + v.GetFaithToOverlord();
+			int iFaithTax = iFaithGross * iTaxPercent / 100;
+			m_aFaithFromVassals[e] = iFaithTax;
+			v.m_iFaithToOverlord = iFaithTax;
+		}
+		else
+		{
+			m_aFaithFromVassals[e] = 0;
+			v.m_iFaithToOverlord = 0;
+		}
+		// Gold tax is applied directly and tracked per vassal
+		if (pRes->GetEffects()->bVassalTaxGold)
+		{
+			// Tax base mirrors the culture/science formula: the vassal's net gold
+			// (income minus expenses) plus tribute it already collected from its own
+			// vassals (regular gold tax and deal gold/GPT tax alike), so overlords
+			// tax a vassal's whole net surplus ("tax-on-tax").
+			int iGoldBase = v.calculateGoldRate() + v.GetGoldFromVassals() + v.GetGoldFromVassalDeals();
+			int iGoldTax = iGoldBase * iTaxPercent / 100;
+			if (iGoldTax > 0)
+			{
+				v.GetTreasury()->ChangeGold(-iGoldTax);
+				GetTreasury()->ChangeGold(iGoldTax);
+				m_aGoldFromVassals[e] = iGoldTax;
+				v.m_iGoldToOverlord = iGoldTax;
+			}
+			else
+			{
+				m_aGoldFromVassals[e] = 0;
+				v.m_iGoldToOverlord = 0;
+			}
+		}
+		else
+		{
+			m_aGoldFromVassals[e] = 0;
+			v.m_iGoldToOverlord = 0;
+		}
+	}
+
+	// Vassals that joined outside the World Congress have no resolution of their own.
+	// They still pay the baseline tithe, so every path into vassalage yields revenue.
+	int iBaseline = SuzerainDefineInt("SUZERAIN_TRIBUTE_BASELINE");
+	for (size_t iV = 0; iV < m_vecVassals.size(); iV++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[iV];
+		if (!IsLiveVassal(e) || GET_PLAYER(e).GetOverlord() != GetID()) continue;
+		bool bHasResolution = false;
+		for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+		{
+			CvActiveResolution* pRes = &vActiveResolutions[iRes];
+			if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+			if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+			if ((PlayerTypes)pRes->GetProposerDecision()->GetDecision() != e) continue;
+			bHasResolution = true;
+			break;
+		}
+		if (bHasResolution) continue;
+
+		CvPlayer& v = GET_PLAYER(e);
+		if (!v.isAlive()) continue;
+
+		// Tribute rate per rank comes from SQL; the baseline is the fallback.
+		int iRate = iBaseline;
+		int iListed = SuzerainDefineListInt("SUZERAIN_TRIBUTE_RATE_BY_RANK", GetVassalRank(e), -1);
+		if (iListed >= 0) iRate = iListed;
+
+		// A granted tribute relief waives the whole tithe for its duration.
+		if (GetTributeRelief(e) > 0) iRate = 0;
+
+		unsigned long long iScienceGross = v.GetScienceTimes100(true) + v.GetScienceTimes100ToOverlord();
+		unsigned long long iScienceTax = iScienceGross * iRate / 100;
+		m_aScienceTimes100FromVassals[e] = iScienceTax;
+		v.m_iScienceTimes100ToOverlord = iScienceTax;
+
+		int iCultureGross = v.GetTotalJONSCulturePerTurn() + v.GetCultureToOverlord();
+		int iCultureTax = iCultureGross * iRate / 100;
+		m_aCultureFromVassals[e] = iCultureTax;
+		v.m_iCultureToOverlord = iCultureTax;
+
+		int iFaithGross = v.GetTotalFaithPerTurn() + v.GetFaithToOverlord();
+		int iFaithTax = iFaithGross * iRate / 100;
+		m_aFaithFromVassals[e] = iFaithTax;
+		v.m_iFaithToOverlord = iFaithTax;
+
+		int iGoldBase = v.calculateGoldRate() + v.GetGoldFromVassals() + v.GetGoldFromVassalDeals();
+		int iGoldTax = iGoldBase * iRate / 100;
+		if (iGoldTax > 0)
+		{
+			v.GetTreasury()->ChangeGold(-iGoldTax);
+			GetTreasury()->ChangeGold(iGoldTax);
+			m_aGoldFromVassals[e] = iGoldTax;
+			v.m_iGoldToOverlord = iGoldTax;
+		}
+		else
+		{
+			m_aGoldFromVassals[e] = 0;
+			v.m_iGoldToOverlord = 0;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100FromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	unsigned long long iScience = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iScience += m_aScienceTimes100FromVassals[e];
+	}
+	return iScience;
+}
+
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iCulture = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iCulture += m_aCultureFromVassals[e];
+	}
+	return iCulture;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iFaith = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iFaith += m_aFaithFromVassals[e];
+	}
+	return iFaith;
+}
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iGold = 0;
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes e = (PlayerTypes)m_vecVassals[i];
+		iGold += m_aGoldFromVassals[e];
+	}
+	return iGold;
+}
+
+//--------------------------------------------------------------------------------
+// Returns the gold-tax percent this overlord levies on a given vassal, or 0 if
+// no active suzerain resolution taxes that vassal (or its gold-tax switch is off).
+int CvPlayer::GetVassalTaxPercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	ActiveResolutionList vActiveResolutions = pLeague->GetActiveResolutions();
+	for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+	{
+		CvActiveResolution* pRes = &vActiveResolutions[iRes];
+		if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+		if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+		if ((PlayerTypes)pRes->GetProposerDecision()->GetDecision() != eVassal) continue;
+		if (!pRes->GetEffects()->bVassalTaxGold) continue;
+		int iTaxPercent = pRes->GetEffects()->iVassalTaxPercent;
+		return (iTaxPercent > 0) ? iTaxPercent : 0;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// Tariff applied to trade with a non-vassal. Vassals trade tariff-free.
+int CvPlayer::GetTariffPercentFor(PlayerTypes eOther) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eOther == NO_PLAYER || eOther == GetID()) return 0;
+	if (GET_PLAYER(eOther).IsVassalOf(GetID())) return 0;
+	return SuzerainDefineInt("SUZERAIN_TARIFF_PERCENT");
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalDemandCityPopulationPercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandCityPopulationPercent;
+	}
+	return std::max(0, std::min(100, iValue));
+}
+
+int CvPlayer::GetVassalDemandGoldPercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	// A vassal recruited by invitation or conquest has no suzerain resolution,
+	// so it would otherwise be exempt from every demand. Fall back to the SQL
+	// limit so that all vassals can be taxed, not only resolution-born ones.
+	const int iFallback = SuzerainDefineInt("SUZERAIN_DEMAND_GOLD_PERCENT");
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return iFallback;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandGoldPercent;
+	}
+	if (iValue <= 0)
+		iValue = iFallback;
+	return std::max(0, std::min(100, iValue));
+}
+
+int CvPlayer::GetVassalDemandGoldPerTurnPercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandGoldPerTurnPercent;
+	}
+	return std::max(0, std::min(100, iValue));
+}
+
+int CvPlayer::GetVassalDemandLuxuryResourcePercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandLuxuryResourcePercent;
+	}
+	return std::max(0, std::min(100, iValue));
+}
+
+int CvPlayer::GetVassalDemandStrategicResourcePercentFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandStrategicResourcePercent;
+	}
+	return std::max(0, std::min(100, iValue));
+}
+
+int CvPlayer::GetVassalDemandCooldownTurnsFor(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	int iValue = 0;
+	ActiveResolutionList v = pLeague->GetActiveResolutions();
+	for (uint i = 0; i < v.size(); ++i)
+	{
+		CvActiveResolution* r = &v[i];
+		if (r->GetEffects()->bSubmitSuzerain && r->GetProposerDecision()->GetProposer() == GetID() && (PlayerTypes)r->GetProposerDecision()->GetDecision() == eVassal)
+			iValue += r->GetEffects()->iVassalDemandCooldownTurns;
+	}
+	return std::max(0, iValue);
+}
+int CvPlayer::GetVassalTechDiscount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	CvLeague* pLeague = GC.getGame().GetGameLeagues()->GetActiveLeague();
+	if (!pLeague) return 0;
+	ActiveResolutionList vActiveResolutions = pLeague->GetActiveResolutions();
+	for (uint iRes = 0; iRes < vActiveResolutions.size(); iRes++)
+	{
+		CvActiveResolution* pRes = &vActiveResolutions[iRes];
+		if (!pRes->GetEffects()->bSubmitSuzerain) continue;
+		if (pRes->GetProposerDecision()->GetProposer() != GetID()) continue;
+		if (pRes->GetEffects()->iVassalTechDiscount > 0)
+			return pRes->GetEffects()->iVassalTechDiscount;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ResetGoldFromVassalDeals()
+{
+	m_iGoldFromVassalDeals = 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassalDeals() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldFromVassalDeals + m_iGoldPerTurnFromVassalDeals;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromVassalDealsLumpSum() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldFromVassalDeals;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGold(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax)
+{
+	m_iGoldFromVassalDeals += iTax;
+	NotifyVassalDealTax(eVassal, eCounterparty, iTax, false);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGPT(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax)
+{
+	m_iGoldPerTurnFromVassalDeals += iTax;
+	NotifyVassalDealTax(eVassal, eCounterparty, iTax, true);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::RecordVassalDealGPTEnd(PlayerTypes eVassal, int iTax)
+{
+	m_iGoldPerTurnFromVassalDeals -= iTax;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::NotifyVassalDealTax(PlayerTypes eVassal, PlayerTypes eCounterparty, int iTax, bool bPerTurn)
+{
+	if (!isHuman()) return;
+	if (eCounterparty == NO_PLAYER) return;
+	CvNotifications* pNotifications = GetNotifications();
+	if (!pNotifications) return;
+	CvString strMessage;
+	CvString strSummary;
+	if (bPerTurn)
+	{
+		strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_VASSAL_DEAL_GPT_TAX", GET_PLAYER(eVassal).getNameKey(), GET_PLAYER(eCounterparty).getNameKey(), iTax);
+		strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GPT_TAX", GET_PLAYER(eVassal).getNameKey(), iTax);
+	}
+	else
+	{
+		strMessage = GetLocalizedText("TXT_KEY_NOTIFICATION_VASSAL_DEAL_GOLD_TAX", GET_PLAYER(eVassal).getNameKey(), GET_PLAYER(eCounterparty).getNameKey(), iTax);
+		strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_VASSAL_DEAL_GOLD_TAX", GET_PLAYER(eVassal).getNameKey(), iTax);
+	}
+	pNotifications->Add(NOTIFICATION_GENERIC, strMessage, strSummary, -1, -1, eVassal);
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100FromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aScienceTimes100FromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aCultureFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aFaithFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldFromOneVassal(PlayerTypes e) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (e < 0 || e >= MAX_MAJOR_CIVS) return 0;
+	return m_aGoldFromVassals[e];
+}
+
+//--------------------------------------------------------------------------------
+unsigned long long CvPlayer::GetScienceTimes100ToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iScienceTimes100ToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetCultureToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iCultureToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetFaithToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iFaithToOverlord;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetGoldToOverlord() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return m_iGoldToOverlord;
+}
+
+#endif
+
+
+void CvPlayer::SetExtraUnitPlayerInstances(int iValue)
+{
+	CvAssert(iValue >= 0);
+	m_iExtraUnitPlayerInstances = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeExtraUnitPlayerInstances(int iChange)
+{
+	if (iChange != 0)
+	{
+		SetExtraUnitPlayerInstances(GetExtraUnitPlayerInstances() + iChange);
+	}
+}
+//	--------------------------------------------------------------------------------
+int CvPlayer::GetConquestCasualtiesModifier() const
+{
+	return m_iConquestCasualtiesModifier;
+}
+void CvPlayer::ChangeConquestCasualtiesModifier(int iChange)
+{
+	if (iChange != 0)
+	{
+		m_iConquestCasualtiesModifier += iChange;
+	}
+}
 
 
 //	--------------------------------------------------------------------------------
@@ -30172,24 +45192,74 @@ void CvPlayer::ChangeCityWorkingChange(int iChange)
 {
 	if(iChange != 0)
 	{
-		CvCity* pLoopCity;
-		int iLoop;
-		
-		for (pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+		std::vector<std::pair<CvCity*, int> > vReleasedCitizens;
+
+		// A change the clamp swallows does not move the range at all. Acting on the raw delta would
+		// release citizens from plots the city still works and mis-count them for good.
+		const bool bRangeChanges = (getWorkPlotDistance() != getWorkPlotDistanceWithChange(iChange));
+
+		// Each city is handled against its old range first, before the player modifier moves
+		int iLoop = 0;
+		for (CvCity* pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop)) {
+			if(!bRangeChanges)
+			{
+				continue;
+			}
+
 			int iOldPlots = pLoopCity->GetNumWorkablePlots();
 			int iNewPlots = pLoopCity->GetNumWorkablePlots(iChange);
-			
+			int iReleased = 0;
+
+			CvCityCitizens* pCitizens = pLoopCity->GetCityCitizens();
+
+			// Release citizens and forced assignments from the plots leaving the range
+			for (int iI = iNewPlots; iI < iOldPlots; ++iI) {
+				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
+
+				if (pLoopPlot) {
+					if (pCitizens->IsForcedWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetForcedWorkingPlot(pLoopPlot, false);
+					}
+
+					if (pCitizens->IsWorkingPlot(pLoopPlot))
+					{
+						pCitizens->SetWorkingPlot(pLoopPlot, false);
+						iReleased++;
+					}
+				}
+			}
+
+			if (iReleased > 0)
+			{
+				vReleasedCitizens.push_back(std::make_pair(pLoopCity, iReleased));
+			}
+
+			// Exactly one city gains or loses each plot, whatever the size of the change; passing
+			// iChange counted a two-ring change twice on each of those plots.
+			const int iRadiusChange = (iChange > 0) ? 1 : -1;
+
 			for (int iI = std::min(iOldPlots, iNewPlots); iI < std::max(iOldPlots, iNewPlots); ++iI) {
 				CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iI);
 
 				if (pLoopPlot) {
-					pLoopPlot->changeCityRadiusCount(iChange);
-					pLoopPlot->changePlayerCityRadiusCount(GetID(), iChange);
+					pLoopPlot->changeCityRadiusCount(iRadiusChange);
+					pLoopPlot->changePlayerCityRadiusCount(GetID(), iRadiusChange);
 				}
 			}
 		}
 
 		m_iCityWorkingChange += iChange;
+
+		// Reassign what the smaller ranges released, now that the new range is in force
+		for (size_t iI = 0; iI < vReleasedCitizens.size(); ++iI)
+		{
+			CvCityCitizens* pCitizens = vReleasedCitizens[iI].first->GetCityCitizens();
+			for (int iJ = 0; iJ < vReleasedCitizens[iI].second; ++iJ)
+			{
+				pCitizens->DoAddBestCitizenFromUnassigned();
+			}
+		}
 	}
 }
 #endif
@@ -30388,11 +45458,17 @@ int CvPlayer::GetMaxEffectiveCities(bool bIncludePuppets)
 	int iNumLimboCities = 0;
 	const CvCity* pLoopCity;
 	int iLoop;
+	bool bIsNoResearchCostWLKDCity = GetPlayerTraits()->IsWLKDCityNoResearchCost();
+	int iNumNoResearchCostWLKDCity = 0;
 	for(pLoopCity = firstCity(&iLoop); pLoopCity != NULL; pLoopCity = nextCity(&iLoop))
 	{
 		if(pLoopCity->IsIgnoreCityForHappiness() || pLoopCity->IsRazing())
 		{
 			iNumLimboCities++;
+		}
+		else if(bIsNoResearchCostWLKDCity && pLoopCity->GetWeLoveTheKingDayCounter() > 0)
+		{
+			iNumNoResearchCostWLKDCity++;
 		}
 	}
 	iNumCities -= iNumLimboCities;
@@ -30405,10 +45481,99 @@ int CvPlayer::GetMaxEffectiveCities(bool bIncludePuppets)
 
 	if (bIncludePuppets)
 	{
-		return m_iMaxEffectiveCities + iNumPuppetCities;
+		// A city turned into a puppet in place drops the non-puppet count without ever leaving the empire,
+		// so the stale peak would count it once as a regular city and once again as a puppet. Capping the
+		// peak against the live total keeps the protection for cities that were genuinely lost while never
+		// counting a converted city twice.
+		const int iTotalCities = iNumCities + iNumPuppetCities;
+		const int iEffectiveCities = (m_iMaxEffectiveCities > iTotalCities) ? m_iMaxEffectiveCities : iTotalCities;
+		return iEffectiveCities - iNumNoResearchCostWLKDCity;
 	}
 
 	return m_iMaxEffectiveCities;
+}
+//	--------------------------------------------------------------------------------
+// Research threshold (the city-count tech cost modifier) broken into its component parts, for UI display.
+// Mirrors the threshold math in CvPlayerTechs::GetResearchCost, which calls this function.
+int CvPlayer::GetResearchThresholdMod(int* piModPerCity, int* piEffectiveCities,
+	int* piPuppetDiscount, int* piBuildingClassCut, int* piGoldenAgePercent)
+{
+	const int iModPerCity = GC.getMap().getWorldInfo().GetNumCitiesTechCostMod();	// Default is 40, gets smaller on larger maps
+	const int iEffectiveCities = GetMaxEffectiveCities(/*bIncludePuppets*/ true);
+	int iMod = iModPerCity * iEffectiveCities;
+
+	int iPuppetDiscount = 0;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Kuala Lumpur CS UA: puppet cities stop (ally) or only half (friend) raising the tech threshold.
+	// The discount is taken off the total modifier rather than off the puppet count, so "half" still
+	// works with a single puppet (iNumPuppets * 50 / 100 would round down to 0 there).
+	{
+		CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+		if (pCSUA != NULL)
+		{
+			int iPuppetPartial = pCSUA->IsPuppetNoTechCostPenalty() ? 0
+			                         : 100 - pCSUA->GetPuppetTechCostPartial();
+			// Guard a stored value above 100, which would drive iPuppetPartial negative and let the
+			// discount exceed the puppet share.
+			if (iPuppetPartial < 0) iPuppetPartial = 0;
+			if (iPuppetPartial < 100)
+			{
+				const int iNumPuppets = pCSUA->GetCachedPuppetCount();
+				if (iNumPuppets > 0)
+				{
+					iPuppetDiscount = iModPerCity * iNumPuppets * (100 - iPuppetPartial) / 100;
+					iMod -= iPuppetDiscount;
+				}
+			}
+		}
+	}
+#endif
+
+	int iBuildingClassCut = 0;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Singapore CS UA: each owned building class lowers the city-count research threshold by TechCostMod
+	// points, added straight onto the threshold. TechCostMod is a plain number of threshold points (2 = -2),
+	// NOT a percent of the threshold: scaling iMod instead would make the same cut bite a fixed share of the
+	// whole modifier, so a handful of tier-1 cities would erase a far larger slice than designed.
+	{
+		CvPlayerCityStateUA* pCSUA = GetPlayerCityStateUA();
+		if (pCSUA != NULL && pCSUA->HasBuildingClassTechCostModifiers())
+		{
+			const std::vector<BuildingClassTechCostModifierEntry>& vTC = pCSUA->GetBuildingClassTechCostModifiers();
+			int iCut = 0;
+			for (size_t i = 0; i < vTC.size(); i++)
+				iCut += getBuildingClassCount((BuildingClassTypes)vTC[i].m_iBuildingClass) * vTC[i].m_iTechCostMod;
+			if (iCut > 0)
+			{
+				// Report what is actually taken off, so the tooltip's subtraction always lands on the total.
+				if (iCut > iMod) iCut = iMod;
+				iBuildingClassCut = iCut;
+				iMod -= iCut;
+			}
+		}
+	}
+#endif
+
+	int iGoldenAgePercent = 0;
+	if (isGoldenAge())
+	{
+		iGoldenAgePercent = GetPlayerTraits()->GetGoldenAgeResearchCityCountCostModifier();
+		iMod = iMod * (iGoldenAgePercent + 100) / 100;
+	}
+
+	// Prayer grace: temporary relief on the city-count research threshold.
+	iMod += m_iPrayerResearchCostModifier;
+	if (iMod < 0) iMod = 0;
+
+	if (piModPerCity != NULL) *piModPerCity = iModPerCity;
+	if (piEffectiveCities != NULL) *piEffectiveCities = iEffectiveCities;
+	if (piPuppetDiscount != NULL) *piPuppetDiscount = iPuppetDiscount;
+	if (piBuildingClassCut != NULL) *piBuildingClassCut = iBuildingClassCut;
+	if (piGoldenAgePercent != NULL) *piGoldenAgePercent = iGoldenAgePercent;
+
+	return iMod;
 }
 //	--------------------------------------------------------------------------------
 /// How many Natural Wonders has this player found in its area?
@@ -30478,6 +45643,96 @@ void CvPlayer::ChangeTurnsSinceSettledLastCity(int iChange)
 }
 
 //	--------------------------------------------------------------------------------
+/// Drop the per-turn found-value cache; the next query recomputes it
+void CvPlayer::invalidatePlotFoundValues()
+{
+	m_iPlotFoundValuesUpdateTurn = -1;
+}
+
+//	--------------------------------------------------------------------------------
+/// Recompute the found value of every revealed plot for this player, at most once per turn
+void CvPlayer::updatePlotFoundValues()
+{
+	if(m_iPlotFoundValuesUpdateTurn == GC.getGame().getGameTurn())
+	{
+		return;
+	}
+
+	m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+
+	// Nothing below would ever be looked at for a player that cannot settle.
+	// Mark the turn anyway: the refill above already produced the -1 cache, so
+	// repeated queries must not refill it again.
+	if(isBarbarian())
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	// Count units being trained as well, so a minor that is building a settler
+	// does not lose its found values (and the expansion strategy that reads them).
+	if(isMinorCiv() && GetNumUnitsWithUnitAI(UNITAI_SETTLE, true) == 0)
+	{
+		m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+		return;
+	}
+
+	GC.getGame().GetSettlerSiteEvaluator()->ComputeFlavorMultipliers(this);
+
+	const int iNumPlots = GC.getMap().numPlots();
+	const TeamTypes eTeam = getTeam();
+	for(int iI = 0; iI < iNumPlots; iI++)
+	{
+		CvPlot* pPlot = GC.getMap().plotByIndexUnchecked(iI);
+
+		if(!pPlot->isRevealed(eTeam))
+		{
+			continue;
+		}
+
+		m_viPlotFoundValues[iI] = GC.getGame().GetSettlerSiteEvaluator()->PlotFoundValue(pPlot, this, NO_YIELD, false);
+	}
+
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
+int CvPlayer::getPlotFoundValue(int iX, int iY)
+{
+	// lazy update
+	updatePlotFoundValues();
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		return m_viPlotFoundValues[iIndex];
+	}
+
+	return 0;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::setPlotFoundValue(int iX, int iY, int iValue)
+{
+	// A manual write must not be clobbered by the lazy update, so keep the size right
+	if(m_viPlotFoundValues.size() != (size_t)GC.getMap().numPlots())
+	{
+		m_viPlotFoundValues.assign(GC.getMap().numPlots(), -1);
+	}
+
+	const size_t iIndex = (size_t)GC.getMap().plotNum(iX, iY);
+
+	if(iIndex < m_viPlotFoundValues.size())
+	{
+		m_viPlotFoundValues[iIndex] = iValue;
+	}
+
+	// Prevent the lazy update from overwriting this
+	m_iPlotFoundValuesUpdateTurn = GC.getGame().getGameTurn();
+}
+
+//	--------------------------------------------------------------------------------
 /// Find best continents to settle next two cities; returns number found over minimum
 int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondArea)
 {
@@ -30492,12 +45747,37 @@ int CvPlayer::GetBestSettleAreas(int iMinScore, int& iFirstArea, int& iSecondAre
 
 	CvMap& theMap = GC.getMap();
 
+	// The per-area totals used to be accumulated once per turn by AI_updateFoundValues(); now
+	// they are rebuilt from the per-plot cache here, with exactly the same summation rule.
+	updatePlotFoundValues();
+
+	// Area IDs are FFreeListTrashArray IDs (generation bits are significant), so they cannot
+	// index a plain vector; a map keeps the same "sum of qualifying plots per area" semantics.
+	std::map<int, int> mapAreaTotals;
+	const int iNumPlots = (int)m_viPlotFoundValues.size();
+	for(int iPlotLoop = 0; iPlotLoop < iNumPlots; iPlotLoop++)
+	{
+		const int iPlotValue = m_viPlotFoundValues[iPlotLoop];
+
+		if(iPlotValue < GC.getAI_STRATEGY_MINIMUM_SETTLE_FERTILITY())
+		{
+			continue;
+		}
+
+		CvArea* pPlotArea = theMap.getArea(theMap.plotByIndexUnchecked(iPlotLoop)->getArea());
+
+		if(pPlotArea != NULL && !pPlotArea->isWater())
+		{
+			mapAreaTotals[pPlotArea->GetID()] += iPlotValue;
+		}
+	}
+
 	// Find best two scores above minimum
 	for(pLoopArea = theMap.firstArea(&iLoop); pLoopArea != NULL; pLoopArea = theMap.nextArea(&iLoop))
 	{
 		if(!pLoopArea->isWater())
 		{
-			iScore = pLoopArea->getTotalFoundValue();
+			iScore = mapAreaTotals[pLoopArea->GetID()];
 
 			if(iScore >= iMinScore)
 			{
@@ -30628,6 +45908,12 @@ CvPlot* CvPlayer::GetBestSettlePlot(CvUnit* pUnit, bool bEscorted, int iArea) co
 			int iValue = pPlot->getFoundValue(eOwner);
 			if(iValue > 5000)
 			{
+				if(MOD_SP_SMART_AI && getCapitalCity())
+				{
+					CvPlot* pCapPlot = getCapitalCity()->plot();
+					iValue = iValue * std::max(100 / plotDistance(pPlot->getX(), pPlot->getY(), pCapPlot->getX(), pCapPlot->getY()), 1);
+				}
+
 				int iSettlerDistance = ::plotDistance(pPlot->getX(), pPlot->getY(), iSettlerX, iSettlerY);
 				int iDistanceDropoff = min(99,(iDistanceDropoffMod * iSettlerDistance) / iEvalDistance);
 				iDistanceDropoff = max(0,iDistanceDropoff);
@@ -30862,6 +46148,7 @@ PromotionTypes CvPlayer::GetDeepWaterEmbarkationPromotion() const
 void CvPlayer::DoAnnounceReligionAdoption()
 {
 	CvCity* pHolyCity = GetHolyCity();
+	if(pHolyCity == nullptr) return;
 
 	for(int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
@@ -30909,8 +46196,91 @@ void CvPlayer::DoAnnounceReligionAdoption()
 	}
 }
 
+//	--------------------------------------------------------------------------------
+void CvPlayer::processReligion(ReligionTypes eReligion, int iChange)
+{
+	// will be called in the function CvGameReligions::SetFounder
+	const CvReligion* pReligion = GC.getGame().GetGameReligions()->GetReligion(eReligion, GetID());
+	if(!pReligion) return;
+
+	const CvReligionBeliefs& beliefs = pReligion->m_Beliefs;
+	for(int iI = 0; iI < beliefs.GetNumBeliefs(); iI++)
+	{
+		processBelief(beliefs.GetBelief(iI), iChange);
+	}
+}
+void CvPlayer::processBelief(BeliefTypes eBelief, int iChange, bool bFirst)
+{
+	// Used to change some global Belief effects that only apply to founders
+	CvBeliefEntry* belief = GC.GetGameBeliefs()->GetEntry(eBelief);
+	if(!belief) return;
+
+	int iGoldenAgeModifier = belief->GetGoldenAgeModifier();
+	if(iGoldenAgeModifier != 0)
+	{
+		changeGoldenAgeModifier(iGoldenAgeModifier * iChange);
+	}
+
+	int iSpyPoints = belief->GetSpyPoints();
+	if(iSpyPoints != 0)
+	{
+		ChangeSpyPointsPerTurn(iSpyPoints * iChange);
+	}
+
+	PromotionTypes eFounderPromotion = (PromotionTypes)belief->GetFounderFreePromotion();
+	if(eFounderPromotion != NO_PROMOTION)
+	{
+		ChangeFreePromotionCount(eFounderPromotion, iChange);
+	}
+	
+	// The followering effect only works once
+	if(!bFirst) return;
+
+	int iNumSpies = belief->GetExtraSpies();
+	if (iNumSpies > 0)
+	{
+		CvPlayerEspionage* pEspionage = GetEspionage();
+		CvAssertMsg(pEspionage, "pEspionage is null! What's up with that?!");
+		if (pEspionage) for (int i = 0; i < iNumSpies; i++) pEspionage->CreateSpy();
+	}
+}
+
+//	--------------------------------------------------------------------------------
 bool CvPlayer::IsAllowedToTradeWith(PlayerTypes eOtherPlayer)
 {
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// Court-ordered blockade: no trade (and no new routes) with the target while
+	// the embargo is active, for the overlord and all of its vassals.
+	if (MOD_GLOBAL_SUZERAIN && eOtherPlayer != m_eID)
+	{
+		int iTurn = GC.getGame().getGameTurn();
+		PlayerTypes eMyOverlord = GetOverlord();
+		PlayerTypes eOtherOverlord = GET_PLAYER(eOtherPlayer).GetOverlord();
+
+		if (m_iEmbargoEndTurn > iTurn && m_iEmbargoBy != NO_PLAYER
+			&& (m_iEmbargoBy == eOtherPlayer || m_iEmbargoBy == eOtherOverlord))
+			return false;
+
+		CvPlayer& kOther = GET_PLAYER(eOtherPlayer);
+		if (kOther.m_iEmbargoEndTurn > iTurn && kOther.m_iEmbargoBy != NO_PLAYER
+			&& (kOther.m_iEmbargoBy == GetID() || kOther.m_iEmbargoBy == eMyOverlord))
+			return false;
+	}
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+	// The overlord and its vassals trade without embargo barriers.
+	if (MOD_GLOBAL_SUZERAIN && eOtherPlayer != m_eID)
+	{
+		if (m_eOverlord != NO_PLAYER && eOtherPlayer == m_eOverlord)
+			return true;
+		if (m_eOverlord != NO_PLAYER && GET_PLAYER(eOtherPlayer).GetOverlord() == m_eOverlord)
+			return true;
+		if (GET_PLAYER(eOtherPlayer).IsVassalOf(GetID()))
+			return true;
+	}
+#endif
+
 	if (GC.getGame().GetGameLeagues()->IsTradeEmbargoed(GetID(), eOtherPlayer) && eOtherPlayer != m_eID)
 	{
 		return false;
@@ -31348,6 +46718,24 @@ void CvPlayer::SetLastSliceMoved(int iValue)
 }
 
 //	--------------------------------------------------------------------------------
+int CvPlayer::GetNoProgressCount() const
+{
+	return m_iNoProgressCount;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::SetNoProgressCount(int iValue)
+{
+	m_iNoProgressCount = iValue;
+}
+
+//	--------------------------------------------------------------------------------
+void CvPlayer::ChangeNoProgressCount(int iChange)
+{
+	m_iNoProgressCount += iChange;
+}
+
+//	--------------------------------------------------------------------------------
 void CvPlayer::SetEverConqueredBy(PlayerTypes ePlayer, bool bValue)
 {
 	if(bValue)
@@ -31367,6 +46755,11 @@ bool CvPlayer::IsEverConqueredBy(PlayerTypes ePlayer)
 }
 
 //	------------------------------------------------------------------------------------------------
+void CvPlayer::SetTeamVisibilityHash(int iHash)
+{
+	m_iTeamVisibilityHash = iHash;
+}
+
 const FAutoArchive& CvPlayer::getSyncArchive() const
 {
 	return m_syncArchive;
@@ -31610,6 +47003,7 @@ void CvPlayer::GatherPerTurnReplayStats(int iGameTurn)
 #if !defined(FINAL_RELEASE)
 	cvStopWatch watch("Replay Stat Recording");
 #endif
+
 	ICvEngineScriptSystem1* pkScriptSystem = gDLL->GetScriptSystem();
 	if(pkScriptSystem)
 	{
@@ -32298,18 +47692,18 @@ int CvPlayer::CountAllWorkedTerrain(TerrainTypes iTerrainType)
 #endif // end of MOD_API_EXTENSIONS
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
-void CvPlayer::SetPerMajorReligionFollowerYieldModifier(const YieldTypes eYieldType, const int iValue)
+void CvPlayer::SetPerMajorReligionFollowerYieldModifierTimes100(const YieldTypes eYieldType, const int iValue)
 {
-	m_piPerMajorReligionFollowerYieldModifier[eYieldType] = iValue;
+	m_piPerMajorReligionFollowerYieldModifierTimes100[eYieldType] = iValue;
 }
 
-void CvPlayer::ChangePerMajorReligionFollowerYieldModifier(const YieldTypes eYieldType, const int iChange) {
-	m_piPerMajorReligionFollowerYieldModifier[eYieldType] += iChange;
+void CvPlayer::ChangePerMajorReligionFollowerYieldModifierTimes100(const YieldTypes eYieldType, const int iChange) {
+	m_piPerMajorReligionFollowerYieldModifierTimes100[eYieldType] += iChange;
 }
 
-int CvPlayer::GetPerMajorReligionFollowerYieldModifier(const YieldTypes eYieldType) const 
+int CvPlayer::GetPerMajorReligionFollowerYieldModifierTimes100(const YieldTypes eYieldType) const 
 {
-	return m_piPerMajorReligionFollowerYieldModifier[eYieldType];
+	return m_piPerMajorReligionFollowerYieldModifierTimes100[eYieldType];
 }
 
 #endif
@@ -32449,6 +47843,12 @@ bool CvPlayer::CheckAndUpdateWarCasualtiesCounter()
 
 	this->SetWarCasualtiesCounter(0);
 
+	// Barbarians lose units all over the world, the few cities they have do not pay for that
+	if (CvBarbarianTribes::HasEmpireRules(GetID()))
+	{
+		return true;
+	}
+
 	// do population loss
 	CvCity *pCity = GetRandomCity();
 	if (pCity == nullptr)
@@ -32551,6 +47951,11 @@ std::vector<PolicyYieldInfo>& CvPlayer::GetHappinessYieldModifier()
 	return m_vHappinessYieldModifier;
 }
 
+std::vector<PolicyYieldInfo>& CvPlayer::GetYieldPercentPerCityFollowingReligion()
+{
+	return m_vYieldPercentPerCityFollowingReligion;
+}
+
 std::vector<PolicyResourceInfo>& CvPlayer::GetCityResourcesFromPolicy()
 {
 	return m_vCityResourcesFromPolicy;
@@ -32576,7 +47981,45 @@ int CvPlayer::GetHappinessFromFaith() const
 		return 0;
 	}
 
-	return m_iGlobalHappinessFromFaithPercent * GetCachedTotalFaithPerTurn() / 100;
+	// Faith income can go negative (e.g. faith tribute to an overlord), which would invert this conversion into a happiness penalty.
+	if (GetCachedTotalFaithPerTurn() <= 0)
+	{
+		return 0;
+	}
+
+	// This conversion is a bonus only - clamp to non-negative so a negative percent can never invert it either.
+	return std::max(0, m_iGlobalHappinessFromFaithPercent * GetCachedTotalFaithPerTurn() / 100);
+}
+
+// Sum of the LocalHappinessFromFaithPercent policy field over the adopted policies. Cached, and
+// invalidated whenever a policy is (de)activated, because this sits in the local-happiness path.
+int CvPlayer::GetLocalHappinessFromFaithPercent() const
+{
+	if(m_bLocalHappinessFromFaithPercentValid)
+	{
+		return m_iLocalHappinessFromFaithPercentCache;
+	}
+
+	int iPercent = 0;
+	CvPlayerPolicies* pPolicies = GetPlayerPolicies();
+	for(int iPolicyLoop = 0; iPolicyLoop < GC.getNumPolicyInfos(); iPolicyLoop++)
+	{
+		PolicyTypes ePolicy = (PolicyTypes)iPolicyLoop;
+		if(!pPolicies->HasPolicy(ePolicy) || pPolicies->IsPolicyBlocked(ePolicy))
+		{
+			continue;
+		}
+		CvPolicyEntry* pPolicyInfo = GC.getPolicyInfo(ePolicy);
+		if(pPolicyInfo != NULL)
+		{
+			iPercent += pPolicyInfo->GetLocalHappinessFromFaithPercent();
+		}
+	}
+
+	m_iLocalHappinessFromFaithPercentCache = iPercent;
+	m_bLocalHappinessFromFaithPercentValid = true;
+
+	return iPercent;
 }
 
 LuaFormulaTypes CvPlayer::GetCaptureCityResistanceTurnsChangeFormula() const
@@ -32745,8 +48188,8 @@ int CvPlayer::CalculateGoldHurryModFromResource(CvResourceInfo* pInfo, int num) 
 
 int CvPlayer::GetGlobalYieldModifierFromResource(YieldTypes eYield) const
 {
-	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
 	int ret = 0;
 	for (auto* info : GC.getResourceInfo())
 	{
@@ -32906,6 +48349,36 @@ void CvPlayer::ChangeCorruptionScoreModifierFromPolicy(int change)
 	m_iCorruptionScoreModifierFromPolicy += change;
 }
 
+int CvPlayer::GetGoldenAgeCorruptionScoreReduction() const
+{
+	return m_iGoldenAgeCorruptionScoreReduction;
+}
+
+void CvPlayer::ChangeGoldenAgeCorruptionScoreReduction(int change)
+{
+	m_iGoldenAgeCorruptionScoreReduction += change;
+}
+
+int CvPlayer::GetLocalHappinessCorruptionScoreMod() const
+{
+	return m_iLocalHappinessCorruptionScoreMod;
+}
+
+void CvPlayer::ChangeLocalHappinessCorruptionScoreMod(int change)
+{
+	m_iLocalHappinessCorruptionScoreMod += change;
+}
+
+int CvPlayer::GetCorruptionScoreGlobalChangeFromBuilding() const
+{
+	return m_iCorruptionScoreGlobalChangeFromBuilding;
+}
+
+void CvPlayer::ChangeCorruptionScoreGlobalChangeFromBuilding(int change)
+{
+	m_iCorruptionScoreGlobalChangeFromBuilding += change;
+}
+
 int CvPlayer::GetCorruptionLevelReduceByOneRC() const
 {
 	return m_iCorruptionLevelReduceByOneRC;
@@ -32953,6 +48426,68 @@ void CvPlayer::ChangeCorruptionLevelPolicyCostModifier(CorruptionLevelTypes leve
 
 #endif
 
+
+int CvPlayer::getYieldFromNonSpecialistCitizens(YieldTypes eIndex)	const
+{
+	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex expected to be < NUM_YIELD_TYPES");
+	return m_aiYieldFromNonSpecialistCitizens[eIndex];
+}
+
+void CvPlayer::changeYieldFromNonSpecialistCitizens(YieldTypes eIndex, int iChange)
+{
+	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eIndex < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if (iChange != 0)
+	{
+		m_aiYieldFromNonSpecialistCitizens[eIndex] += iChange;
+
+		invalidateYieldRankCache(eIndex);
+
+		if (getTeam() == GC.getGame().getActiveTeam())
+		{
+			GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
+		}
+	}
+}
+
+
+int CvPlayer::GetYieldChangesPerReligionTimes100(YieldTypes eYield) const
+{
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	return m_piYieldChangesPerReligion[eYield];
+}
+
+void CvPlayer::ChangeYieldChangesPerReligionTimes100(YieldTypes eYield, int iChange)
+{
+	CvAssertMsg(eYield >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES, "eIndex is expected to be within maximum bounds (invalid Index)");
+
+	if (iChange != 0)
+	{
+		m_piYieldChangesPerReligion[eYield] += iChange;
+		updateYield();
+	}
+}
+
+void CvPlayer::ChangeUnitClassProductionModifier(UnitClassTypes eUnitClass, int iValue)
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eUnitClass >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eUnitClass < GC.getNumUnitClassInfos(), "eUnitClass expected to be < GC.getNumUnitClassInfos()");
+	m_paiUnitClassProductionModifiers[eUnitClass] = m_paiUnitClassProductionModifiers[eUnitClass] + iValue;
+}
+
+int CvPlayer::GetUnitClassProductionModifier(UnitClassTypes eUnitClass) const
+{
+	VALIDATE_OBJECT
+	CvAssertMsg(eUnitClass >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eUnitClass < GC.getNumUnitClassInfos(), "eUnitClass expected to be < GC.getNumUnitClassInfos()");
+	return m_paiUnitClassProductionModifiers[eUnitClass];
+}
 
 //	--------------------------------------------------------------------------------
 int CvPlayer::getYieldModifierFromActiveSpies(YieldTypes eIndex)	const
@@ -33005,14 +48540,14 @@ void CvPlayer::changeYieldModifierPerArtifacts(YieldTypes eIndex, int iChange)
 //	--------------------------------------------------------------------------------
 int CvPlayer::GetGreatPersonOutputModifierPerGWs(GreatPersonTypes eGreatPerson)	const
 {
-	CvAssertMsg(eIndex >= 0, "eIndex expected to be >= 0");
-	CvAssertMsg(eIndex < GC.getNumGreatPersonInfos(), "eIndex expected to be < GC.getNumGreatPersonInfos()");
+	CvAssertMsg(eGreatPerson >= 0, "eIndex expected to be >= 0");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(), "eIndex expected to be < GC.getNumGreatPersonInfos()");
 	return m_aiGreatPersonOutputModifierPerGWs[eGreatPerson];
 }
 void CvPlayer::ChangeGreatPersonOutputModifierPerGWs(GreatPersonTypes eGreatPerson, int iChange)
 {
-	CvAssertMsg(eIndex >= 0, "eIndex is expected to be non-negative (invalid Index)");
-	CvAssertMsg(eIndex < GC.getNumGreatPersonInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
+	CvAssertMsg(eGreatPerson >= 0, "eIndex is expected to be non-negative (invalid Index)");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(), "eIndex is expected to be within maximum bounds (invalid Index)");
 
 	if (iChange != 0)
 	{
@@ -33046,6 +48581,31 @@ void CvPlayer::ChangeProductionNeededProjectModifier(int change) {
 	m_iProductionNeededProjectModifier += change;
 }
 
+int CvPlayer::GetProductionNeededUnitMax() const {
+	return m_iProductionNeededUnitMax;
+}
+
+void CvPlayer::ChangeProductionNeededUnitMax(int change) {
+	m_iProductionNeededUnitMax += change;
+}
+
+int CvPlayer::GetProductionNeededBuildingMax() const {
+	return m_iProductionNeededBuildingMax;
+}
+
+void CvPlayer::ChangeProductionNeededBuildingMax(int change) {
+	m_iProductionNeededBuildingMax += change;
+}
+
+int CvPlayer::GetProductionNeededProjectMax() const {
+	return m_iProductionNeededProjectMax;
+}
+
+void CvPlayer::ChangeProductionNeededProjectMax(int change) {
+	m_iProductionNeededProjectMax += change;
+}
+
+//	--------------------------------------------------------------------------------
 void CvPlayer::GetUCTypesFromPlayer(const CvPlayer& player,
 	std::tr1::unordered_set<UnitTypes>* m_sUU,
 	std::tr1::unordered_set<BuildingTypes>* m_sUB,
@@ -33143,6 +48703,57 @@ std::tr1::unordered_set<BuildingTypes>& CvPlayer::GetUBFromDualEmpire()
 std::tr1::unordered_set<ImprovementTypes>& CvPlayer::GetUIFromDualEmpire()
 {
 	return m_sUIFromDualEmpire;
+}
+
+std::tr1::unordered_set<UnitTypes>& CvPlayer::GetUUFromExtra()
+{
+	return m_sUUFromExtra;
+}
+std::tr1::unordered_set<BuildingTypes>& CvPlayer::GetUBFromExtra()
+{
+	return m_sUBFromExtra;
+}
+std::tr1::unordered_set<ImprovementTypes>& CvPlayer::GetUIFromExtra()
+{
+	return m_sUIFromExtra;
+}
+
+void CvPlayer::ChangeUUFromExtra(UnitTypes eUnitTypes, bool bIsAdd)
+{
+	if(eUnitTypes < 0 || eUnitTypes >= GC.getNumUnitInfos()) return;
+	if(bIsAdd)
+	{
+		m_sUUFromExtra.insert(eUnitTypes);
+	}
+	else
+	{
+		m_sUUFromExtra.erase(eUnitTypes);
+	}
+	
+}
+void CvPlayer::ChangeUBFromExtra(BuildingTypes eBuildingTypes, bool bIsAdd)
+{
+	if(eBuildingTypes < 0 || eBuildingTypes >= GC.getNumBuildingInfos()) return;
+	if (bIsAdd)
+	{
+		m_sUBFromExtra.insert(eBuildingTypes);
+	}
+	else
+	{
+		m_sUBFromExtra.erase(eBuildingTypes);
+	}
+}
+void CvPlayer::ChangeUIFromExtra(ImprovementTypes eImprovementTypes, bool bIsAdd)
+{
+	if (eImprovementTypes < 0 || eImprovementTypes >= GC.getNumImprovementInfos()) return;
+	if (bIsAdd)
+	{
+		m_sUIFromExtra.insert(eImprovementTypes);
+	}
+	else
+	{
+		m_sUIFromExtra.erase(eImprovementTypes);
+	}
 }
 
 void CvPlayer::SetInstantResearchFromFriendlyGreatScientist(int value) {
@@ -33283,6 +48894,11 @@ void CvPlayer::RemoveSecondCapital(int iSecondCapitalID)
 	}
 
 	m_viSecondCapitals.erase(it);
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		pCity->UpdateCorruption();
+	}
 }
 
 int CvPlayer::GetBossLevel() const
@@ -33299,6 +48915,15 @@ void CvPlayer::SetBossLevel(int iValue)
 	m_iBossLevel = iValue;
 }
 
+bool CvPlayer::IsLostUC() const
+{
+	return m_bLostUC;
+}
+void CvPlayer::SetLostUC(bool bValue)
+{
+	m_bLostUC = bValue;
+}
+
 int CvPlayer::GetNumGreatPersonSincePolicy() const
 {
 	return m_iNumGreatPersonSincePolicy;
@@ -33307,3 +48932,3736 @@ void CvPlayer::ChangeNumGreatPersonSincePolicy(int iChange)
 {
 	m_iNumGreatPersonSincePolicy += iChange;
 }
+
+int CvPlayer::GetNumSpaceshipPartPurchased() const
+{
+	return m_iNumSpaceshipPartPurchased;
+}
+void CvPlayer::ChangeNumSpaceshipPartPurchased(int iChange)
+{
+	m_iNumSpaceshipPartPurchased += iChange;
+}
+
+void CvPlayer::doInstantYield(YieldTypes eYield, int iValue)
+{
+	switch(eYield)
+	{
+	case YIELD_GOLD:
+		GetTreasury()->ChangeGold(iValue);
+		break;
+	case YIELD_CULTURE:
+		changeJONSCulture(iValue);
+		break;
+	case YIELD_FAITH:
+		ChangeFaith(iValue);
+		break;
+	case YIELD_GOLDEN_AGE_POINTS:
+		ChangeGoldenAgeProgressMeter(iValue);
+		break;
+	case YIELD_SCIENCE:
+		{
+			TechTypes eCurrentTech = GetPlayerTechs()->GetCurrentResearch();
+			if(eCurrentTech == NO_TECH)
+			{
+				changeOverflowResearch(iValue);
+			}
+			else
+			{
+				GET_TEAM(getTeam()).GetTeamTechs()->ChangeResearchProgress(eCurrentTech, iValue, GetID());
+			}
+		}
+		break;
+	case YIELD_TOURISM:
+		GetCulture()->AddTourismAllKnownCivs(iValue);
+		break;
+	}
+}
+UnitTypes CvPlayer::GetCivUnitWithDefault(UnitClassTypes eUnitClass) const
+{
+	UnitTypes eUnitType = GetCivUnit(eUnitClass);
+	if (eUnitType == NO_UNIT)
+	{
+		CvUnitClassInfo* pUnitClassInfo = GC.getUnitClassInfo(eUnitClass);
+		if(pUnitClassInfo) eUnitType = (UnitTypes)pUnitClassInfo->getDefaultUnitIndex();
+	}
+	return eUnitType;
+}
+
+//	--------------------------------------------------------------------------------
+// API_AREA_EFFECT_PROMOTIONS (ported from Community-Patch-DLL)
+void CvPlayer::UpdateAreaEffectUnits()
+{
+	m_unitsAreaEffectPromotion.clear();
+
+	int iLoop = 0;
+	for (CvUnit* pLoopUnit = firstUnit(&iLoop); pLoopUnit != NULL; pLoopUnit = nextUnit(&iLoop))
+	{
+		pLoopUnit->UpdateAreaEffect();
+	}
+}
+
+const std::vector< std::pair<int,int> >& CvPlayer::GetAreaEffectPromotionUnits() const
+{
+	return m_unitsAreaEffectPromotion;
+}
+
+std::vector< std::pair<int,int> >& CvPlayer::GetAreaEffectPromotionUnits()
+{
+	return m_unitsAreaEffectPromotion;
+}
+//--------------------------------------------------------------------------------
+// Overlord-drafted peace treaty between two warring vassals.
+// Returns 0 = both accepted (peace made), 1 = first side refused, 2 = second side refused.
+int CvPlayer::ProposeVassalPeace(PlayerTypes eA, PlayerTypes eB, PlayerTypes ePayer,
+	int iGoldPercent, bool bReturnCities, int iTruceTurns, PlayerTypes eCensure)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (!IsSuzerainCiv()) return -1;
+	if (eA == eB || !IsOverlordOf(eA) || !IsOverlordOf(eB)) return -1;
+
+	CvPlayer& kA = GET_PLAYER(eA);
+	CvPlayer& kB = GET_PLAYER(eB);
+	if (!GET_TEAM(kA.getTeam()).isAtWar(kB.getTeam())) return -1;
+
+	if (iGoldPercent < 0) iGoldPercent = 0;
+	const int iMaxGoldPercent = SuzerainDefineInt("SUZERAIN_PEACE_MAX_GOLD_PERCENT");
+	if (iMaxGoldPercent > 0 && iGoldPercent > iMaxGoldPercent) iGoldPercent = iMaxGoldPercent;
+	if (ePayer != eA && ePayer != eB) iGoldPercent = 0;
+
+	// Cities each side holds from the other.
+	int iHeldByA = 0, iHeldByB = 0;
+	int iLoop = 0;
+	for (CvCity* pCity = kA.firstCity(&iLoop); pCity != NULL; pCity = kA.nextCity(&iLoop))
+		if (pCity->getOriginalOwner() == eB) iHeldByA++;
+	iLoop = 0;
+	for (CvCity* pCity = kB.firstCity(&iLoop); pCity != NULL; pCity = kB.nextCity(&iLoop))
+		if (pCity->getOriginalOwner() == eA) iHeldByB++;
+
+	const int iAcceptBase = SuzerainDefineInt("SUZERAIN_PEACE_ACCEPT_BASE");
+	int iAcceptA = iAcceptBase, iAcceptB = iAcceptBase;
+
+	// The stronger side resists any peace that costs it.
+	long long iMightA = kA.GetMilitaryMight();
+	long long iMightB = kB.GetMilitaryMight();
+	if (iMightA > 0 && iMightB > 0)
+	{
+		int iInFightRatio = SuzerainDefineInt("SUZERAIN_PEACE_INFIGHT_RATIO");
+		int iInFightAdjust = SuzerainDefineInt("SUZERAIN_PEACE_INFIGHT_ADJUST");
+		if (iMightA * 100 >= iMightB * iInFightRatio) { iAcceptA -= iInFightAdjust; iAcceptB += iInFightAdjust; }
+		else if (iMightB * 100 >= iMightA * iInFightRatio) { iAcceptB -= iInFightAdjust; iAcceptA += iInFightAdjust; }
+	}
+
+	// Loyal vassals obey the overlord; disloyal ones resist.
+	int iLoyalBonusMin = SuzerainDefineInt("SUZERAIN_PEACE_LOYAL_BONUS_MIN");
+	int iLoyalPenaltyMax = SuzerainDefineInt("SUZERAIN_PEACE_LOYAL_PENALTY_MAX");
+	int iLoyalAdjust = SuzerainDefineInt("SUZERAIN_PEACE_LOYAL_ADJUST");
+	if (GetVassalLoyalty(eA) >= iLoyalBonusMin) iAcceptA += iLoyalAdjust;
+	else if (GetVassalLoyalty(eA) < iLoyalPenaltyMax) iAcceptA -= iLoyalAdjust;
+	if (GetVassalLoyalty(eB) >= iLoyalBonusMin) iAcceptB += iLoyalAdjust;
+	else if (GetVassalLoyalty(eB) < iLoyalPenaltyMax) iAcceptB -= iLoyalAdjust;
+
+	// Bias: whoever has to give something resists it.
+	int iGoldBiasHigh = SuzerainDefineInt("SUZERAIN_PEACE_GOLD_BIAS_HIGH");
+	int iGoldBiasMid = SuzerainDefineInt("SUZERAIN_PEACE_GOLD_BIAS_MID");
+	int iGoldBiasHighPct = SuzerainDefineInt("SUZERAIN_PEACE_GOLD_BIAS_HIGH_PERCENT");
+	int iGoldBiasMidPct = SuzerainDefineInt("SUZERAIN_PEACE_GOLD_BIAS_MID_PERCENT");
+	int iGoldRelief = SuzerainDefineInt("SUZERAIN_PEACE_GOLD_BIAS_RELIEF");
+	int iTermCost = SuzerainDefineInt("SUZERAIN_PEACE_TERM_COST");
+	int iGoldBiasPct = iGoldPercent >= iGoldBiasHigh ? iGoldBiasHighPct
+		: (iGoldPercent >= iGoldBiasMid ? iGoldBiasMidPct : (iGoldPercent > 0 ? 100 : 0));
+	if (iGoldBiasPct > 0)
+	{
+		int iPayCost = iGoldBiasPct * iTermCost / 100;
+		int iRelief = iGoldBiasPct * iGoldRelief / 100;
+		if (ePayer == eA) { iAcceptA -= iPayCost; iAcceptB += iRelief; }
+		else { iAcceptB -= iPayCost; iAcceptA += iRelief; }
+	}
+	int iReturnPenalty = SuzerainDefineInt("SUZERAIN_PEACE_RETURN_PENALTY");
+	int iCityPenalty = SuzerainDefineInt("SUZERAIN_PEACE_CITY_PENALTY");
+	if (bReturnCities)
+	{
+		if (iHeldByA == 0 && iHeldByB == 0) bReturnCities = false;
+		if (iHeldByA > 0) iAcceptA -= iReturnPenalty;
+		if (iHeldByB > 0) iAcceptB -= iReturnPenalty;
+		// Mutual occupation: only the net difference is punished.
+		if (iHeldByA > iHeldByB) iAcceptA -= iCityPenalty * (iHeldByA - iHeldByB);
+		else if (iHeldByB > iHeldByA) iAcceptB -= iCityPenalty * (iHeldByB - iHeldByA);
+	}
+	if (eCensure == eA) iAcceptA -= iTermCost;
+	else if (eCensure == eB) iAcceptB -= iTermCost;
+
+	// Fault: only the net occupation counts, so mutual captures cancel out.
+	int iNetA = iHeldByA - iHeldByB;
+	int iBreachPenalty = SuzerainDefineInt("SUZERAIN_PEACE_BREACH_PENALTY");
+	if (iNetA > 0) { iAcceptA -= iCityPenalty * iNetA; iAcceptB += iCityPenalty; }
+	else if (iNetA < 0) { iAcceptB -= iCityPenalty * (-iNetA); iAcceptA += iCityPenalty; }
+	if (GetVassalBreachCount(eA) > 0) iAcceptA -= iBreachPenalty;
+	if (GetVassalBreachCount(eB) > 0) iAcceptB -= iBreachPenalty;
+
+	// Track refusals per pair; the third refusal produces a counter-proposal.
+	PlayerTypes eLow = (eA < eB) ? eA : eB;
+	PlayerTypes eHigh = (eA < eB) ? eB : eA;
+	size_t iPair = (size_t)eLow * MAX_MAJOR_CIVS + eHigh;
+
+	int iAcceptFloor = SuzerainDefineInt("SUZERAIN_PEACE_ACCEPT_FLOOR");
+	int iCounterRejects = SuzerainDefineInt("SUZERAIN_PEACE_COUNTER_REJECTS");
+	if (iAcceptA < iAcceptFloor || iAcceptB < iAcceptFloor)
+	{
+		if (iPair < m_aiPeaceRejects.size())
+		{
+			m_aiPeaceRejects[iPair]++;
+			if (m_aiPeaceRejects[iPair] >= iCounterRejects) return 3;
+		}
+		return (iAcceptA < iAcceptFloor) ? 1 : 2;
+	}
+	if (iPair < m_aiPeaceRejects.size()) m_aiPeaceRejects[iPair] = 0;
+
+	// Both accept: enforce the treaty.
+	GET_TEAM(kA.getTeam()).makePeace(kB.getTeam(), true, false, GetID());
+
+	if (iGoldPercent > 0)
+	{
+		CvPlayer& kPayer = GET_PLAYER(ePayer);
+		CvPlayer& kReceiver = GET_PLAYER(ePayer == eA ? eB : eA);
+		int iGold = (int)(kPayer.GetTreasury()->GetGold() * iGoldPercent / 100);
+		if (iGold > 0) kPayer.TransferGoldTo(kReceiver.GetID(), iGold);
+	}
+
+	if (bReturnCities)
+	{
+		iLoop = 0;
+		std::vector<int> vReturn;
+		for (CvCity* pCity = kA.firstCity(&iLoop); pCity != NULL; pCity = kA.nextCity(&iLoop))
+			if (pCity->getOriginalOwner() == eB) vReturn.push_back(pCity->GetID());
+		iLoop = 0;
+		for (CvCity* pCity = kB.firstCity(&iLoop); pCity != NULL; pCity = kB.nextCity(&iLoop))
+			if (pCity->getOriginalOwner() == eA) vReturn.push_back(pCity->GetID());
+		for (size_t i = 0; i < vReturn.size(); i++)
+		{
+			CvCity* pCity = kA.getCity(vReturn[i]);
+			if (pCity == NULL) pCity = kB.getCity(vReturn[i]);
+			if (pCity == NULL) continue;
+			GET_PLAYER((PlayerTypes)pCity->getOriginalOwner()).acquireCity(pCity, false, true);
+		}
+	}
+
+	if (eCensure == eA || eCensure == eB)
+		ChangeVassalLoyalty(eCensure, SuzerainDefineInt("SUZERAIN_PEACE_CENSURE_LOYALTY"));
+
+	// Record the court-ordered truce.
+	if (iTruceTurns > 0)
+	{
+		int iUntil = GC.getGame().getGameTurn() + iTruceTurns;
+		size_t iAB = (size_t)eA * MAX_MAJOR_CIVS + eB;
+		size_t iBA = (size_t)eB * MAX_MAJOR_CIVS + eA;
+		if (iAB < m_aiTruceUntil.size()) m_aiTruceUntil[iAB] = iUntil;
+		if (iBA < m_aiTruceUntil.size()) m_aiTruceUntil[iBA] = iUntil;
+	}
+	AddChronicle(CHRONICLE_PEACE, eA, eB, iTruceTurns);
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IsVassalTruceActive(PlayerTypes eA, PlayerTypes eB) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (eA < 0 || eB < 0 || eA >= MAX_MAJOR_CIVS || eB >= MAX_MAJOR_CIVS) return false;
+	size_t i = (size_t)eA * MAX_MAJOR_CIVS + eB;
+	if (i >= m_aiTruceUntil.size()) return false;
+	return m_aiTruceUntil[i] > GC.getGame().getGameTurn();
+}
+
+//--------------------------------------------------------------------------------
+// Accept the counter-proposal after three refusals: white peace plus one city
+// returned by whichever side holds enemy cities.
+bool CvPlayer::AcceptVassalPeaceCounter(PlayerTypes eA, PlayerTypes eB)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eA == eB || !IsOverlordOf(eA) || !IsOverlordOf(eB)) return false;
+
+	CvPlayer& kA = GET_PLAYER(eA);
+	CvPlayer& kB = GET_PLAYER(eB);
+	if (!GET_TEAM(kA.getTeam()).isAtWar(kB.getTeam())) return false;
+
+	GET_TEAM(kA.getTeam()).makePeace(kB.getTeam(), true, false, GetID());
+
+	int iLoop = 0;
+	bool bReturned = false;
+	for (CvCity* pCity = kA.firstCity(&iLoop); pCity != NULL; pCity = kA.nextCity(&iLoop))
+	{
+		if (pCity->getOriginalOwner() == eB)
+		{
+			GET_PLAYER(eB).acquireCity(pCity, false, true);
+			bReturned = true;
+			break;
+		}
+	}
+	if (!bReturned)
+	{
+		iLoop = 0;
+		for (CvCity* pCity = kB.firstCity(&iLoop); pCity != NULL; pCity = kB.nextCity(&iLoop))
+		{
+			if (pCity->getOriginalOwner() == eA)
+			{
+				GET_PLAYER(eA).acquireCity(pCity, false, true);
+				break;
+			}
+		}
+	}
+
+	PlayerTypes eLow = (eA < eB) ? eA : eB;
+	PlayerTypes eHigh = (eA < eB) ? eB : eA;
+	size_t iPair = (size_t)eLow * MAX_MAJOR_CIVS + eHigh;
+	if (iPair < m_aiPeaceRejects.size()) m_aiPeaceRejects[iPair] = 0;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Counter-proposal the refusing side would accept: weaker side wants cities
+// back, stronger side settles for a white peace; loyal vassals are softer.
+int CvPlayer::GetVassalPeaceCounterField(PlayerTypes eA, PlayerTypes eB, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (eA == eB || !IsOverlordOf(eA) || !IsOverlordOf(eB)) return -1;
+
+	long long iMightA = GET_PLAYER(eA).GetMilitaryMight();
+	long long iMightB = GET_PLAYER(eB).GetMilitaryMight();
+	bool bAWeaker = (iMightA < iMightB);
+	PlayerTypes eProposer = bAWeaker ? eA : eB;
+
+	int iGold = 0;
+	PlayerTypes ePayer = NO_PLAYER;
+	bool bReturn = bAWeaker;
+	PlayerTypes eCensure = NO_PLAYER;
+
+	if (GetVassalLoyalty(eProposer) >= SuzerainDefineInt("SUZERAIN_PEACE_RETURN_CITY_LOYALTY") && !bAWeaker)
+		bReturn = true; // loyal stronger side is willing to return cities
+
+	if (iField == 0) return iGold;
+	if (iField == 1) return (int)ePayer;
+	if (iField == 2) return bReturn ? 1 : 0;
+	if (iField == 3) return (int)eCensure;
+	return -1;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::AcceptVassalPeaceCounterEx(PlayerTypes eA, PlayerTypes eB, PlayerTypes ePayer,
+	int iGoldPercent, bool bReturnCities, PlayerTypes eCensure)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eA == eB || !IsOverlordOf(eA) || !IsOverlordOf(eB)) return false;
+
+	CvPlayer& kA = GET_PLAYER(eA);
+	CvPlayer& kB = GET_PLAYER(eB);
+	if (!GET_TEAM(kA.getTeam()).isAtWar(kB.getTeam())) return false;
+
+	GET_TEAM(kA.getTeam()).makePeace(kB.getTeam(), true, false, GetID());
+
+	if (iGoldPercent > 0 && (ePayer == eA || ePayer == eB))
+	{
+		CvPlayer& kPayer = GET_PLAYER(ePayer);
+		CvPlayer& kReceiver = GET_PLAYER(ePayer == eA ? eB : eA);
+		int iGold = (int)(kPayer.GetTreasury()->GetGold() * iGoldPercent / 100);
+		if (iGold > 0) kPayer.TransferGoldTo(kReceiver.GetID(), iGold);
+	}
+
+	if (bReturnCities)
+	{
+		int iLoop = 0;
+		std::vector<int> vReturn;
+		for (CvCity* pCity = kA.firstCity(&iLoop); pCity != NULL; pCity = kA.nextCity(&iLoop))
+			if (pCity->getOriginalOwner() == eB) vReturn.push_back(pCity->GetID());
+		iLoop = 0;
+		for (CvCity* pCity = kB.firstCity(&iLoop); pCity != NULL; pCity = kB.nextCity(&iLoop))
+			if (pCity->getOriginalOwner() == eA) vReturn.push_back(pCity->GetID());
+		for (size_t i = 0; i < vReturn.size(); i++)
+		{
+			CvCity* pCity = kA.getCity(vReturn[i]);
+			if (pCity == NULL) pCity = kB.getCity(vReturn[i]);
+			if (pCity == NULL) continue;
+			GET_PLAYER((PlayerTypes)pCity->getOriginalOwner()).acquireCity(pCity, false, true);
+		}
+	}
+
+	if (eCensure == eA || eCensure == eB)
+		ChangeVassalLoyalty(eCensure, SuzerainDefineInt("SUZERAIN_PEACE_CENSURE_LOYALTY"));
+
+	PlayerTypes eLow = (eA < eB) ? eA : eB;
+	PlayerTypes eHigh = (eA < eB) ? eB : eA;
+	size_t iPair = (size_t)eLow * MAX_MAJOR_CIVS + eHigh;
+	if (iPair < m_aiPeaceRejects.size()) m_aiPeaceRejects[iPair] = 0;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Best land combat unit this player could build right now.
+UnitTypes CvPlayer::GetStrongestLandUnit() const
+{
+	UnitTypes eBest = NO_UNIT;
+	int iBest = -1;
+	for (int i = 0; i < GC.getNumUnitInfos(); i++)
+	{
+		UnitTypes e = (UnitTypes)i;
+		CvUnitEntry* pInfo = GC.getUnitInfo(e);
+		if (pInfo == NULL) continue;
+		if (pInfo->GetDomainType() != DOMAIN_LAND) continue;
+		if (pInfo->GetCombat() <= 0) continue;
+		if (!canTrain(e, false, false, true)) continue;
+		if (pInfo->GetCombat() > iBest)
+		{
+			iBest = pInfo->GetCombat();
+			eBest = e;
+		}
+	}
+	return eBest;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetStrongestLandUnitCost() const
+{
+	UnitTypes e = GetStrongestLandUnit();
+	if (e == NO_UNIT) return 0;
+	CvUnitEntry* pInfo = GC.getUnitInfo(e);
+	if (pInfo == NULL) return 0;
+	return pInfo->GetProductionCost() * 2;
+}
+
+//--------------------------------------------------------------------------------
+// Hand one of our own units over to a vassal (re-spawned at its capital).
+bool CvPlayer::GiftUnitToVassal(PlayerTypes eVassal, int iUnitID)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	CvUnit* pUnit = getUnit(iUnitID);
+	if (pUnit == NULL || !pUnit->IsCombatUnit()) return false;
+
+	CvCity* pCapital = GET_PLAYER(eVassal).getCapitalCity();
+	if (pCapital == NULL) return false;
+
+	UnitTypes eType = pUnit->getUnitType();
+#if defined(MOD_UNITS_XP_TIMES_100)
+	int iXP100 = pUnit->getExperienceTimes100();
+#else
+	int iXP = pUnit->getExperience();
+#endif
+
+	CvUnit* pNew = GET_PLAYER(eVassal).initUnit(eType, pCapital->getX(), pCapital->getY());
+	if (pNew == NULL) return false;
+#if defined(MOD_UNITS_XP_TIMES_100)
+	pNew->setExperienceTimes100(iXP100);
+#else
+	pNew->setExperience(iXP);
+#endif
+	pUnit->kill(false);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// No unit to spare: recruit the strongest land unit for the vassal, paid in gold.
+bool CvPlayer::SpawnUnitForVassal(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	UnitTypes eBest = GetStrongestLandUnit();
+	if (eBest == NO_UNIT) return false;
+
+	int iCost = GetStrongestLandUnitCost();
+	if (iCost <= 0 || GetTreasury()->GetGold() < iCost) return false;
+
+	CvCity* pCapital = GET_PLAYER(eVassal).getCapitalCity();
+	if (pCapital == NULL) return false;
+
+	GetTreasury()->ChangeGold(-iCost);
+	CvUnit* pNew = GET_PLAYER(eVassal).initUnit(eBest, pCapital->getX(), pCapital->getY());
+	return pNew != NULL;
+}
+
+//--------------------------------------------------------------------------------
+// AI overlord closes the memorials its own turn logic has already resolved, so
+// new memorial types never pile up until they expire.
+//--------------------------------------------------------------------------------
+// Memorial delegation. A delegated ministry resolves the memorials it can
+// handle at court; unhandled ones stay on the player's desk. The decision is
+// always correct, only throughput is limited by ability. The chancellor is the
+// master switch and adds capacity to every ministry.
+static bool SuzerainListContainsInt(const char* szName, int iValue)
+{
+	for (int i = 0; i < 32; i++)
+	{
+		int v = SuzerainDefineListInt(szName, i, -1);
+		if (v == -1) break;
+		if (v == iValue) return true;
+	}
+	return false;
+}
+
+int CvPlayer::GetOfficialAutonomy(int iPost) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return 0;
+	if ((size_t)iPost < m_aiOfficialAutonomy.size())
+	{
+		int iValue = m_aiOfficialAutonomy[iPost];
+		if (iValue < 0) iValue = 0;
+		if (iValue > 2) iValue = 2;
+		return iValue;
+	}
+	return 1;
+}
+
+void CvPlayer::SetOfficialAutonomy(int iPost, int iValue)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iPost < 0 || iPost >= OFFICIAL_POSTS) return;
+	if (iValue < 0) iValue = 0;
+	if (iValue > 2) iValue = 2;
+
+	if ((size_t)iPost >= m_aiOfficialAutonomy.size())
+	{
+		std::vector<int> v = m_aiOfficialAutonomy;
+		v.resize((size_t)iPost + 1, 1);
+		m_aiOfficialAutonomy = v;
+	}
+	m_aiOfficialAutonomy.setAt((size_t)iPost, iValue);
+}
+
+int CvPlayer::GetMemorialBacklog(int iPost) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iPost <= 0 || iPost >= OFFICIAL_POSTS) return 0;
+
+	int iCount = 0;
+	int iTotal = GetVassalMemorialCount();
+	for (int m = 0; m < iTotal; m++)
+	{
+		if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+		int iMinistry = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_MINISTRY);
+		if (iMinistry + 1 == iPost) iCount++;
+	}
+	return iCount;
+}
+
+// Decision used by a delegated ministry. Only side-effect-free memorial types
+// are listed; war, peace and appointments never reach this function.
+bool CvPlayer::ShouldMemorialBeApproved(int iIndex)
+{
+	int iType = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TYPE);
+	PlayerTypes eVassal = (PlayerTypes)GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_VASSAL);
+	if (!IsLiveVassal(eVassal)) return false;
+
+	int iReserve = SuzerainDefineInt("SUZERAIN_AI_MEMORIAL_GOLD_RESERVE");
+	int iAid = SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID");
+
+	if (iType == 0)
+		return IsVassalLosingWar(eVassal) || GetVassalLoyalty(eVassal) >= iAid;
+	if (iType == 5)
+	{
+		int iCost = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_GOLD");
+		return GetTreasury()->GetGold() - iReserve >= iCost
+			&& GetVassalLoyalty(eVassal) < GetVassalLoyaltyCap(eVassal);
+	}
+	if (iType == 6)
+		return GetVassalLoyalty(eVassal) < iAid;
+	if (iType == 10)
+		return GetVassalLoyalty(eVassal) >= iAid;
+	if (iType == 13)
+		return GET_PLAYER(eVassal).GetMilitaryMight() * 100 >= GetMilitaryMight() * SuzerainDefineInt("SUZERAIN_MEMORIAL_YIELD_MILITARY_PERCENT");
+	if (iType == 15)
+	{
+		int iCap = GetVassalLoyaltyCap(eVassal);
+		return GetVassalLoyalty(eVassal) * 100 >= iCap * SuzerainDefineInt("SUZERAIN_AI_APPROVE_APPRAISE_PERCENT");
+	}
+	if (iType == 16 || iType == 17)
+		return true;
+	if (iType == 18 || iType == 22)
+	{
+		int iCost = (iType == 22) ? SuzerainDefineInt("SUZERAIN_DISASTER_AID_GOLD") : 0;
+		return GetVassalLoyalty(eVassal) >= iAid
+			&& GetTreasury()->GetGold() - iReserve >= iCost;
+	}
+	if (iType == 19)
+	{
+		int iLoan = SuzerainDefineInt("SUZERAIN_LOAN_GOLD");
+		return GetVassalLoyalty(eVassal) >= iAid
+			&& GetTreasury()->GetGold() - iReserve >= iLoan;
+	}
+	if (iType == 20 || iType == 21)
+		return true;
+	if (iType == 23)
+		return GetVassalLoyalty(eVassal) >= iAid;
+	return false;
+}
+
+int CvPlayer::GetMemorialAdvice(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (iIndex < 0 || iIndex >= GetVassalMemorialCount()) return -1;
+	if (GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_STATE) != 0) return -1;
+
+	int iType = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_TYPE);
+	if (SuzerainListContainsInt("SUZERAIN_MEMORIAL_NEVER_DELEGATE", iType)) return -1;
+
+	int iMinistry = GetVassalMemorialField(iIndex, SUZERAIN_MEMORIAL_MINISTRY);
+	int iPost = iMinistry + 1;
+	if (iPost <= 0 || iPost >= OFFICIAL_POSTS) return -1;
+	if (GetOfficialAutonomy(iPost) != 2) return -1; // only the review tier gives advice
+	if (GetOfficialField(iPost, 0) <= 0) return -1;
+
+	return ShouldMemorialBeApproved(iIndex) ? 1 : 0;
+}
+
+void CvPlayer::DoOfficialMemorialTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (!isHuman() || !isAlive() || !isMajorCiv()) return;
+	if (!IsVassalCourtTurn()) return;
+	if (GetOfficialAutonomy(0) == 0) return; // the chancellor has not delegated
+
+	int iBase = SuzerainDefineInt("SUZERAIN_MEMORIAL_DELEGATE_BASE");
+	int iPerAbility = SuzerainDefineInt("SUZERAIN_MEMORIAL_DELEGATE_PER_ABILITY");
+	int iChancellorBonus = SuzerainDefineInt("SUZERAIN_MEMORIAL_DELEGATE_CHANCELLOR");
+	if (iChancellorBonus < 0) iChancellorBonus = 0;
+
+	int iQuota[OFFICIAL_POSTS] = {0};
+	int iUsed[OFFICIAL_POSTS] = {0};
+	const bool bChancellor = (GetOfficialField(0, 0) > 0);
+
+	for (int iPost = 1; iPost < OFFICIAL_POSTS; iPost++)
+	{
+		if (GetOfficialAutonomy(iPost) != 1) continue; // 0 direct, 2 review
+		if (GetOfficialField(iPost, 0) <= 0) continue;
+		iQuota[iPost] = iBase + GetOfficialField(iPost, 1) * iPerAbility;
+		if (bChancellor) iQuota[iPost] += iChancellorBonus;
+	}
+
+	int iCount = GetVassalMemorialCount();
+	for (int m = 0; m < iCount; m++)
+	{
+		if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+
+		int iType = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE);
+		if (SuzerainListContainsInt("SUZERAIN_MEMORIAL_NEVER_DELEGATE", iType)) continue;
+
+		int iMinistry = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_MINISTRY);
+		int iPost = iMinistry + 1;
+		if (iPost <= 0 || iPost >= OFFICIAL_POSTS) continue;
+		if (iQuota[iPost] <= 0 || iUsed[iPost] >= iQuota[iPost]) continue;
+
+		bool bApprove = ShouldMemorialBeApproved(m);
+		ResolveVassalMemorial(m, bApprove);
+		iUsed[iPost]++;
+	}
+}
+
+void CvPlayer::DoVassalAIMemorialTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (isHuman() || !isAlive() || !isMajorCiv()) return;
+	if (!IsVassalCourtTurn()) return;
+
+	// Every gold-spending memorial draws from the same reserve, so one greedy
+	// vassal cannot empty the treasury before the others are heard.
+	int iReserve = SuzerainDefineInt("SUZERAIN_AI_MEMORIAL_GOLD_RESERVE");
+
+	int iCount = GetVassalMemorialCount();
+	for (int m = 0; m < iCount; m++)
+	{
+		if (GetVassalMemorialField(m, SUZERAIN_MEMORIAL_STATE) != 0) continue;
+
+		int iType = GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TYPE);
+		PlayerTypes eVassal = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL);
+		if (!IsLiveVassal(eVassal)) continue;
+
+		if (iType == 0)
+		{
+			// Protection is worth granting to a vassal already losing a war;
+			// otherwise it is a favour reserved for loyal clients.
+			bool bProtect = IsVassalLosingWar(eVassal)
+				|| GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID");
+			ResolveVassalMemorial(m, bProtect);
+		}
+		else if (iType == 4)
+		{
+			int iCost = GetVassalRankUpGold(eVassal);
+			bool bRank = CanRankUpVassal(eVassal)
+				&& GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_TITLE")
+				&& GetTreasury()->GetGold() - iReserve >= iCost;
+			ResolveVassalMemorial(m, bRank);
+		}
+		else if (iType == 5)
+		{
+			int iCost = SuzerainDefineInt("SUZERAIN_MEMORIAL_AID_GOLD");
+			bool bGift = GetTreasury()->GetGold() - iReserve >= iCost
+				&& GetVassalLoyalty(eVassal) < GetVassalLoyaltyCap(eVassal);
+			ResolveVassalMemorial(m, bGift);
+		}
+		else if (iType == 6)
+		{
+			// Pardon a shaken vassal; a secure one does not need the mercy.
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) < SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID"));
+		}
+		else if (iType == 7)
+		{
+			// The war itself is settled by DoVassalAIDiplomacyTurn.
+			ResolveVassalMemorial(m, true);
+		}
+		else if (iType == 8)
+		{
+			int iCost = GetStrongestLandUnitCost();
+			bool bGive = (iCost > 0 && GetTreasury()->GetGold() - iReserve >= iCost
+				&& GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID"));
+			if (bGive)
+				SpawnUnitForVassal(eVassal);
+			ResolveVassalMemorial(m, bGive);
+		}
+		else if (iType == 9)
+		{
+			// Only call vassals loyal enough to obey; skip the rest instead of
+			// forcing a refusal that would cost loyalty.
+			PlayerTypes eWarTarget = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TARGET);
+			if (eWarTarget != NO_PLAYER)
+			{
+				for (size_t i = 0; i < m_vecVassals.size(); i++)
+				{
+					PlayerTypes eCall = (PlayerTypes)m_vecVassals[i];
+					if (!IsLiveVassal(eCall)) continue;
+					if (GetVassalLoyalty(eCall) < SuzerainDefineInt("SUZERAIN_CALL_TO_ARMS_MIN_LOYALTY")) continue;
+					OrderVassalJoinWar(eCall, eWarTarget);
+				}
+			}
+			ResolveVassalMemorial(m, true);
+		}
+		else if (iType == 10)
+		{
+			// Grant the technology only to a reasonably loyal vassal.
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID"));
+		}
+		else if (iType == 11)
+		{
+			PlayerTypes eBlockTarget = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_TARGET);
+			if (eBlockTarget != NO_PLAYER)
+			{
+				DoTradeBlock(eBlockTarget);
+				DoEmbargoMonopoly(eBlockTarget);
+				DenounceTarget(eBlockTarget);
+				OrderPermanentAllyCityStatesWar(eBlockTarget);
+			}
+			ResolveVassalMemorial(m, true);
+		}
+		else if (iType == 13)
+		{
+			// Yield only if the vassal is clearly stronger; otherwise refuse.
+			bool bYield = (GET_PLAYER(eVassal).GetMilitaryMight() * 100 >= GetMilitaryMight() * SuzerainDefineInt("SUZERAIN_MEMORIAL_YIELD_MILITARY_PERCENT"));
+			ResolveVassalMemorial(m, bYield);
+		}
+		else if (iType == 14)
+		{
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_TITLE") && PickFreeTitle() > 0);
+		}
+		else if (iType == 15)
+		{
+			int iAppraiseCap = GetVassalLoyaltyCap(eVassal);
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) * 100 >= iAppraiseCap * SuzerainDefineInt("SUZERAIN_AI_APPROVE_APPRAISE_PERCENT"));
+		}
+		else if (iType == 16 || iType == 17)
+		{
+			// A gifted great person or an old city back is always worth taking.
+			ResolveVassalMemorial(m, true);
+		}
+		else if (iType == 18 || iType == 22)
+		{
+			// Relief only for a reasonably loyal vassal; famine aid also costs gold.
+			int iCost = (iType == 22) ? SuzerainDefineInt("SUZERAIN_DISASTER_AID_GOLD") : 0;
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID")
+				&& GetTreasury()->GetGold() - iReserve >= iCost);
+		}
+		else if (iType == 19)
+		{
+			int iLoan = SuzerainDefineInt("SUZERAIN_LOAN_GOLD");
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID")
+				&& GetTreasury()->GetGold() - iReserve >= iLoan);
+		}
+		else if (iType == 20 || iType == 21)
+		{
+			// Trade and offered gold are always welcome.
+			ResolveVassalMemorial(m, true);
+		}
+		else if (iType == 23)
+		{
+			ResolveVassalMemorial(m, GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_AI_APPROVE_AID"));
+		}
+		else if (iType == 12)
+		{
+			// Diplomacy: demand moderate terms, then take the counter if refused.
+			PlayerTypes eTargetCiv = (PlayerTypes)GetVassalMemorialField(m, SUZERAIN_MEMORIAL_VASSAL);
+			if (eTargetCiv != NO_PLAYER && CanDemandPeaceFrom(eTargetCiv))
+			{
+				if (ProposePeaceDemand(eTargetCiv, GetID(), SuzerainDefineInt("SUZERAIN_MEMORIAL_PEACE_GOLD_PERCENT"), true, false, true) != 0)
+					AcceptPeaceCounter(eTargetCiv, GetID());
+			}
+			ResolveVassalMemorial(m, true);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Call every vassal to war against a common enemy; loyal vassals obey.
+void CvPlayer::OrderVassalsJoinWar(PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (eTarget == NO_PLAYER || !GET_PLAYER(eTarget).isAlive()) return;
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+
+		TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+		TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+		if (eVassalTeam == eTargetTeam) continue;
+		if (GET_TEAM(eVassalTeam).isAtWar(eTargetTeam)) continue;
+
+		if (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_LOYALTY_OBEY")
+			&& GET_TEAM(eVassalTeam).canDeclareWar(eTargetTeam, eVassal))
+		{
+			GET_TEAM(eVassalTeam).declareWar(eTargetTeam, false, eVassal);
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_OBEY_WAR"));
+		}
+		else
+		{
+			ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_DEFY_PENALTY"));
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoTradeBlock(PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eTarget == NO_PLAYER || eTarget == GetID()) return false;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive()) return false;
+
+	kTarget.m_iEmbargoBy = GetID();
+	kTarget.m_iEmbargoEndTurn = GC.getGame().getGameTurn() + SuzerainDefineInt("SUZERAIN_TRADE_EMBARGO_TURNS");
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Blockade option 1: embargo every resource we monopolize from the target.
+bool CvPlayer::DoEmbargoMonopoly(PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eTarget == NO_PLAYER) return false;
+
+	bool bAny = false;
+	for (int i = 0; i < GC.getNumResourceInfos(); i++)
+	{
+		ResourceTypes eRes = (ResourceTypes)i;
+		if (!HasMonopolyResource(eRes)) continue;
+		if (DoEmbargoResource(eTarget, eRes)) bAny = true;
+	}
+	return bAny;
+}
+
+//--------------------------------------------------------------------------------
+// Blockade option 2: the overlord and every vassal denounce the target.
+void CvPlayer::DenounceTarget(PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (eTarget == NO_PLAYER || eTarget == GetID()) return;
+
+	// Denouncing a friend would break the declaration of friendship; skip it.
+	if (GetDiplomacyAI()->IsDoFAccepted(eTarget)) return;
+
+	GetDiplomacyAI()->DoDenouncePlayer(eTarget);
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		if (GET_PLAYER(eVassal).GetDiplomacyAI()->IsDoFAccepted(eTarget)) continue;
+		GET_PLAYER(eVassal).GetDiplomacyAI()->DoDenouncePlayer(eTarget);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Blockade option 3: permanent-ally city-states declare war on the target.
+void CvPlayer::OrderPermanentAllyCityStatesWar(PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (eTarget == NO_PLAYER) return;
+
+	TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+	for (int i = MAX_MAJOR_CIVS; i < MAX_CIV_PLAYERS; i++)
+	{
+		PlayerTypes eMinor = (PlayerTypes)i;
+		CvPlayer& kMinor = GET_PLAYER(eMinor);
+		if (!kMinor.isAlive() || !kMinor.isMinorCiv()) continue;
+		if (!IsPermanentAlly(eMinor)) continue;
+
+		TeamTypes eMinorTeam = kMinor.getTeam();
+		if (eMinorTeam == eTargetTeam) continue;
+		if (GET_TEAM(eMinorTeam).isAtWar(eTargetTeam)) continue;
+		if (GET_TEAM(eMinorTeam).canDeclareWar(eTargetTeam, eMinor))
+			GET_TEAM(eMinorTeam).declareWar(eTargetTeam, false, eMinor);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Call a single vassal to war.
+bool CvPlayer::OrderVassalJoinWar(PlayerTypes eVassal, PlayerTypes eTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || !GET_PLAYER(eTarget).isAlive()) return false;
+	if (!IsOverlordOf(eVassal) || !IsLiveVassal(eVassal)) return false;
+
+	TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+	TeamTypes eTargetTeam = GET_PLAYER(eTarget).getTeam();
+	if (eVassalTeam == eTargetTeam) return false;
+	if (GET_TEAM(eVassalTeam).isAtWar(eTargetTeam)) return true;
+	if (!GET_TEAM(eVassalTeam).canDeclareWar(eTargetTeam, eVassal)) return false;
+
+	// A human vassal answers for itself: leave the order pending instead of
+	// declaring war behind its back.
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	if (kVassal.isHuman())
+	{
+		if (kVassal.GetPendingWarOrder(0) != NO_PLAYER) return false;
+		kVassal.m_iPendingWarOrderFrom = GetID();
+		kVassal.m_iPendingWarOrderTarget = eTarget;
+		kVassal.m_iPendingWarOrderTurn = GC.getGame().getGameTurn() + 5;
+		return false;
+	}
+
+	if (GetVassalLoyalty(eVassal) >= SuzerainDefineInt("SUZERAIN_LOYALTY_OBEY"))
+	{
+		GET_TEAM(eVassalTeam).declareWar(eTargetTeam, false, eVassal);
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_OBEY_WAR"));
+		return true;
+	}
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_LOYALTY_DEFY_PENALTY"));
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+// A human vassal raises a petition itself instead of waiting for the automatic
+// one. Only the types a vassal can sensibly ask for are allowed.
+int CvPlayer::SubmitVassalMemorial(int iType, int iTarget)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 1;
+
+	PlayerTypes eOverlord = GetOverlord();
+	if (eOverlord == NO_PLAYER) return 1;
+
+	int iMinistry = -1;
+	int iDeadline = SuzerainDefineInt("SUZERAIN_MEMORIAL_NORMAL_TURNS");
+
+	int iUrgent = SuzerainDefineInt("SUZERAIN_MEMORIAL_URGENT_TURNS");
+
+	switch (iType)
+	{
+	case 8: // military ministry: ask for a unit
+		iMinistry = 3;
+		iDeadline = iUrgent;
+		break;
+	case 9: // military ministry: ask for a call to arms
+		iMinistry = 3;
+		iDeadline = iUrgent;
+		break;
+	case 10: // works ministry: ask for a technology
+		iMinistry = 5;
+		break;
+	case 11: // revenue ministry: ask for a blockade
+		iMinistry = 1;
+		iDeadline = iUrgent;
+		break;
+	case 13: // rites ministry: ask to be released from vassalage
+		iMinistry = 2;
+		break;
+	case 23: // rites ministry: offer a woman to the palace
+		iMinistry = 2;
+		break;
+	case 24: // rites ministry: ask the overlord to intercede
+		iMinistry = 2;
+		iDeadline = iUrgent;
+		break;
+	case 25: // rites ministry: ask for a marriage
+	case 26: // rites ministry: ask to attend the sacrifice
+	case 27: // rites ministry: ask for ritual vessels
+	case 28: // rites ministry: ask for a temple
+		iMinistry = 2;
+		break;
+	case 18: // revenue ministry: relief, loan, trade, offering, famine
+	case 19:
+	case 20:
+	case 21:
+	case 22:
+		iMinistry = 1;
+		break;
+	default:
+		return 2;
+	}
+
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	if (!kOverlord.isAlive() || !kOverlord.IsOverlordOf(GetID())) return 1;
+	if (kOverlord.HasPendingMemorial(GetID(), iType)) return 3;
+
+	if (iType == 10)
+	{
+		TechTypes eTech = (TechTypes)iTarget;
+		if (eTech < 0 || eTech >= GC.getNumTechInfos()) return 4;
+		if (!GET_TEAM(kOverlord.getTeam()).GetTeamTechs()->HasTech(eTech)) return 4;
+		if (GET_TEAM(getTeam()).GetTeamTechs()->HasTech(eTech)) return 4;
+	}
+	else if (iType == 9 || iType == 11 || iType == 24)
+	{
+		if (iTarget < 0 || iTarget >= MAX_MAJOR_CIVS) return 4;
+		if (iTarget == GetID() || iTarget == eOverlord) return 4;
+		if (!GET_PLAYER((PlayerTypes)iTarget).isAlive()) return 4;
+	}
+
+	kOverlord.AddVassalMemorial(iType, 0, iMinistry, GetID(), (PlayerTypes)iTarget, iDeadline);
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// A call to arms waiting for the human vassal's answer. iField:
+// 0 = overlord, 1 = target, 2 = turns left. NO_PLAYER / 0 when there is none.
+int CvPlayer::GetPendingWarOrder(int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return (iField == 2) ? 0 : NO_PLAYER;
+	if (m_iPendingWarOrderTurn <= 0) return (iField == 2) ? 0 : NO_PLAYER;
+	if (GC.getGame().getGameTurn() > m_iPendingWarOrderTurn) return (iField == 2) ? 0 : NO_PLAYER;
+
+	int iFrom = m_iPendingWarOrderFrom;
+	int iTarget = m_iPendingWarOrderTarget;
+
+	const int iNone = (iField == 2) ? 0 : NO_PLAYER;
+	if (iFrom < 0 || iFrom >= MAX_MAJOR_CIVS) return iNone;
+	if (iTarget < 0 || iTarget >= MAX_MAJOR_CIVS) return iNone;
+	CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+	if (GetOverlord() != (PlayerTypes)iFrom || !kOverlord.isAlive()
+		|| !kOverlord.IsOverlordOf(GetID())) return iNone;
+	CvPlayer& kTarget = GET_PLAYER((PlayerTypes)iTarget);
+	if (!kTarget.isAlive()) return iNone;
+	TeamTypes eTargetTeam = kTarget.getTeam();
+	if (getTeam() == eTargetTeam || eTargetTeam == kOverlord.getTeam()) return iNone;
+	if (!GET_TEAM(getTeam()).isAtWar(eTargetTeam)
+		&& !GET_TEAM(getTeam()).canDeclareWar(eTargetTeam, GetID())) return iNone;
+
+	if (iField == 2) return m_iPendingWarOrderTurn - GC.getGame().getGameTurn();
+	return (iField == 1) ? iTarget : iFrom;
+}
+
+//--------------------------------------------------------------------------------
+// Obey or defy a call to arms. Obeying declares war and earns a little
+// loyalty; defying leaves the war alone and costs loyalty.
+bool CvPlayer::ResolveWarOrder(bool bObey)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (GetPendingWarOrder(0) == NO_PLAYER) return false;
+
+	int iFrom = m_iPendingWarOrderFrom;
+	int iTarget = m_iPendingWarOrderTarget;
+
+	m_iPendingWarOrderFrom = NO_PLAYER;
+	m_iPendingWarOrderTarget = NO_PLAYER;
+	m_iPendingWarOrderTurn = 0;
+
+	CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+
+	if (!bObey)
+	{
+		int iPenalty = SuzerainDefineInt("SUZERAIN_LOYALTY_DEFY_PENALTY");
+		kOverlord.ChangeVassalLoyalty(GetID(), iPenalty);
+		return true;
+	}
+
+	TeamTypes eTargetTeam = GET_PLAYER((PlayerTypes)iTarget).getTeam();
+	if (getTeam() != eTargetTeam)
+	{
+		if (!GET_TEAM(getTeam()).isAtWar(eTargetTeam))
+		{
+			if (!GET_TEAM(getTeam()).canDeclareWar(eTargetTeam, GetID())) return false;
+			GET_TEAM(getTeam()).declareWar(eTargetTeam, false, GetID());
+		}
+		kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_LOYALTY_OBEY_WAR"));
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// An unanswered call to arms simply lapses; it is not counted as defiance.
+void CvPlayer::DoPendingWarOrderTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (m_iPendingWarOrderTurn <= 0) return;
+	if (GC.getGame().getGameTurn() <= m_iPendingWarOrderTurn) return;
+
+	m_iPendingWarOrderFrom = NO_PLAYER;
+	m_iPendingWarOrderTarget = NO_PLAYER;
+	m_iPendingWarOrderTurn = 0;
+}
+
+//--------------------------------------------------------------------------------
+// Several decrees may wait for this vassal at once. Stored flat, stride 4:
+// type, target, deadline turn, sender.
+int CvPlayer::GetPendingDecreeCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiPendingDecrees.size() / 4;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPendingDecreeField(int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetPendingDecreeCount()) return 0;
+
+	int iBase = iIndex * 4;
+	if (iField == 0) return m_aiPendingDecrees[iBase];
+	if (iField == 1) return m_aiPendingDecrees[iBase + 1];
+	if (iField == 2) return m_aiPendingDecrees[iBase + 2] - GC.getGame().getGameTurn();
+	if (iField == 3) return m_aiPendingDecrees[iBase + 3];
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::CleanExpiredDecrees()
+{
+	int iCount = GetPendingDecreeCount();
+	if (iCount <= 0) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+	std::vector<int> vKeep;
+	for (int i = 0; i < iCount; i++)
+	{
+		int iBase = i * 4;
+		if (m_aiPendingDecrees[iBase + 2] < iTurn) continue;
+		int iFrom = m_aiPendingDecrees[iBase + 3];
+		if (iFrom < 0 || iFrom >= MAX_MAJOR_CIVS || GetOverlord() != (PlayerTypes)iFrom) continue;
+		if (!GET_PLAYER((PlayerTypes)iFrom).isAlive() || !GET_PLAYER((PlayerTypes)iFrom).IsOverlordOf(GetID())) continue;
+		vKeep.push_back(m_aiPendingDecrees[iBase]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 1]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 2]);
+		vKeep.push_back(m_aiPendingDecrees[iBase + 3]);
+	}
+	m_aiPendingDecrees = vKeep;
+}
+
+//--------------------------------------------------------------------------------
+// Answer one pending decree. bAccept means comply: receive the title,
+// cooperate, answer the summons, confess, or accept the fief.
+bool CvPlayer::ResolveDecree(int iIndex, bool bAccept)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+
+	int iCount = GetPendingDecreeCount();
+	if (iIndex < 0 || iIndex >= iCount) return false;
+
+	int iBase = iIndex * 4;
+	int iType = m_aiPendingDecrees[iBase];
+	int iTarget = m_aiPendingDecrees[iBase + 1];
+	int iFrom = m_aiPendingDecrees[iBase + 3];
+	bool bExpired = m_aiPendingDecrees[iBase + 2] < GC.getGame().getGameTurn();
+
+	// Drop the decree first so an effect cannot re-enter it.
+	std::vector<int> vKeep;
+	for (int i = 0; i < iCount; i++)
+	{
+		if (i == iIndex) continue;
+		int iB = i * 4;
+		vKeep.push_back(m_aiPendingDecrees[iB]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 1]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 2]);
+		vKeep.push_back(m_aiPendingDecrees[iB + 3]);
+	}
+	m_aiPendingDecrees = vKeep;
+
+	if (bExpired || iFrom < 0 || iFrom >= MAX_MAJOR_CIVS) return false;
+	if (GetOverlord() != (PlayerTypes)iFrom) return false;
+	CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+	if (!kOverlord.isAlive() || !kOverlord.IsOverlordOf(GetID())) return false;
+	kOverlord.AddChronicle(bAccept ? CHRONICLE_DECREE_OBEYED : CHRONICLE_DECREE_REFUSED,
+		GetID(), iType, iTarget);
+
+	switch (iType)
+	{
+	case 1: // title: receive the named title, or decline out of modesty
+		if (bAccept)
+		{
+			int iTitle = iTarget;
+			if (iTitle <= 0) iTitle = kOverlord.PickFreeTitle();
+			kOverlord.SetVassalTitle(GetID(), iTitle);
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_TITLE_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeMandate(SuzerainDefineInt("SUZERAIN_DECREE_TITLE_DECLINE_MANDATE"));
+		}
+		break;
+
+	case 2: // inspection: cooperate, or stonewall
+		if (bAccept)
+		{
+			int iCap = kOverlord.GetVassalLoyaltyCap(GetID());
+			int iGoodPct = SuzerainDefineInt("SUZERAIN_DECREE_INSPECT_GOOD_PERCENT");
+			int iGood = iCap * iGoodPct / 100;
+			int iGoodGain = SuzerainDefineInt("SUZERAIN_DECREE_INSPECT_GOOD");
+			int iBadGain = SuzerainDefineInt("SUZERAIN_DECREE_INSPECT_BAD");
+			kOverlord.ChangeVassalLoyalty(GetID(), kOverlord.GetVassalLoyalty(GetID()) >= iGood ? iGoodGain : iBadGain);
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_INSPECT_STONE"));
+		}
+		break;
+
+	case 3: // summon: a great person is sent to court (consumed), or refused
+		if (bAccept)
+		{
+			CvUnit* pGreat = NULL;
+			int iLoop = 0;
+			for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+			{
+				if (!pUnit->IsGreatPerson()) continue;
+				pGreat = pUnit;
+				break;
+			}
+			if (pGreat != NULL)
+			{
+				pGreat->kill(false);
+				kOverlord.ChangeMandate(SuzerainDefineInt("SUZERAIN_DECREE_SUMMON_MANDATE"));
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_SUMMON_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_SUMMON_REFUSE"));
+		}
+		break;
+
+	case 4: // questioning: confess or argue
+		if (bAccept)
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_QUESTION_CONFESS"));
+			kOverlord.ClearVassalPunishRight(GetID());
+		}
+		else
+		{
+			int iCap = kOverlord.GetVassalLoyaltyCap(GetID());
+			int iArguePct = SuzerainDefineInt("SUZERAIN_DECREE_QUESTION_ARGUE_PERCENT");
+			if (kOverlord.GetVassalLoyalty(GetID()) < iCap * iArguePct / 100)
+				kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_QUESTION_ARGUE_FAIL"));
+		}
+		break;
+
+	case 5: // fief: accept the returned city, or defy
+		if (bAccept)
+		{
+			if (iTarget >= 0) kOverlord.DoReturnCityToVassalByID(iTarget);
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FIEF_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FIEF_DEFY"));
+		}
+		break;
+
+	case 6: // levy: pay the extra demand, or refuse
+		if (bAccept)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_LEVY_GOLD");
+			int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+			if (iPay > 0)
+			{
+				GetTreasury()->ChangeGold(-iPay);
+				kOverlord.GetTreasury()->ChangeGold(iPay);
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_LEVY_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_LEVY_DEFY"));
+		}
+		break;
+
+	case 7: // remission: accept the waived tithe, or decline out of modesty
+		if (bAccept)
+		{
+			int iTurns = SuzerainDefineInt("SUZERAIN_TRIBUTE_RELIEF_TURNS");
+			kOverlord.SetTributeRelief(GetID(), iTurns);
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_REMISSION_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeMandate(SuzerainDefineInt("SUZERAIN_DECREE_REMISSION_DECLINE_MANDATE"));
+		}
+		break;
+
+	case 8: // offering: hand over a token tribute, or refuse
+		if (bAccept)
+		{
+			int iGold = SuzerainDefineInt("SUZERAIN_TRIBUTE_OFFERING_GOLD");
+			int iPay = std::min(iGold, (int)GetTreasury()->GetGold());
+			if (iPay > 0)
+			{
+				GetTreasury()->ChangeGold(-iPay);
+				kOverlord.GetTreasury()->ChangeGold(iPay);
+			}
+			kOverlord.ChangeMandate(SuzerainDefineInt("SUZERAIN_DECREE_OFFERING_MANDATE"));
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_OFFERING_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_OFFERING_DEFY"));
+		}
+		break;
+
+	case 9: // open market: the overlord opens trade
+		if (bAccept)
+		{
+			if (!kOverlord.DoVassalTradeRoute(GetID()))
+			{
+				int iGold = SuzerainDefineInt("SUZERAIN_TRADE_GOLD");
+				int iPay = std::min(iGold, (int)kOverlord.GetTreasury()->GetGold());
+				if (iPay > 0) kOverlord.TransferGoldTo(GetID(), iPay);
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_MARKET_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_MARKET_DEFY"));
+		}
+		break;
+
+	case 10: // fine: hand over a share of the treasury, or refuse
+		if (bAccept)
+		{
+			int iPct = SuzerainDefineInt("SUZERAIN_DECREE_FINE_PERCENT");
+			int iGold = (int)GetTreasury()->GetGold() * iPct / 100;
+			if (iGold > 0)
+			{
+				GetTreasury()->ChangeGold(-iGold);
+				kOverlord.GetTreasury()->ChangeGold(iGold);
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FINE_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FINE_DEFY"));
+		}
+		break;
+
+	case 11: // pardon: the record is wiped and the punish right withdrawn
+		if (bAccept)
+		{
+			kOverlord.ClearVassalPunishRight(GetID());
+			int iBreach = kOverlord.GetVassalBreachCount(GetID());
+			if (iBreach > 0) kOverlord.ChangeVassalBreachCount(GetID(), -iBreach);
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_PARDON_LOYALTY"));
+		}
+		break;
+
+	case 12: // stop private war: make peace with the named enemy
+		if (bAccept)
+		{
+			if (iTarget >= 0 && iTarget < MAX_MAJOR_CIVS && GET_PLAYER((PlayerTypes)iTarget).isAlive())
+			{
+				TeamTypes eEnemyTeam = GET_PLAYER((PlayerTypes)iTarget).getTeam();
+				if (eEnemyTeam != getTeam() && GET_TEAM(getTeam()).isAtWar(eEnemyTeam))
+					GET_TEAM(getTeam()).makePeace(eEnemyTeam, true, false, GetID());
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_STOPWAR_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_STOPWAR_DEFY"));
+		}
+		break;
+
+	case 13: // troops: send the strongest combat unit to the overlord
+		if (bAccept)
+		{
+			CvUnit* pBest = NULL;
+			int iBestPower = -1;
+			int iLoop = 0;
+			for (CvUnit* pUnit = firstUnit(&iLoop); pUnit != NULL; pUnit = nextUnit(&iLoop))
+			{
+				if (!pUnit->IsCombatUnit()) continue;
+				if (pUnit->GetPower() > iBestPower)
+				{
+					iBestPower = pUnit->GetPower();
+					pBest = pUnit;
+				}
+			}
+			CvCity* pOverlordCapital = kOverlord.getCapitalCity();
+			if (pBest != NULL && pOverlordCapital != NULL)
+			{
+				UnitTypes eType = pBest->getUnitType();
+#if defined(MOD_UNITS_XP_TIMES_100)
+				int iXP100 = pBest->getExperienceTimes100();
+#else
+				int iXP = pBest->getExperience();
+#endif
+				CvUnit* pNew = kOverlord.initUnit(eType, pOverlordCapital->getX(), pOverlordCapital->getY());
+				if (pNew != NULL)
+				{
+#if defined(MOD_UNITS_XP_TIMES_100)
+					pNew->setExperienceTimes100(iXP100);
+#else
+					pNew->setExperience(iXP);
+#endif
+					pBest->kill(false);
+				}
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_TROOPS_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_TROOPS_DEFY"));
+		}
+		break;
+
+	case 14: // feast: attend the overlord's banquet
+		if (bAccept)
+		{
+			kOverlord.ChangeMandate(SuzerainDefineInt("SUZERAIN_DECREE_FEAST_MANDATE"));
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FEAST_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_FEAST_DEFY"));
+		}
+		break;
+
+	case 15: // public works: promise to build the named building
+		if (bAccept)
+		{
+			if (iTarget >= 0 && iTarget < GC.getNumBuildingInfos())
+			{
+				if (kOverlord.m_aiWorksOrder.size() < (size_t)(MAX_MAJOR_CIVS * 2))
+					kOverlord.m_aiWorksOrder.resize((size_t)(MAX_MAJOR_CIVS * 2), 0);
+				int iTurns = SuzerainDefineInt("SUZERAIN_DECREE_WORKS_TURNS");
+				kOverlord.m_aiWorksOrder[GetID() * 2] = iTarget;
+				kOverlord.m_aiWorksOrder[GetID() * 2 + 1] = GC.getGame().getGameTurn() + iTurns;
+
+				int iGold = SuzerainDefineInt("SUZERAIN_DECREE_WORKS_GOLD");
+				int iPay = std::min(iGold, (int)kOverlord.GetTreasury()->GetGold());
+				if (iPay > 0) kOverlord.TransferGoldTo(GetID(), iPay);
+			}
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_WORKS_LOYALTY"));
+		}
+		else
+		{
+			kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_DECREE_WORKS_DEFY"));
+		}
+		break;
+
+	default:
+		return false;
+	}
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Can the overlord issue this decree to eVassal? One decree of each type per
+// vassal at a time; different types may coexist.
+bool CvPlayer::CanIssueDecree(int iType, PlayerTypes eVassal, int iTarget) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	for (int i = 0; i < kVassal.GetPendingDecreeCount(); i++)
+	{
+		if (kVassal.GetPendingDecreeField(i, 0) == iType
+			&& kVassal.GetPendingDecreeField(i, 2) >= 0
+			&& kVassal.GetPendingDecreeField(i, 3) == GetID())
+			return false;
+	}
+
+	switch (iType)
+	{
+	case 1:
+		// A vassal may be re-titled; the old title returns to the pool.
+	{
+		int iTitleMin = SuzerainDefineInt("SUZERAIN_DECREE_TITLE_MIN_LOYALTY");
+		return GetVassalLoyalty(eVassal) >= iTitleMin && PickFreeTitle() > 0;
+	}
+	case 2:
+		return true;
+	case 3:
+	{
+		CvPlayer& kV = GET_PLAYER(eVassal);
+		int iLoop = 0;
+		for (CvUnit* pUnit = kV.firstUnit(&iLoop); pUnit != NULL; pUnit = kV.nextUnit(&iLoop))
+		{
+			if (pUnit->IsGreatPerson()) return true;
+		}
+		return false;
+	}
+	case 4:
+		return HasVassalPunishRight(eVassal) || GetVassalBreachCount(eVassal) > 0;
+	case 5:
+		// The fief is a city the overlord holds; DoReturnCityToVassalByID
+		// validates ownership and origin when it runs.
+		return iTarget >= 0;
+	case 6: // levy
+	case 7: // remission
+	case 8: // offering
+	case 9: // open market
+		return true;
+	case 10: // fine
+	case 11: // pardon
+		return GetVassalBreachCount(eVassal) > 0 || HasVassalPunishRight(eVassal);
+	case 12: // stop private war: there must be a private war to stop
+	{
+		for (int e = 0; e < MAX_MAJOR_CIVS; e++)
+		{
+			PlayerTypes eEnemy = (PlayerTypes)e;
+			if (eEnemy == eVassal || eEnemy == GetID()) continue;
+			if (!GET_PLAYER(eEnemy).isAlive()) continue;
+			TeamTypes eEnemyTeam = GET_PLAYER(eEnemy).getTeam();
+			if (eEnemyTeam == getTeam()) continue;
+			// A war we share is authorized, so it is not a private war.
+			if (GET_TEAM(getTeam()).isAtWar(eEnemyTeam)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eEnemyTeam)) return true;
+		}
+		return false;
+	}
+	case 13: // troops: there must be a combat unit to send
+	{
+		CvPlayer& kV = GET_PLAYER(eVassal);
+		int iLoop = 0;
+		for (CvUnit* pUnit = kV.firstUnit(&iLoop); pUnit != NULL; pUnit = kV.nextUnit(&iLoop))
+		{
+			if (pUnit->IsCombatUnit()) return true;
+		}
+		return false;
+	}
+	case 14: // feast
+		return true;
+	case 15: // public works: the capital must have something it can build
+	{
+		CvCity* pCapital = GET_PLAYER(eVassal).getCapitalCity();
+		if (pCapital == NULL) return false;
+		for (int b = 0; b < GC.getNumBuildingInfos(); b++)
+		{
+			if (pCapital->canConstruct((BuildingTypes)b)) return true;
+		}
+		return false;
+	}
+	default:
+		return false;
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::IssueDecree(int iType, PlayerTypes eVassal, int iTarget)
+{
+	if (!CanIssueDecree(iType, eVassal, iTarget)) return false;
+
+	int iTargetValue = iTarget;
+	if (iType == 1)
+	{
+		// A title decree always names a specific free title.
+		if (iTargetValue <= 0) iTargetValue = PickFreeTitle();
+		if (iTargetValue <= 0) return false;
+	}
+	else if (iType == 12 && iTargetValue < 0)
+	{
+		// Naming no enemy means "stop the first private war you are in".
+		for (int e = 0; e < MAX_MAJOR_CIVS; e++)
+		{
+			PlayerTypes eEnemy = (PlayerTypes)e;
+			if (eEnemy == eVassal || eEnemy == GetID()) continue;
+			if (!GET_PLAYER(eEnemy).isAlive()) continue;
+			TeamTypes eEnemyTeam = GET_PLAYER(eEnemy).getTeam();
+			if (eEnemyTeam == getTeam()) continue;
+			if (GET_TEAM(getTeam()).isAtWar(eEnemyTeam)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eEnemyTeam))
+			{
+				iTargetValue = eEnemy;
+				break;
+			}
+		}
+		if (iTargetValue < 0) return false;
+	}
+	else if (iType == 15 && iTargetValue < 0)
+	{
+		// Naming no building means "the first thing the capital can build".
+		CvCity* pCapital = GET_PLAYER(eVassal).getCapitalCity();
+		if (pCapital == NULL) return false;
+		for (int b = 0; b < GC.getNumBuildingInfos(); b++)
+		{
+			if (pCapital->canConstruct((BuildingTypes)b))
+			{
+				iTargetValue = b;
+				break;
+			}
+		}
+		if (iTargetValue < 0) return false;
+	}
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	std::vector<int> v = kVassal.m_aiPendingDecrees;
+	v.push_back(iType);
+	v.push_back(iTargetValue);
+	int iDecreeTurns = SuzerainDefineInt("SUZERAIN_DECREE_TURNS");
+	v.push_back(GC.getGame().getGameTurn() + iDecreeTurns);
+	v.push_back(GetID());
+	kVassal.m_aiPendingDecrees = v;
+	AddChronicle(CHRONICLE_DECREE_SENT, eVassal, iType, iTargetValue);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// An AI vassal answers its overlord's decrees on its own: loyal vassals comply,
+// drifting ones may refuse.
+void CvPlayer::DoVassalDecreeTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	CleanExpiredDecrees();
+	if (isHuman()) return;
+
+	while (GetPendingDecreeCount() > 0)
+	{
+		int iFrom = GetPendingDecreeField(0, 3);
+		int iType = GetPendingDecreeField(0, 0);
+		// A favour (title, fief, remission, market, pardon, feast, works) is
+		// never refused: no vassal turns down a gift. Only demands turn on loyalty.
+		bool bFavour = (iType == 1 || iType == 5 || iType == 7 || iType == 9
+			|| iType == 11 || iType == 14 || iType == 15);
+		bool bAccept = true;
+		if (!bFavour && iFrom >= 0 && iFrom < MAX_MAJOR_CIVS)
+		{
+			CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+			int iCap = kOverlord.GetVassalLoyaltyCap(GetID());
+			int iAcceptPct = SuzerainDefineInt("SUZERAIN_DECREE_ACCEPT_PERCENT");
+			bAccept = (kOverlord.GetVassalLoyalty(GetID()) * 100 >= iCap * iAcceptPct);
+		}
+		ResolveDecree(0, bAccept);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// An AI overlord rules as well as reacts. On a cycle it issues at most a few
+// decrees, appeasing disloyal vassals and drawing on loyal ones.
+void CvPlayer::DoAIDecreeTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman() || !isAlive() || !isMajorCiv()) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_AI_DECREE_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_AI_DECREE_MAX");
+	if (iMax <= 0) return;
+
+	int iIssued = 0;
+	for (size_t v = 0; v < m_vecVassals.size() && iIssued < iMax; v++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[v];
+		if (!IsLiveVassal(eVassal)) continue;
+
+		int iCap = GetVassalLoyaltyCap(eVassal);
+		int iPercent = (iCap > 0) ? (GetVassalLoyalty(eVassal) * 100 / iCap) : 0;
+
+		int iTarget = -1;
+		int iType = PickAIDecree(eVassal, iPercent, iTarget);
+		if (iType <= 0) continue;
+
+		if (IssueDecree(iType, eVassal, iTarget)) iIssued++;
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Which decree, if any, an AI overlord issues to one vassal. Low loyalty buys
+// goodwill, high loyalty pays tribute, the middle band asks only small things.
+int CvPlayer::PickAIDecree(PlayerTypes eVassal, int iLoyaltyPercent, int& iTarget)
+{
+	iTarget = -1;
+
+	int iLow = SuzerainDefineInt("SUZERAIN_AI_DECREE_LOYALTY_LOW");
+	int iHigh = SuzerainDefineInt("SUZERAIN_AI_DECREE_LOYALTY_HIGH");
+	bool bViolation = (GetVassalBreachCount(eVassal) > 0 || HasVassalPunishRight(eVassal));
+	bool bRich = (GetTreasury()->GetGold() >= SuzerainDefineInt("SUZERAIN_AI_DECREE_GOLD_RESERVE"));
+
+	if (iLoyaltyPercent < iLow)
+	{
+		// Goodwill first: wipe the record, return her old city, waive the tithe.
+		if (bViolation && CanIssueDecree(11, eVassal, -1)) return 11;
+
+		int iLoop = 0;
+		for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+		{
+			if (!CanReturnCityToVassal(pCity)) continue;
+			if (pCity->getPreviousOwner() != eVassal) continue;
+			if (!CanIssueDecree(5, eVassal, pCity->GetID())) continue;
+			iTarget = pCity->GetID();
+			return 5;
+		}
+
+		if (CanIssueDecree(7, eVassal, -1)) return 7;
+		if (CanIssueDecree(14, eVassal, -1)) return 14;
+		if (CanIssueDecree(1, eVassal, -1)) return 1;
+		if (CanIssueDecree(9, eVassal, -1)) return 9;
+		return 0;
+	}
+
+	if (iLoyaltyPercent >= iHigh)
+	{
+		// A loyal vassal can be asked to give: confession, peace, talent, troops.
+		if (bViolation && CanIssueDecree(4, eVassal, -1)) return 4;
+		if (CanIssueDecree(12, eVassal, -1)) return 12;
+		if (CanIssueDecree(3, eVassal, -1)) return 3;
+		if (CanIssueDecree(13, eVassal, -1)) return 13;
+		if (CanIssueDecree(8, eVassal, -1)) return 8;
+		if (CanIssueDecree(6, eVassal, -1)) return 6;
+		return 0;
+	}
+
+	// Middle band: one stable, mutually useful decree.
+	if (CanIssueDecree(12, eVassal, -1)) return 12;
+	if (CanIssueDecree(9, eVassal, -1)) return 9;
+	if (CanIssueDecree(2, eVassal, -1)) return 2;
+	if (bRich && CanIssueDecree(15, eVassal, -1)) return 15;
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetVassalTitle(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiVassalTitle.size()) return 0;
+	return m_aiVassalTitle[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetVassalTitle(PlayerTypes eVassal, int iTitle)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiVassalTitle.size())
+		m_aiVassalTitle.resize(MAX_MAJOR_CIVS, 0);
+	m_aiVassalTitle.setAt((size_t)eVassal, iTitle < 0 ? 0 : iTitle);
+}
+
+//--------------------------------------------------------------------------------
+// First named title no vassal holds yet, or 0 when every title is taken.
+int CvPlayer::PickFreeTitle() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_VASSAL_TITLE_COUNT");
+
+	for (int iTitle = 1; iTitle <= iMax; iTitle++)
+	{
+		bool bUsed = false;
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			if (GetVassalTitle((PlayerTypes)m_vecVassals[i]) == iTitle)
+			{
+				bUsed = true;
+				break;
+			}
+		}
+		if (!bUsed) return iTitle;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetTributeRelief(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiTributeRelief.size()) return 0;
+	return m_aiTributeRelief[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetTributeRelief(PlayerTypes eVassal, int iTurns)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiTributeRelief.size())
+		m_aiTributeRelief.resize(MAX_MAJOR_CIVS, 0);
+	m_aiTributeRelief.setAt((size_t)eVassal, iTurns < 0 ? 0 : iTurns);
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetLoanDueTurn(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiLoanDueTurn.size()) return 0;
+	return m_aiLoanDueTurn[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetLoanAmount(PlayerTypes eVassal) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eVassal >= m_aiLoanAmount.size()) return 0;
+	return m_aiLoanAmount[eVassal];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetLoan(PlayerTypes eVassal, int iDueTurn, int iAmount)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (eVassal < 0 || eVassal >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eVassal >= m_aiLoanDueTurn.size())
+		m_aiLoanDueTurn.resize(MAX_MAJOR_CIVS, 0);
+	if ((size_t)eVassal >= m_aiLoanAmount.size())
+		m_aiLoanAmount.resize(MAX_MAJOR_CIVS, 0);
+	m_aiLoanDueTurn.setAt((size_t)eVassal, iDueTurn);
+	m_aiLoanAmount.setAt((size_t)eVassal, iAmount);
+}
+
+//--------------------------------------------------------------------------------
+// Finance tick: tribute relief winds down; loans are collected, and a vassal
+// that cannot pay is marked as a defaulter (punish right plus growing debt).
+void CvPlayer::DoVassalFinanceTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+	int iLateFee = SuzerainDefineInt("SUZERAIN_LOAN_LATE_FEE");
+	int iLateEvery = SuzerainDefineInt("SUZERAIN_LOAN_LATE_TURNS");
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+
+		if (GetTributeRelief(eVassal) > 0)
+			SetTributeRelief(eVassal, GetTributeRelief(eVassal) - 1);
+
+		int iDue = GetLoanDueTurn(eVassal);
+		if (iDue <= 0 || iTurn < iDue) continue;
+
+		int iOwed = GetLoanAmount(eVassal);
+		if (iOwed <= 0)
+		{
+			SetLoan(eVassal, 0, 0);
+			continue;
+		}
+
+		CvPlayer& kVassal = GET_PLAYER(eVassal);
+		int iHave = (int)kVassal.GetTreasury()->GetGold();
+		int iPay = std::min(iHave, iOwed);
+		if (iPay > 0)
+		{
+			kVassal.GetTreasury()->ChangeGold(-iPay);
+			GetTreasury()->ChangeGold(iPay);
+			iOwed -= iPay;
+		}
+
+		if (iOwed <= 0)
+		{
+			SetLoan(eVassal, 0, 0);
+		}
+		else
+		{
+			// Default: the debt keeps growing and the overlord gains the right
+			// to punish. Loyalty is untouched: low loyalty would only help the
+			// debtor walk away.
+			if (iLateFee > 0 && iLateEvery > 0 && (iTurn % iLateEvery) == 0)
+				iOwed += iLateFee;
+			SetLoan(eVassal, iTurn + 1, iOwed);
+
+			if (!HasVassalPunishRight(eVassal))
+				GrantVassalPunishRight(eVassal, SuzerainDefineInt("SUZERAIN_PUNISH_TURNS"));
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DoVassalTradeRoute(PlayerTypes eVassal)
+{
+	// Connect to our largest city.
+	CvCity* pTarget = NULL;
+	int iCityLoop = 0;
+	for (CvCity* pCity = firstCity(&iCityLoop); pCity != NULL; pCity = nextCity(&iCityLoop))
+	{
+		if (pTarget == NULL || pCity->getPopulation() > pTarget->getPopulation())
+			pTarget = pCity;
+	}
+	if (pTarget == NULL) return false;
+
+	CvPlayer& kVassal = GET_PLAYER(eVassal);
+	int iLoop = 0;
+	for (CvUnit* pUnit = kVassal.firstUnit(&iLoop); pUnit != NULL; pUnit = kVassal.nextUnit(&iLoop))
+	{
+		if (pUnit->getUnitInfo().GetDefaultUnitAIType() != UNITAI_TRADE_UNIT) continue;
+		if (pUnit->makeTradeRoute(pTarget->getX(), pTarget->getY(), TRADE_CONNECTION_INTERNATIONAL))
+			return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetConcubineCount() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	return (int)m_aiConcubines.size() / 5;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetConcubineField(int iIndex, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return 0;
+	if (iField < 0 || iField > 4) return 0;
+	return m_aiConcubines[iIndex * 5 + iField];
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ReceiveConcubine(PlayerTypes eVassal, int iTemplate, bool bDowry, int iKind)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iTemplate <= 0 || eVassal == NO_PLAYER) return false;
+
+	int iCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_COUNT");
+	if (iTemplate > iCount) return false;
+
+	CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", iTemplate);
+	CvString sVal = GC.getDefineSTRING(szName.c_str(), false);
+	if (sVal.empty()) return false;
+
+	// One copy of each template only.
+	for (int i = 0; i < GetConcubineCount(); i++)
+	{
+		if (GetConcubineField(i, 0) == iTemplate) return false;
+	}
+
+	std::vector<int> v = m_aiConcubines;
+	v.push_back(iTemplate);
+	v.push_back(eVassal);
+	v.push_back(0);
+	v.push_back(GC.getGame().getGameTurn());
+	v.push_back(0);
+	m_aiConcubines = v;
+
+	int iStartFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_START");
+	std::vector<int> vf = m_aiConcubineFavor;
+	vf.push_back(iStartFavor);
+	m_aiConcubineFavor = vf;
+
+	std::vector<int> vk = m_aiConcubineKind;
+	vk.push_back(iKind);
+	m_aiConcubineKind = vk;
+
+	if (bDowry)
+	{
+		int iOrigin = atoi(GetConcubineTemplateField(iTemplate, 1).c_str());
+		int iDowry = SuzerainDefineInt("SUZERAIN_CONCUBINE_DOWRY_GOLD");
+		if (iOrigin == 4)
+			iDowry = SuzerainDefineInt("SUZERAIN_CONCUBINE_DOWRY_MERCHANT");
+		if (iDowry > 0) GetTreasury()->ChangeGold(iDowry);
+	}
+
+	if (isHuman() && GetNotifications())
+	{
+		const char* szMsgKey = "TXT_KEY_NOTIFICATION_CONCUBINE_RECEIVED";
+		const char* szSumKey = "TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_RECEIVED";
+		if (iKind == 1)
+		{
+			szMsgKey = "TXT_KEY_NOTIFICATION_CONCUBINE_CAPTURED";
+			szSumKey = "TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_CAPTURED";
+		}
+		else if (iKind == 2)
+		{
+			szMsgKey = "TXT_KEY_NOTIFICATION_CONCUBINE_PEACE_TRIBUTE";
+			szSumKey = "TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_PEACE_TRIBUTE";
+		}
+		Localization::String sMsg = Localization::Lookup(szMsgKey);
+		sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+		Localization::String sSum = Localization::Lookup(szSumKey);
+		sSum << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+		GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+	}
+	AddChronicle(CHRONICLE_CONCUBINE_JOIN, iTemplate, (int)eVassal, iKind);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::PickFreeConcubineTemplate()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+
+	int iCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_COUNT");
+
+	int iFree = 0;
+	for (int t = 1; t <= iCount; t++)
+	{
+		CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+		if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+		bool bHeld = false;
+		for (int i = 0; i < GetConcubineCount(); i++)
+		{
+			if (GetConcubineField(i, 0) == t) { bHeld = true; break; }
+		}
+		if (!bHeld) iFree++;
+	}
+	if (iFree <= 0) return 0;
+
+	int iPick = GC.getGame().getJonRandNum(iFree, "Concubine capture") + 1;
+	for (int t = 1; t <= iCount; t++)
+	{
+		CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+		if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+		bool bHeld = false;
+		for (int i = 0; i < GetConcubineCount(); i++)
+		{
+			if (GetConcubineField(i, 0) == t) { bHeld = true; break; }
+		}
+		if (bHeld) continue;
+		iPick--;
+		if (iPick <= 0) return t;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::FavorConcubine(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return false;
+
+	int iOldRank = GetConcubineRank(iIndex);
+	int iTurn = GC.getGame().getGameTurn();
+
+	int iBase = iIndex * 5;
+	m_aiConcubines.setAt((size_t)(iBase + 2), m_aiConcubines[iBase + 2] + 1);
+	m_aiConcubines.setAt((size_t)(iBase + 3), iTurn);
+	ChangeConcubineFavor(iIndex, SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_FAVOUR"));
+
+	// Reaching the top rank earns a title, granted once at the crossing.
+	int iTitleRank = SuzerainDefineInt("SUZERAIN_CONCUBINE_TITLE_RANK");
+	if (iOldRank < iTitleRank && GetConcubineRank(iIndex) >= iTitleRank)
+	{
+		ChangeMandate(SuzerainDefineInt("SUZERAIN_CONCUBINE_TITLE_MANDATE"));
+		if (isHuman() && GetNotifications())
+		{
+			int iTitleCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_TITLE_COUNT");
+			if (iTitleCount > 0)
+			{
+				int iTitle = ((GetConcubineField(iIndex, 0) - 1) % iTitleCount) + 1;
+				CvString szTitleKey = CvString::format("TXT_KEY_TIANDAO_CONCUBINE_TITLE_%d", iTitle);
+				CvString szName = GetConcubineTemplateField(GetConcubineField(iIndex, 0), 0);
+				Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_TITLE");
+				sMsg << szName.c_str();
+				sMsg << szTitleKey.c_str();
+				Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_TITLE");
+				GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+			}
+		}
+	}
+
+	// Only the first favour of a turn earns loyalty for the source vassal.
+	if (m_iFavourBonusTurn != iTurn)
+	{
+		PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iIndex, 1);
+		if (eVassal != NO_PLAYER && IsLiveVassal(eVassal))
+		{
+			int iGain = SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOUR_LOYALTY");
+			if (iGain != 0) ChangeVassalLoyalty(eVassal, iGain);
+		}
+		m_iFavourBonusTurn = iTurn;
+	}
+	AddChronicle(CHRONICLE_CONCUBINE_FAVOR, GetConcubineField(iIndex, 0), iTurn, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetConcubineRank(int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	int iFavours = GetConcubineField(iIndex, 2);
+
+	if (iFavours >= SuzerainDefineInt("SUZERAIN_CONCUBINE_RANK4")) return 4;
+	if (iFavours >= SuzerainDefineInt("SUZERAIN_CONCUBINE_RANK3")) return 3;
+	if (iFavours >= SuzerainDefineInt("SUZERAIN_CONCUBINE_RANK2")) return 2;
+	if (iFavours >= SuzerainDefineInt("SUZERAIN_CONCUBINE_RANK1")) return 1;
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetEmpress() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (m_iEmpress < -1 || m_iEmpress >= GetConcubineCount()) return -1;
+	return m_iEmpress;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::SetEmpress(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < -1 || iIndex >= GetConcubineCount()) return false;
+	ChangeConcubineFavor(iIndex, SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_EMPRESS"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_CONCUBINE_CORONATION_MANDATE"));
+	int iCorFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_CORONATION_FAVOR");
+	if (iCorFavor > 0)
+	{
+		for (int i = 0; i < GetConcubineCount(); i++)
+			ChangeConcubineFavor(i, iCorFavor);
+	}
+	m_iEmpress = iIndex;
+	if (iIndex >= 0)
+		AddChronicle(CHRONICLE_EMPRESS_CROWN, GetConcubineField(iIndex, 0), 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// Palace upkeep: mandate from every concubine, and neglected concubines sour
+// their home vassal. Neglect is checked periodically, not every turn.
+void CvPlayer::DoConcubineTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iTurn = GC.getGame().getGameTurn();
+
+	int iPer = SuzerainDefineInt("SUZERAIN_CONCUBINE_MANDATE");
+	if (iPer > 0)
+	{
+		int iEmpress = GetEmpress();
+		int iEmpMult = SuzerainDefineInt("SUZERAIN_CONCUBINE_EMPRESS_MULTIPLIER");
+		int iTitlePer = SuzerainDefineInt("SUZERAIN_CONCUBINE_TITLE_MANDATE_TURN");
+		int iTitleRank = SuzerainDefineInt("SUZERAIN_CONCUBINE_TITLE_RANK");
+		int iTotal = 0;
+		for (int i = 0; i < iCount; i++)
+		{
+			iTotal += (i == iEmpress) ? iPer * iEmpMult : iPer;
+			if (GetConcubineRank(i) >= iTitleRank) iTotal += iTitlePer;
+		}
+		if (iTotal > 0) ChangeMandate(iTotal);
+	}
+
+	// Patronage: each concubine quietly funds her home vassal.
+	int iPatronage = SuzerainDefineInt("SUZERAIN_CONCUBINE_PATRONAGE_GOLD");
+	if (iPatronage > 0)
+	{
+		for (int i = 0; i < iCount; i++)
+		{
+			PlayerTypes eV = (PlayerTypes)GetConcubineField(i, 1);
+			if (eV == NO_PLAYER || !IsLiveVassal(eV)) continue;
+			int iGold = iPatronage * (GetConcubineRank(i) + 1);
+			if (GetTreasury()->GetGold() < iGold) break;
+			GetTreasury()->ChangeGold(-iGold);
+			GET_PLAYER(eV).GetTreasury()->ChangeGold(iGold);
+		}
+	}
+
+	int iBlessEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_BLESS_INTERVAL");
+	if (iBlessEvery > 0 && (iTurn % iBlessEvery) == 0)
+	{
+		int iBlessRank = SuzerainDefineInt("SUZERAIN_CONCUBINE_BLESS_RANK");
+		int iBless = 0;
+		for (int i = 0; i < iCount; i++)
+		{
+			if (GetConcubineRank(i) >= iBlessRank) iBless++;
+		}
+		if (iBless > 0)
+		{
+			ChangeMandate(iBless * SuzerainDefineInt("SUZERAIN_CONCUBINE_BLESS_MANDATE"));
+			AddChronicle(CHRONICLE_CONCUBINE_BLESS, iBless, 0, 0);
+		}
+	}
+
+	int iFeastEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_FEAST_INTERVAL");
+	if (iFeastEvery > 0 && (iTurn % iFeastEvery) == 0)
+	{
+		int iFeastFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_FEAST_FAVOR");
+		int iFeastLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_FEAST_LOYALTY");
+		for (int i = 0; i < iCount; i++)
+		{
+			ChangeConcubineFavor(i, iFeastFavor);
+			PlayerTypes eV = (PlayerTypes)GetConcubineField(i, 1);
+			if (eV != NO_PLAYER && IsLiveVassal(eV))
+				ChangeVassalLoyalty(eV, iFeastLoyalty);
+		}
+		AddChronicle(CHRONICLE_CONCUBINE_FESTIVAL, iCount, iFeastFavor, 0);
+	}
+	// A hostage whose homeland has renounced us or fallen has no patron left.
+	// She pines away, and when her fondness is gone she leaves the palace.
+	int iHostageDecay = SuzerainDefineInt("SUZERAIN_CONCUBINE_HOSTAGE_DECAY");
+	if (iHostageDecay != 0)
+	{
+		for (int i = iCount - 1; i >= 0; i--)
+		{
+			// Captives and tributes have no patron to pine for. A missing kind
+			// entry (older save) must fail safe, not turn everyone into a hostage.
+			if ((size_t)i >= m_aiConcubineKind.size() || m_aiConcubineKind[i] != 0) continue;
+			PlayerTypes eV = (PlayerTypes)GetConcubineField(i, 1);
+			if (eV != NO_PLAYER && IsLiveVassal(eV)) continue;
+
+			// A homeland that merely renounced us (or is at war) is not gone. A
+			// fond hostage stays in the palace; only a cold one goes home.
+			if (eV != NO_PLAYER && GET_PLAYER(eV).isAlive())
+			{
+				int iStayFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_HOSTAGE_STAY_FAVOR");
+				if (GetConcubineFavor(i) >= iStayFavor) continue;
+			}
+
+			ChangeConcubineFavor(i, iHostageDecay);
+			if (GetConcubineFavor(i) <= 0)
+			{
+				if (isHuman() && GetNotifications())
+				{
+					CvString szName = GetConcubineTemplateField(GetConcubineField(i, 0), 0);
+					bool bWasEmpress = (GetEmpress() == i);
+					// Her parting line (scene 9), when one has been written.
+					CvString szLineKey = CvString::format("TXT_KEY_TIANDAO_CONCUBINE_TALK_%d_9", GetConcubineField(i, 0));
+					CvString szLine = Localization::Lookup(szLineKey.c_str()).toUTF8();
+					bool bHasLine = (!szLine.IsEmpty() && szLine != szLineKey);
+					const char* szMsgKey = "TXT_KEY_NOTIFICATION_CONCUBINE_GONE";
+					if (bWasEmpress)
+						szMsgKey = bHasLine ? "TXT_KEY_NOTIFICATION_CONCUBINE_GONE_EMPRESS_LINE" : "TXT_KEY_NOTIFICATION_CONCUBINE_GONE_EMPRESS";
+					else if (bHasLine)
+						szMsgKey = "TXT_KEY_NOTIFICATION_CONCUBINE_GONE_LINE";
+					Localization::String sMsg = Localization::Lookup(szMsgKey);
+					sMsg << szName.c_str();
+					if (bHasLine) sMsg << szLine.c_str();
+					Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_GONE");
+					GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+				}
+				AddChronicle(CHRONICLE_CONCUBINE_LEAVE, GetConcubineField(i, 0), 0, 0);
+				RemoveConcubine(i);
+			}
+		}
+		iCount = GetConcubineCount();
+		if (iCount <= 0) return;
+	}
+
+	// An AI overlord tends the palace like any other asset: favour the least
+	// contented consort on a cycle, pay for a gift when the treasury is rich,
+	// and crown a devoted one when the seat is empty.
+	if (!isHuman())
+	{
+		int iAiEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_AI_FAVOR_INTERVAL");
+		if (iAiEvery > 0 && (iTurn % iAiEvery) == 0 && iCount > 0)
+		{
+			int iLow = -1;
+			for (int i = 0; i < iCount; i++)
+			{
+				if (iLow < 0 || GetConcubineFavor(i) < GetConcubineFavor(iLow)) iLow = i;
+			}
+			if (iLow >= 0)
+			{
+				FavorConcubine(iLow);
+
+				int iGiftMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_AI_GIFT_MIN_GOLD");
+				int iGiftGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GOLD");
+				if (GetTreasury()->GetGold() >= iGiftMin && GetTreasury()->GetGold() >= iGiftGold)
+					GiftConcubine(iLow);
+			}
+		}
+
+		int iEmpressMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_EMPRESS_MIN_FAVOR");
+		if (GetEmpress() < 0 && iCount > 0)
+		{
+			int iBest = -1;
+			for (int i = 0; i < iCount; i++)
+			{
+				if (GetConcubineFavor(i) < iEmpressMin) continue;
+				if (iBest < 0 || GetConcubineFavor(i) > GetConcubineFavor(iBest)) iBest = i;
+			}
+			if (iBest >= 0) SetEmpress(iBest);
+		}
+
+		// A fond daughter whose homeland is gone is worth a restoration, and an
+		// AI can afford the mandate better than it can afford the resentment.
+		int iRestoreEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_AI_RESTORE_INTERVAL");
+		if (iRestoreEvery > 0 && (iTurn % iRestoreEvery) == 0)
+		{
+			int iRestoreFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_FAVOR");
+			for (int i = 0; i < iCount; i++)
+			{
+				PlayerTypes eHome = (PlayerTypes)GetConcubineField(i, 1);
+				if (eHome == NO_PLAYER || GET_PLAYER(eHome).isAlive()) continue;
+				if (GetConcubineFavor(i) < iRestoreFavor) continue;
+				if (!CanRestoreConcubineHomeland(i)) continue;
+				RestoreConcubineHomeland(i);
+				break;
+			}
+		}
+	}
+
+	int iNeglectTurns = SuzerainDefineInt("SUZERAIN_CONCUBINE_NEGLECT_TURNS");
+	int iNeglectEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_NEGLECT_CHECK");
+	if (iNeglectEvery <= 0 || (iTurn % iNeglectEvery) != 0) return;
+
+	int iLoss = SuzerainDefineInt("SUZERAIN_CONCUBINE_NEGLECT_LOYALTY");
+
+	for (int i = 0; i < iCount; i++)
+	{
+		int iLast = GetConcubineField(i, 3);
+		if (iTurn - iLast <= iNeglectTurns) continue;
+		PlayerTypes eVassal = (PlayerTypes)GetConcubineField(i, 1);
+		if (eVassal == NO_PLAYER || !IsLiveVassal(eVassal)) continue;
+		ChangeVassalLoyalty(eVassal, iLoss);
+		ChangeConcubineFavor(i, SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_NEGLECT"));
+	}
+}
+
+//--------------------------------------------------------------------------------
+CvString CvPlayer::GetConcubineTemplateField(int iTemplate, int iField) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return "";
+	if (iTemplate <= 0 || iField < 0) return "";
+
+	CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", iTemplate);
+	CvString sVal = GC.getDefineSTRING(szName.c_str(), false);
+	if (sVal.empty()) return "";
+
+	const char* p = sVal.c_str();
+	const char* pStart = p;
+	int iCur = 0;
+	while (true)
+	{
+		if (*p == '|' || *p == '\0')
+		{
+			if (iCur == iField)
+			{
+				std::string sPart(pStart, (size_t)(p - pStart));
+				return CvString(sPart.c_str());
+			}
+			if (*p == '\0') break;
+			iCur++;
+			pStart = p + 1;
+		}
+		p++;
+	}
+	return "";
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoOfferConcubineTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman()) return;
+
+	PlayerTypes eOverlord = GetOverlord();
+	if (eOverlord == NO_PLAYER) return;
+	int iOfferEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_OFFER_INTERVAL");
+	if (iOfferEvery <= 0 || (GC.getGame().getGameTurn() % iOfferEvery) != 0) return;
+
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	if (!kOverlord.isAlive()) return;
+	int iOfferMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_OFFER_MIN_LOYALTY");
+	if (kOverlord.GetVassalLoyalty(GetID()) < iOfferMin) return;
+
+	int iCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_COUNT");
+
+	int iFree = 0;
+	for (int t = 1; t <= iCount; t++)
+	{
+		CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+		if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+		bool bHeld = false;
+		for (int i = 0; i < kOverlord.GetConcubineCount(); i++)
+		{
+			if (kOverlord.GetConcubineField(i, 0) == t) { bHeld = true; break; }
+		}
+		if (!bHeld) iFree++;
+	}
+	if (iFree <= 0) return;
+
+	int iPick = GC.getGame().getJonRandNum(iFree, "Concubine offer") + 1;
+	for (int t = 1; t <= iCount; t++)
+	{
+		CvString szName = CvString::format("SUZERAIN_CONCUBINE_%d", t);
+		if (GC.getDefineSTRING(szName.c_str(), false).empty()) continue;
+		bool bHeld = false;
+		for (int i = 0; i < kOverlord.GetConcubineCount(); i++)
+		{
+			if (kOverlord.GetConcubineField(i, 0) == t) { bHeld = true; break; }
+		}
+		if (bHeld) continue;
+
+		iPick--;
+		if (iPick <= 0)
+		{
+			if (kOverlord.ReceiveConcubine(GetID(), t))
+			{
+				kOverlord.ChangeVassalLoyalty(GetID(), SuzerainDefineInt("SUZERAIN_CONCUBINE_OFFER_LOYALTY"));
+			}
+			return;
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::GiftConcubine(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return false;
+
+	// The gift grows with her affection: gold first, then jewels, then a garden
+	// once she is truly devoted. If the treasury cannot cover the higher tier,
+	// the gift falls back to the best one it can pay for.
+	int iFavor = GetConcubineFavor(iIndex);
+	int iJewelMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_MIN_FAVOR");
+	int iGardenMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_MIN_FAVOR");
+
+	int iPlainGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GOLD");
+	int iJewelGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_GOLD");
+	int iGardenGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_GOLD");
+
+	int iKind = 0;
+	if (iFavor >= iGardenMin && GetTreasury()->GetGold() >= iGardenGold) iKind = 2;
+	else if (iFavor >= iJewelMin && GetTreasury()->GetGold() >= iJewelGold) iKind = 1;
+
+	int iGold = 0;
+	int iFavorGain = 0;
+	int iLoyalty = 0;
+	int iCulture = 0;
+	if (iKind == 2)
+	{
+		iGold = iGardenGold;
+		iFavorGain = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_FAVOR");
+		iCulture = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_CULTURE");
+	}
+	else if (iKind == 1)
+	{
+		iGold = iJewelGold;
+		iFavorGain = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_FAVOR");
+		iLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_LOYALTY");
+	}
+	else
+	{
+		iGold = iPlainGold;
+		iFavorGain = SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_GIFT");
+		iLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_LOYALTY");
+	}
+
+	if (iGold > 0)
+	{
+		if (GetTreasury()->GetGold() < iGold) return false;
+		GetTreasury()->ChangeGold(-iGold);
+	}
+
+	if (iCulture > 0)
+	{
+		CvCity* pCapital = getCapitalCity();
+		if (pCapital != NULL) pCapital->ChangeJONSCultureStored(iCulture);
+	}
+
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iIndex, 1);
+	if (eVassal != NO_PLAYER && IsLiveVassal(eVassal))
+		ChangeVassalLoyalty(eVassal, iLoyalty);
+	ChangeConcubineFavor(iIndex, iFavorGain);
+	AddChronicle(CHRONICLE_CONCUBINE_GIFT, GetConcubineField(iIndex, 0), iKind, iGold);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// The tier the next gift would use. Shared by the gift itself and the UI's
+// pre-check, so multiplayer can tell whether the treasury can pay before sending.
+int CvPlayer::GetConcubineGiftGold(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return 0;
+
+	int iFavor = GetConcubineFavor(iIndex);
+	int iJewelMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_MIN_FAVOR");
+	int iGardenMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_MIN_FAVOR");
+	int iPlainGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GOLD");
+	int iJewelGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_JEWEL_GOLD");
+	int iGardenGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_GIFT_GARDEN_GOLD");
+
+	if (iFavor >= iGardenMin && GetTreasury()->GetGold() >= iGardenGold) return iGardenGold;
+	if (iFavor >= iJewelMin && GetTreasury()->GetGold() >= iJewelGold) return iJewelGold;
+	return iPlainGold;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoConcubineAdviceTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_ADVICE_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iPick = GC.getGame().getJonRandNum(iCount, "Concubine advice");
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iPick, 1);
+	if (eVassal != NO_PLAYER && IsLiveVassal(eVassal))
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_CONCUBINE_ADVICE_LOYALTY"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_CONCUBINE_ADVICE_MANDATE"));
+
+	if (isHuman() && GetNotifications())
+	{
+		// Quote her counsel (scene 10) when a line has been written for her.
+		CvString szLineKey = CvString::format("TXT_KEY_TIANDAO_CONCUBINE_TALK_%d_10", GetConcubineField(iPick, 0));
+		CvString szLine = Localization::Lookup(szLineKey.c_str()).toUTF8();
+		bool bHasLine = (!szLine.IsEmpty() && szLine != szLineKey);
+		Localization::String sMsg = Localization::Lookup(bHasLine
+			? "TXT_KEY_NOTIFICATION_CONCUBINE_ADVICE_LINE"
+			: "TXT_KEY_NOTIFICATION_CONCUBINE_ADVICE");
+		if (bHasLine)
+		{
+			CvString szName = GetConcubineTemplateField(GetConcubineField(iPick, 0), 0);
+			sMsg << szName.c_str();
+			sMsg << szLine.c_str();
+		}
+		Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_ADVICE");
+		GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, eVassal);
+	}
+	AddChronicle(CHRONICLE_CONCUBINE_ADVICE, GetConcubineField(iPick, 0), (int)eVassal, 0);
+}
+
+int CvPlayer::GetConcubineFavor(int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return 0;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return 0;
+	if ((size_t)iIndex >= m_aiConcubineFavor.size()) return 0;
+	return m_aiConcubineFavor[iIndex];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangeConcubineFavor(int iIndex, int iDelta)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return;
+	if ((size_t)iIndex >= m_aiConcubineFavor.size())
+		m_aiConcubineFavor.resize((size_t)GetConcubineCount(), 0);
+	int iVal = m_aiConcubineFavor[iIndex] + iDelta;
+	if (iVal < 0) iVal = 0;
+	if (iVal > 100) iVal = 100;
+	m_aiConcubineFavor.setAt((size_t)iIndex, iVal);
+}
+
+//--------------------------------------------------------------------------------
+// A concubine whose homeland is dead or has renounced us is a hostage of the
+// palace rather than a daughter of a living vassal.
+bool CvPlayer::IsConcubineHostage(int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return false;
+	// A captive or a peace tribute has no patron to lose.
+	if ((size_t)iIndex < m_aiConcubineKind.size() && m_aiConcubineKind[iIndex] != 0) return false;
+	PlayerTypes eHome = (PlayerTypes)GetConcubineField(iIndex, 1);
+	if (eHome == NO_PLAYER) return false;
+	if (!GET_PLAYER(eHome).isAlive()) return true;
+	return !IsLiveVassal(eHome);
+}
+
+//--------------------------------------------------------------------------------
+// A concubine leaves the palace when her homeland renounces us or falls. Erasing
+// her also keeps the empress index pointing at the same woman.
+bool CvPlayer::RemoveConcubine(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return false;
+
+	std::vector<int> v = m_aiConcubines;
+	v.erase(v.begin() + (size_t)(iIndex * 5), v.begin() + (size_t)(iIndex * 5) + 5);
+	m_aiConcubines = v;
+
+	if ((size_t)iIndex < m_aiConcubineFavor.size())
+	{
+		std::vector<int> vf = m_aiConcubineFavor;
+		vf.erase(vf.begin() + (size_t)iIndex);
+		m_aiConcubineFavor = vf;
+	}
+
+	if ((size_t)iIndex < m_aiConcubineKind.size())
+	{
+		std::vector<int> vk = m_aiConcubineKind;
+		vk.erase(vk.begin() + (size_t)iIndex);
+		m_aiConcubineKind = vk;
+	}
+
+	if (m_iEmpress == iIndex) m_iEmpress = -1;
+	else if (m_iEmpress > iIndex) m_iEmpress = m_iEmpress - 1;
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// A concubine whose homeland is dead may beg the overlord to raise it again in a
+// city he holds that was once hers. This follows the base-game liberation rule,
+// so a people we conquered or killed ourselves cannot come back this way.
+bool CvPlayer::CanRestoreConcubineHomeland(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return false;
+
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iIndex, 1);
+	if (eVassal == NO_PLAYER || eVassal == GetID()) return false;
+	if (GET_PLAYER(eVassal).isAlive()) return false;
+
+	int iFavorMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_FAVOR");
+	if (GetConcubineFavor(iIndex) < iFavorMin) return false;
+	if (GetMandate() < SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_MANDATE")) return false;
+
+	if (!CanLiberatePlayer(eVassal)) return false;
+
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		if (pCity->getOriginalOwner() == eVassal) return true;
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::RestoreConcubineHomeland(int iIndex)
+{
+	if (!CanRestoreConcubineHomeland(iIndex)) return false;
+
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iIndex, 1);
+
+	int iCityID = -1;
+	int iLoop = 0;
+	for (CvCity* pCity = firstCity(&iLoop); pCity != NULL; pCity = nextCity(&iLoop))
+	{
+		if (pCity->getOriginalOwner() == eVassal)
+		{
+			iCityID = pCity->GetID();
+			break;
+		}
+	}
+	if (iCityID < 0) return false;
+
+	int iMandate = SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_MANDATE");
+	if (iMandate > 0)
+	{
+		if (GetMandate() < iMandate) return false;
+		ChangeMandate(-iMandate);
+	}
+
+	DoLiberatePlayer(eVassal, iCityID);
+	if (!GET_PLAYER(eVassal).isAlive()) return false;
+
+	AddVassal(eVassal, 6);
+	GET_PLAYER(eVassal).SetOverlord(GetID());
+	RefreshUCFromVassals();
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_LOYALTY"));
+	ChangeConcubineFavor(iIndex, SuzerainDefineInt("SUZERAIN_CONCUBINE_RESTORE_FAVOR_GAIN"));
+	AddChronicle(CHRONICLE_VASSAL_RESTORE, eVassal, iIndex, iCityID);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::DethroneEmpress()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iEmp = GetEmpress();
+	if (iEmp < 0) return false;
+
+	ChangeConcubineFavor(iEmp, SuzerainDefineInt("SUZERAIN_CONCUBINE_FAVOR_DETHRONE"));
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iEmp, 1);
+	if (eVassal != NO_PLAYER && IsLiveVassal(eVassal))
+		ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_CONCUBINE_DETHRONE_LOYALTY"));
+	ChangeMandate(SuzerainDefineInt("SUZERAIN_CONCUBINE_DETHRONE_MANDATE"));
+	m_iEmpress = -1;
+	AddChronicle(CHRONICLE_EMPRESS_DEPOSE, GetConcubineField(iEmp, 0), (int)eVassal, 0);
+	return true;
+}
+
+int CvPlayer::GetConcubineWish(int iIndex) const
+{
+	return GetConcubineField(iIndex, 4);
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::SetConcubineWish(int iIndex, int iWish)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (iIndex < 0 || iIndex >= GetConcubineCount()) return;
+	int iBase = iIndex * 5 + 4;
+	if ((size_t)iBase >= m_aiConcubines.size()) return;
+	m_aiConcubines.setAt((size_t)iBase, iWish < 0 ? 0 : iWish);
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanSatisfyConcubineWish(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iWish = GetConcubineWish(iIndex);
+	if (iWish <= 0) return false;
+
+	int iCost = 0;
+	if (iWish == 1) iCost = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_GOLD");
+	else if (iWish == 3) iCost = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_GARDEN_GOLD");
+	return GetTreasury()->GetGold() >= iCost;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::SatisfyConcubineWish(int iIndex)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	int iWish = GetConcubineWish(iIndex);
+	if (iWish <= 0) return false;
+
+	int iFree = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_FAVOR");
+	int iLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_LOYALTY");
+	int iCost = 0;
+	if (iWish == 1) iCost = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_GOLD");
+	else if (iWish == 3) iCost = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_GARDEN_GOLD");
+	else if (iWish == 10) { iFree = SuzerainDefineInt("SUZERAIN_CONCUBINE_LETTER_FAVOR"); iLoyalty = SuzerainDefineInt("SUZERAIN_CONCUBINE_LETTER_LOYALTY"); }
+
+	if (iCost > 0)
+	{
+		if (GetTreasury()->GetGold() < iCost) return false;
+		GetTreasury()->ChangeGold(-iCost);
+	}
+
+	ChangeConcubineFavor(iIndex, iFree);
+	PlayerTypes eVassal = (PlayerTypes)GetConcubineField(iIndex, 1);
+	if (eVassal != NO_PLAYER && IsLiveVassal(eVassal))
+		ChangeVassalLoyalty(eVassal, iLoyalty);
+	SetConcubineWish(iIndex, 0);
+	AddChronicle(iWish == 10 ? CHRONICLE_CONCUBINE_LETTER : CHRONICLE_CONCUBINE_WISH_DONE, GetConcubineField(iIndex, 0), iWish, iCost);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::DoConcubineWishTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iDenyFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_DENY_FAVOR");
+	for (int i = 0; i < iCount; i++)
+	{
+		if (GetConcubineWish(i) > 0)
+		{
+			ChangeConcubineFavor(i, iDenyFavor);
+			SetConcubineWish(i, 0);
+			continue;
+		}
+		int iRoll = GC.getGame().getJonRandNum(100, "Concubine wish");
+		int iWish = 0;
+		int iGoldPct = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_GOLD_PERCENT");
+		int iLetterPct = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_LETTER_PERCENT");
+		int iWishTypes = SuzerainDefineInt("SUZERAIN_CONCUBINE_WISH_TYPE_COUNT");
+		if (iWishTypes > 0 && iRoll < iGoldPct) iWish = GC.getGame().getJonRandNum(iWishTypes, "Concubine wish type") + 1;
+		else if (iRoll < iGoldPct + iLetterPct) iWish = 10;
+		if (iWish > 0)
+		{
+			SetConcubineWish(i, iWish);
+			AddChronicle(CHRONICLE_CONCUBINE_WISH, GetConcubineField(i, 0), iWish, 0);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// A palace performance: the consorts put on a show and the capital's culture
+// grows. Senior consorts contribute more, and the show recurs on a fixed cycle.
+void CvPlayer::DoConcubinePerformTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_PERFORM_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iPer = SuzerainDefineInt("SUZERAIN_CONCUBINE_PERFORM_CULTURE");
+	if (iPer <= 0) return;
+
+	int iTotal = 0;
+	for (int i = 0; i < iCount; i++)
+		iTotal += iPer * (GetConcubineRank(i) + 1);
+	if (iTotal <= 0) return;
+
+	CvCity* pCapital = getCapitalCity();
+	if (pCapital == NULL) return;
+	pCapital->ChangeJONSCultureStored(iTotal);
+	AddChronicle(CHRONICLE_CONCUBINE_PERFORM, iTotal, iCount, 0);
+
+	if (isHuman() && GetNotifications())
+	{
+		Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_PERFORM");
+		sMsg << pCapital->getNameKey();
+		sMsg << iTotal;
+		Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_PERFORM");
+		GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), pCapital->getX(), pCapital->getY(), -1);
+	}
+}
+
+//--------------------------------------------------------------------------------
+// A keepsake from the palace. What the concubine can make depends on where she
+// came from: merchant and commoner origins turn into gold, noble and artistic
+// ones into culture, and the rest into mandate. Rank multiplies the value.
+void CvPlayer::DoConcubineCraftTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_CRAFT_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iPick = GC.getGame().getJonRandNum(iCount, "Concubine craft");
+	int iOrigin = atoi(GetConcubineTemplateField(GetConcubineField(iPick, 0), 1).c_str());
+	int iMult = GetConcubineRank(iPick) + 1;
+	CvString szName = GetConcubineTemplateField(GetConcubineField(iPick, 0), 0);
+
+	// Which origins turn their keepsake into gold, culture or mandate is a pair
+	// of comma separated lists in SQL; anything not listed yields mandate.
+	int iKind = 3;
+	int iGoldOrigins = SuzerainDefineListCount("SUZERAIN_CONCUBINE_CRAFT_GOLD_ORIGINS");
+	for (int t = 0; t < iGoldOrigins; t++)
+	{
+		if (SuzerainDefineListInt("SUZERAIN_CONCUBINE_CRAFT_GOLD_ORIGINS", t, -1) == iOrigin)
+		{
+			iKind = 1;
+			break;
+		}
+	}
+	if (iKind != 1)
+	{
+		int iCultureOrigins = SuzerainDefineListCount("SUZERAIN_CONCUBINE_CRAFT_CULTURE_ORIGINS");
+		for (int t = 0; t < iCultureOrigins; t++)
+		{
+			if (SuzerainDefineListInt("SUZERAIN_CONCUBINE_CRAFT_CULTURE_ORIGINS", t, -1) == iOrigin)
+			{
+				iKind = 2;
+				break;
+			}
+		}
+	}
+
+	if (iKind == 1)
+	{
+		int iGold = SuzerainDefineInt("SUZERAIN_CONCUBINE_CRAFT_GOLD") * iMult;
+		GetTreasury()->ChangeGold(iGold);
+		if (isHuman() && GetNotifications())
+		{
+			Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_CRAFT_GOLD");
+			sMsg << szName.c_str();
+			sMsg << iGold;
+			Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_CRAFT");
+			GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+		}
+	}
+	else if (iKind == 2)
+	{
+		CvCity* pCapital = getCapitalCity();
+		if (pCapital == NULL) return;
+		int iCulture = SuzerainDefineInt("SUZERAIN_CONCUBINE_CRAFT_CULTURE") * iMult;
+		pCapital->ChangeJONSCultureStored(iCulture);
+		if (isHuman() && GetNotifications())
+		{
+			Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_CRAFT_CULTURE");
+			sMsg << szName.c_str();
+			sMsg << pCapital->getNameKey();
+			sMsg << iCulture;
+			Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_CRAFT");
+			GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), pCapital->getX(), pCapital->getY(), -1);
+		}
+	}
+	else
+	{
+		int iMandate = SuzerainDefineInt("SUZERAIN_CONCUBINE_CRAFT_MANDATE") * iMult;
+		ChangeMandate(iMandate);
+		if (isHuman() && GetNotifications())
+		{
+			Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_CRAFT_MANDATE");
+			sMsg << szName.c_str();
+			sMsg << iMandate;
+			Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_CRAFT");
+			GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), -1, -1, -1);
+		}
+	}
+
+	ChangeConcubineFavor(iPick, SuzerainDefineInt("SUZERAIN_CONCUBINE_CRAFT_FAVOR"));
+}
+
+//--------------------------------------------------------------------------------
+// Consorts from the same background keep company. Every few turns the most
+// favoured woman of each origin draws the others up a little, up to her own
+// level. This makes a wide palace easier to keep content, but only once one of
+// each background is already well treated.
+void CvPlayer::DoConcubineBondTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 1) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_BOND_INTERVAL");
+	if (iEvery <= 0 || (GC.getGame().getGameTurn() % iEvery) != 0) return;
+
+	int iPull = SuzerainDefineInt("SUZERAIN_CONCUBINE_BOND_PULL");
+	int iMinFavor = SuzerainDefineInt("SUZERAIN_CONCUBINE_BOND_MIN_FAVOR");
+	if (iPull <= 0) return;
+
+	std::vector<int> vOrigin;
+	for (int i = 0; i < iCount; i++)
+		vOrigin.push_back(atoi(GetConcubineTemplateField(GetConcubineField(i, 0), 1).c_str()));
+
+	int iOriginCount = SuzerainDefineInt("SUZERAIN_CONCUBINE_ORIGIN_COUNT");
+	for (int origin = 1; origin <= iOriginCount; origin++)
+	{
+		int iBest = -1;
+		for (int i = 0; i < iCount; i++)
+		{
+			if (vOrigin[i] != origin) continue;
+			if (iBest < 0 || GetConcubineFavor(i) > GetConcubineFavor(iBest)) iBest = i;
+		}
+		if (iBest < 0) continue;
+
+		int iTop = GetConcubineFavor(iBest);
+		if (iTop < iMinFavor) continue;
+
+		for (int i = 0; i < iCount; i++)
+		{
+			if (i == iBest || vOrigin[i] != origin) continue;
+			int iGain = iTop - GetConcubineFavor(i);
+			if (iGain <= 0) continue;
+			ChangeConcubineFavor(i, iGain < iPull ? iGain : iPull);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Military intelligence from the palace. A fond concubine reports an army her
+// homeland is actually marching: the city it left, how many soldiers and of what
+// kinds, and the city it is heading for. Only AI vassals have operations to read.
+void CvPlayer::DoConcubineIntelTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (!IsSuzerainCiv()) return;
+	if (!isHuman() || !GetNotifications()) return;
+
+	int iCount = GetConcubineCount();
+	if (iCount <= 0) return;
+
+	int iEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_INTERVAL");
+	int iWarEvery = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_WAR_INTERVAL");
+
+	int iTurn = GC.getGame().getGameTurn();
+	bool bWarTurn = (iWarEvery > 0 && (iTurn % iWarEvery) == 0);
+	if (!bWarTurn && (iEvery <= 0 || (iTurn % iEvery) != 0)) return;
+
+	// A hostage whose homeland has broken away and is at war with us still
+	// talks. Report the operation the AI has actually committed: its size, its
+	// kinds, where it set out, and how far it has got.
+	if (bWarTurn)
+	{
+		for (int c = 0; c < iCount; c++)
+		{
+			PlayerTypes eHome = (PlayerTypes)GetConcubineField(c, 1);
+			if (eHome == NO_PLAYER || eHome == GetID()) continue;
+			if (!GET_PLAYER(eHome).isAlive() || GET_PLAYER(eHome).isHuman()) continue;
+			if (IsLiveVassal(eHome)) continue;
+			if (!GET_TEAM(GET_PLAYER(eHome).getTeam()).isAtWar(getTeam())) continue;
+
+			CvMilitaryAI* pWarAI = GET_PLAYER(eHome).GetMilitaryAI();
+			if (pWarAI == NULL) continue;
+			CvAIOperation* pWarOp = pWarAI->GetBasicAttackOperation(GetID());
+			if (pWarOp == NULL) pWarOp = pWarAI->GetSneakAttackOperation(GetID());
+			if (pWarOp == NULL) continue;
+
+			CvPlot* pWarTargetPlot = pWarOp->GetTargetPlot();
+			CvCity* pWarTargetCity = (pWarTargetPlot != NULL) ? pWarTargetPlot->getPlotCity() : NULL;
+			if (pWarTargetCity == NULL) continue;
+
+			CvCity* pWarFromCity = pWarOp->GetOperationStartCity();
+			if (pWarFromCity == NULL) continue;
+
+			CvArmyAI* pWarArmy = GET_PLAYER(eHome).getArmyAI(pWarOp->GetFirstArmyID());
+			if (pWarArmy == NULL) continue;
+
+			std::vector<int> vWarTypes;
+			std::vector<int> vWarCounts;
+			int iWarSize = 0;
+			for (UnitHandle pUnit = pWarArmy->GetFirstUnit(); pUnit; pUnit = pWarArmy->GetNextUnit())
+			{
+				iWarSize++;
+				int iType = pUnit->getUnitType();
+				bool bFound = false;
+				for (size_t t = 0; t < vWarTypes.size(); t++)
+				{
+					if (vWarTypes[t] != iType) continue;
+					vWarCounts[t]++;
+					bFound = true;
+					break;
+				}
+				if (!bFound)
+				{
+					vWarTypes.push_back(iType);
+					vWarCounts.push_back(1);
+				}
+			}
+			if (iWarSize <= 0) continue;
+
+			// Most numerous kinds first.
+			for (size_t a = 0; a + 1 < vWarTypes.size(); a++)
+			{
+				size_t iMax = a;
+				for (size_t b = a + 1; b < vWarTypes.size(); b++)
+				{
+					if (vWarCounts[b] > vWarCounts[iMax]) iMax = b;
+				}
+				if (iMax != a)
+				{
+					int iSwap = vWarTypes[a]; vWarTypes[a] = vWarTypes[iMax]; vWarTypes[iMax] = iSwap;
+					iSwap = vWarCounts[a]; vWarCounts[a] = vWarCounts[iMax]; vWarCounts[iMax] = iSwap;
+				}
+			}
+
+			int iWarShow = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_TYPES");
+			if (iWarShow <= 0 || iWarShow > (int)vWarTypes.size()) iWarShow = (int)vWarTypes.size();
+			CvString sWarComp;
+			for (int t = 0; t < iWarShow; t++)
+			{
+				CvUnitEntry* pEntry = GC.getUnitInfo((UnitTypes)vWarTypes[t]);
+				if (pEntry == NULL) continue;
+				if (!sWarComp.empty()) sWarComp += ", ";
+				sWarComp += Localization::Lookup(pEntry->GetDescription()).toUTF8();
+				sWarComp += " x";
+				sWarComp += CvString::format("%d", vWarCounts[t]);
+			}
+			if (sWarComp.empty()) continue;
+
+			CvPlot* pWarPos = pWarArmy->GetCenterOfMass(DOMAIN_LAND);
+			if (pWarPos == NULL) continue;
+			int iWarRemaining = plotDistance(pWarPos->getX(), pWarPos->getY(), pWarTargetCity->getX(), pWarTargetCity->getY());
+
+			CvString szName = GetConcubineTemplateField(GetConcubineField(c, 0), 0);
+			Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_INTEL_WAR");
+			sMsg << szName.c_str();
+			sMsg << GET_PLAYER(eHome).getCivilizationShortDescriptionKey();
+			sMsg << iWarSize;
+			sMsg << sWarComp.c_str();
+			sMsg << pWarFromCity->getNameKey();
+			sMsg << pWarTargetCity->getNameKey();
+			sMsg << iWarRemaining;
+			Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_INTEL_WAR");
+			GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), pWarTargetCity->getX(), pWarTargetCity->getY(), eHome);
+			return;
+		}
+	}
+
+	if (iEvery <= 0 || (iTurn % iEvery) != 0) return;
+
+	int iFavorMin = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_FAVOR");
+
+	for (int c = 0; c < iCount; c++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)GetConcubineField(c, 1);
+		if (eVassal == NO_PLAYER || !IsLiveVassal(eVassal)) continue;
+		if (GetConcubineFavor(c) < iFavorMin) continue;
+		if (GET_PLAYER(eVassal).isHuman()) continue;
+
+		CvMilitaryAI* pAI = GET_PLAYER(eVassal).GetMilitaryAI();
+		if (pAI == NULL) continue;
+
+		// Find an attack in progress against someone other than us.
+		CvAIOperation* pOp = NULL;
+		for (int e = 0; e < MAX_MAJOR_CIVS; e++)
+		{
+			PlayerTypes eEnemy = (PlayerTypes)e;
+			if (eEnemy == eVassal || eEnemy == GetID()) continue;
+			if (!GET_PLAYER(eEnemy).isAlive() || !GET_PLAYER(eEnemy).isMajorCiv()) continue;
+
+			pOp = pAI->GetBasicAttackOperation(eEnemy);
+			if (pOp == NULL) pOp = pAI->GetSneakAttackOperation(eEnemy);
+			if (pOp != NULL) break;
+		}
+		if (pOp == NULL) continue;
+
+		CvPlot* pTargetPlot = pOp->GetTargetPlot();
+		CvCity* pTargetCity = (pTargetPlot != NULL) ? pTargetPlot->getPlotCity() : NULL;
+		if (pTargetCity == NULL) continue;
+
+		CvCity* pFromCity = pOp->GetOperationStartCity();
+		if (pFromCity == NULL) pFromCity = GET_PLAYER(eVassal).getCapitalCity();
+		if (pFromCity == NULL) continue;
+
+		CvArmyAI* pArmy = GET_PLAYER(eVassal).getArmyAI(pOp->GetFirstArmyID());
+		if (pArmy == NULL) continue;
+
+		std::vector<int> vTypes;
+		std::vector<int> vCounts;
+		int iSize = 0;
+		UnitHandle pUnit = pArmy->GetFirstUnit();
+		while (pUnit)
+		{
+			iSize++;
+			int iType = pUnit->getUnitType();
+			bool bFound = false;
+			for (size_t t = 0; t < vTypes.size(); t++)
+			{
+				if (vTypes[t] != iType) continue;
+				vCounts[t]++;
+				bFound = true;
+				break;
+			}
+			if (!bFound)
+			{
+				vTypes.push_back(iType);
+				vCounts.push_back(1);
+			}
+			pUnit = pArmy->GetNextUnit();
+		}
+		if (iSize <= 0) continue;
+
+		// Most numerous kinds first; only the top few fit in one line.
+		for (size_t a = 0; a + 1 < vTypes.size(); a++)
+		{
+			size_t iMax = a;
+			for (size_t b = a + 1; b < vTypes.size(); b++)
+			{
+				if (vCounts[b] > vCounts[iMax]) iMax = b;
+			}
+			if (iMax != a)
+			{
+				int iSwap = vTypes[a]; vTypes[a] = vTypes[iMax]; vTypes[iMax] = iSwap;
+				iSwap = vCounts[a]; vCounts[a] = vCounts[iMax]; vCounts[iMax] = iSwap;
+			}
+		}
+
+		int iShow = SuzerainDefineInt("SUZERAIN_CONCUBINE_INTEL_TYPES");
+		if (iShow <= 0 || iShow > (int)vTypes.size()) iShow = (int)vTypes.size();
+
+		CvString sComp;
+		for (int t = 0; t < iShow && t < (int)vTypes.size(); t++)
+		{
+			CvUnitEntry* pEntry = GC.getUnitInfo((UnitTypes)vTypes[t]);
+			if (pEntry == NULL) continue;
+			if (t > 0) sComp += ", ";
+			sComp += Localization::Lookup(pEntry->GetDescription()).toUTF8();
+			sComp += " x";
+			sComp += CvString::format("%d", vCounts[t]);
+		}
+		if (sComp.empty()) continue;
+
+		CvString szName = GetConcubineTemplateField(GetConcubineField(c, 0), 0);
+		Localization::String sMsg = Localization::Lookup("TXT_KEY_NOTIFICATION_CONCUBINE_INTEL_ARMY");
+		sMsg << szName.c_str();
+		sMsg << GET_PLAYER(eVassal).getCivilizationShortDescriptionKey();
+		sMsg << pFromCity->getNameKey();
+		sMsg << iSize;
+		sMsg << sComp.c_str();
+		sMsg << pTargetCity->getNameKey();
+		Localization::String sSum = Localization::Lookup("TXT_KEY_NOTIFICATION_SUMMARY_CONCUBINE_INTEL_ARMY");
+		GetNotifications()->Add(NOTIFICATION_GENERIC, sMsg.toUTF8(), sSum.toUTF8(), pTargetCity->getX(), pTargetCity->getY(), eVassal);
+		return;
+	}
+}
+
+//--------------------------------------------------------------------------------
+// Releasing a vassal: a loyal one (loyalty at or above
+// SUZERAIN_RELEASE_PLEA_LOYALTY) begs to stay, and the overlord decides whether
+// to insist. 0 = released quietly, 1 = waiting for the overlord's decision.
+int CvPlayer::TryReleaseVassal(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return -1;
+	if (!IsOverlordOf(eVassal)) return -1;
+
+	int iPlea = SuzerainDefineInt("SUZERAIN_RELEASE_PLEA_LOYALTY");
+	if (iPlea > 0 && GetVassalLoyalty(eVassal) >= iPlea) return 1;
+
+	ForceReleaseVassal(eVassal);
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::ForceReleaseVassal(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	RemoveVassal(eVassal);
+	GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+	AddChronicle(CHRONICLE_VASSAL_RELEASE, eVassal, 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// A vassal that asked to stay and was kept gains standing with its overlord.
+bool CvPlayer::KeepVassal(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+	if (!IsOverlordOf(eVassal)) return false;
+
+	ChangeVassalLoyalty(eVassal, SuzerainDefineInt("SUZERAIN_RELEASE_KEEP_LOYALTY"));
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+int CvPlayer::GetPressureOnCiv(PlayerTypes eTarget) const
+{
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return 0;
+	if ((size_t)eTarget >= m_aiPressureOnCiv.size()) return 0;
+	return m_aiPressureOnCiv[eTarget];
+}
+
+//--------------------------------------------------------------------------------
+void CvPlayer::ChangePressureOnCiv(PlayerTypes eTarget, int iChange)
+{
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return;
+	if ((size_t)eTarget >= m_aiPressureOnCiv.size()) return;
+	int iValue = m_aiPressureOnCiv[eTarget] + iChange;
+	if (iValue < 0) iValue = 0;
+	int iMax = SuzerainDefineInt("SUZERAIN_PRESSURE_MAX");
+	if (iMax < 0) iMax = 0;
+	if (iValue > iMax) iValue = iMax;
+	m_aiPressureOnCiv[eTarget] = iValue;
+}
+
+//--------------------------------------------------------------------------------
+// Each turn the overlord's coercion adds pressure on independent civs.
+void CvPlayer::DoPressureTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+
+	int iTradeBlock = SuzerainDefineInt("SUZERAIN_PRESSURE_TRADE_BLOCK");
+	int iEmbargo = SuzerainDefineInt("SUZERAIN_PRESSURE_EMBARGO");
+	int iCityStateWar = SuzerainDefineInt("SUZERAIN_PRESSURE_CS_WAR");
+	int iMight = SuzerainDefineInt("SUZERAIN_PRESSURE_MIGHT");
+	int iDecay = SuzerainDefineInt("SUZERAIN_PRESSURE_DECAY");
+
+	for (int i = 0; i < MAX_MAJOR_CIVS; i++)
+	{
+		PlayerTypes eTarget = (PlayerTypes)i;
+		if (eTarget == GetID()) continue;
+		CvPlayer& kTarget = GET_PLAYER(eTarget);
+		if (!kTarget.isAlive() || !kTarget.isMajorCiv()) continue;
+		if (kTarget.GetOverlord() != NO_PLAYER) continue; // vassals are handled by loyalty
+
+		int iDelta = -iDecay;
+
+		if (kTarget.m_iEmbargoEndTurn > GC.getGame().getGameTurn()
+			&& kTarget.m_iEmbargoBy == GetID())
+			iDelta += iTradeBlock;
+
+		for (size_t r = 0; r < kTarget.m_aiEmbargoedResources.size(); r++)
+		{
+			if (kTarget.m_iEmbargoBy == GetID())
+			{
+				iDelta += iEmbargo;
+				break;
+			}
+		}
+
+		// Our permanent-ally city-states at war with it add pressure.
+		for (int m = MAX_MAJOR_CIVS; m < MAX_CIV_PLAYERS; m++)
+		{
+			PlayerTypes eMinor = (PlayerTypes)m;
+			CvPlayer& kMinor = GET_PLAYER(eMinor);
+			if (!kMinor.isAlive() || !kMinor.isMinorCiv()) continue;
+			if (!IsPermanentAlly(eMinor)) continue;
+			if (GET_TEAM(kMinor.getTeam()).isAtWar(kTarget.getTeam()))
+			{
+				iDelta += iCityStateWar;
+				break;
+			}
+		}
+
+		// Military weight.
+		long long iOurs = GetMilitaryMight();
+		long long iTheirs = kTarget.GetMilitaryMight();
+		if (iTheirs > 0 && iOurs * 100 >= iTheirs * 150)
+			iDelta += iMight;
+
+		if (iDelta != 0)
+			ChangePressureOnCiv(eTarget, iDelta);
+	}
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::CanDemandPeaceFrom(PlayerTypes eTarget) const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == GetID()) return false;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return false;
+	if (kTarget.GetOverlord() != NO_PLAYER) return false;
+
+	// There must be a war to end: ours or one of our vassals'.
+	TeamTypes eTargetTeam = kTarget.getTeam();
+	if (eTargetTeam == getTeam()) return false;
+	bool bAtWar = GET_TEAM(getTeam()).isAtWar(eTargetTeam);
+	if (!bAtWar)
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eTargetTeam))
+			{
+				bAtWar = true;
+				break;
+			}
+		}
+	}
+	if (!bAtWar) return false;
+
+	int iMax = SuzerainDefineInt("SUZERAIN_PRESSURE_MAX");
+	if (iMax <= 0) return false;
+	return GetPressureOnCiv(eTarget) >= iMax;
+}
+
+//--------------------------------------------------------------------------------
+// Demand peace terms from an independent civ under pressure.
+// Returns 0 = accepted, 1 = refused.
+int CvPlayer::ProposePeaceDemand(PlayerTypes eTarget, PlayerTypes eBeneficiary,
+	int iGoldPercent, bool bReturnCities, bool bCedeCity, bool bCeaseFire, bool bForce)
+{
+	return ProposePeaceDemandWithCity(eTarget, eBeneficiary, iGoldPercent,
+		bReturnCities ? -2 : -1, bCedeCity ? -2 : -1, bCeaseFire, bForce);
+}
+
+//--------------------------------------------------------------------------------
+// Cities the target holds that once belonged to us or to one of our vassals.
+int CvPlayer::GetPeaceReturnCityCount(PlayerTypes eTarget) const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return 0;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive()) return 0;
+
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+	{
+		PlayerTypes eOriginal = pCity->getOriginalOwner();
+		if (eOriginal == GetID() || IsOverlordOf(eOriginal)) iCount++;
+	}
+	return iCount;
+}
+
+int CvPlayer::GetPeaceReturnCityField(PlayerTypes eTarget, int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return -1;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || iIndex < 0) return -1;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive()) return -1;
+
+	int iSeen = 0;
+	int iLoop = 0;
+	for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+	{
+		PlayerTypes eOriginal = pCity->getOriginalOwner();
+		if (eOriginal != GetID() && !IsOverlordOf(eOriginal)) continue;
+		if (iSeen++ != iIndex) continue;
+		return pCity->GetID();
+	}
+	return -1;
+}
+
+//--------------------------------------------------------------------------------
+// Cities the target could cede: its own non-capital cities.
+int CvPlayer::GetPeaceCedeCityCount(PlayerTypes eTarget) const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return 0;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return 0;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive()) return 0;
+
+	int iCount = 0;
+	int iLoop = 0;
+	for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+	{
+		if (pCity->isCapital()) continue;
+		if (pCity->getOriginalOwner() != eTarget) continue;
+		iCount++;
+	}
+	return iCount;
+}
+
+int CvPlayer::GetPeaceCedeCityField(PlayerTypes eTarget, int iIndex) const
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return -1;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || iIndex < 0) return -1;
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive()) return -1;
+
+	int iSeen = 0;
+	int iLoop = 0;
+	for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+	{
+		if (pCity->isCapital()) continue;
+		if (pCity->getOriginalOwner() != eTarget) continue;
+		if (iSeen++ != iIndex) continue;
+		return pCity->GetID();
+	}
+	return -1;
+}
+
+//--------------------------------------------------------------------------------
+// Demand peace terms; -2 means the legacy automatic choice (all cities / weakest).
+int CvPlayer::ProposePeaceDemandWithCity(PlayerTypes eTarget, PlayerTypes eBeneficiary,
+	int iGoldPercent, int iReturnCityID, int iCedeCityID, bool bCeaseFire, bool bForce)
+{
+	bool bReturnCities = (iReturnCityID != -1);
+	bool bCedeCity = (iCedeCityID != -1);
+
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return -1;
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS || eTarget == GetID()) return -1;
+
+	CvPlayer& kTarget = GET_PLAYER(eTarget);
+	if (!kTarget.isAlive() || !kTarget.isMajorCiv()) return -1;
+	if (kTarget.GetOverlord() != NO_PLAYER) return -1;
+
+	// There must be a war to end: ours or one of our vassals'.
+	TeamTypes eTargetTeam = kTarget.getTeam();
+	if (eTargetTeam == getTeam()) return -1;
+	bool bAtWar = GET_TEAM(getTeam()).isAtWar(eTargetTeam);
+	if (!bAtWar)
+	{
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eTargetTeam))
+			{
+				bAtWar = true;
+				break;
+			}
+		}
+	}
+	if (!bAtWar) return -1;
+
+	if (eBeneficiary != GetID() && !IsOverlordOf(eBeneficiary)) eBeneficiary = GetID();
+
+	int iMaxGold = SuzerainDefineInt("SUZERAIN_PEACE_MAX_GOLD_PERCENT");
+	if (iGoldPercent < 0) iGoldPercent = 0;
+	if (iGoldPercent > iMaxGold) iGoldPercent = iMaxGold;
+
+	int iPressure = GetPressureOnCiv(eTarget);
+	int iMax = SuzerainDefineInt("SUZERAIN_PRESSURE_MAX");
+	if (iMax <= 0) return -1;
+
+	bool bDesperate = (iPressure * 100 >= iMax * SuzerainDefineInt("SUZERAIN_PEACE_DESPERATE_PERCENT"));
+	long long iOurs = GetMilitaryMight();
+	long long iTheirs = kTarget.GetMilitaryMight();
+
+	// A cession only works on a civ at the end of its rope.
+	int iCedeRatio = SuzerainDefineInt("SUZERAIN_PEACE_CEDE_MIGHT_RATIO");
+	if (bCedeCity && !(bDesperate && iTheirs > 0 && iOurs * 100 >= iTheirs * iCedeRatio))
+		bCedeCity = false;
+
+	int iAccept = SuzerainDefineInt("SUZERAIN_PEACE_ACCEPT_BASE")
+		+ iPressure * SuzerainDefineInt("SUZERAIN_PEACE_ACCEPT_PRESSURE") / iMax;
+
+	if (iTheirs > 0 && iOurs * 100 >= iTheirs * SuzerainDefineInt("SUZERAIN_PEACE_STRONG_RATIO"))
+		iAccept += SuzerainDefineInt("SUZERAIN_PEACE_STRONG_BONUS");
+	if (iTheirs * 100 >= iOurs * SuzerainDefineInt("SUZERAIN_PEACE_WEAK_RATIO"))
+		iAccept -= SuzerainDefineInt("SUZERAIN_PEACE_WEAK_PENALTY");
+
+	int iBias = 0;
+	if (iGoldPercent > 0)
+	{
+		iBias += (iGoldPercent >= iMaxGold
+			? SuzerainDefineInt("SUZERAIN_PEACE_GOLD_WEIGHT")
+			: SuzerainDefineInt("SUZERAIN_PEACE_GOLD_WEIGHT_SMALL"));
+	}
+	if (bReturnCities) iBias += SuzerainDefineInt("SUZERAIN_PEACE_RETURN_WEIGHT");
+	if (bCedeCity) iBias += SuzerainDefineInt("SUZERAIN_PEACE_CEDE_WEIGHT");
+	iAccept -= iBias * SuzerainDefineInt("SUZERAIN_PEACE_TERM_COST");
+
+	if (!bForce && iAccept < SuzerainDefineInt("SUZERAIN_PEACE_ACCEPT_FLOOR")) return 1;
+
+	// Execute.
+	if (bCeaseFire)
+	{
+		TeamTypes eOurTeam = getTeam();
+		TeamTypes eTheirTeam = kTarget.getTeam();
+		if (GET_TEAM(eOurTeam).isAtWar(eTheirTeam))
+			GET_TEAM(eOurTeam).makePeace(eTheirTeam, true, false, GetID());
+		for (size_t i = 0; i < m_vecVassals.size(); i++)
+		{
+			PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+			if (!IsLiveVassal(eVassal)) continue;
+			if (GET_TEAM(GET_PLAYER(eVassal).getTeam()).isAtWar(eTheirTeam))
+				GET_TEAM(GET_PLAYER(eVassal).getTeam()).makePeace(eTheirTeam, true, false, eVassal);
+		}
+	}
+
+	if (iGoldPercent > 0)
+	{
+		int iGold = (int)(kTarget.GetTreasury()->GetGold() * iGoldPercent / 100);
+		if (iGold > 0) kTarget.TransferGoldTo(eBeneficiary, iGold);
+	}
+
+	if (bReturnCities)
+	{
+		int iLoop = 0;
+		std::vector<int> vReturn;
+		if (iReturnCityID >= 0)
+		{
+			CvCity* pCity = kTarget.getCity(iReturnCityID);
+			if (pCity != NULL)
+			{
+				PlayerTypes eOriginal = pCity->getOriginalOwner();
+				if (eOriginal == GetID() || IsOverlordOf(eOriginal))
+					vReturn.push_back(iReturnCityID);
+			}
+		}
+		else
+		{
+			for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+			{
+				PlayerTypes eOriginal = pCity->getOriginalOwner();
+				if (eOriginal == GetID() || IsOverlordOf(eOriginal))
+					vReturn.push_back(pCity->GetID());
+			}
+		}
+		for (size_t i = 0; i < vReturn.size(); i++)
+		{
+			CvCity* pCity = kTarget.getCity(vReturn[i]);
+			if (pCity == NULL) continue;
+			GET_PLAYER((PlayerTypes)pCity->getOriginalOwner()).acquireCity(pCity, false, true);
+		}
+	}
+
+	if (bCedeCity)
+	{
+		CvCity* pWorst = NULL;
+		if (iCedeCityID >= 0)
+		{
+			pWorst = kTarget.getCity(iCedeCityID);
+		}
+		else
+		{
+			// Legacy: hand over the least valuable non-capital city.
+			int iLoop = 0;
+			for (CvCity* pCity = kTarget.firstCity(&iLoop); pCity != NULL; pCity = kTarget.nextCity(&iLoop))
+			{
+				if (pCity->isCapital()) continue;
+				if (pCity->getOriginalOwner() != eTarget) continue;
+				if (pWorst == NULL || pCity->getPopulation() < pWorst->getPopulation())
+					pWorst = pCity;
+			}
+		}
+		if (pWorst != NULL && !pWorst->isCapital() && pWorst->getOriginalOwner() == eTarget)
+			GET_PLAYER(eBeneficiary).acquireCity(pWorst, false, true);
+	}
+
+	// A beaten civ may sweeten the peace with a daughter of its court. This is a
+	// tribute, not a dowry, and she has no patron in the palace afterwards.
+	if (bCeaseFire && isHuman())
+	{
+		int iPct = SuzerainDefineInt("SUZERAIN_CONCUBINE_PEACE_TRIBUTE_PERCENT");
+		if (iPct > 0 && GC.getGame().getJonRandNum(100, "Concubine peace tribute") < iPct)
+		{
+			int iTpl = PickFreeConcubineTemplate();
+			if (iTpl > 0) ReceiveConcubine(eTarget, iTpl, false, 2);
+		}
+	}
+
+	ChangePressureOnCiv(eTarget, -iMax / 2);
+	return 0;
+}
+
+//--------------------------------------------------------------------------------
+// The terms the target is willing to accept after refusing the first demand.
+int CvPlayer::GetPeaceCounterField(PlayerTypes eTarget, int iField) const
+{
+	if (eTarget < 0 || eTarget >= MAX_MAJOR_CIVS) return -1;
+
+	int iPressure = GetPressureOnCiv(eTarget);
+	int iMax = SuzerainDefineInt("SUZERAIN_PRESSURE_MAX");
+	if (iMax <= 0) return -1;
+
+	bool bHigh = iPressure * 100 >= iMax * SuzerainDefineInt("SUZERAIN_PEACE_COUNTER_HIGH_PERCENT");
+	bool bDesperate = iPressure * 100 >= iMax * SuzerainDefineInt("SUZERAIN_PEACE_COUNTER_DESPERATE_PERCENT");
+
+	if (iField == 0) return bHigh ? SuzerainDefineInt("SUZERAIN_PEACE_COUNTER_GOLD_PERCENT") : 0;
+	if (iField == 1) return bHigh ? 1 : 0;
+	if (iField == 2) return bDesperate ? 1 : 0;
+	if (iField == 3) return 1;
+	return -1;
+}
+
+//--------------------------------------------------------------------------------
+bool CvPlayer::AcceptPeaceCounter(PlayerTypes eTarget, PlayerTypes eBeneficiary)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	return ProposePeaceDemand(eTarget, eBeneficiary,
+		GetPeaceCounterField(eTarget, 0),
+		GetPeaceCounterField(eTarget, 1) == 1,
+		GetPeaceCounterField(eTarget, 2) == 1,
+		GetPeaceCounterField(eTarget, 3) == 1,
+		true) == 0;
+}
+
+//--------------------------------------------------------------------------------
+// AI vassal asks its overlord for a wonder from the reward pool.
+void CvPlayer::DoVassalWonderRequestTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN) return;
+	if (isHuman() || !isAlive() || !isMajorCiv()) return;
+
+	PlayerTypes eOverlord = GetOverlord();
+	if (eOverlord == NO_PLAYER) return;
+	int iRequestEvery = SuzerainDefineInt("SUZERAIN_WONDER_REQUEST_INTERVAL");
+	if (iRequestEvery <= 0 || (GC.getGame().getGameTurn() % iRequestEvery) != 0) return;
+	if (GetWonderRequest() != NO_BUILDING) return;
+
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	int iCount = kOverlord.GetVassalWonderPoolCount();
+	if (iCount <= 0) return;
+
+	int iPick = GC.getGame().getGameTurn() % iCount;
+	BuildingTypes eBuilding = (BuildingTypes)kOverlord.GetVassalWonderPoolEntry(iPick);
+	if (eBuilding != NO_BUILDING)
+		RequestVassalWonder(eBuilding);
+}
+
+//--------------------------------------------------------------------------------
+// Punish a breaching vassal: break the bond and declare war (no warmonger hit
+// while the punish right is held).
+bool CvPlayer::PunishVassal(PlayerTypes eVassal)
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return false;
+	if (!IsOverlordOf(eVassal) || !IsLiveVassal(eVassal)) return false;
+	if (!HasVassalPunishRight(eVassal)) return false;
+
+	TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+	if (!GET_TEAM(getTeam()).canDeclareWar(eVassalTeam, GetID(), true)) return false;
+	RemoveVassal(eVassal);
+	GET_PLAYER(eVassal).SetOverlord(NO_PLAYER);
+
+	// Keep the right until declaration callbacks have assessed this target.
+	GET_TEAM(getTeam()).declareWar(eVassalTeam, false, GetID());
+	ClearVassalPunishRight(eVassal);
+	AddChronicle(CHRONICLE_VASSAL_PUNISH, eVassal, 0, 0);
+	return true;
+}
+
+//--------------------------------------------------------------------------------
+// AI overlord answers a call to arms: joins wars against its vassals' aggressors.
+void CvPlayer::DoVassalAutoJoinWarTurn()
+{
+	if (!MOD_GLOBAL_SUZERAIN || !IsSuzerainCiv()) return;
+	if (isHuman() || !isAlive() || !isMajorCiv()) return;
+
+	for (size_t i = 0; i < m_vecVassals.size(); i++)
+	{
+		PlayerTypes eVassal = (PlayerTypes)m_vecVassals[i];
+		if (!IsLiveVassal(eVassal)) continue;
+		if (GetVassalLoyalty(eVassal) < SuzerainDefineInt("SUZERAIN_AUTOJOIN_MIN_LOYALTY")) continue;
+
+		TeamTypes eVassalTeam = GET_PLAYER(eVassal).getTeam();
+		for (int j = 0; j < MAX_MAJOR_CIVS; j++)
+		{
+			PlayerTypes eOther = (PlayerTypes)j;
+			if (eOther == GetID() || eOther == eVassal) continue;
+			CvPlayer& kOther = GET_PLAYER(eOther);
+			if (!kOther.isAlive() || !kOther.isMajorCiv()) continue;
+			if (!GET_TEAM(kOther.getTeam()).isAggressor(eVassalTeam)) continue;
+			if (GET_TEAM(getTeam()).isAtWar(kOther.getTeam())) continue;
+
+			long long iOurs = GetMilitaryMight();
+			long long iTheirs = kOther.GetMilitaryMight();
+			// Titled vassals are defended more readily: each rank lowers the bar.
+			int iRequire = SuzerainDefineInt("SUZERAIN_AUTOJOIN_MILITARY_PERCENT");
+			if (iRequire <= 0) continue;
+			int iRelief = SuzerainDefineInt("SUZERAIN_RANK_AUTOJOIN_RELIEF");
+			if (iRelief > 0)
+			{
+				iRequire -= GetVassalRank(eVassal) * iRelief;
+				if (iRequire < 100) iRequire = 100;
+			}
+			if (iTheirs > 0 && iOurs * 100 < iTheirs * iRequire) continue;
+
+			if (GET_TEAM(getTeam()).canDeclareWar(kOther.getTeam(), GetID()))
+				GET_TEAM(getTeam()).declareWar(kOther.getTeam(), false, GetID());
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------
+// The overlord that offered this player vassalage and is still waiting for an
+// answer. NO_PLAYER when there is nothing to answer (expired, refused, or the
+// offer no longer makes sense).
+int CvPlayer::GetPendingVassalInvite() const
+{
+	if (!MOD_GLOBAL_SUZERAIN) return NO_PLAYER;
+	if (m_iPendingInviteTurn <= 0) return NO_PLAYER;
+	if (GC.getGame().getGameTurn() > m_iPendingInviteTurn) return NO_PLAYER;
+
+	// VC9 cannot cast a const FAutoVariable straight to an enum, so read it out.
+	int iFrom = m_iPendingInviteFrom;
+	if (iFrom < 0 || iFrom >= MAX_MAJOR_CIVS) return NO_PLAYER;
+
+	// The offer dies if the player already has an overlord or the offerer can no
+	// longer take vassals (dead, dethroned, or now at war with us).
+	if (!isAlive() || !isMajorCiv() || HasAnyVassal()) return NO_PLAYER;
+	if (GetOverlord() != NO_PLAYER || iFrom == GetID()) return NO_PLAYER;
+	CvPlayer& kOverlord = GET_PLAYER((PlayerTypes)iFrom);
+	if (!kOverlord.isAlive() || !kOverlord.isMajorCiv() || !kOverlord.IsSuzerainCiv()) return NO_PLAYER;
+	if (kOverlord.GetOverlord() != NO_PLAYER) return NO_PLAYER;
+	if (GET_TEAM(getTeam()).isAtWar(kOverlord.getTeam())) return NO_PLAYER;
+
+	return (PlayerTypes)iFrom;
+}
+
+//--------------------------------------------------------------------------------
+// Answer a pending invitation. Accepting swears the player in as a vassal;
+// refusing starts a cooldown and sours the offerer's attitude.
+bool CvPlayer::ResolveVassalInvite(bool bAccept)
+{
+	if (!MOD_GLOBAL_SUZERAIN) return false;
+
+	PlayerTypes eOverlord = (PlayerTypes)GetPendingVassalInvite();
+	if (eOverlord == NO_PLAYER) return false;
+
+	m_iPendingInviteFrom = NO_PLAYER;
+	m_iPendingInviteTurn = 0;
+
+	CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+
+	if (!bAccept)
+	{
+		int iCooldown = SuzerainDefineInt("SUZERAIN_LOYALTY_INVITE_REFUSE_COOLDOWN");
+		if (iCooldown > 0)
+			m_iPendingInviteTurn = GC.getGame().getGameTurn() + iCooldown;
+
+		// Turning down protection angers a ruler who thought it was welcome.
+		CvDiplomacyAI* pOverlordAI = kOverlord.GetDiplomacyAI();
+		if (pOverlordAI != NULL)
+		{
+			MajorCivApproachTypes eApproach = pOverlordAI->GetMajorCivApproach(GetID(), false);
+			if (eApproach == MAJOR_CIV_APPROACH_FRIENDLY || eApproach == MAJOR_CIV_APPROACH_NEUTRAL)
+				pOverlordAI->SetMajorCivApproach(GetID(), MAJOR_CIV_APPROACH_HOSTILE);
+		}
+		return true;
+	}
+
+	SetOverlord(eOverlord);
+	kOverlord.AddVassal(GetID(), 1);
+	kOverlord.RefreshUCFromVassals();
+
+	int iStart = SuzerainDefineInt("SUZERAIN_LOYALTY_INVITE_START");
+	if (iStart > 0)
+		kOverlord.ChangeVassalLoyalty(GetID(), iStart);
+	return true;}

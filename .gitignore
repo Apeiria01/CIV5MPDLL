@@ -2,9 +2,28 @@ BuildTemp/
 BuildOutput/
 .vs/
 .vscode/
+.workbuddy/
 CvGameCoreDLL_Expansion2/RCb26116
 CvGameCoreDLL_Expansion2/RCa26116
 
 CIV5MPDLL.civ5suo
 build
 Packages
+
+(1) CIV5MPDLL/DLL
+commit_id.inc
+vc140.pdb
+# 发布脚本生成的工程（含插件条目），不进版本库
+(1) CIV5MPDLL/*.release.civ5proj
+release-kit/
+
+# the prebuilt stubs archive (a release attachment, not tracked)
+deps/vp64build-rel.tar.gz
+deps/protobuf-2.5.0.tar.gz
+
+__pycache__/
+*.pyc
+
+# Local review scratch and build logs
+_review_tmp/
+build-*.log

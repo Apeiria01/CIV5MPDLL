@@ -88,6 +88,27 @@ void CvLuaScopedInstance<Derived, InstanceType>::Push(lua_State* L, InstanceType
 
 			Derived::PushMethods(L, lua_gettop(L));
 		}
+
+		// Custom (vp64): the type table is the shared metatable of its instances and is
+		// reachable as LuaTypes[<Type>]. The 64-bit host names an instance's type by the
+		// metatable's identity (srv_remote_lua.cpp typeNames, filled from the LuaTypes
+		// global) and rebuilds the type's methods on the engine side from
+		// kRt_LuaDescribeType; with one metatable per instance neither can work.
+		lua_pushstring(L, "__index");
+		lua_pushvalue(L, -2);							// Type.__index = Type
+		lua_rawset(L, -3);
+		lua_getglobal(L, "LuaTypes");
+		if(lua_isnil(L, -1))
+		{
+			lua_pop(L, 1);
+			lua_newtable(L);
+			lua_pushvalue(L, -1);
+			lua_setglobal(L, "LuaTypes");
+		}
+		lua_pushstring(L, Derived::GetTypeName());
+		lua_pushvalue(L, -3);							// LuaTypes[Type] = Type
+		lua_rawset(L, -3);
+		lua_pop(L, 1);
 		const int type_index = lua_gettop(L);
 
 		lua_pushstring(L, "__instances");
@@ -107,10 +128,7 @@ void CvLuaScopedInstance<Derived, InstanceType>::Push(lua_State* L, InstanceType
 			lua_createtable(L, 0, 1);
 			lua_pushlightuserdata(L, pkType);
 			lua_setfield(L, -2, "__instance");
-			lua_createtable(L, 0, 1);			// create mt
-			lua_pushstring(L, "__index");
-			lua_pushvalue(L, type_index);
-			lua_rawset(L, -3);					// mt.__index = Type
+			lua_pushvalue(L, type_index);			// the type table is the shared metatable
 			lua_setmetatable(L, -2);
 
 			//Assign it in instances

@@ -232,6 +232,9 @@ public:
 	void UpdatePlots();
 	bool m_bExplorationPlotsDirty;
 
+	// Drop the cached map-wide recon counts, e.g. after a plot is revealed
+	void InvalidateReconCounts();
+
 private:
 
 	// DoTurn() sub-functions
@@ -268,6 +271,13 @@ private:
 	int m_iSeaExplorersDisbanded;
 	int m_iLastTurnWorkerDisbanded;
 	int m_iVisibleAntiquitySites;
+
+	// Map-wide recon counters of DoReconState(), valid for m_iReconCountsTurn only (not serialized)
+	int m_iReconCountsTurn;
+	int m_iReconLandCount;
+	int m_iReconLandAdjacentFogCount;
+	int m_iReconCoastalCount;
+	int m_iReconCoastalAdjacentFogCount;
 
 	// Cached AI parameters
 	int m_iMinimumSettleFertility;

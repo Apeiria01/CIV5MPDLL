@@ -30,6 +30,20 @@
 		<!-- Friendship/Influence gained on completion of the quest -->
 		<Column name="Friendship" type="integer" default="0"/>
 
+		<!-- Extra rewards granted on completion, on top of the influence. Gold and Culture are
+		     scaled by (current era + 1) and the game speed in the DLL; Spy, LeagueVotes and
+		     AidPoints are flat -->
+		<Column name="RewardGold" type="integer" default="0"/>
+		<Column name="RewardCulture" type="integer" default="0"/>
+		<Column name="RewardSpy" type="integer" default="0"/>
+		<Column name="RewardLeagueVotes" type="integer" default="0"/>
+		<Column name="RewardAidPoints" type="integer" default="0"/>
+		<!-- Faith scales with era and game speed like gold/culture; the other three are flat -->
+		<Column name="RewardFaith" type="integer" default="0"/>
+		<Column name="RewardFreeTech" type="integer" default="0"/>
+		<Column name="RewardPopulation" type="integer" default="0"/>
+		<Column name="RewardUnitXP" type="integer" default="0"/>
+
 		<!-- Notification text pairs, set to NULL to force a QuestSendNotification event -->
 		<Column name="StartSummary" type="text" default="NULL" reference="Language_en_US(Tag)"/>
 		<Column name="StartMessage" type="text" default="NULL" reference="Language_en_US(Tag)"/>
@@ -60,10 +74,20 @@
 		<!-- The TXT_KEY associated with the quest (can use {1_TargetName:textkey} if there is a target for the quest (bully, find, etc)),
 		     or the function name to determine the tooltip -->
 		<Column name="Tooltip" type="text" default="TXT_KEY_CITY_STATE_QUEST_GENERIC_FORMAL"/>
+
+		<!-- Scoring source for data-driven quests: CULTURE/FAITH/TECHS/WORLD_WONDERS/CONVERTS/
+		     GREAT_PEOPLE/CITIES_FOUNDED/CITIES_CAPTURED/GOLD_GIFTED. A contest with a Metric uses the
+		     generic scoring; adding a new contest only needs a data row, no DLL changes -->
+		<Column name="Metric" type="text" default="NULL"/>
+
+		<!-- Optional: only city-states with this trait will offer the quest (e.g. MINOR_CIV_TRAIT_MARITIME) -->
+		<Column name="RequiredTrait" type="text" default="NULL"/>
+
+		<!-- Optional: only available before the city-state gives its first global quest -->
+		<Column name="OnlyBeforeFirstGlobal" type="boolean" default="false"/>
 	</Table>
 
 	<Quests>
-		<!-- Do NOT remove/reorder these quests ... their ID values MUST correspond to the values in the DLL -->
 		<Row>
 			<ID>0</ID>
 			<Type>MINOR_CIV_QUEST_ROUTE</Type>
@@ -73,7 +97,7 @@
 			<BiasHostile>20</BiasHostile>
 			<BiasMaritime>120</BiasMaritime>
 			<BiasMercantile>150</BiasMercantile>
-			<Priority>100</Priority>
+			<Priority>64</Priority>
 			<Icon>[ICON_CONNECTED]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_ROUTE_FORMAL</Tooltip>
 		</Row>
@@ -88,7 +112,7 @@
 			<BiasHostile>300</BiasHostile>
 			<BiasIrrational>300</BiasIrrational>
 			<BiasMilitaristic>300</BiasMilitaristic>
-			<Priority>7</Priority>
+			<Priority>100</Priority>
 			<Icon>[ICON_WAR]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_KILL_CAMP_FORMAL</Tooltip>
 		</Row>
@@ -98,7 +122,7 @@
 			<Friendship>40</Friendship>
 			<BiasMaritime>200</BiasMaritime>
 			<BiasMercantile>300</BiasMercantile>
-			<Priority>60</Priority>
+			<Priority>63</Priority>
 			<Icon>GetResourceQuestIcon</Icon>
 			<Tooltip>GetResourceQuestTooltip</Tooltip>
 		</Row>
@@ -107,7 +131,7 @@
 			<Internal>true</Internal>
 			<Friendship>40</Friendship>
 			<BiasCultured>300</BiasCultured>
-			<Priority>55</Priority>
+			<Priority>62</Priority>
 			<Icon>[ICON_GOLDEN_AGE]</Icon>
 			<Tooltip>GetWonderQuestTooltip</Tooltip>
 		</Row>
@@ -116,7 +140,7 @@
 			<Internal>true</Internal>
 			<Friendship>40</Friendship>
 			<BiasCultured>300</BiasCultured>
-			<Priority>50</Priority>
+			<Priority>61</Priority>
 			<Icon>GetGreatPersonQuestIconText</Icon>
 			<Tooltip>GetGreatPersonQuestTooltip</Tooltip>
 		</Row>
@@ -129,7 +153,7 @@
 			<BiasNeutral>40</BiasNeutral>
 			<BiasHostile>200</BiasHostile>
 			<BiasMilitaristic>200</BiasMilitaristic>
-			<Priority>45</Priority>
+			<Priority>60</Priority>
 			<Icon>[ICON_RAZING]</Icon>
 			<Tooltip>GetKillCSQuestTooltip</Tooltip>
 		</Row>
@@ -139,7 +163,7 @@
 			<Friendship>35</Friendship>
 			<BiasMaritime>300</BiasMaritime>
 			<BiasMercantile>200</BiasMercantile>
-			<Priority>40</Priority>
+			<Priority>59</Priority>
 			<Icon>GetFindPlayerQuestIcon</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_FIND_PLAYER_FORMAL</Tooltip>
 		</Row>
@@ -149,7 +173,7 @@
 			<Friendship>40</Friendship>
 			<BiasHostile>30</BiasHostile>
 			<BiasMilitaristic>50</BiasMilitaristic>
-			<Priority>35</Priority>
+			<Priority>58</Priority>
 			<Icon>[ICON_HAPPINESS_1]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_FIND_NATURAL_WONDER_FORMAL</Tooltip>
 		</Row>
@@ -163,7 +187,7 @@
 			<BiasCultured>300</BiasCultured>
 			<BiasMilitaristic>200</BiasMilitaristic>
 			<BiasReligious>300</BiasReligious>
-			<Priority>10</Priority>
+			<Priority>51</Priority>
 			<Icon>[ICON_GOLD]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_GIVE_GOLD_FORMAL</Tooltip>
 		</Row>
@@ -177,7 +201,7 @@
 			<BiasCultured>350</BiasCultured>
 			<BiasMilitaristic>200</BiasMilitaristic>
 			<BiasReligious>300</BiasReligious>
-			<Priority>13</Priority>
+			<Priority>52</Priority>
 			<Icon>[ICON_STRENGTH]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_PLEDGE_TO_PROTECT_FORMAL</Tooltip>
 		</Row>
@@ -192,9 +216,10 @@
 			<Duration>30</Duration>
 			<Friendship>40</Friendship>
 			<BiasCultured>200</BiasCultured>
-			<Priority>1</Priority>
+			<Priority>0</Priority>
 			<Icon>[ICON_CULTURE]</Icon>
 			<Tooltip>GetContestCultureQuestTooltip</Tooltip>
+			<Metric>CULTURE</Metric>
 		</Row>
 		<Row>
 			<Type>MINOR_CIV_QUEST_CONTEST_FAITH</Type>
@@ -211,9 +236,10 @@
 			<BiasCultured>50</BiasCultured>
 			<BiasMilitaristic>50</BiasMilitaristic>
 			<BiasReligious>200</BiasReligious>
-			<Priority>2</Priority>
+			<Priority>1</Priority>
 			<Icon>[ICON_PEACE]</Icon>
 			<Tooltip>GetContestFaithQuestTooltip</Tooltip>
+			<Metric>FAITH</Metric>
 		</Row>
 		<Row>
 			<Type>MINOR_CIV_QUEST_CONTEST_TECHS</Type>
@@ -226,9 +252,10 @@
 			<Duration>30</Duration>
 			<Friendship>40</Friendship>
 			<BiasReligious>50</BiasReligious>
-			<Priority>3</Priority>
+			<Priority>2</Priority>
 			<Icon>[ICON_RESEARCH]</Icon>
 			<Tooltip>GetContestTechsQuestTooltip</Tooltip>
+			<Metric>TECHS</Metric>
 		</Row>
 		<Row>
 			<Type>MINOR_CIV_QUEST_INVEST</Type>
@@ -238,7 +265,7 @@
 			<Duration>30</Duration>
 			<Friendship>0</Friendship>
 			<BiasMercantile>150</BiasMercantile>
-			<Priority>5</Priority>
+			<Priority>50</Priority>
 			<Icon>[ICON_INVEST]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_INVEST_FORMAL</Tooltip>
 		</Row>
@@ -250,7 +277,7 @@
 			<BiasFriendly>30</BiasFriendly>
 			<BiasHostile>200</BiasHostile>
 			<BiasIrrational>150</BiasIrrational>
-			<Priority>30</Priority>
+			<Priority>57</Priority>
 			<Icon>[ICON_PIRATE]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_BULLY_CITY_STATE_FORMAL</Tooltip>
 		</Row>
@@ -264,7 +291,7 @@
 			<BiasCultured>150</BiasCultured>
 			<BiasMilitaristic>150</BiasMilitaristic>
 			<BiasReligious>250</BiasReligious>
-			<Priority>16</Priority>
+			<Priority>53</Priority>
 			<Icon>[ICON_DENOUNCE]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_DENOUNCE_MAJOR_FORMAL</Tooltip>
 		</Row>
@@ -274,7 +301,7 @@
 			<DisabledOnOption>GAMEOPTION_NO_RELIGION</DisabledOnOption>
 			<Friendship>40</Friendship>
 			<BiasReligious>300</BiasReligious>
-			<Priority>25</Priority>
+			<Priority>56</Priority>
 			<Icon>GetReligionQuestIcon</Icon>
 			<Tooltip>GetReligionQuestTooltip</Tooltip>
 		</Row>
@@ -284,128 +311,9 @@
 			<Friendship>40</Friendship>
 			<BiasMaritime>200</BiasMaritime>
 			<BiasMercantile>200</BiasMercantile>
-			<Priority>20</Priority>
+			<Priority>54</Priority>
 			<Icon>[ICON_INTERNATIONAL_TRADE]</Icon>
 			<Tooltip>TXT_KEY_CITY_STATE_QUEST_TRADE_ROUTE_FORMAL</Tooltip>
-		</Row>
-		
-		<!-- CSD Placeholders -->
-		<Row>
-			<Type>MINOR_CIV_QUEST_WAR</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Friendship>35</Friendship>
-			<BiasHostile>600</BiasHostile>
-			<BiasMaritime>125</BiasMaritime>
-			<BiasMercantile>125</BiasMercantile>
-			<BiasCultured>500</BiasCultured>
-			<BiasMilitaristic>800</BiasMilitaristic>
-			<BiasReligious>125</BiasReligious>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_CONSTRUCT_NATIONAL_WONDER</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Friendship>40</Friendship>
-			<BiasMaritime>75</BiasMaritime>
-			<BiasMercantile>75</BiasMercantile>
-			<BiasCultured>300</BiasCultured>
-			<BiasMilitaristic>75</BiasMilitaristic>
-			<BiasReligious>75</BiasReligious>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_FIND_CITY_STATE</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Friendship>25</Friendship>
-			<BiasMaritime>115</BiasMaritime>
-			<BiasMercantile>120</BiasMercantile>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_INFLUENCE</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Global>true</Global>
-			<MinPlayers>2</MinPlayers>
-			<Duration>30</Duration>
-			<Friendship>0</Friendship>
-			<BiasFriendly>70</BiasFriendly>
-			<BiasNeutral>70</BiasNeutral>
-			<BiasHostile>50</BiasHostile>
-			<BiasIrrational>70</BiasIrrational>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_CONTEST_TOURISM</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<DisabledOnOption>GAMEOPTION_NO_POLICIES</DisabledOnOption>
-			<Global>true</Global>
-			<RevokeOnBully>false</RevokeOnBully>
-			<Contest>true</Contest>
-			<MinPlayers>3</MinPlayers>
-			<Duration>30</Duration>
-			<Friendship>20</Friendship>
-			<BiasFriendly>130</BiasFriendly>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_ARCHAEOLOGY</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Global>true</Global>
-			<RevokeOnBully>false</RevokeOnBully>
-			<Friendship>40</Friendship>
-			<BiasMaritime>75</BiasMaritime>
-			<BiasMercantile>75</BiasMercantile>
-			<BiasCultured>75</BiasCultured>
-			<BiasMilitaristic>250</BiasMilitaristic>
-			<BiasReligious>300</BiasReligious>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_CIRCUMNAVIGATION</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Global>true</Global>
-			<Friendship>35</Friendship>
-			<BiasMaritime>250</BiasMaritime>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_LIBERATION</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<RevokeOnBully>false</RevokeOnBully>
-			<Friendship>80</Friendship>
-			<BiasFriendly>400</BiasFriendly>
-			<BiasMaritime>50</BiasMaritime>
-			<BiasMercantile>50</BiasMercantile>
-			<BiasCultured>50</BiasCultured>
-			<BiasMilitaristic>600</BiasMilitaristic>
-			<BiasReligious>500</BiasReligious>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_HORDE</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Global>true</Global>
-			<RevokeOnBully>false</RevokeOnBully>
-			<Duration>20</Duration>
-			<Friendship>0</Friendship>
-			<BiasFriendly>300</BiasFriendly>
-			<BiasNeutral>300</BiasNeutral>
-			<BiasHostile>300</BiasHostile>
-			<BiasIrrational>300</BiasIrrational>
-		</Row>
-		<Row>
-			<Type>MINOR_CIV_QUEST_REBELLION</Type>
-			<Internal>true</Internal>
-			<Enabled>false</Enabled>
-			<Global>true</Global>
-			<RevokeOnBully>false</RevokeOnBully>
-			<Duration>20</Duration>
-			<Friendship>0</Friendship>
-			<BiasFriendly>700</BiasFriendly>
-			<BiasNeutral>700</BiasNeutral>
-			<BiasHostile>700</BiasHostile>
-			<BiasIrrational>700</BiasIrrational>
 		</Row>
 	</Quests>
 

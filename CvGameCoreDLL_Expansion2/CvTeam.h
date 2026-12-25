@@ -52,6 +52,11 @@ public:
 
 	void doTurn();
 
+	// Suzerain vision: an overlord team sees what its vassal teams see, one-way.
+	// The source list is rebuilt each turn, so it needs no serialization.
+	void UpdateVassalVisionSources();
+	const std::vector<int>& GetVassalVisionSources() const { return m_viVassalVisionSources; }
+
 	void DoBarbarianTech();
 	void DoMinorCivTech();
 
@@ -59,11 +64,11 @@ public:
 
 	bool canChangeWarPeace(TeamTypes eTeam) const;
 #if defined(MOD_EVENTS_WAR_AND_PEACE)
-	bool canDeclareWar(TeamTypes eTeam, PlayerTypes eOriginatingPlayer) const;
+	bool canDeclareWar(TeamTypes eTeam, PlayerTypes eOriginatingPlayer, bool bIgnoreVassalRelation = false) const;
 	void declareWar(TeamTypes eTeam, bool bDefensivePact, PlayerTypes eOriginatingPlayer);
 	void makePeace(TeamTypes eTeam, bool bBumpUnits, bool bSuppressNotification, PlayerTypes eOriginatingPlayer);
 #else
-	bool canDeclareWar(TeamTypes eTeam) const;
+	bool canDeclareWar(TeamTypes eTeam, bool bIgnoreVassalRelation = false) const;
 	void declareWar(TeamTypes eTeam, bool bDefensivePact = false);
 	void makePeace(TeamTypes eTeam, bool bBumpUnits = true, bool bSuppressNotification = false);
 #endif
@@ -108,6 +113,9 @@ public:
 	bool isObserver() const;
 	bool isBarbarian() const;
 	bool isMinorCiv() const;
+	uint GetVisibilityHash() const;
+	void SetVisibilityHash(uint uiHash);
+	void ChangeVisibilityHash(uint uiChange);
 #if defined(MOD_API_EXTENSIONS)
 	bool isMajorCiv() const;
 #endif
@@ -342,6 +350,11 @@ public:
 	int GetResearchAgreementStartTurn(TeamTypes eIndex) const;
 	void CancelResearchAgreement(TeamTypes eIndex);
 
+	// Non-Aggression Pact is a deal item, so these simply query the deal list
+	bool IsNonAggressionPact(TeamTypes eIndex) const;
+	int GetNonAggressionPactTurnsLeft(TeamTypes eIndex) const;
+	int GetNonAggressionPactCooldown(TeamTypes eIndex) const;
+
 	bool IsHasTradeAgreement(TeamTypes eIndex) const;
 	void SetHasTradeAgreement(TeamTypes eIndex, bool bNewValue);
 
@@ -473,7 +486,11 @@ protected:
 
 	static CvTeam* m_aTeams;
 
+	// Teams whose visibility this team inherits (the teams of its vassals).
+	std::vector<int> m_viVassalVisionSources;
+
 	int m_iNumMembers;
+	uint m_uiVisibilityHash;
 	int m_iAliveCount;
 	int m_iEverAliveCount;
 	int m_iNumCities;

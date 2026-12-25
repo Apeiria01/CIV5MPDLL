@@ -18,20 +18,6 @@
 CvPromotionEntry::CvPromotionEntry():
 	m_iLayerAnimationPath(ANIMATIONPATH_NONE),
 	m_iPrereqPromotion(NO_PROMOTION),
-	m_iPrereqOrPromotion1(NO_PROMOTION),
-	m_iPrereqOrPromotion2(NO_PROMOTION),
-	m_iPrereqOrPromotion3(NO_PROMOTION),
-	m_iPrereqOrPromotion4(NO_PROMOTION),
-	m_iPrereqOrPromotion5(NO_PROMOTION),
-	m_iPrereqOrPromotion6(NO_PROMOTION),
-	m_iPrereqOrPromotion7(NO_PROMOTION),
-	m_iPrereqOrPromotion8(NO_PROMOTION),
-	m_iPrereqOrPromotion9(NO_PROMOTION),
-	m_iPrereqOrPromotion10(NO_PROMOTION),
-	m_iPrereqOrPromotion11(NO_PROMOTION),
-	m_iPrereqOrPromotion12(NO_PROMOTION),
-	m_iPrereqOrPromotion13(NO_PROMOTION),
-	m_iMutuallyExclusiveGroup(0),
 	m_iTechPrereq(NO_TECH),
 	m_iInvisibleType(NO_INVISIBLE),
 	m_iSeeInvisibleType(NO_INVISIBLE),
@@ -43,6 +29,13 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iMoveDiscountChange(0),
 	m_iRangeChange(0),
 	m_iRangedAttackModifier(0),
+	m_iRangeSuppressModifier(0),
+	m_iMaintenanceCost(0),
+	m_iFreeExpPerTurn(0),
+	m_iStayCSInfluencePerTurn(0),
+	m_iStayCSExpPerTurn(0),
+	m_iInterceptionDamageMod(0),
+	m_iAirSweepDamageMod(0),
 	m_iInterceptionCombatModifier(0),
 	m_iInterceptionDefenseDamageModifier(0),
 	m_iAirSweepCombatModifier(0),
@@ -72,11 +65,29 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iRoughRangedAttackMod(0),
 	m_iAttackFortifiedMod(0),
 	m_iAttackWoundedMod(0),
+	m_iWoundedMod(0),
 	m_iFlankAttackModifier(0),
 	m_iRangedFlankAttackModifier(0),
 	m_iRangedFlankAttackModifierPercent(0),
 	m_iNearbyEnemyCombatMod(0),
 	m_iNearbyEnemyCombatRange(0),
+	m_iNearbyCityCombatMod(0),
+	m_iNearbyFriendlyCityCombatMod(0),
+	m_iNearbyEnemyCityCombatMod(0),
+	m_bIsNearbyPromotion(false),
+	m_iNearbyRange(0),
+	m_iGiveCombatMod(0),
+	m_iGiveHPHealedIfEnemyKilled(0),
+	m_iGiveExperiencePercent(0),
+	m_iGiveOutsideFriendlyLandsModifier(0),
+	m_iGiveDomain(NO_DOMAIN),
+	m_iGiveExtraAttacks(0),
+	m_iGiveDefenseMod(0),
+	m_bGiveInvisibility(false),
+	m_bGiveOnlyOnStartingTurn(false),
+	m_iNearbyHealEnemyTerritory(0),
+	m_iNearbyHealNeutralTerritory(0),
+	m_iNearbyHealFriendlyTerritory(0),
 	m_iOpenDefensePercent(0),
 	m_iRoughDefensePercent(0),
 	m_iExtraAttacks(0),
@@ -93,9 +104,11 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iFriendlyLandsAttackModifier(0),
 	m_iOutsideFriendlyLandsModifier(0),
 	m_iCommandType(NO_COMMAND),
+	m_bImmobile(false),
 #if defined(MOD_UNITS_NO_SUPPLY)
 	m_bNoSupply(false),
 #endif
+	m_bIrregularForce(false),
 #if defined(MOD_UNITS_MAX_HP)
 	m_iMaxHitPointsChange(0),
 	m_iMaxHitPointsModifier(0),
@@ -123,11 +136,14 @@ CvPromotionEntry::CvPromotionEntry():
 	m_bFightWellDamaged(false),
 	m_iNearbyUnitPromotionBonus(0),
 	m_iNearbyUnitPromotionBonusRange(0),
+	m_iNearbyUnitPromotionBonusMax(0),
 	m_iCombatBonusFromNearbyUnitPromotion(NO_PROMOTION),
 	m_iAOEDamageOnKill(0),
 	m_iAOEDamageOnPillage(0),
 	m_iMoraleBreakChance(0),
 	m_iIgnoreDamageChance(0),
+	m_iPenetrationDamage(0),
+	m_iPenetrationRange(0),
 	m_iDamageAoEFortified(0),
 	m_iWorkRateMod(0),
 	m_iTurnDamage(0),
@@ -153,6 +169,8 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iOutsideCapitalLandAttackMod(0),
 	m_iOnCapitalLandDefenseMod(0),
 	m_iOutsideCapitalLandDefenseMod(0),
+	m_iFixDamagePerPromotionMod(0),
+	m_iFixReducePerPromotionMod(0),
 	m_iMultiAttackBonus(0),
 	m_iNumAttacksMadeThisTurnAttackMod(0),
 	m_iNumSpyDefenseMod(0),
@@ -194,6 +212,12 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iCapitalDefenseModifier(0),
 	m_iCapitalDefenseFalloff(0),
 	m_iCityAttackPlunderModifier(0),
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	m_iAuraPromotionRange(0),
+	m_iAuraPromotionRangeAIBonus(0),
+	m_bAuraPromotionNoSelf(false),
+#endif
+	m_bIncludeBuild(false),
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	m_iMeleeAttackModifier(0),
 	m_iCaptureEmenyExtraMax(0),
@@ -205,9 +229,12 @@ CvPromotionEntry::CvPromotionEntry():
 	m_iInsightEnemyDamageModifier(0),
 	m_iHeightModPerX(0),
 	m_iHeightModLimited(0),
+	m_iMilitaryMightMod(0),
 	m_iExtraMoveTimesXX(0),
 	m_iRangeAttackCostModifier(0),
+	m_iSetUpCostModifier(0),
 	m_iOriginalCapitalDamageFix(0),
+	m_iOriginalCapitalSpecialDamageFix(0),
 	m_iMultipleInitExperence(0),
 	m_iLostAllMovesAttackCity(0),
 	m_iUnitAttackFaithBonus(0),
@@ -217,6 +244,25 @@ CvPromotionEntry::CvPromotionEntry():
 	m_eAttackChanceFromAttackDamageFormula(NO_LUA_FORMULA),
 	m_eMovementFromAttackDamageFormula(NO_LUA_FORMULA),
 	m_eHealPercentFromAttackDamageFormula(NO_LUA_FORMULA),
+	m_eGoldAttackBonusFormula(NO_LUA_FORMULA),
+	m_eGoldDefenseBonusFormula(NO_LUA_FORMULA),
+	m_eCultureAttackBonusFormula(NO_LUA_FORMULA),
+	m_eCultureDefenseBonusFormula(NO_LUA_FORMULA),
+	m_eFaithAttackBonusFormula(NO_LUA_FORMULA),
+	m_eFaithDefenseBonusFormula(NO_LUA_FORMULA),
+	m_iDifferentReligionAttackModifier(0),
+	m_iDifferentReligionDefenseModifier(0),
+	m_iGoldenAgeTurnAttackModifier(0),
+	m_iGoldenAgeTurnDefenseModifier(0),
+	m_iFollowerCountCombatModifier(0),
+	m_iFollowingCityCountCombatModifier(0),
+	m_iPerKillAttackMod(0),
+	m_iPerKillDefenseMod(0),
+	m_iPerKillBaseCombatMod(0),
+	m_iPerKillRangedCombatMod(0),
+	m_iPerKillMaxHpMod(0),
+	m_iPerKillInflictDamageChange(0),
+	m_iPerKillDefenseDamageChange(0),
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_bCrops(false),
@@ -244,6 +290,8 @@ CvPromotionEntry::CvPromotionEntry():
 	m_bHealOutsideFriendly(false),
 	m_bHillsDoubleMove(false),
 	m_bIgnoreTerrainCost(false),
+	m_bRiverDoubleMove(false),
+	m_bPeaceForCS(false),
 #if defined(MOD_API_PLOT_BASED_DAMAGE)
 	m_bIgnoreTerrainDamage(false),
 	m_bIgnoreFeatureDamage(false),
@@ -310,6 +358,7 @@ CvPromotionEntry::CvPromotionEntry():
 	m_bIgnoreZOC(false),
 	m_bCanDoFallBackDamage(false),
 	m_bCanParadropAnyWhere(false),
+	m_bCanPlunderWithoutWar(false),
 	m_bIsCanParadropUnLimit(false),
 	m_bImmueMeleeAttack(false),
 	m_bHasPostCombatPromotions(false),
@@ -335,6 +384,7 @@ CvPromotionEntry::CvPromotionEntry():
 	m_piCombatModPerAdjacentUnitCombatDefenseModifier(NULL),
 	m_pbTerrainDoubleMove(NULL),
 	m_pbFeatureDoubleMove(NULL),
+	m_piRouteMovementChanges(NULL),
 #if defined(MOD_PROMOTIONS_HALF_MOVE)
 	m_pbTerrainHalfMove(NULL),
 	m_pbFeatureHalfMove(NULL),
@@ -352,13 +402,17 @@ CvPromotionEntry::CvPromotionEntry():
 
 
 	m_pbUnitType(NULL),
+	m_pbBuildType(NULL),
 
 
 
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
 	m_pbUnitName(NULL),
 #endif
-	m_pbPostCombatRandomPromotion(NULL)
+	m_pbPostCombatRandomPromotion(NULL),
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	m_pbDomainAuraValid(NULL)
+#endif
 {
 }
 
@@ -384,6 +438,7 @@ CvPromotionEntry::~CvPromotionEntry(void)
 	SAFE_DELETE_ARRAY(m_piCombatModPerAdjacentUnitCombatDefenseModifier);
 	SAFE_DELETE_ARRAY(m_pbTerrainDoubleMove);
 	SAFE_DELETE_ARRAY(m_pbFeatureDoubleMove);
+	SAFE_DELETE_ARRAY(m_piRouteMovementChanges);
 #if defined(MOD_PROMOTIONS_HALF_MOVE)
 	SAFE_DELETE_ARRAY(m_pbTerrainHalfMove);
 	SAFE_DELETE_ARRAY(m_pbFeatureHalfMove);
@@ -400,6 +455,7 @@ CvPromotionEntry::~CvPromotionEntry(void)
 	SAFE_DELETE_ARRAY(m_pbCivilianUnitType);
 
 	SAFE_DELETE_ARRAY(m_pbUnitType);
+	SAFE_DELETE_ARRAY(m_pbBuildType);
 
 
 #if defined(MOD_PROMOTIONS_UNIT_NAMING)
@@ -408,6 +464,12 @@ CvPromotionEntry::~CvPromotionEntry(void)
 	SAFE_DELETE_ARRAY(m_pbPostCombatRandomPromotion);
 #if defined(MOD_POLICY_FREE_PROMOTION_FOR_PROMOTION)
 	m_vPrePromotions.clear();
+#endif
+	m_vPromotionPrereqOrs.clear();
+	m_vPromotionPrereqAnds.clear();
+	m_vPromotionExclusionAny.clear();
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	SAFE_DELETE_ARRAY(m_pbDomainAuraValid);
 #endif
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	if(m_pUpgradePromotions)
@@ -441,7 +503,8 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_bHealOutsideFriendly = kResults.GetBool("HealOutsideFriendly");
 	m_bHillsDoubleMove = kResults.GetBool("HillsDoubleMove");
 	m_bIgnoreTerrainCost = kResults.GetBool("IgnoreTerrainCost");
-	m_iMutuallyExclusiveGroup = kResults.GetInt("MutuallyExclusiveGroup");
+	m_bRiverDoubleMove = kResults.GetBool("RiverDoubleMove");
+	m_bPeaceForCS = kResults.GetBool("PeaceForCS");
 #if defined(MOD_API_PLOT_BASED_DAMAGE)
 	m_bIgnoreTerrainDamage = kResults.GetBool("IgnoreTerrainDamage");
 	m_bIgnoreFeatureDamage = kResults.GetBool("IgnoreFeatureDamage");
@@ -460,23 +523,19 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 #endif
 
 #if defined(MOD_PROMOTIONS_ALLYCITYSTATE_BONUS)
-	if (MOD_PROMOTIONS_ALLYCITYSTATE_BONUS) {
-		m_iAllyCityStateCombatModifier = kResults.GetInt("AllyCityStateCombatModifier");
-		m_iAllyCityStateCombatModifierMax = kResults.GetInt("AllyCityStateCombatModifierMax");
-	}
+	m_iAllyCityStateCombatModifier = kResults.GetInt("AllyCityStateCombatModifier");
+	m_iAllyCityStateCombatModifierMax = kResults.GetInt("AllyCityStateCombatModifierMax");
 #endif
 
 #if defined(MOD_PROMOTIONS_EXTRARES_BONUS)
-	if (MOD_PROMOTIONS_EXTRARES_BONUS) {
-		const char* szTextVal = kResults.GetText("ExtraResourceType");
-		if (szTextVal) {
-			m_eExtraResourceType = (ResourceTypes)GC.getInfoTypeForString(szTextVal, true);
-		}
-		m_iExtraResourceCombatModifier = kResults.GetInt("ExtraResourceCombatModifier");
-		m_iExtraResourceCombatModifierMax = kResults.GetInt("ExtraResourceCombatModifierMax");
-		m_iExtraHappinessCombatModifier = kResults.GetInt("ExtraHappinessCombatModifier");
-		m_iExtraHappinessCombatModifierMax = kResults.GetInt("ExtraHappinessCombatModifierMax");
+	const char* szResourceTextVal = kResults.GetText("ExtraResourceType");
+	if (szResourceTextVal) {
+		m_eExtraResourceType = (ResourceTypes)GC.getInfoTypeForString(szResourceTextVal, true);
 	}
+	m_iExtraResourceCombatModifier = kResults.GetInt("ExtraResourceCombatModifier");
+	m_iExtraResourceCombatModifierMax = kResults.GetInt("ExtraResourceCombatModifierMax");
+	m_iExtraHappinessCombatModifier = kResults.GetInt("ExtraHappinessCombatModifier");
+	m_iExtraHappinessCombatModifierMax = kResults.GetInt("ExtraHappinessCombatModifierMax");
 #endif
 
 #if defined(MOD_DEFENSE_MOVES_BONUS)
@@ -489,9 +548,10 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 #if defined(MOD_ROG_CORE)
 	m_iNearbyUnitPromotionBonus = kResults.GetInt("NearbyUnitPromotionBonus");
 	m_iNearbyUnitPromotionBonusRange = kResults.GetInt("NearbyUnitPromotionBonusRange");
-	const char* szTextVal = kResults.GetText("CombatBonusFromNearbyUnitPromotion");
-	if (szTextVal) {
-		m_iCombatBonusFromNearbyUnitPromotion = (PromotionTypes)GC.getInfoTypeForString(szTextVal, true);
+	m_iNearbyUnitPromotionBonusMax = kResults.GetInt("NearbyUnitPromotionBonusMax");
+	const char* szPromotionTextVal = kResults.GetText("CombatBonusFromNearbyUnitPromotion");
+	if (szPromotionTextVal) {
+		m_iCombatBonusFromNearbyUnitPromotion = (PromotionTypes)GC.getInfoTypeForString(szPromotionTextVal, true);
 	}
 #endif
 
@@ -540,6 +600,8 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iOutsideCapitalLandDefenseMod = kResults.GetInt("OutsideCapitalLandDefenseMod");
 	m_iMoraleBreakChance = kResults.GetInt("MoraleBreakChance");
 	m_iIgnoreDamageChance = kResults.GetInt("IgnoreDamageChance");
+	m_iPenetrationDamage = kResults.GetInt("PenetrationDamage");
+	m_iPenetrationRange = kResults.GetInt("PenetrationRange");
 	m_iDamageAoEFortified = kResults.GetInt("AoEWhileFortified");
 	m_iWorkRateMod = kResults.GetInt("WorkRateMod");
 
@@ -614,6 +676,7 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_bIgnoreZOC = kResults.GetBool("IgnoreZOC");
 	m_bCanDoFallBackDamage = kResults.GetBool("CanDoFallBackDamage");
 	m_bCanParadropAnyWhere = kResults.GetBool("CanParadropAnyWhere");
+	m_bCanPlunderWithoutWar = kResults.GetBool("CanPlunderWithoutWar");
 	m_bIsCanParadropUnLimit = kResults.GetBool("IsCanParadropUnLimit");
 	m_bImmueMeleeAttack = kResults.GetBool("ImmueMeleeAttack");
 	m_bHasPostCombatPromotions = kResults.GetBool("HasPostCombatPromotions");
@@ -636,6 +699,13 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iMoveDiscountChange = kResults.GetInt("MoveDiscountChange");
 	m_iRangeChange = kResults.GetInt("RangeChange");
 	m_iRangedAttackModifier = kResults.GetInt("RangedAttackModifier");
+	m_iRangeSuppressModifier = kResults.GetInt("RangeSuppressModifier");
+	m_iMaintenanceCost = kResults.GetInt("MaintenanceCost");
+	m_iFreeExpPerTurn = kResults.GetInt("FreeExpPerTurn");
+	m_iStayCSInfluencePerTurn = kResults.GetInt("StayCSInfluencePerTurn");
+	m_iStayCSExpPerTurn = kResults.GetInt("StayCSExpPerTurn");
+	m_iInterceptionDamageMod = kResults.GetInt("InterceptionDamageMod");
+	m_iAirSweepDamageMod = kResults.GetInt("AirSweepDamageMod");
 	m_iInterceptionCombatModifier = kResults.GetInt("InterceptionCombatModifier");
 	m_iInterceptionDefenseDamageModifier = kResults.GetInt("InterceptionDefenseDamageModifier");
 	m_iAirSweepCombatModifier = kResults.GetInt("AirSweepCombatModifier");
@@ -665,11 +735,32 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iRoughRangedAttackMod = kResults.GetInt("RoughRangedAttackMod");
 	m_iAttackFortifiedMod = kResults.GetInt("AttackFortifiedMod");
 	m_iAttackWoundedMod = kResults.GetInt("AttackWoundedMod");
+	m_iWoundedMod = kResults.GetInt("WoundedMod");
 	m_iFlankAttackModifier = kResults.GetInt("FlankAttackModifier");
 	m_iRangedFlankAttackModifier = kResults.GetInt("RangedFlankAttackModifier");
 	m_iRangedFlankAttackModifierPercent = kResults.GetInt("RangedFlankAttackModifierPercent");
 	m_iNearbyEnemyCombatMod = kResults.GetInt("NearbyEnemyCombatMod");
 	m_iNearbyEnemyCombatRange = kResults.GetInt("NearbyEnemyCombatRange");
+	m_iNearbyCityCombatMod = kResults.GetInt("NearbyCityCombatMod");
+	m_iNearbyFriendlyCityCombatMod = kResults.GetInt("NearbyFriendlyCityCombatMod");
+	m_iNearbyEnemyCityCombatMod = kResults.GetInt("NearbyEnemyCityCombatMod");
+	m_bIsNearbyPromotion = kResults.GetBool("IsNearbyPromotion");
+	m_iNearbyRange = kResults.GetInt("NearbyRange");
+	m_iGiveCombatMod = kResults.GetInt("GiveCombatMod");
+	m_iGiveHPHealedIfEnemyKilled = kResults.GetInt("GiveHPHealedIfEnemyKilled");
+	m_iGiveExperiencePercent = kResults.GetInt("GiveExperiencePercent");
+	m_iGiveOutsideFriendlyLandsModifier = kResults.GetInt("GiveOutsideFriendlyLandsModifier");
+	{
+		const char* szGiveDomain = kResults.GetText("GiveDomain");
+		m_iGiveDomain = (szGiveDomain && szGiveDomain[0]) ? (int)GC.getInfoTypeForString(szGiveDomain, true) : NO_DOMAIN;
+	}
+	m_iGiveExtraAttacks = kResults.GetInt("GiveExtraAttacks");
+	m_iGiveDefenseMod = kResults.GetInt("GiveDefenseMod");
+	m_bGiveInvisibility = kResults.GetBool("GiveInvisibility");
+	m_bGiveOnlyOnStartingTurn = kResults.GetBool("GiveOnlyOnStartingTurn");
+	m_iNearbyHealEnemyTerritory = kResults.GetInt("NearbyHealEnemyTerritory");
+	m_iNearbyHealNeutralTerritory = kResults.GetInt("NearbyHealNeutralTerritory");
+	m_iNearbyHealFriendlyTerritory = kResults.GetInt("NearbyHealFriendlyTerritory");
 	m_iOpenDefensePercent = kResults.GetInt("OpenDefense");
 	m_iRoughDefensePercent = kResults.GetInt("RoughDefense");
 	m_iExtraAttacks = kResults.GetInt("ExtraAttacks");
@@ -687,11 +778,13 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iFriendlyLandsModifier = kResults.GetInt("FriendlyLandsModifier");
 	m_iFriendlyLandsAttackModifier = kResults.GetInt("FriendlyLandsAttackModifier");
 	m_iOutsideFriendlyLandsModifier = kResults.GetInt("OutsideFriendlyLandsModifier");
+	m_bImmobile = kResults.GetBool("Immobile");
 #if defined(MOD_UNITS_NO_SUPPLY)
 	if (MOD_UNITS_NO_SUPPLY) {
 		m_bNoSupply = (kResults.GetInt("NoSupply") != 0);
 	}
 #endif
+	m_bIrregularForce = (kResults.GetInt("IrregularForce") != 0);
 #if defined(MOD_UNITS_MAX_HP)
 	if (MOD_UNITS_MAX_HP) {
 		m_iMaxHitPointsChange = kResults.GetInt("MaxHitPointsChange");
@@ -723,6 +816,11 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iCapitalDefenseModifier = kResults.GetInt("CapitalDefenseModifier");
 	m_iCapitalDefenseFalloff = kResults.GetInt("CapitalDefenseFalloff");
 	m_iCityAttackPlunderModifier = kResults.GetInt("CityAttackPlunderModifier");
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	m_iAuraPromotionRange = kResults.GetInt("AuraPromotionRange");
+	m_iAuraPromotionRangeAIBonus = kResults.GetInt("AuraPromotionRangeAIBonus");
+	m_bAuraPromotionNoSelf = kResults.GetBool("AuraPromotionNoSelf");
+#endif
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	m_iMeleeAttackModifier = kResults.GetInt("MeleeAttackModifier");
 	m_iCaptureEmenyExtraMax = kResults.GetInt("CaptureEmenyExtraMax");
@@ -732,9 +830,12 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iInsightEnemyDamageModifier = kResults.GetInt("InsightEnemyDamageModifier");
 	m_iHeightModPerX = kResults.GetInt("HeightModPerX");
 	m_iHeightModLimited = kResults.GetInt("HeightModLimited");
+	m_iMilitaryMightMod = kResults.GetInt("MilitaryMightMod");
 	m_iExtraMoveTimesXX = kResults.GetInt("ExtraMoveTimesXX");
 	m_iRangeAttackCostModifier = kResults.GetInt("RangeAttackCostModifier");
+	m_iSetUpCostModifier = kResults.GetInt("SetUpCostModifier");
 	m_iOriginalCapitalDamageFix = kResults.GetInt("OriginalCapitalDamageFix");
+	m_iOriginalCapitalSpecialDamageFix = kResults.GetInt("OriginalCapitalSpecialDamageFix");
 	m_iMultipleInitExperence = kResults.GetInt("MultipleInitExperence");
 	m_iLostAllMovesAttackCity = kResults.GetInt("LostAllMovesAttackCity");
 	m_iUnitAttackFaithBonus = kResults.GetInt("UnitAttackFaithBonus");
@@ -745,6 +846,25 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_eAttackChanceFromAttackDamageFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("AttackChanceFromAttackDamage")));
 	m_eMovementFromAttackDamageFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("MovementFromAttackDamage")));
 	m_eHealPercentFromAttackDamageFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("HealPercentFromAttackDamage")));
+	m_eGoldAttackBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("GoldAttackBonusFormula")));
+	m_eGoldDefenseBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("GoldDefenseBonusFormula")));
+	m_eCultureAttackBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("CultureAttackBonusFormula")));
+	m_eCultureDefenseBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("CultureDefenseBonusFormula")));
+	m_eFaithAttackBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("FaithAttackBonusFormula")));
+	m_eFaithDefenseBonusFormula = (int)static_cast<LuaFormulaTypes>(GC.getInfoTypeForString(kResults.GetText("FaithDefenseBonusFormula")));
+	m_iDifferentReligionAttackModifier = kResults.GetInt("DifferentReligionAttackModifier");
+	m_iDifferentReligionDefenseModifier = kResults.GetInt("DifferentReligionDefenseModifier");
+	m_iGoldenAgeTurnAttackModifier = kResults.GetInt("GoldenAgeTurnAttackModifier");
+	m_iGoldenAgeTurnDefenseModifier = kResults.GetInt("GoldenAgeTurnDefenseModifier");
+	m_iFollowerCountCombatModifier = kResults.GetInt("FollowerCountCombatModifier");
+	m_iFollowingCityCountCombatModifier = kResults.GetInt("FollowingCityCountCombatModifier");
+	m_iPerKillAttackMod = kResults.GetInt("PerKillAttackMod");
+	m_iPerKillDefenseMod = kResults.GetInt("PerKillDefenseMod");
+	m_iPerKillBaseCombatMod = kResults.GetInt("PerKillBaseCombatMod");
+	m_iPerKillRangedCombatMod = kResults.GetInt("PerKillRangedCombatMod");
+	m_iPerKillMaxHpMod = kResults.GetInt("PerKillMaxHpMod");
+	m_iPerKillInflictDamageChange = kResults.GetInt("PerKillInflictDamageChange");
+	m_iPerKillDefenseDamageChange = kResults.GetInt("PerKillDefenseDamageChange");
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_bCrops = kResults.GetBool("IsCrops");
@@ -767,6 +887,7 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iSplashDamagePlotUnitLimit = kResults.GetInt("SplashDamagePlotUnitLimit");
 	m_iSplashDamageImmune = kResults.GetBool("SplashDamageImmune");
 	m_iSplashXP = kResults.GetInt("SplashXP");
+	m_bTriggerSplashFinish = kResults.GetBool("TriggerSplashFinish");
 #endif
 
 #ifdef MOD_PROMOTION_COLLATERAL_DAMAGE
@@ -850,54 +971,69 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	m_iSiegeInflictDamageChange = kResults.GetInt("SiegeInflictDamageChange");
 	m_iSiegeInflictDamageChangeMaxHPPercent = kResults.GetInt("SiegeInflictDamageChangeMaxHPPercent");
 
+	m_bRangeBackWhenDefense = kResults.GetBool("RangeBackWhenDefense");
+	m_iMeleeAttackCityReduceDamage = kResults.GetInt("MeleeAttackCityReduceDamage");
+	m_iMeleeAttackUnitReduceDamage = kResults.GetInt("MeleeAttackUnitReduceDamage");
+
 	m_iHeavyChargeAddMoves = kResults.GetInt("HeavyChargeAddMoves");
 	m_iHeavyChargeExtraDamage = kResults.GetInt("HeavyChargeExtraDamage");
 	m_iHeavyChargeCollateralFixed = kResults.GetInt("HeavyChargeCollateralFixed");
 	m_iHeavyChargeCollateralPercent = kResults.GetInt("HeavyChargeCollateralPercent");
 
 	m_iOutsideFriendlyLandsInflictDamageChange = kResults.GetInt("OutsideFriendlyLandsInflictDamageChange");
+	const char* szOutsideFriendlyLandsInflictDamageBonusFromPromotion = kResults.GetText("OutsideFriendlyLandsInflictDamageBonusFromPromotion");
+	m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion = (PromotionTypes)GC.getInfoTypeForString(szOutsideFriendlyLandsInflictDamageBonusFromPromotion, true);
+	m_iOutsideFriendlyLandsInflictDamageBonusPercent = kResults.GetInt("OutsideFriendlyLandsInflictDamageBonusPercent");
+	m_iFortifyTurnsInflictDamageChange = kResults.GetInt("FortifyTurnsInflictDamageChange");
+	m_iFortifyTurnsInflictDamageChangeMax = kResults.GetInt("FortifyTurnsInflictDamageChangeMax");
+
+	//UnitPromotions_BuildingInflictDamage
+	{
+		m_vBuildingInflictDamage.clear();
+		std::string sqlKey = "UnitPromotions_BuildingInflictDamage";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL)
+		{
+			const char* szSQL = "select Buildings.ID as BuildingID, UnitPromotions_BuildingInflictDamage.DamagePerBuilding, UnitPromotions_BuildingInflictDamage.MaxDamage from UnitPromotions_BuildingInflictDamage inner join Buildings on Buildings.Type = BuildingType where PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+		pResults->Bind(1, GetType());
+		while (pResults->Step())
+		{
+			CvPromotionBuildingInflictDamage entry;
+			entry.eBuilding = (BuildingTypes)pResults->GetInt("BuildingID");
+			entry.iDamagePerBuilding = pResults->GetInt("DamagePerBuilding");
+			entry.iMaxDamage = pResults->GetInt("MaxDamage");
+			m_vBuildingInflictDamage.push_back(entry);
+		}
+		pResults->Reset();
+	}
+
+	m_iNearbyEnemyStrengthPercent = kResults.GetInt("NearbyEnemyStrengthPercent");
+	m_iNearbyEnemyStrengthRange = kResults.GetInt("NearbyEnemyStrengthRange");
+	m_iRangedStrengthFromCombatPercent = kResults.GetInt("RangedStrengthFromCombatPercent");
+	m_iMoveShotDamagePercent = kResults.GetInt("MoveShotDamagePercent");
+	m_iImprovementPillageGoldModifier = kResults.GetInt("ImprovementPillageGoldModifier");
+	m_iImprovementPillageHeal = kResults.GetInt("ImprovementPillageHeal");
+	m_iCityAttackPillagePlots = kResults.GetInt("CityAttackPillagePlots");
+	m_iPillageExtraPlots = kResults.GetInt("PillageExtraPlots");
+	m_iCityAttackSiegeTurns = kResults.GetInt("CityAttackSiegeTurns");
+	m_iSiegeCaptureRadius = kResults.GetInt("SiegeCaptureRadius");
+	m_iSiegeCaptureDamage = kResults.GetInt("SiegeCaptureDamage");
+	m_iGarrisonedFortHeal = kResults.GetInt("GarrisonedFortHeal");
+	m_bNoAutoDisband = kResults.GetBool("NoAutoDisband");
+	m_bKeepBaseCombatOnUpgrade = kResults.GetBool("KeepBaseCombatOnUpgrade");
+	m_bUnitEffects = m_iNearbyEnemyStrengthPercent != 0 || m_iRangedStrengthFromCombatPercent != 0 || m_iMoveShotDamagePercent != 0 ||
+		m_iImprovementPillageGoldModifier != 0 || m_iImprovementPillageHeal != 0 || m_iCityAttackPillagePlots != 0 || m_iPillageExtraPlots != 0 ||
+		m_iCityAttackSiegeTurns != 0 || m_iSiegeCaptureRadius != 0 || m_iSiegeCaptureDamage != 0 || m_iGarrisonedFortHeal != 0 || m_bNoAutoDisband;
+
+	m_iFixDamagePerPromotionMod = kResults.GetInt("FixDamagePerPromotionMod");
+	m_iFixReducePerPromotionMod = kResults.GetInt("FixReducePerPromotionMod");
 
 	const char* szPromotionPrereq = kResults.GetText("PromotionPrereq");
 	m_iPrereqPromotion = GC.getInfoTypeForString(szPromotionPrereq, true);
-
-	const char* szPromotionPrereqOr1 = kResults.GetText("PromotionPrereqOr1");
-	m_iPrereqOrPromotion1 = GC.getInfoTypeForString(szPromotionPrereqOr1, true);
-
-	const char* szPromotionPrereqOr2 = kResults.GetText("PromotionPrereqOr2");
-	m_iPrereqOrPromotion2 = GC.getInfoTypeForString(szPromotionPrereqOr2, true);
-
-	const char* szPromotionPrereqOr3 = kResults.GetText("PromotionPrereqOr3");
-	m_iPrereqOrPromotion3 = GC.getInfoTypeForString(szPromotionPrereqOr3, true);
-
-	const char* szPromotionPrereqOr4 = kResults.GetText("PromotionPrereqOr4");
-	m_iPrereqOrPromotion4 = GC.getInfoTypeForString(szPromotionPrereqOr4, true);
-
-	const char* szPromotionPrereqOr5 = kResults.GetText("PromotionPrereqOr5");
-	m_iPrereqOrPromotion5 = GC.getInfoTypeForString(szPromotionPrereqOr5, true);
-
-	const char* szPromotionPrereqOr6 = kResults.GetText("PromotionPrereqOr6");
-	m_iPrereqOrPromotion6 = GC.getInfoTypeForString(szPromotionPrereqOr6, true);
-
-	const char* szPromotionPrereqOr7 = kResults.GetText("PromotionPrereqOr7");
-	m_iPrereqOrPromotion7 = GC.getInfoTypeForString(szPromotionPrereqOr7, true);
-
-	const char* szPromotionPrereqOr8 = kResults.GetText("PromotionPrereqOr8");
-	m_iPrereqOrPromotion8 = GC.getInfoTypeForString(szPromotionPrereqOr8, true);
-
-	const char* szPromotionPrereqOr9 = kResults.GetText("PromotionPrereqOr9");
-	m_iPrereqOrPromotion9 = GC.getInfoTypeForString(szPromotionPrereqOr9, true);
-
-	const char* szPromotionPrereqOr10 = kResults.GetText("PromotionPrereqOr10");
-	m_iPrereqOrPromotion10 = GC.getInfoTypeForString(szPromotionPrereqOr10, true);
-
-	const char* szPromotionPrereqOr11 = kResults.GetText("PromotionPrereqOr11");
-	m_iPrereqOrPromotion11 = GC.getInfoTypeForString(szPromotionPrereqOr11, true);
-
-	const char* szPromotionPrereqOr12 = kResults.GetText("PromotionPrereqOr12");
-	m_iPrereqOrPromotion12 = GC.getInfoTypeForString(szPromotionPrereqOr12, true);
-
-	const char* szPromotionPrereqOr13 = kResults.GetText("PromotionPrereqOr13");
-	m_iPrereqOrPromotion13 = GC.getInfoTypeForString(szPromotionPrereqOr13, true);
 
 	//Arrays
 	const int iNumUnitClasses = kUtility.MaxRows("UnitClasses");
@@ -907,10 +1043,97 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 	DEBUG_VARIABLE(iNumDomains);
 	const int iNumUnitCombatClasses = kUtility.MaxRows("UnitCombatInfos");
 	const int iNumUnitTypes = kUtility.MaxRows("Units");
+	const int iNumBuildTypes = kUtility.MaxRows("Builds");
 	const int iNumUnitPromotions = kUtility.MaxRows("UnitPromotions");
+	const int iNumRouteTypes = kUtility.MaxRows("Routes");
 
 	const char* szPromotionType = GetType();
 
+	// Resolve class and reward IDs once, in a fixed order even if multiple rewards match.
+	{
+		m_vKillRewards.clear();
+		const std::string strKey("UnitPromotions_KillRewards");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(!pResults)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT c.ID AS ClassID, p.ID AS RewardID FROM UnitPromotions_KillRewards r "
+				"JOIN UnitClasses c ON c.Type = r.KilledUnitClassType "
+				"JOIN UnitPromotions p ON p.Type = r.GrantedPromotionType "
+				"WHERE r.PromotionType = ? ORDER BY c.ID, p.ID");
+		}
+		if(!pResults) return false;
+		pResults->Bind(1, szPromotionType);
+		while(pResults->Step())
+			m_vKillRewards.push_back(std::make_pair(pResults->GetInt("ClassID"), pResults->GetInt("RewardID")));
+		pResults->Reset();
+		m_bUnitEffects = m_bUnitEffects || !m_vKillRewards.empty();
+	}
+
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+	{
+		kUtility.InitializeArray(m_pbDomainAuraValid, NUM_DOMAIN_TYPES, false);
+		std::string strKey("Promotion_AuraPromotionDomains");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select Domains.ID from Promotion_AuraPromotionDomains inner join Domains on DomainType = Domains.Type where PromotionType = ?;");
+		}
+
+		pResults->Bind(1, szPromotionType);
+		while (pResults->Step())
+		{
+			const int iDomainsID = pResults->GetInt(0);
+			m_pbDomainAuraValid[iDomainsID] = true;
+		}
+
+		pResults->Reset();
+	}
+	{
+		m_vAuraPromotionPrePromotionOr.clear();
+		std::string strKey("Promotion_AuraPromotionPrePromotionOr");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t1.ID as PrePromotionID from Promotion_AuraPromotionPrePromotionOr t2 inner join UnitPromotions t1 on t1.Type = t2.PrePromotionType where PromotionType = ?;");
+		}
+
+		pResults->Bind(1, szPromotionType);
+		while (pResults->Step())
+		{
+			const int iPrePromotionID = pResults->GetInt(0);
+			m_vAuraPromotionPrePromotionOr.push_back((PromotionTypes)iPrePromotionID);
+		}
+
+		pResults->Reset();
+	}
+	{
+		m_vAuraPromotionsProviderNum.clear();
+		{
+			const char* szAuraPromotionType = kResults.GetText("AuraPromotionType");
+			const int iAuraPromotionID = GC.getInfoTypeForString(szAuraPromotionType, true);
+			if(iAuraPromotionID != NO_PROMOTION) 
+				m_vAuraPromotionsProviderNum.push_back(std::make_pair((PromotionTypes)iAuraPromotionID, 1));
+		}
+
+		std::string strKey("Promotion_AuraPromotionProviderNum");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t1.ID as AuraPromotionID, t2.ProviderNum from Promotion_AuraPromotionProviderNum t2 inner join UnitPromotions t1 on t1.Type = t2.AuraPromotionType where PromotionType = ? and ProviderNum > 0 order by ProviderNum ASC;");
+		}
+
+		pResults->Bind(1, szPromotionType);
+		while (pResults->Step())
+		{
+			const int iAuraPromotionID = pResults->GetInt(0);
+			const int iProviderNum = pResults->GetInt(1);
+			m_vAuraPromotionsProviderNum.push_back(std::make_pair((PromotionTypes)iAuraPromotionID, iProviderNum));
+		}
+
+		pResults->Reset();
+	}
+#endif
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 	{
 		std::string strKey("UnitPromotions_PromotionUpgrade_MaxRow");
@@ -1008,6 +1231,8 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 #if defined(MOD_PROMOTIONS_HALF_MOVE)
 		kUtility.InitializeArray(m_pbFeatureHalfMove, iNumFeatures, false);
 #endif
+		m_vbFeatureIgnoreTerrainCost.assign(iNumFeatures, false);
+		m_viFeatureFirstAttackDamage.assign(iNumFeatures, 0);
 		kUtility.InitializeArray(m_pbFeatureImpassable, iNumFeatures, false);
 
 		std::string sqlKey = "UnitPromotions_Features";
@@ -1041,6 +1266,10 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 			const bool bHalfMove = pResults->GetBool("HalfMove");
 			m_pbFeatureHalfMove[iFeatureID] = bHalfMove;
 #endif
+
+			m_vbFeatureIgnoreTerrainCost[iFeatureID] = pResults->GetBool("IgnoreFeatureCost");
+			m_viFeatureFirstAttackDamage[iFeatureID] = pResults->GetInt("FirstAttackDamage");
+			m_bUnitEffects = m_bUnitEffects || m_vbFeatureIgnoreTerrainCost[iFeatureID] || m_viFeatureFirstAttackDamage[iFeatureID] != 0;
 
 			const bool bImpassable = pResults->GetBool("Impassable");
 			m_pbFeatureImpassable[iFeatureID] = bImpassable;
@@ -1332,6 +1561,152 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 
 		pResults->Reset();
 	}
+	//Promotion_Builds
+	{
+		kUtility.InitializeArray(m_pbBuildType, iNumBuildTypes, false);
+
+		std::string sqlKey = "m_pbBuildType";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL) {
+			const char* szSQL = 
+				"SELECT Builds.ID FROM Promotion_Builds INNER JOIN Builds ON Builds.Type = BuildType WHERE PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		CvAssert(pResults);
+		if (!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+
+		while (pResults->Step()) {
+			const int iBuild= (UnitTypes)pResults->GetInt(0);
+			CvAssert(iBuild < iNumBuildTypes);
+			m_pbBuildType[iBuild] = true;
+			m_bIncludeBuild = true;
+		}
+
+		pResults->Reset();
+	}
+
+	//PromotionPrereqOr1-13 & Promotion_PromotionPrereqOrs
+	{
+		m_vPromotionPrereqOrs.clear();
+		for(int i = 1; i <= 13; i++)
+		{
+			CvString szPrereqOri;
+			szPrereqOri.Format("PromotionPrereqOr%d", i);
+			const char* szPromotionPrereqOri = kResults.GetText(szPrereqOri.c_str());
+			int iPrereqOrPromotioni = GC.getInfoTypeForString(szPromotionPrereqOri, true);
+			if(iPrereqOrPromotioni == NO_PROMOTION) continue;
+			m_vPromotionPrereqOrs.push_back(iPrereqOrPromotioni);
+		}
+		std::string sqlKey = "m_vPromotionPrereqOrs";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL)
+		{
+			const char* szSQL = "select UnitPromotions.ID from Promotion_PromotionPrereqOrs inner join UnitPromotions on UnitPromotions.Type = PrereqPromotionType where PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+		while (pResults->Step())
+		{
+			const PromotionTypes iPrereqPromotion = (PromotionTypes)pResults->GetInt(0);
+			CvAssert(iPrereqPromotion < iNumUnitPromotions);
+			m_vPromotionPrereqOrs.push_back(iPrereqPromotion);
+		}
+		pResults->Reset();
+	}
+	//Promotion_PromotionPrereqAnds
+	{
+		m_vPromotionPrereqAnds.clear();
+		std::string sqlKey = "m_vPromotionPrereqAnds";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select UnitPromotions.ID from Promotion_PromotionPrereqAnds inner join UnitPromotions on UnitPromotions.Type = PrereqPromotionType where PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+
+		while (pResults->Step())
+		{
+			const int iPrereqPromotion = (PromotionTypes)pResults->GetInt(0);
+			CvAssert(iPrereqPromotion < iNumUnitPromotions);
+			m_vPromotionPrereqAnds.push_back(iPrereqPromotion);
+		}
+
+		pResults->Reset();
+	}
+	//Promotion_PromotionExclusionAny
+	{
+		m_vPromotionExclusionAny.clear();
+		std::string sqlKey = "m_vPromotionExclusionAny";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select UnitPromotions.ID from Promotion_PromotionExclusionAny inner join UnitPromotions on UnitPromotions.Type = ExclusionPromotionType where PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+
+		while (pResults->Step())
+		{
+			const int iExclusionPromotion = (PromotionTypes)pResults->GetInt(0);
+			CvAssert(iExclusionPromotion < iNumUnitPromotions);
+			m_vPromotionExclusionAny.push_back(iExclusionPromotion);
+		}
+
+		pResults->Reset();
+	}
+	int iMutuallyExclusiveGroup = kResults.GetInt("MutuallyExclusiveGroup");
+	if (iMutuallyExclusiveGroup != -1)
+	{
+		std::string strKey("UnitPromotions.MutuallyExclusiveGroup");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select ID from UnitPromotions where MutuallyExclusiveGroup != -1 and MutuallyExclusiveGroup = ? and Type != ?");
+		}
+
+		pResults->Bind(1, iMutuallyExclusiveGroup);
+		pResults->Bind(2, szPromotionType);
+		while(pResults->Step()) m_vPromotionExclusionAny.push_back(pResults->GetInt(0));
+
+		pResults->Reset();
+	}
+	//Promotion_UnitCombatsPromotionValid(only for check promotion valid)
+	{
+		m_vUnitCombatsPromotionValid.clear();
+
+		std::string sqlKey = "m_vUnitCombatsPromotionValid";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == NULL) {
+			const char* szSQL = "SELECT UnitCombatInfos.ID FROM Promotion_UnitCombatsPromotionValid INNER JOIN UnitCombatInfos ON UnitCombatInfos.Type = UnitCombatType WHERE PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+		CvAssert(pResults);
+		if (!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+
+		while (pResults->Step()) {
+			const int iUnitCombatsPromotionValid = (UnitCombatTypes)pResults->GetInt(0);
+			CvAssert(iUnitCombatsPromotionValid < iNumUnitCombatClasses);
+			m_vUnitCombatsPromotionValid.push_back(iUnitCombatsPromotionValid);
+		}
+
+		pResults->Reset();
+	}
 
 #if defined(MOD_POLICY_FREE_PROMOTION_FOR_PROMOTION)
 	//UnitPromotions_Promotions
@@ -1453,6 +1828,38 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 
 		pResults->Reset();
 	}
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; ++i) {
+			m_aiExploreYield[i] = 0;
+			m_aiExploreEraPercent[i] = 0;  
+		}
+		std::string sqlKey = "UnitPromotions_ExploreYield";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if (pResults == nullptr) {
+			const char* sql = "SELECT YieldType, Yield, EraPercent FROM UnitPromotions_ExploreYield WHERE PromotionType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, sql);
+		}
+		
+		CvAssert(pResults);
+		if (pResults == nullptr) {
+			return false;
+		}
+		
+		pResults->Bind(1, szPromotionType);
+		
+		while (pResults->Step()) {
+			const YieldTypes yieldType = (YieldTypes)GC.getInfoTypeForString(pResults->GetText(0));
+			if (yieldType == -1) {
+				continue;
+			}
+			const int yieldValue = pResults->GetInt(1);
+			const int eraPercent = pResults->GetInt(2);  
+			
+			m_aiExploreYield[yieldType] = yieldValue;
+			m_aiExploreEraPercent[yieldType] = eraPercent;  
+		}
+		pResults->Reset();
+	}
 
 	kUtility.PopulateArrayByExistence(m_pbPostCombatRandomPromotion,
 		"UnitPromotions",
@@ -1460,7 +1867,34 @@ bool CvPromotionEntry::CacheResults(Database::Results& kResults, CvDatabaseUtili
 		"NewPromotion",
 		"PromotionType",
 		szPromotionType);
+	//Promotion_RouteMovementChanges
+	{
+		kUtility.InitializeArray(m_piRouteMovementChanges, iNumRouteTypes, 0);
 
+		std::string sqlKey = "m_piRouteMovementChanges";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select Routes.ID, MovementChange from Promotion_RouteMovementChanges inner join Routes on Routes.Type = RouteType where PromotionType = ?;";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		CvAssert(pResults);
+		if(!pResults) return false;
+
+		pResults->Bind(1, szPromotionType);
+
+		while(pResults->Step())
+		{
+			const int iRouteID = pResults->GetInt(0);
+			CvAssert(iRouteID > -1 && iRouteID < iNumRouteTypes);
+
+			const int iRouteMovementChange = pResults->GetInt(1);
+			m_piRouteMovementChanges[iRouteID] = iRouteMovementChange;
+		}
+
+		pResults->Reset();
+	}
 	return true;
 }
 
@@ -1481,166 +1915,6 @@ void CvPromotionEntry::SetPrereqPromotion(int i)
 {
 	m_iPrereqPromotion = i;
 }
-
-/// Accessor: Gets promotion 1 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion1() const
-{
-	return m_iPrereqOrPromotion1;
-}
-
-/// Accessor: Sets promotion 1 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion1(int i)
-{
-	m_iPrereqOrPromotion1 = i;
-}
-
-/// Accessor: Gets promotion 2 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion2() const
-{
-	return m_iPrereqOrPromotion2;
-}
-
-/// Accessor: Sets promotion 2 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion2(int i)
-{
-	m_iPrereqOrPromotion2 = i;
-}
-
-/// Accessor: Gets promotion 3 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion3() const
-{
-	return m_iPrereqOrPromotion3;
-}
-
-/// Accessor: Sets promotion 3 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion3(int i)
-{
-	m_iPrereqOrPromotion3 = i;
-}
-
-/// Accessor: Gets promotion 4 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion4() const
-{
-	return m_iPrereqOrPromotion4;
-}
-
-/// Accessor: Sets promotion 4 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion4(int i)
-{
-	m_iPrereqOrPromotion4 = i;
-}
-
-/// Accessor: Gets promotion 5 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion5() const
-{
-	return m_iPrereqOrPromotion5;
-}
-
-/// Accessor: Sets promotion 5 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion5(int i)
-{
-	m_iPrereqOrPromotion5 = i;
-}
-
-/// Accessor: Gets promotion 6 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion6() const
-{
-	return m_iPrereqOrPromotion6;
-}
-
-/// Accessor: Sets promotion 6 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion6(int i)
-{
-	m_iPrereqOrPromotion6 = i;
-}
-
-/// Accessor: Gets promotion 7 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion7() const
-{
-	return m_iPrereqOrPromotion7;
-}
-
-/// Accessor: Sets promotion 7 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion7(int i)
-{
-	m_iPrereqOrPromotion7 = i;
-}
-
-/// Accessor: Gets promotion 8 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion8() const
-{
-	return m_iPrereqOrPromotion8;
-}
-
-/// Accessor: Sets promotion 8 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion8(int i)
-{
-	m_iPrereqOrPromotion8 = i;
-}
-
-/// Accessor: Gets promotion 9 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion9() const
-{
-	return m_iPrereqOrPromotion9;
-}
-
-/// Accessor: Sets promotion 9 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion9(int i)
-{
-	m_iPrereqOrPromotion9 = i;
-}
-
-/// Accessor: Gets promotion 10 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion10() const
-{
-	return m_iPrereqOrPromotion10;
-}
-
-/// Accessor: Sets promotion 10 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion10(int i)
-{
-	m_iPrereqOrPromotion10 = i;
-}
-
-/// Accessor: Gets promotion 10 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion11() const
-{
-	return m_iPrereqOrPromotion11;
-}
-
-/// Accessor: Sets promotion 11 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion11(int i)
-{
-	m_iPrereqOrPromotion11 = i;
-}
-
-
-/// Accessor: Gets promotion 11 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion12() const
-{
-	return m_iPrereqOrPromotion12;
-}
-
-/// Accessor: Sets promotion 10 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion12(int i)
-{
-	m_iPrereqOrPromotion12 = i;
-}
-
-
-/// Accessor: Gets promotion 11 of an either/or promotion prerequisite.
-int CvPromotionEntry::GetPrereqOrPromotion13() const
-{
-	return m_iPrereqOrPromotion13;
-}
-
-/// Accessor: Sets promotion 10 of an either/or promotion prerequisite.
-void CvPromotionEntry::SetPrereqOrPromotion13(int i)
-{
-	m_iPrereqOrPromotion13 = i;
-}
-
-
 
 /// Accessor: Gets the tech prerequisite for this promotion
 int CvPromotionEntry::GetTechPrereq() const
@@ -1707,6 +1981,48 @@ int CvPromotionEntry::GetRangeChange() const
 int CvPromotionEntry::GetRangedAttackModifier() const
 {
 	return m_iRangedAttackModifier;
+}
+
+///Combat Bonus From Range Suppress
+int CvPromotionEntry::GetRangeSuppressModifier() const
+{
+	return m_iRangeSuppressModifier;
+}
+
+///Extra maintance from promotion
+int CvPromotionEntry::GetMaintenanceCost() const
+{
+	return m_iMaintenanceCost;
+}
+
+///Promotion give unit exp num per turn
+int CvPromotionEntry::GetFreeExpPerTurn() const
+{
+	return m_iFreeExpPerTurn;
+}
+
+///When stay in CS get how many influence per turn
+int CvPromotionEntry::GetStayCSInfluencePerTurn() const
+{
+	return m_iStayCSInfluencePerTurn;
+}
+
+///When stay in CS get how many exp per turn
+int CvPromotionEntry::GetStayCSExpPerTurn() const
+{
+	return m_iStayCSExpPerTurn;
+}
+
+/// How much damage reduce mod when intercepting
+int CvPromotionEntry::GetInterceptionDamageMod() const
+{
+	return m_iInterceptionDamageMod;
+}
+
+///How much damage reduce mod when Air Sweep
+int CvPromotionEntry::GetAirSweepDamageMod() const
+{
+	return m_iAirSweepDamageMod;
 }
 
 /// Accessor: How much the strength of the unit is modified when intercepting
@@ -1883,6 +2199,11 @@ int CvPromotionEntry::GetAttackWoundedMod() const
 	return m_iAttackWoundedMod;
 }
 
+int CvPromotionEntry::GetWoundedMod() const
+{
+	return m_iWoundedMod;
+}
+
 /// Accessor: Bonus when making a flank attack
 int CvPromotionEntry::GetFlankAttackModifier() const
 {
@@ -2007,6 +2328,14 @@ int CvPromotionEntry::GetOutsideCapitalLandDefenseMod() const
 {
 	return m_iOutsideCapitalLandDefenseMod;
 }
+int CvPromotionEntry::GetFixDamagePerPromotionMod() const
+{
+	return m_iFixDamagePerPromotionMod;
+}
+int CvPromotionEntry::GetFixReducePerPromotionMod() const
+{
+	return m_iFixReducePerPromotionMod;
+}
 #endif
 
 
@@ -2104,6 +2433,15 @@ int CvPromotionEntry::GetMoraleBreakChance() const
 int CvPromotionEntry::GetIgnoreDamageChance() const
 {
 	return m_iIgnoreDamageChance;
+}
+int CvPromotionEntry::GetPenetrationDamage() const
+{
+	return m_iPenetrationDamage;
+}
+
+int CvPromotionEntry::GetPenetrationRange() const
+{
+	return m_iPenetrationRange;
 }
 int CvPromotionEntry::GetDamageAoEFortified() const
 {
@@ -2271,6 +2609,10 @@ int CvPromotionEntry::GetNearbyUnitPromotionBonusRange() const
 {
 	return m_iNearbyUnitPromotionBonusRange;
 }
+int CvPromotionEntry::GetNearbyUnitPromotionBonusMax() const
+{
+	return m_iNearbyUnitPromotionBonusMax;
+}
 /// Bonus from this Unit Promotion
 int CvPromotionEntry::GetNearbyUnitPromotionBonus() const
 {
@@ -2327,6 +2669,11 @@ void CvPromotionEntry::SetCommandType(int iNewType)
 	m_iCommandType = iNewType;
 }
 
+bool CvPromotionEntry::IsImmobile() const
+{
+	return m_bImmobile;
+}
+
 #if defined(MOD_UNITS_NO_SUPPLY)
 /// Accessor: Unit has no supply cost
 bool CvPromotionEntry::IsNoSupply() const
@@ -2334,6 +2681,12 @@ bool CvPromotionEntry::IsNoSupply() const
 	return m_bNoSupply;
 }
 #endif
+
+/// Accessor: Irregular force, which does not block foreign expansion units
+bool CvPromotionEntry::IsIrregularForce() const
+{
+	return m_bIrregularForce;
+}
 
 #if defined(MOD_UNITS_MAX_HP)
 /// Accessor: Absolute change of max hit points
@@ -2479,6 +2832,37 @@ int CvPromotionEntry::GetCityAttackPlunderModifier() const
 	return m_iCityAttackPlunderModifier;
 }
 
+#if defined(MOD_PROMOTION_AURA_PROMOTION)
+const std::vector<std::pair<PromotionTypes, int>>& CvPromotionEntry::GetAuraPromotionsProviderNum() const
+{
+	return m_vAuraPromotionsProviderNum;
+}
+const std::vector<PromotionTypes>& CvPromotionEntry::GetAuraPromotionPrePromotionOr() const
+{
+	return m_vAuraPromotionPrePromotionOr;
+}
+int CvPromotionEntry::GetAuraPromotionRange() const
+{
+	return m_iAuraPromotionRange;
+}
+int CvPromotionEntry::GetAuraPromotionRangeAIBonus() const
+{
+	return m_iAuraPromotionRangeAIBonus;
+}
+bool CvPromotionEntry::IsAuraPromotionNoSelf() const
+{
+	return m_bAuraPromotionNoSelf;
+}
+bool CvPromotionEntry::GetDomainAuraValid(int i) const
+{
+	if (i > -1 && i < NUM_DOMAIN_TYPES)
+	{
+		return m_pbDomainAuraValid[i];
+	}
+	return false;
+}
+#endif
+
 #if defined(MOD_PROMOTION_NEW_EFFECT_FOR_SP)
 int CvPromotionEntry::GetMeleeAttackModifier() const
 {
@@ -2520,7 +2904,10 @@ int CvPromotionEntry::GetHeightModLimited() const
 {
 	return m_iHeightModLimited;
 }
-
+int CvPromotionEntry::GetMilitaryMightMod() const
+{
+	return m_iMilitaryMightMod;
+}
 int CvPromotionEntry::GetExtraMoveTimesXX() const
 {
 	return m_iExtraMoveTimesXX;
@@ -2531,9 +2918,19 @@ int CvPromotionEntry::GetRangeAttackCostModifier() const
 	return m_iRangeAttackCostModifier;
 }
 
+int CvPromotionEntry::GetSetUpCostModifier() const
+{
+	return m_iSetUpCostModifier;
+}
+
 int CvPromotionEntry::GetOriginalCapitalDamageFix() const
 {
 	return m_iOriginalCapitalDamageFix;
+}
+
+int CvPromotionEntry::GetOriginalCapitalSpecialDamageFix() const
+{
+	return m_iOriginalCapitalSpecialDamageFix;
 }
 
 int CvPromotionEntry::GetMultipleInitExperence() const
@@ -2580,6 +2977,101 @@ int CvPromotionEntry::GetMovementFromAttackDamageFormula() const
 int CvPromotionEntry::GetHealPercentFromAttackDamageFormula() const
 {
 	return m_eHealPercentFromAttackDamageFormula;
+}
+
+int CvPromotionEntry::GetGoldAttackBonusFormula() const
+{
+	return m_eGoldAttackBonusFormula;
+}
+
+int CvPromotionEntry::GetGoldDefenseBonusFormula() const
+{
+	return m_eGoldDefenseBonusFormula;
+}
+
+int CvPromotionEntry::GetCultureAttackBonusFormula() const
+{
+	return m_eCultureAttackBonusFormula;
+}
+
+int CvPromotionEntry::GetCultureDefenseBonusFormula() const
+{
+	return m_eCultureDefenseBonusFormula;
+}
+
+int CvPromotionEntry::GetFaithAttackBonusFormula() const
+{
+	return m_eFaithAttackBonusFormula;
+}
+
+int CvPromotionEntry::GetFaithDefenseBonusFormula() const
+{
+	return m_eFaithDefenseBonusFormula;
+}
+
+int CvPromotionEntry::GetDifferentReligionAttackModifier() const
+{
+	return m_iDifferentReligionAttackModifier;
+}
+
+int CvPromotionEntry::GetDifferentReligionDefenseModifier() const
+{
+	return m_iDifferentReligionDefenseModifier;
+}
+
+int CvPromotionEntry::GetGoldenAgeTurnAttackModifier() const
+{
+	return m_iGoldenAgeTurnAttackModifier;
+}
+
+int CvPromotionEntry::GetGoldenAgeTurnDefenseModifier() const
+{
+	return m_iGoldenAgeTurnDefenseModifier;
+}
+
+int CvPromotionEntry::GetFollowerCountCombatModifier() const
+{
+	return m_iFollowerCountCombatModifier;
+}
+
+int CvPromotionEntry::GetFollowingCityCountCombatModifier() const
+{
+	return m_iFollowingCityCountCombatModifier;
+}
+
+int CvPromotionEntry::GetPerKillAttackMod() const
+{
+	return m_iPerKillAttackMod;
+}
+
+int CvPromotionEntry::GetPerKillDefenseMod() const
+{
+	return m_iPerKillDefenseMod;
+}
+
+int CvPromotionEntry::GetPerKillBaseCombatMod() const
+{
+	return m_iPerKillBaseCombatMod;
+}
+
+int CvPromotionEntry::GetPerKillRangedCombatMod() const
+{
+	return m_iPerKillRangedCombatMod;
+}
+
+int CvPromotionEntry::GetPerKillMaxHpMod() const
+{
+	return m_iPerKillMaxHpMod;
+}
+
+int CvPromotionEntry::GetPerKillInflictDamageChange() const
+{
+	return m_iPerKillInflictDamageChange;
+}
+
+int CvPromotionEntry::GetPerKillDefenseDamageChange() const
+{
+	return m_iPerKillDefenseDamageChange;
 }
 #endif
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
@@ -2709,19 +3201,23 @@ bool CvPromotionEntry::IsHillsDoubleMove() const
 	return m_bHillsDoubleMove;
 }
 
+/// Accessor: Double movement near river
+bool CvPromotionEntry::IsRiverDoubleMove() const
+{
+	return m_bRiverDoubleMove;
+}
+
+/// Accessor: Does this promotion allow peaceful CS intrusion?
+bool CvPromotionEntry::IsPeaceForCS() const
+{
+	return m_bPeaceForCS;
+}
+
 /// Accessor: Ignores terrain movement penalties
 bool CvPromotionEntry::IsIgnoreTerrainCost() const
 {
 	return m_bIgnoreTerrainCost;
 }
-
-
-
-int CvPromotionEntry::GetMutuallyExclusiveGroup() const
-{
-	return m_iMutuallyExclusiveGroup;
-}
-
 
 #if defined(MOD_API_PLOT_BASED_DAMAGE)
 /// Accessor: Ignores terrain damage
@@ -3019,6 +3515,11 @@ bool CvPromotionEntry::IsCanParadropAnyWhere() const
 	return m_bCanParadropAnyWhere;
 }
 
+bool CvPromotionEntry::IsCanPlunderWithoutWar() const
+{
+	return m_bCanPlunderWithoutWar;
+}
+
 bool CvPromotionEntry::IsCanParadropUnLimit() const
 {
 	return m_bIsCanParadropUnLimit;
@@ -3162,6 +3663,20 @@ int CvPromotionEntry::GetUnitCombatModifierPercent(int i) const
 	if(i > -1 && i < GC.getNumUnitCombatClassInfos() && m_piUnitCombatModifierPercent)
 	{
 		return m_piUnitCombatModifierPercent[i];
+	}
+
+	return -1;
+}
+
+/// Returns an array of movement bonuses when this unit on route
+int CvPromotionEntry::GetRouteMovementChanges(int i) const
+{
+	CvAssertMsg(i < GC.getNumRouteInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+
+	if(i > -1 && i < GC.getNumRouteInfos() && m_piRouteMovementChanges)
+	{
+		return m_piRouteMovementChanges[i];
 	}
 
 	return -1;
@@ -3367,6 +3882,18 @@ bool CvPromotionEntry::GetFeatureHalfMove(int i) const
 }
 #endif
 
+/// Use the underlying terrain cost when entering this feature.
+bool CvPromotionEntry::IsFeatureIgnoreTerrainCost(int i) const
+{
+	return i >= 0 && i < (int)m_vbFeatureIgnoreTerrainCost.size() && m_vbFeatureIgnoreTerrainCost[i];
+}
+
+/// Extra damage if the first attack originates on this feature.
+int CvPromotionEntry::GetFeatureFirstAttackDamage(int i) const
+{
+	return (i >= 0 && i < (int)m_viFeatureFirstAttackDamage.size()) ? m_viFeatureFirstAttackDamage[i] : 0;
+}
+
 /// Returns an array that indicates if a terrain type is impassable
 bool CvPromotionEntry::GetTerrainImpassable(int i) const
 {
@@ -3434,8 +3961,23 @@ const std::vector<int>& CvPromotionEntry::GetPrePromotions() const
 	return m_vPrePromotions;
 }
 #endif
-
-
+const std::vector<int>& CvPromotionEntry::GetPromotionPrereqOrs() const
+{
+	return m_vPromotionPrereqOrs;
+}
+const std::vector<int>& CvPromotionEntry::GetPromotionPrereqAnds() const
+{
+	return m_vPromotionPrereqAnds;
+}
+const std::vector<int>& CvPromotionEntry::GetPromotionExclusionAny() const
+{
+	return m_vPromotionExclusionAny;
+}
+/// Returns the Valid CombatType Promotions this Promotion given
+const std::vector<int>& CvPromotionEntry::GetUnitCombatsPromotionValid() const
+{
+	return m_vUnitCombatsPromotionValid;
+}
 
 /// Returns the  unit type that this promotion is available for
 bool CvPromotionEntry::GetUnitType(int i) const
@@ -3449,6 +3991,26 @@ bool CvPromotionEntry::GetUnitType(int i) const
 	}
 
 	return false;
+}
+
+/// Returns the  build type that this promotion is available for
+bool CvPromotionEntry::GetBuildType(int i) const
+{
+	CvAssertMsg(i < GC.getNumBuildInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+
+	if (i > -1 && i < GC.getNumBuildInfos() && m_pbBuildType)
+	{
+		bool bresult = m_pbBuildType[i];
+		return bresult;
+	}
+
+	return false;
+}
+
+bool CvPromotionEntry::IsIncludeBuild() const
+{
+	return m_bIncludeBuild;
 }
 
 
@@ -3605,6 +4167,10 @@ int CvPromotionEntry::GetSplashXP() const
 {
 	return m_iSplashXP;
 }
+bool CvPromotionEntry::IsTriggerSplashFinish() const
+{
+	return m_bTriggerSplashFinish;
+}
 #endif
 
 #ifdef MOD_PROMOTION_COLLATERAL_DAMAGE
@@ -3665,6 +4231,102 @@ int CvPromotionEntry::GetSiegeInflictDamageChangeMaxHPPercent() const
 	return m_iSiegeInflictDamageChangeMaxHPPercent;
 }
 
+bool CvPromotionEntry::IsRangeBackWhenDefense() const
+{
+	return m_bRangeBackWhenDefense;
+}
+
+int CvPromotionEntry::GetMeleeAttackCityReduceDamage() const
+{
+	return m_iMeleeAttackCityReduceDamage;
+}
+
+int CvPromotionEntry::GetMeleeAttackUnitReduceDamage() const
+{
+	return m_iMeleeAttackUnitReduceDamage;
+}
+
+/// Is there anything here for CvUnit::UpdatePromotionEffects()?
+bool CvPromotionEntry::IsUnitEffects() const
+{
+	return m_bUnitEffects;
+}
+
+int CvPromotionEntry::GetNearbyEnemyStrengthPercent() const
+{
+	return m_iNearbyEnemyStrengthPercent;
+}
+
+int CvPromotionEntry::GetNearbyEnemyStrengthRange() const
+{
+	return m_iNearbyEnemyStrengthRange;
+}
+
+int CvPromotionEntry::GetRangedStrengthFromCombatPercent() const
+{
+	return m_iRangedStrengthFromCombatPercent;
+}
+
+int CvPromotionEntry::GetMoveShotDamagePercent() const
+{
+	return m_iMoveShotDamagePercent;
+}
+
+const std::vector<std::pair<int, int> >& CvPromotionEntry::GetKillRewards() const
+{
+	return m_vKillRewards;
+}
+
+int CvPromotionEntry::GetImprovementPillageGoldModifier() const
+{
+	return m_iImprovementPillageGoldModifier;
+}
+
+int CvPromotionEntry::GetImprovementPillageHeal() const
+{
+	return m_iImprovementPillageHeal;
+}
+
+int CvPromotionEntry::GetCityAttackPillagePlots() const
+{
+	return m_iCityAttackPillagePlots;
+}
+
+int CvPromotionEntry::GetPillageExtraPlots() const
+{
+	return m_iPillageExtraPlots;
+}
+
+int CvPromotionEntry::GetCityAttackSiegeTurns() const
+{
+	return m_iCityAttackSiegeTurns;
+}
+
+int CvPromotionEntry::GetSiegeCaptureRadius() const
+{
+	return m_iSiegeCaptureRadius;
+}
+
+int CvPromotionEntry::GetSiegeCaptureDamage() const
+{
+	return m_iSiegeCaptureDamage;
+}
+
+int CvPromotionEntry::GetGarrisonedFortHeal() const
+{
+	return m_iGarrisonedFortHeal;
+}
+
+bool CvPromotionEntry::IsNoAutoDisband() const
+{
+	return m_bNoAutoDisband;
+}
+
+bool CvPromotionEntry::IsKeepBaseCombatOnUpgrade() const
+{
+	return m_bKeepBaseCombatOnUpgrade;
+}
+
 int CvPromotionEntry::GetHeavyChargeAddMoves() const
 {
 	return m_iHeavyChargeAddMoves;
@@ -3687,6 +4349,31 @@ int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageChange() const
 	return m_iOutsideFriendlyLandsInflictDamageChange;
 }
 
+PromotionTypes CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusFromPromotion() const
+{
+	return m_iOutsideFriendlyLandsInflictDamageBonusFromPromotion;
+}
+
+int CvPromotionEntry::GetOutsideFriendlyLandsInflictDamageBonusPercent() const
+{
+	return m_iOutsideFriendlyLandsInflictDamageBonusPercent;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChange() const
+{
+	return m_iFortifyTurnsInflictDamageChange;
+}
+
+int CvPromotionEntry::GetFortifyTurnsInflictDamageChangeMax() const
+{
+	return m_iFortifyTurnsInflictDamageChangeMax;
+}
+
+const std::vector<CvPromotionBuildingInflictDamage>& CvPromotionEntry::GetBuildingInflictDamage() const
+{
+	return m_vBuildingInflictDamage;
+}
+
 int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIndex) const
 {
 	if (eIndex < 0 || eIndex >= NUM_YIELD_TYPES)
@@ -3694,6 +4381,20 @@ int CvPromotionEntry::GetInstantYieldPerReligionFollowerConverted(YieldTypes eIn
 		return 0;
 	}
 	return m_aiInstantYieldPerReligionFollowerConverted[eIndex];
+}
+int CvPromotionEntry::GetExploreYield(YieldTypes eIndex) const
+{
+	if (eIndex < 0 || eIndex >= NUM_YIELD_TYPES)
+	{
+		return 0;
+	}
+	return m_aiExploreYield[eIndex];
+}
+int CvPromotionEntry::GetEraPercent(YieldTypes eYield) const
+{
+    if (eYield < 0 || eYield >= NUM_YIELD_TYPES)
+        return 0;
+    return m_aiExploreEraPercent[eYield];
 }
 
 #ifdef MOD_PROMOTION_ADD_ENEMY_PROMOTIONS
@@ -3848,7 +4549,7 @@ void CvUnitPromotions::Reset()
 #ifdef MOD_API_PROMOTION_TO_PROMOTION_MODIFIERS
 inline FDataStream& operator<<(FDataStream& os, const std::tr1::unordered_map<PromotionTypes, int>& promotionIntMap)
 {
-	os << promotionIntMap.size();
+	os << static_cast<unsigned int>(promotionIntMap.size());
 	for (auto iter = promotionIntMap.begin(); iter != promotionIntMap.end(); ++iter)
 	{
 		os << (int)iter->first;
@@ -4108,7 +4809,7 @@ PromotionTypes CvUnitPromotions::ChangePromotionAfterCombat(PromotionTypes eInde
 		CvPromotionEntry *pkEntry = m_pPromotions->GetEntry(eIndex);
 		if (pkEntry && pkEntry->IsPostCombatRandomPromotion(iI))
 		{
-			if (!pkEntry->ArePostCombatPromotionsExclusive() || !IsInUseByPlayer((PromotionTypes)iI, m_pUnit->getOwner()))
+			if (pkEntry->ArePostCombatPromotionsExclusive() ? !IsInUseByPlayer((PromotionTypes)iI, m_pUnit->getOwner()) : !m_pUnit->isHasPromotion((PromotionTypes)iI))
 			{
 #if defined(MOD_EVENTS_UNIT_UPGRADES)
 				if (MOD_EVENTS_UNIT_UPGRADES) {
@@ -4236,7 +4937,7 @@ void PromotionArrayHelpers::ReadV3(FDataStream& kStream, CvBitfield& kPromotions
 			else
 			{
 				CvString szError;
-				szError.Format("LOAD ERROR: Promotion Type not found: %s", sTemp);
+				szError.Format("LOAD ERROR: Promotion Type not found: %s", (const char*)sTemp);
 				GC.LogMessage(szError.GetCString());
 				CvAssertMsg(false, szError);
 				bool bDummy;
@@ -4318,4 +5019,91 @@ void PromotionArrayHelpers::Write(FDataStream& kStream, const CvBitfield& kPromo
 			}
 		}
 	}
+}
+
+// Ported from Community-Patch-DLL: API_AREA_EFFECT_PROMOTIONS promotion fields
+//	--------------------------------------------------------------------------------
+int CvPromotionEntry::GetNearbyCityCombatMod() const
+{
+	return m_iNearbyCityCombatMod;
+}
+
+int CvPromotionEntry::GetNearbyFriendlyCityCombatMod() const
+{
+	return m_iNearbyFriendlyCityCombatMod;
+}
+
+int CvPromotionEntry::GetNearbyEnemyCityCombatMod() const
+{
+	return m_iNearbyEnemyCityCombatMod;
+}
+
+bool CvPromotionEntry::IsNearbyPromotion() const
+{
+	return m_bIsNearbyPromotion;
+}
+
+int CvPromotionEntry::GetNearbyRange() const
+{
+	return m_iNearbyRange;
+}
+
+int CvPromotionEntry::GetGiveCombatMod() const
+{
+	return m_iGiveCombatMod;
+}
+
+int CvPromotionEntry::GetGiveHPIfEnemyKilled() const
+{
+	return m_iGiveHPHealedIfEnemyKilled;
+}
+
+int CvPromotionEntry::GetGiveExperiencePercent() const
+{
+	return m_iGiveExperiencePercent;
+}
+
+int CvPromotionEntry::GetGiveOutsideFriendlyLandsModifier() const
+{
+	return m_iGiveOutsideFriendlyLandsModifier;
+}
+
+int CvPromotionEntry::GetGiveDomain() const
+{
+	return m_iGiveDomain;
+}
+
+int CvPromotionEntry::GetGiveExtraAttacks() const
+{
+	return m_iGiveExtraAttacks;
+}
+
+int CvPromotionEntry::GetGiveDefenseMod() const
+{
+	return m_iGiveDefenseMod;
+}
+
+bool CvPromotionEntry::IsGiveInvisibility() const
+{
+	return m_bGiveInvisibility;
+}
+
+bool CvPromotionEntry::IsGiveOnlyOnStartingTurn() const
+{
+	return m_bGiveOnlyOnStartingTurn;
+}
+
+int CvPromotionEntry::GetNearbyHealEnemyTerritory() const
+{
+	return m_iNearbyHealEnemyTerritory;
+}
+
+int CvPromotionEntry::GetNearbyHealNeutralTerritory() const
+{
+	return m_iNearbyHealNeutralTerritory;
+}
+
+int CvPromotionEntry::GetNearbyHealFriendlyTerritory() const
+{
+	return m_iNearbyHealFriendlyTerritory;
 }

@@ -11,6 +11,7 @@
 #include "CvGameCoreUtils.h"
 #include "CvInfosSerializationHelper.h"
 #include "CvBarbarians.h"
+#include "CvBarbarianTribes.h"
 
 #include "LintFree.h"
 
@@ -34,6 +35,9 @@ CvBeliefEntry::CvBeliefEntry() :
 	m_iCombatModifierFriendlyCities(0),
 	m_iFriendlyHealChange(0),
 	m_iCityStateFriendshipModifier(0),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige(0),
+#endif
 	m_iLandBarbarianConversionPercent(0),
 	m_iWonderProductionModifier(0),
 	m_iPlayerHappiness(0),
@@ -60,21 +64,36 @@ CvBeliefEntry::CvBeliefEntry() :
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	m_iGoldenAgeModifier(0),
 	m_iExtraSpies(0),
+	m_iSpyPoints(0),
+	m_iSpyPointsPerCity(0),
 	m_bGreatPersonPointsCapital(false),
 	m_bGreatPersonPointsPerCity(false),
 	m_bGreatPersonPointsHolyCity(false),
+	m_bInquisitorProhibitSpreadInAlly(false),
 	m_piGreatPersonPoints(NULL),
 	m_piTerrainCityFoodConsumption(NULL),
 	m_iFreePromotionForProphet(NO_PROMOTION),
+	m_iFounderFreePromotion(NO_PROMOTION),
+	m_iFollowingCityFreePromotion(NO_PROMOTION),
 	m_iLandmarksTourismPercent(0),
 	m_iHolyCityUnitExperence(0),
 	m_iHolyCityPressureModifier(0),
 	m_iSameReligionMinorRecoveryModifier(0),
+	m_iInquisitionFervorTimeModifier(0),
+	m_iCuttingBonusModifier(0),
+	m_iCityCorruptionScoreChange(0),
+	m_iFirstConversionCitiesPerGoldenAge(0),
+	m_iFirstConversionCitiesPerPop(0),
 	m_iCityExtraMissionarySpreads(0),
 	m_bAllowYieldPerBirth(false),
+	m_piLocalHappinessYieldRate(NULL),
+	m_piCorruptionScoreYieldRate(NULL),
 	m_piYieldPerBirth(NULL),
 	m_piLakePlotYieldChange(NULL),
 	m_piRiverPlotYieldChange(NULL),
+	m_piTradeRouteToHolyCityYield(NULL),
+	m_piTradeRouteToHolyCityDestYield(NULL),
+	m_piTradeRouteSameReligionYieldModifier(NULL),
 #endif
 
 	m_bPantheon(false),
@@ -101,35 +120,23 @@ CvBeliefEntry::CvBeliefEntry() :
 	m_piHolyCityYieldPerNativeFollowers(NULL),
 	m_piCityYieldPerOtherReligion(NULL),
 	m_piYieldPerOtherReligionFollower(NULL),
+	m_piCuttingInstantYieldModifier(NULL),
+	m_piCuttingInstantYield(NULL),
 #endif
 	m_piResourceQuantityModifiers(NULL),
-	m_ppiImprovementYieldChanges(NULL),
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_paiBuildingClassHappiness(NULL),
 	m_paiBuildingClassTourism(NULL),
-	m_ppaiFeatureYieldChange(NULL),
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiCityYieldFromUnimprovedFeature(NULL),
-	m_ppiUnimprovedFeatureYieldChanges(NULL),
-#endif
-	m_ppaiResourceYieldChange(NULL),
-	m_ppaiTerrainYieldChange(NULL),
-	m_ppaiTerrainYieldChangeAdditive(NULL),
-	m_ppaiTerrainCityYieldChanges(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiTradeRouteYieldChange(NULL),
-	m_ppiSpecialistYieldChange(NULL),
-	m_ppiGreatPersonExpendedYield(NULL),
 	m_piGoldenAgeGreatPersonRateModifier(NULL),
 	m_piCapitalYieldChange(NULL),
 	m_piCoastalCityYieldChange(NULL),
+	m_piRiverCityYieldChange(NULL),
 	m_piGreatWorkYieldChange(NULL),
 	m_piYieldFromKills(NULL),
 	m_piYieldFromBarbarianKills(NULL),
 #endif
-#if defined(MOD_RELIGION_PLOT_YIELDS)
-	m_ppiPlotYieldChange(NULL),
-#endif
+	m_piExtraFlavorValue(NULL),
+	m_piCivilizationFlavorValue(NULL),
 
 	m_piResourceHappiness(NULL),
 	m_piYieldChangeAnySpecialist(NULL),
@@ -138,6 +145,7 @@ CvBeliefEntry::CvBeliefEntry() :
 	m_piYieldChangeWorldWonder(NULL),
 	m_piYieldModifierNaturalWonder(NULL),
 	m_piMaxYieldModifierPerFollower(NULL),
+	m_piYieldModifierPerFollowerTimes100(NULL),
 	m_pbFaithPurchaseUnitEraEnabled(NULL),
 	m_pbBuildingClassEnabled(NULL)
 {
@@ -146,25 +154,61 @@ CvBeliefEntry::CvBeliefEntry() :
 /// Destructor
 CvBeliefEntry::~CvBeliefEntry()
 {
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldChange);
+	SAFE_DELETE_ARRAY(m_piGreatPersonPoints);
+	SAFE_DELETE_ARRAY(m_piTerrainCityFoodConsumption);
+
+	SAFE_DELETE_ARRAY(m_piYieldPerBirth);
+	SAFE_DELETE_ARRAY(m_piLakePlotYieldChange);
+	SAFE_DELETE_ARRAY(m_piRiverPlotYieldChange);
+	SAFE_DELETE_ARRAY(m_piLocalHappinessYieldRate);
+	SAFE_DELETE_ARRAY(m_piCorruptionScoreYieldRate);
+	SAFE_DELETE_ARRAY(m_piTradeRouteToHolyCityYield);
+	SAFE_DELETE_ARRAY(m_piTradeRouteToHolyCityDestYield);
+	SAFE_DELETE_ARRAY(m_piTradeRouteSameReligionYieldModifier);
+
+	SAFE_DELETE_ARRAY(m_paiCityYieldChange);
+	SAFE_DELETE_ARRAY(m_paiHolyCityYieldChange);
+	SAFE_DELETE_ARRAY(m_paiYieldChangePerForeignCity);
+	SAFE_DELETE_ARRAY(m_paiYieldChangePerXForeignFollowers);
 #if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldFromUnimprovedFeature);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiUnimprovedFeatureYieldChanges);
+	SAFE_DELETE_ARRAY(m_piYieldPerFollowingCity);
+	SAFE_DELETE_ARRAY(m_piYieldPerXFollowers);
+	SAFE_DELETE_ARRAY(m_piHolyCityYieldPerForeignFollowers);
+	SAFE_DELETE_ARRAY(m_piHolyCityYieldPerNativeFollowers);
+	SAFE_DELETE_ARRAY(m_piCityYieldPerOtherReligion);
+	SAFE_DELETE_ARRAY(m_piYieldPerOtherReligionFollower);
+	SAFE_DELETE_ARRAY(m_piCuttingInstantYieldModifier);
+	SAFE_DELETE_ARRAY(m_piCuttingInstantYield);
 #endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChangeAdditive);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainCityYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiSpecialistYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiGreatPersonExpendedYield);
-#endif
+	SAFE_DELETE_ARRAY(m_piResourceQuantityModifiers);
+
+	SAFE_DELETE_ARRAY(m_paiBuildingClassHappiness);
+	SAFE_DELETE_ARRAY(m_paiBuildingClassTourism);
+
+	SAFE_DELETE_ARRAY(m_piGoldenAgeGreatPersonRateModifier);
+	SAFE_DELETE_ARRAY(m_piCapitalYieldChange);
+	SAFE_DELETE_ARRAY(m_piCoastalCityYieldChange);
+	SAFE_DELETE_ARRAY(m_piRiverCityYieldChange);
+	SAFE_DELETE_ARRAY(m_piGreatWorkYieldChange);
+	SAFE_DELETE_ARRAY(m_piYieldFromKills);
+	SAFE_DELETE_ARRAY(m_piYieldFromBarbarianKills);
+
+	SAFE_DELETE_ARRAY(m_piExtraFlavorValue);
+	SAFE_DELETE_ARRAY(m_piCivilizationFlavorValue);
+
+	SAFE_DELETE_ARRAY(m_piResourceHappiness);
+	SAFE_DELETE_ARRAY(m_piYieldChangeAnySpecialist);
+	SAFE_DELETE_ARRAY(m_piYieldChangeTradeRoute);
+	SAFE_DELETE_ARRAY(m_piYieldChangeNaturalWonder);
+	SAFE_DELETE_ARRAY(m_piYieldChangeWorldWonder);
+	SAFE_DELETE_ARRAY(m_piYieldModifierNaturalWonder);
+	SAFE_DELETE_ARRAY(m_piMaxYieldModifierPerFollower);
+	SAFE_DELETE_ARRAY(m_piYieldModifierPerFollowerTimes100);
+	SAFE_DELETE_ARRAY(m_pbFaithPurchaseUnitEraEnabled);
+    SAFE_DELETE_ARRAY(m_pbBuildingClassEnabled);
+
 #if defined(MOD_RELIGION_PLOT_YIELDS)
 	if (MOD_RELIGION_PLOT_YIELDS) {
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiPlotYieldChange);
 	}
 #endif
 }
@@ -258,6 +302,14 @@ int CvBeliefEntry::GetCityStateFriendshipModifier() const
 {
 	return m_iCityStateFriendshipModifier;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+/// Accessor:: One-time diplomatic prestige granted to the player who picks this belief
+int CvBeliefEntry::GetDiplomaticPrestige() const
+{
+	return m_iDiplomaticPrestige;
+}
+#endif
 
 /// Accessor:: Chance of converting a barbarian camp guard
 int CvBeliefEntry::GetLandBarbarianConversionPercent() const
@@ -530,6 +582,16 @@ int CvBeliefEntry::GetYieldPerOtherReligionFollower(int i) const
 {
 	return m_piYieldPerOtherReligionFollower ? m_piYieldPerOtherReligionFollower[i] : 0;
 }
+
+int CvBeliefEntry::GetCuttingInstantYieldModifier(int i) const
+{
+	return m_piCuttingInstantYieldModifier ? m_piCuttingInstantYieldModifier[i] : 0;
+}
+
+int CvBeliefEntry::GetCuttingInstantYield(int i) const
+{
+	return m_piCuttingInstantYield ? m_piCuttingInstantYield[i] : 0;
+}
 #endif
 
 /// Accessor:: Additional quantity of a specific resource
@@ -548,6 +610,15 @@ int CvBeliefEntry::GetImprovementYieldChange(ImprovementTypes eIndex1, YieldType
 	CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "Index out of bounds");
 	CvAssertMsg(eIndex2 > -1, "Index out of bounds");
 	return m_ppiImprovementYieldChanges ? m_ppiImprovementYieldChanges[eIndex1][eIndex2] : 0;
+}
+
+int CvBeliefEntry::GetImprovementAdjacentCityYieldChange(ImprovementTypes eIndex1, YieldTypes eIndex2) const
+{
+	CvAssertMsg(eIndex1 < GC.getNumImprovementInfos(), "Index out of bounds");
+	CvAssertMsg(eIndex1 > -1, "Index out of bounds");
+	CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(eIndex2 > -1, "Index out of bounds");
+	return m_ppiImprovementAdjacentCityYieldChanges ? m_ppiImprovementAdjacentCityYieldChanges[eIndex1][eIndex2] : 0;
 }
 
 /// Yield change for a specific BuildingClass by yield type
@@ -691,6 +762,11 @@ int CvBeliefEntry::GetCoastalCityYieldChange(int i) const
 	return m_piCoastalCityYieldChange ? m_piCoastalCityYieldChange[i] : 0;
 }
 
+int CvBeliefEntry::GetRiverCityYieldChange(int i) const
+{
+	return m_piRiverCityYieldChange ? m_piRiverCityYieldChange[i] : 0;
+}
+
 int CvBeliefEntry::GetGreatWorkYieldChange(int i) const
 {
 	return m_piGreatWorkYieldChange ? m_piGreatWorkYieldChange[i] : 0;
@@ -737,6 +813,14 @@ int CvBeliefEntry::GetExtraSpies() const
 {
 	return m_iExtraSpies;
 }
+int CvBeliefEntry::GetSpyPoints() const
+{
+	return m_iSpyPoints;
+}
+int CvBeliefEntry::GetSpyPointsPerCity() const
+{
+	return m_iSpyPointsPerCity;
+}
 //Great Person Points
 bool CvBeliefEntry::IsGreatPersonPointsCapital() const
 {
@@ -762,6 +846,10 @@ int CvBeliefEntry::GetGreatPersonPoints(int i, bool bCapital, bool bHolyCity) co
 
 	return resValue;
 }
+bool CvBeliefEntry::IsInquisitorProhibitSpreadInAlly() const
+{
+	return m_bInquisitorProhibitSpreadInAlly;
+}
 int CvBeliefEntry::GetTerrainCityFoodConsumption(int i) const
 {
 	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
@@ -772,6 +860,16 @@ int CvBeliefEntry::GetTerrainCityFoodConsumption(int i) const
 int CvBeliefEntry::GetFreePromotionForProphet() const
 {
 	return m_iFreePromotionForProphet;
+}
+//Extra Free Promotion For Founder
+int CvBeliefEntry::GetFounderFreePromotion() const
+{
+	return m_iFounderFreePromotion;
+}
+//Extra Free Promotion For Following City
+int CvBeliefEntry::GetFollowingCityFreePromotion() const
+{
+	return m_iFollowingCityFreePromotion;
 }
 //Extra Landmarks Tourism Percent
 int CvBeliefEntry::GetLandmarksTourismPercent() const
@@ -792,6 +890,43 @@ int CvBeliefEntry::GetHolyCityPressureModifier() const
 int CvBeliefEntry::GetSameReligionMinorRecoveryModifier() const
 {
 	return m_iSameReligionMinorRecoveryModifier;
+}
+int CvBeliefEntry::GetInquisitionFervorTimeModifier() const
+{
+	return m_iInquisitionFervorTimeModifier;
+}
+//Extra Production Bonus When Remove Forest/Jungle
+int CvBeliefEntry::GetCuttingBonusModifier() const
+{
+	return m_iCuttingBonusModifier;
+}
+int CvBeliefEntry::GetCityCorruptionScoreChange() const
+{
+	return m_iCityCorruptionScoreChange;
+}
+int CvBeliefEntry::GetFirstConversionCitiesPerGoldenAge() const
+{
+	return m_iFirstConversionCitiesPerGoldenAge;
+}
+int CvBeliefEntry::GetFirstConversionCitiesPerPop() const
+{
+	return m_iFirstConversionCitiesPerPop;
+}
+int CvBeliefEntry::GetLocalHappinessYieldRate(int i) const
+{
+	return m_piLocalHappinessYieldRate ? m_piLocalHappinessYieldRate[i] : 0;
+}
+int CvBeliefEntry::GetTradeRouteToHolyCityYield(int i) const
+{
+	return m_piTradeRouteToHolyCityYield ? m_piTradeRouteToHolyCityYield[i] : 0;
+}
+int CvBeliefEntry::GetTradeRouteToHolyCityDestYield(int i) const
+{
+	return m_piTradeRouteToHolyCityDestYield ? m_piTradeRouteToHolyCityDestYield[i] : 0;
+}
+int CvBeliefEntry::GetTradeRouteSameReligionYieldModifier(int i) const
+{
+	return m_piTradeRouteSameReligionYieldModifier ? m_piTradeRouteSameReligionYieldModifier[i] : 0;
 }
 //Extra Missionary Spreads
 int CvBeliefEntry::GetCityExtraMissionarySpreads() const
@@ -817,6 +952,10 @@ int CvBeliefEntry::GetLakePlotYieldChange(int i) const
 	return m_piLakePlotYieldChange ? m_piLakePlotYieldChange[i] : -1;
 }
 
+int CvBeliefEntry::GetCorruptionScoreYieldRate(int i) const
+{
+	return m_piCorruptionScoreYieldRate ? m_piCorruptionScoreYieldRate[i] : 0;
+}
 //River Yield
 int CvBeliefEntry::GetRiverPlotYieldChange(int i) const
 {
@@ -881,6 +1020,27 @@ int CvBeliefEntry::GetMaxYieldModifierPerFollower(int i) const
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_piMaxYieldModifierPerFollower ? m_piMaxYieldModifierPerFollower[i] : -1;
 }
+int CvBeliefEntry::GetYieldModifierPerFollowerTimes100(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piYieldModifierPerFollowerTimes100 ? m_piYieldModifierPerFollowerTimes100[i] : -1;
+}
+
+/// Find value of extra flavors associated with this belief
+int CvBeliefEntry::GetExtraFlavorValue(int i) const
+{
+	CvAssertMsg(i < GC.getNumFlavorTypes(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piExtraFlavorValue ? m_piExtraFlavorValue[i] : 0;
+}
+
+int CvBeliefEntry::GetCivilizationFlavorValue(int i) const
+{
+	CvAssertMsg(i < GC.getNumCivilizationInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piCivilizationFlavorValue ? m_piCivilizationFlavorValue[i] : 0;
+}
 
 /// Can we buy units of this era with faith?
 bool CvBeliefEntry::IsFaithUnitPurchaseEra(int i) const
@@ -922,6 +1082,9 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_iCombatModifierFriendlyCities   = kResults.GetInt("CombatModifierFriendlyCities");
 	m_iFriendlyHealChange	          = kResults.GetInt("FriendlyHealChange");
 	m_iCityStateFriendshipModifier    = kResults.GetInt("CityStateFriendshipModifier");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige             = kResults.GetInt("DiplomaticPrestige");
+#endif
 	m_iLandBarbarianConversionPercent = kResults.GetInt("LandBarbarianConversionPercent");
 	m_iWonderProductionModifier       = kResults.GetInt("WonderProductionModifier");
 	m_iPlayerHappiness			      = kResults.GetInt("PlayerHappiness");
@@ -948,11 +1111,18 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	m_iGoldenAgeModifier	  		  = kResults.GetInt("GoldenAgeModifier");
 	m_iExtraSpies	  	  			  = kResults.GetInt("ExtraSpies");
+	m_iSpyPoints	  	  			  = kResults.GetInt("SpyPoints");
+	m_iSpyPointsPerCity	  	  		  = kResults.GetInt("SpyPointsPerCity");
 	m_iLandmarksTourismPercent	  	  = kResults.GetInt("LandmarksTourismPercent");
 	m_iHolyCityUnitExperence	  	  = kResults.GetInt("HolyCityUnitExperence");
 	m_iCityExtraMissionarySpreads	  = kResults.GetInt("CityExtraMissionarySpreads");
 	m_iHolyCityPressureModifier	  	  = kResults.GetInt("HolyCityPressureModifier");
 	m_iSameReligionMinorRecoveryModifier = kResults.GetInt("SameReligionMinorRecoveryModifier");
+	m_iInquisitionFervorTimeModifier = kResults.GetInt("InquisitionFervorTimeModifier");
+	m_iCuttingBonusModifier = kResults.GetInt("CuttingBonusModifier");
+	m_iFirstConversionCitiesPerGoldenAge = kResults.GetInt("FirstConversionCitiesPerGoldenAge");
+	m_iFirstConversionCitiesPerPop = kResults.GetInt("FirstConversionCitiesPerPop");
+	m_iCityCorruptionScoreChange = kResults.GetInt("CityCorruptionScoreChange");
 #endif
 
 	m_bPantheon						  = kResults.GetBool("Pantheon");
@@ -968,6 +1138,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_bGreatPersonPointsPerCity	  	  = kResults.GetBool("GreatPersonPointsPerCity");
 	m_bGreatPersonPointsHolyCity	  = kResults.GetBool("GreatPersonPointsHolyCity");
 	m_bAllowYieldPerBirth	  		  = kResults.GetBool("AllowYieldPerBirth");
+	m_bInquisitorProhibitSpreadInAlly = kResults.GetBool("InquisitorProhibitSpreadInAlly");
 #endif
 	//References
 	const char* szTextVal;
@@ -980,14 +1151,23 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
 	szTextVal						  = kResults.GetText("FreePromotionForProphet");
 	m_iFreePromotionForProphet 		  = GC.getInfoTypeForString(szTextVal, true);
+	szTextVal						  = kResults.GetText("FounderFreePromotion");
+	m_iFounderFreePromotion 		  = GC.getInfoTypeForString(szTextVal, true);
+	szTextVal						  = kResults.GetText("FollowingCityFreePromotion");
+	m_iFollowingCityFreePromotion	  = GC.getInfoTypeForString(szTextVal, true);
 #endif
 
 	//Arrays
 	const char* szBeliefType = GetType();
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
+	kUtility.PopulateArrayByValue(m_piLocalHappinessYieldRate, "Yields", "Belief_LocalHappinessYieldRate", "YieldType", "BeliefType", szBeliefType, "Rate");
+	kUtility.PopulateArrayByValue(m_piCorruptionScoreYieldRate, "Yields", "Belief_CorruptionScoreYieldRate", "YieldType", "BeliefType", szBeliefType, "Rate");
 	kUtility.SetYields(m_piYieldPerBirth, "Belief_YieldPerBirth", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piLakePlotYieldChange, "Belief_LakePlotYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piRiverPlotYieldChange, "Belief_RiverPlotYieldChanges", "BeliefType", szBeliefType);
+	kUtility.SetYields(m_piTradeRouteToHolyCityYield, "Belief_TradeRouteToHolyCityYield", "BeliefType", szBeliefType);
+	kUtility.SetYields(m_piTradeRouteToHolyCityDestYield, "Belief_TradeRouteToHolyCityDestYield", "BeliefType", szBeliefType);
+	kUtility.PopulateArrayByValue(m_piTradeRouteSameReligionYieldModifier, "Yields", "Belief_TradeRouteSameReligionYieldModifier", "YieldType", "BeliefType", szBeliefType, "Modifier");
 #endif
 	kUtility.SetYields(m_paiCityYieldChange, "Belief_CityYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_paiHolyCityYieldChange, "Belief_HolyCityYieldChanges", "BeliefType", szBeliefType);
@@ -1001,6 +1181,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	kUtility.PopulateArrayByValue(m_piTerrainCityFoodConsumption, "Terrains", "Belief_TerrainCityFoodConsumption", "TerrainType", "BeliefType", szBeliefType, "Modifier");
 #endif
 	kUtility.PopulateArrayByValue(m_piMaxYieldModifierPerFollower, "Yields", "Belief_MaxYieldModifierPerFollower", "YieldType", "BeliefType", szBeliefType, "Max");
+	kUtility.PopulateArrayByValue(m_piYieldModifierPerFollowerTimes100, "Yields", "Belief_YieldModifierPerFollowerTimes100", "YieldType", "BeliefType", szBeliefType, "Modifier");
 	kUtility.PopulateArrayByValue(m_piResourceHappiness, "Resources", "Belief_ResourceHappiness", "ResourceType", "BeliefType", szBeliefType, "HappinessChange");
 	kUtility.PopulateArrayByValue(m_piResourceQuantityModifiers, "Resources", "Belief_ResourceQuantityModifiers", "ResourceType", "BeliefType", szBeliefType, "ResourceQuantityModifier");
 	kUtility.PopulateArrayByValue(m_paiBuildingClassHappiness, "BuildingClasses", "Belief_BuildingClassHappiness", "BuildingClassType", "BeliefType", szBeliefType, "Happiness");
@@ -1014,7 +1195,12 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	kUtility.PopulateArrayByValue(m_piHolyCityYieldPerNativeFollowers, "Yields", "Belief_HolyCityYieldPerNativeFollowers", "YieldType", "BeliefType", szBeliefType, "PerNativeFollowers");
 	kUtility.PopulateArrayByValue(m_piCityYieldPerOtherReligion, "Yields", "Belief_CityYieldPerOtherReligion", "YieldType", "BeliefType", szBeliefType, "Yield");
 	kUtility.PopulateArrayByValue(m_piYieldPerOtherReligionFollower, "Yields", "Belief_YieldPerOtherReligionFollower", "YieldType", "BeliefType", szBeliefType, "Yield");
+	kUtility.PopulateArrayByValue(m_piCuttingInstantYieldModifier, "Yields", "Belief_CuttingInstantYieldModifier", "YieldType", "BeliefType", szBeliefType, "Modifier");
+	kUtility.PopulateArrayByValue(m_piCuttingInstantYield, "Yields", "Belief_CuttingInstantYield", "YieldType", "BeliefType", szBeliefType, "Yield");
 #endif
+	kUtility.SetFlavors(m_piExtraFlavorValue, "Belief_ExtraFlavors", "BeliefType",szBeliefType);
+	kUtility.PopulateArrayByValue(m_piCivilizationFlavorValue, "Civilizations", "Belief_CivilizationFlavors", "CivilizationType", "BeliefType", szBeliefType, "Flavor");
+
 	kUtility.PopulateArrayByExistence(m_pbFaithPurchaseUnitEraEnabled, "Eras", "Belief_EraFaithUnitPurchase", "EraType", "BeliefType", szBeliefType);
 	kUtility.PopulateArrayByExistence(m_pbBuildingClassEnabled, "BuildingClasses", "Belief_BuildingClassFaithPurchase", "BuildingClassType", "BeliefType", szBeliefType);
 
@@ -1037,7 +1223,56 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementYieldChanges.Set(ImprovementID, YieldID, yield);
+		}
+	}
+	//AdjacentImprovementYieldChanges
+	{
+		std::string strKey("Belief_AdjacentImprovementYieldChanges");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT Imp1.ID as ImprovementID, Imp2.ID as OtherImprovementID, "
+				"Yields.ID as YieldID, Yield "
+				"FROM Belief_AdjacentImprovementYieldChanges "
+				"INNER JOIN Improvements AS Imp1 ON ImprovementType = Imp1.Type "
+				"INNER JOIN Improvements AS Imp2 ON OtherImprovementType = Imp2.Type "
+				"INNER JOIN Yields ON YieldType = Yields.Type "
+				"WHERE BeliefType = ?");
+		}
+		pResults->Bind(1, szBeliefType);
+		while (pResults->Step())
+		{
+			AdjacentImprovementYieldChange change;
+			change.m_iImprovementType = pResults->GetInt(0);
+			change.m_iOtherImprovementType = pResults->GetInt(1);
+			change.m_iYieldType = pResults->GetInt(2);
+			change.m_iYield = pResults->GetInt(3);
+			m_vAdjacentImprovementYieldChanges.push_back(change);
+		}
+		pResults->Reset();
+	}
+	//ImprovementAdjacentCityYieldChanges;
+	{
+		kUtility.Initialize2DArray(m_ppiImprovementAdjacentCityYieldChanges, "Improvements", "Yields");
+
+		std::string strKey("Belief_ImprovementAdjacentCityYieldChanges;");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select Improvements.ID as ImprovementID, Yields.ID as YieldID, Yield from Belief_ImprovementAdjacentCityYieldChanges inner join Improvements on Improvements.Type = ImprovementType inner join Yields on Yields.Type = YieldType where BeliefType = ?");
+		}
+
+		pResults->Bind(1, szBeliefType);
+
+		while(pResults->Step())
+		{
+			const int ImprovementID = pResults->GetInt(0);
+			const int YieldID = pResults->GetInt(1);
+			const int yield = pResults->GetInt(2);
+
+			m_ppiImprovementAdjacentCityYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1060,7 +1295,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 
@@ -1083,7 +1318,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldChange[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldChange.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1107,7 +1342,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldFromUnimprovedFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldFromUnimprovedFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1130,7 +1365,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiUnimprovedFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiUnimprovedFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 #endif
@@ -1154,7 +1389,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldChange[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldChange.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -1177,7 +1412,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChange[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChange.Set(TerrainID, YieldID, yield);
 		}
 	}
 	//TerrainYieldChangesAdditive
@@ -1199,7 +1434,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChangeAdditive[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChangeAdditive.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1222,7 +1457,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainCityYieldChanges[TerrainID][YieldID] = yield;
+			m_ppaiTerrainCityYieldChanges.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -1246,7 +1481,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChange[DomainID][YieldID] = yield;
+			m_ppiTradeRouteYieldChange.Set(DomainID, YieldID, yield);
 		}
 	}
 	
@@ -1269,7 +1504,7 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiSpecialistYieldChange[SpecialistID][YieldID] = yield;
+			m_ppiSpecialistYieldChange.Set(SpecialistID, YieldID, yield);
 		}
 	}
 	
@@ -1292,13 +1527,14 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiGreatPersonExpendedYield[GreatPersonID][YieldID] = yield;
+			m_ppiGreatPersonExpendedYield.Set(GreatPersonID, YieldID, yield);
 		}
 	}
 	
 	kUtility.PopulateArrayByValue(m_piGoldenAgeGreatPersonRateModifier, "GreatPersons", "Belief_GoldenAgeGreatPersonRateModifier", "GreatPersonType", "BeliefType", szBeliefType, "Modifier");
 	kUtility.SetYields(m_piCapitalYieldChange, "Belief_CapitalYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piCoastalCityYieldChange, "Belief_CoastalCityYieldChanges", "BeliefType", szBeliefType);
+	kUtility.SetYields(m_piRiverCityYieldChange, "Belief_RiverCityYieldChange", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piGreatWorkYieldChange, "Belief_GreatWorkYieldChanges", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piYieldFromKills, "Belief_YieldFromKills", "BeliefType", szBeliefType);
 	kUtility.SetYields(m_piYieldFromBarbarianKills, "Belief_YieldFromBarbarianKills", "BeliefType", szBeliefType);
@@ -1325,10 +1561,11 @@ bool CvBeliefEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiPlotYieldChange[PlotID][YieldID] = yield;
+			m_ppiPlotYieldChange.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
+
 
 	return true;
 }
@@ -1425,13 +1662,24 @@ CvReligionBeliefs::CvReligionBeliefs(const CvReligionBeliefs& source)
 	m_iExtraSpies = source.m_iExtraSpies;
 	m_bGreatPersonPoints = source.m_bGreatPersonPoints;
 	m_vFreePromotionForProphet = source.m_vFreePromotionForProphet;
+	m_iFounderFreePromotion = source.m_iFounderFreePromotion;
+	m_vFollowingCityFreePromotion = source.m_vFollowingCityFreePromotion;
 	m_iLandmarksTourismPercent = source.m_iLandmarksTourismPercent;
 	m_iHolyCityUnitExperence = source.m_iHolyCityUnitExperence;
 	m_iHolyCityPressureModifier = source.m_iHolyCityPressureModifier;
 	m_iSameReligionMinorRecoveryModifier = source.m_iSameReligionMinorRecoveryModifier;
+	m_iInquisitionFervorTimeModifier = source.m_iInquisitionFervorTimeModifier;
+	m_iNumInquisitorProhibitSpreadInAlly = source.m_iNumInquisitorProhibitSpreadInAlly;
+	m_iCuttingBonusModifier = source.m_iCuttingBonusModifier;
+	m_iFirstConversionCitiesPerGoldenAge = source.m_iFirstConversionCitiesPerGoldenAge;
+	m_iFirstConversionCitiesPerPop = source.m_iFirstConversionCitiesPerPop;
+	m_iCityCorruptionScoreChange = source.m_iCityCorruptionScoreChange;
+	m_iCorruptionEffectCount = source.m_iCorruptionEffectCount;
 	m_iCityExtraMissionarySpreads = source.m_iCityExtraMissionarySpreads;
 	m_bAllowYieldPerBirth = source.m_bAllowYieldPerBirth;
 #endif
+	m_vImprovementYieldChanges = source.m_vImprovementYieldChanges;
+	m_vImprovementAdjacentCityYieldChanges = source.m_vImprovementAdjacentCityYieldChanges;
 
 	m_eObsoleteEra = source.m_eObsoleteEra;
 	m_eResourceRevealed = source.m_eResourceRevealed;
@@ -1490,13 +1738,24 @@ void CvReligionBeliefs::Reset()
 	m_iExtraSpies = 0;
 	m_bGreatPersonPoints = false;
 	m_vFreePromotionForProphet.clear();
+	m_iFounderFreePromotion = NO_PROMOTION;
+	m_vFollowingCityFreePromotion.clear();
 	m_iLandmarksTourismPercent = 0;
 	m_iHolyCityUnitExperence = 0;
 	m_iHolyCityPressureModifier = 0;
 	m_iSameReligionMinorRecoveryModifier = 0;
+	m_iInquisitionFervorTimeModifier = 0;
+	m_iNumInquisitorProhibitSpreadInAlly = 0;
+	m_iCuttingBonusModifier = 0;
+	m_iFirstConversionCitiesPerGoldenAge = 0;
+	m_iFirstConversionCitiesPerPop = 0;
+	m_iCityCorruptionScoreChange = 0;
+	m_iCorruptionEffectCount = 0;
 	m_iCityExtraMissionarySpreads = 0;
 	m_bAllowYieldPerBirth = false;
 #endif
+	m_vImprovementYieldChanges.resize(GC.getNumImprovementInfos(), vector<int>(NUM_YIELD_TYPES, 0));
+	m_vImprovementAdjacentCityYieldChanges.resize(GC.getNumImprovementInfos(), vector<int>(NUM_YIELD_TYPES, 0));
 
 	m_eObsoleteEra = NO_ERA;
 	m_eResourceRevealed = NO_RESOURCE;
@@ -1514,6 +1773,27 @@ void CvReligionBeliefs::Reset()
 		}
 
 		m_paiBuildingClassEnabled[iI] = 0;
+	}
+}
+
+//------------------------------------------------------------------------------
+// A religion's improvement yield tables are rows-by-yields; AddBelief adds into every row.
+// Rebuild a table that a save brought back without its rows, so a missing row is never written
+// through (that write crashed a loaded game on its next turn).
+//------------------------------------------------------------------------------
+static void EnsureReligionYieldTableShape(std::vector<std::vector<int> >& table, int iRows)
+{
+	if ((int)table.size() != iRows)
+	{
+		table.resize(iRows);
+	}
+
+	for (int i = 0; i < (int)table.size(); i++)
+	{
+		if ((int)table[i].size() != NUM_YIELD_TYPES)
+		{
+			table[i].resize(NUM_YIELD_TYPES, 0);
+		}
 	}
 }
 
@@ -1554,41 +1834,59 @@ void CvReligionBeliefs::AddBelief(BeliefTypes eBelief, PlayerTypes ePlayer)
 	m_iFaithBuildingTourism += belief->GetFaithBuildingTourism();
 
 #if defined(MOD_BELIEF_NEW_EFFECT_FOR_SP)
-	//Attention !!! in CanFoundReligion(), ePlayer is NO_PLAYER(to avoid adding Repeated value)
-	if(belief->GetGoldenAgeModifier() && ePlayer != NO_PLAYER)
-	{
-		m_iGoldenAgeModifier += belief->GetGoldenAgeModifier();
-		GET_PLAYER(ePlayer).changeGoldenAgeModifier(belief->GetGoldenAgeModifier());
-	}
-
-	if (belief->GetExtraSpies() > 0 && ePlayer != NO_PLAYER)
-	{
-		m_iExtraSpies += belief->GetExtraSpies();
-		CvPlayerEspionage* pEspionage = GET_PLAYER(ePlayer).GetEspionage();
-		CvAssertMsg(pEspionage, "pEspionage is null! What's up with that?!");
-		if (pEspionage)
-		{
-			int iNumSpies = belief->GetExtraSpies();
-
-			for (int i = 0; i < iNumSpies; i++)
-			{
-				pEspionage->CreateSpy();
-			}
-		}
-	}
+	m_iGoldenAgeModifier += belief->GetGoldenAgeModifier();
+	m_iExtraSpies += belief->GetExtraSpies();
+	// The actual effect is added in the CvPlayer::processBelief
 	
 	m_bGreatPersonPoints = m_bGreatPersonPoints || belief->IsGreatPersonPointsCapital() || belief->IsGreatPersonPointsPerCity() || belief->IsGreatPersonPointsHolyCity();	
 	if(belief->GetFreePromotionForProphet() != NO_PROMOTION)
 	{
 		m_vFreePromotionForProphet.push_back(belief->GetFreePromotionForProphet());
 	}
+	if(belief->GetFollowingCityFreePromotion() != NO_PROMOTION)
+	{
+		m_vFollowingCityFreePromotion.insert(belief->GetFollowingCityFreePromotion());
+	}
 	m_iLandmarksTourismPercent += belief->GetLandmarksTourismPercent();
 	m_iHolyCityUnitExperence += belief->GetHolyCityUnitExperence();
 	m_iHolyCityPressureModifier += belief->GetHolyCityPressureModifier();
 	m_iSameReligionMinorRecoveryModifier += belief->GetSameReligionMinorRecoveryModifier();
+	m_iInquisitionFervorTimeModifier += belief->GetInquisitionFervorTimeModifier();
+	m_iNumInquisitorProhibitSpreadInAlly += belief->IsInquisitorProhibitSpreadInAlly() ? 1 : 0;
+	m_iCuttingBonusModifier += belief->GetCuttingBonusModifier();
+	m_iFirstConversionCitiesPerGoldenAge += belief->GetFirstConversionCitiesPerGoldenAge();
+	m_iFirstConversionCitiesPerPop += belief->GetFirstConversionCitiesPerPop();
+	m_iCityCorruptionScoreChange += belief->GetCityCorruptionScoreChange();
+	if (belief->GetCityCorruptionScoreChange() != 0)
+	{
+		m_iCorruptionEffectCount++;
+	}
+	else
+	{
+		for (int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+		{
+			if (belief->GetCorruptionScoreYieldRate((YieldTypes)iYield) != 0)
+			{
+				m_iCorruptionEffectCount++;
+				break;
+			}
+		}
+	}
 	m_iCityExtraMissionarySpreads += belief->GetCityExtraMissionarySpreads();
 	m_bAllowYieldPerBirth = m_bAllowYieldPerBirth || belief->AllowYieldPerBirth();
 #endif
+	// Rebuild the yield tables first: a save can bring them back without their rows.
+	const int iNumImprovements = GC.getNumImprovementInfos();
+	EnsureReligionYieldTableShape(m_vImprovementYieldChanges, iNumImprovements);
+	EnsureReligionYieldTableShape(m_vImprovementAdjacentCityYieldChanges, iNumImprovements);
+	for (int iImprovement = 0; iImprovement < iNumImprovements; iImprovement++)
+	{
+		for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
+		{
+			m_vImprovementYieldChanges[iImprovement][iYield] += belief->GetImprovementYieldChange((ImprovementTypes)iImprovement, (YieldTypes)iYield);
+			m_vImprovementAdjacentCityYieldChanges[iImprovement][iYield] += belief->GetImprovementAdjacentCityYieldChange((ImprovementTypes)iImprovement, (YieldTypes)iYield);
+		}
+	}
 
 	m_eObsoleteEra = belief->GetObsoleteEra();
 	m_eResourceRevealed = belief->GetResourceRevealed();
@@ -1607,6 +1905,9 @@ void CvReligionBeliefs::AddBelief(BeliefTypes eBelief, PlayerTypes ePlayer)
 	}
 
 	m_ReligionBeliefs.push_back((int)eBelief);
+
+	//Attention !!! in CanFoundReligion(), ePlayer is NO_PLAYER(to avoid adding Repeated value)
+	if(ePlayer != NO_PLAYER) GET_PLAYER(ePlayer).processBelief(eBelief, 1, true);
 }
 
 /// Does this religion possess a specific belief?
@@ -1963,6 +2264,32 @@ int CvReligionBeliefs::GetYieldPerOtherReligionFollower(YieldTypes eYield) const
 
 	return rtnValue;
 }
+
+int CvReligionBeliefs::GetCuttingInstantYieldModifier(YieldTypes eYield) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetCuttingInstantYieldModifier(eYield);
+	}
+
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetCuttingInstantYield(YieldTypes eYield) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetCuttingInstantYield(eYield);
+	}
+
+	return rtnValue;
+}
 #endif
 
 /// Extra yield from this improvement
@@ -1982,14 +2309,36 @@ int CvReligionBeliefs::GetResourceQuantityModifier(ResourceTypes eResource) cons
 /// Extra yield from this improvement
 int CvReligionBeliefs::GetImprovementYieldChange(ImprovementTypes eImprovement, YieldTypes eYield) const
 {
-	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	return m_vImprovementYieldChanges[eImprovement][eYield];
+}
+
+int CvReligionBeliefs::GetImprovementAdjacentCityYieldChange(ImprovementTypes eImprovement, YieldTypes eYield) const
+{
+	return m_vImprovementAdjacentCityYieldChanges[eImprovement][eYield];
+}
+
+/// Get adjacent improvement yield change from beliefs
+int CvReligionBeliefs::GetAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const
+{
 	int rtnValue = 0;
-
-	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); ++i)
 	{
-		rtnValue += pBeliefs->GetEntry(*i)->GetImprovementYieldChange(eImprovement, eYield);
+		CvBeliefEntry* pBeliefEntry = pBeliefs->GetEntry(*i);
+		if (pBeliefEntry)
+		{
+			const auto& vChanges = pBeliefEntry->GetAdjacentImprovementYieldChanges();
+			for (const auto& change : vChanges)
+			{
+				if ((int)change.m_iImprovementType == (int)eImprovement &&
+					(int)change.m_iOtherImprovementType == (int)eOtherImprovement &&
+					(int)change.m_iYieldType == (int)eYield)
+				{
+					rtnValue += change.m_iYield;
+				}
+			}
+		}
 	}
-
 	return rtnValue;
 }
 
@@ -2228,6 +2577,23 @@ int CvReligionBeliefs::GetCoastalCityYieldChange(int iPopulation, YieldTypes eYi
 	return rtnValue;
 }
 
+int CvReligionBeliefs::GetRiverCityYieldChange(int iPopulation, YieldTypes eYield) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		CvBeliefEntry* pBeliefEntry = pBeliefs->GetEntry(*i);
+		if(iPopulation >= pBeliefEntry->GetMinPopulation())
+		{
+			rtnValue += pBeliefEntry->GetRiverCityYieldChange(eYield);
+		}
+	}
+
+	return rtnValue;
+}
+
 int CvReligionBeliefs::GetGreatWorkYieldChange(int iPopulation, YieldTypes eYield) const
 {
 	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
@@ -2339,6 +2705,19 @@ int CvReligionBeliefs::GetYieldPerBirth(YieldTypes eYieldType) const
 
 	return rtnValue;
 }
+/// Get spy points per city from beliefs
+int CvReligionBeliefs::GetSpyPointsPerCity() const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetSpyPointsPerCity();
+	}
+
+	return rtnValue;
+}
 /// Get lake yield from beliefs
 int CvReligionBeliefs::GetLakePlotYieldChange(YieldTypes eYieldType) const
 {
@@ -2363,6 +2742,63 @@ int CvReligionBeliefs::GetRiverPlotYieldChange(YieldTypes eYieldType) const
 		rtnValue += pBeliefs->GetEntry(*i)->GetRiverPlotYieldChange(eYieldType);
 	}
 
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetLocalHappinessYieldRate(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetLocalHappinessYieldRate(eYieldType);
+	}
+
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetCorruptionScoreYieldRate(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetCorruptionScoreYieldRate(eYieldType);
+	}
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetTradeRouteToHolyCityYield(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetTradeRouteToHolyCityYield(eYieldType);
+	}
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetTradeRouteToHolyCityDestYield(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetTradeRouteToHolyCityDestYield(eYieldType);
+	}
+	return rtnValue;
+}
+
+int CvReligionBeliefs::GetTradeRouteSameReligionYieldModifier(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetTradeRouteSameReligionYieldModifier(eYieldType);
+	}
 	return rtnValue;
 }
 
@@ -2461,6 +2897,18 @@ int CvReligionBeliefs::GetMaxYieldModifierPerFollower(YieldTypes eYieldType) con
 	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
 	{
 		rtnValue += pBeliefs->GetEntry(*i)->GetMaxYieldModifierPerFollower(eYieldType);
+	}
+
+	return rtnValue;
+}
+int CvReligionBeliefs::GetYieldModifierPerFollowerTimes100(YieldTypes eYieldType) const
+{
+	CvBeliefXMLEntries* pBeliefs = GC.GetGameBeliefs();
+	int rtnValue = 0;
+
+	for (BeliefList::const_iterator i = m_ReligionBeliefs.begin(); i != m_ReligionBeliefs.end(); i++)
+	{
+		rtnValue += pBeliefs->GetEntry(*i)->GetYieldModifierPerFollowerTimes100(eYieldType);
 	}
 
 	return rtnValue;
@@ -2564,13 +3012,26 @@ void CvReligionBeliefs::Read(FDataStream& kStream)
 	kStream >> m_iExtraSpies;
 	kStream >> m_bGreatPersonPoints;
 	kStream >> m_vFreePromotionForProphet;
+	kStream >> m_iFounderFreePromotion;
+	kStream >> m_vFollowingCityFreePromotion;
 	kStream >> m_iLandmarksTourismPercent;
 	kStream >> m_iHolyCityUnitExperence;
 	kStream >> m_iHolyCityPressureModifier;
 	kStream >> m_iSameReligionMinorRecoveryModifier;
+	kStream >> m_iInquisitionFervorTimeModifier;
+	kStream >> m_iNumInquisitorProhibitSpreadInAlly;
+	kStream >> m_iCuttingBonusModifier;
+	MOD_SERIALIZE_READ(161, kStream, m_iFirstConversionCitiesPerGoldenAge, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iFirstConversionCitiesPerPop, 0);
+	MOD_SERIALIZE_READ(161, kStream, m_iCityCorruptionScoreChange, 0);
+	MOD_SERIALIZE_READ(163, kStream, m_iCorruptionEffectCount, 0);
 	kStream >> m_iCityExtraMissionarySpreads;
 	kStream >> m_bAllowYieldPerBirth;
 #endif
+	kStream >> m_vImprovementYieldChanges;
+	kStream >> m_vImprovementAdjacentCityYieldChanges;
+	EnsureReligionYieldTableShape(m_vImprovementYieldChanges, GC.getNumImprovementInfos());
+	EnsureReligionYieldTableShape(m_vImprovementAdjacentCityYieldChanges, GC.getNumImprovementInfos());
 
 	kStream >> m_eObsoleteEra;
 	kStream >> m_eResourceRevealed;
@@ -2625,20 +3086,31 @@ void CvReligionBeliefs::Write(FDataStream& kStream) const
 	kStream << m_iExtraSpies;
 	kStream << m_bGreatPersonPoints;
 	kStream << m_vFreePromotionForProphet;
+	kStream << m_iFounderFreePromotion;
+	kStream << m_vFollowingCityFreePromotion;
 	kStream << m_iLandmarksTourismPercent;
 	kStream << m_iHolyCityUnitExperence;
 	kStream << m_iHolyCityPressureModifier;
 	kStream << m_iSameReligionMinorRecoveryModifier;
+	kStream << m_iInquisitionFervorTimeModifier;
+	kStream << m_iNumInquisitorProhibitSpreadInAlly;
+	kStream << m_iCuttingBonusModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_iFirstConversionCitiesPerGoldenAge);
+	MOD_SERIALIZE_WRITE(kStream, m_iFirstConversionCitiesPerPop);
+	MOD_SERIALIZE_WRITE(kStream, m_iCityCorruptionScoreChange);
+	MOD_SERIALIZE_WRITE(kStream, m_iCorruptionEffectCount);
 	kStream << m_iCityExtraMissionarySpreads;
 	kStream << m_bAllowYieldPerBirth;
 #endif
+	kStream << m_vImprovementYieldChanges;
+	kStream << m_vImprovementAdjacentCityYieldChanges;
 
 	kStream << m_eObsoleteEra;
 	kStream << m_eResourceRevealed;
 	kStream << m_eSpreadModifierDoublingTech;
 
 	// m_ReligionBeliefs contains the BeliefTypes, which are indices into the religion info table (GC.getBeliefInfo).  Write out the info hashes
-	kStream << m_ReligionBeliefs.size();
+	kStream << static_cast<unsigned int>(m_ReligionBeliefs.size());
 	for (uint i = 0; i < m_ReligionBeliefs.size(); ++i)
 	{
 		CvInfosSerializationHelper::WriteHashed(kStream, (BeliefTypes)m_ReligionBeliefs[i]);
@@ -2656,6 +3128,10 @@ bool CvBeliefHelpers::ConvertBarbarianUnit(const CvUnit *pByUnit, UnitHandle pUn
 bool CvBeliefHelpers::ConvertBarbarianUnit(CvPlayer *pPlayer, UnitHandle pUnit)
 #endif
 {
+	// Kings have to be beaten
+	if (CvBarbarianTribes::IsKing(pUnit.pointer()))
+		return false;
+
 	UnitHandle pNewUnit;
 	CvPlot *pPlot = pUnit->plot();
 

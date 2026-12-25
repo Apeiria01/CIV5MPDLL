@@ -16,6 +16,9 @@
 #include "CvDllCity.h"
 #include "CvDllPlot.h"
 #include "CvInfosSerializationHelper.h"
+#include "CvCity.h"
+#include "CvBuildingCityAura.h"
+#include "CvPlayerRelic.h"
 
 // include after all other headers
 #include "LintFree.h"
@@ -34,14 +37,22 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iEnhancedYieldTech(NO_TECH),
 	m_iTechEnhancedTourism(0),
 	m_iGoldMaintenance(0),
-	m_iMutuallyExclusiveGroup(0),
 	m_iReplacementBuildingClass(NO_BUILDINGCLASS),
 	m_iPrereqAndTech(NO_TECH),
+	m_iPrereqEffect(-1),
+	m_iTechNoPrereqClasses(NO_TECH),
 	m_iPolicyBranchType(NO_POLICY_BRANCH_TYPE),
+	m_iPolicyNeededType(NO_POLICY),
+	m_bPuppetPurchaseOverride(false),
+	m_bAllowsPuppetPurchase(false),
 	m_iSpecialistType(NO_SPECIALIST),
 	m_iSpecialistCount(0),
 	m_iSpecialistExtraCulture(0),
 	m_iGreatPeopleRateChange(0),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige(0),
+	m_iMinorCivAlliesThresholdModifier(0),
+#endif
 	m_eGreatWorkSlotType(NO_GREAT_WORK_SLOT),
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	m_eGreatWorkYieldType(YIELD_CULTURE),
@@ -90,7 +101,15 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iHappinessPerCity(0),
 	m_iHappinessPerXPolicies(0),
 	m_iCityCountUnhappinessMod(0),
+	m_iLocalHappinessCapModifier(0),
+	m_iCorruptionUnhappinessModifier(0),
+	m_iReligiousUnrestModifier(0),
+	m_iClassDivideUnrestModifier(0),
+	m_iEthnicConflictUnrestModifier(0),
+	m_iCorruptionUnhappinessChange(0),
 	m_bNoOccupiedUnhappiness(false),
+	m_bNotNeedOccupied(false),
+	m_bAllowSpaceshipLaunch(false),
 	m_iGlobalPopulationChange(0),
 	m_iTechShare(0),
 	m_iFreeTechs(0),
@@ -110,7 +129,9 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iReligiousPressureModifier(0),
 	m_iEspionageModifier(0),
 	m_iGlobalEspionageModifier(0),
+	m_iGlobalEspionageSpeedModifier(0),
 	m_iExtraSpies(0),
+	m_iSpyPoints(0),
 	m_iSpyRankChange(0),
 	m_iTradeRouteRecipientBonus(0),
 	m_iTradeRouteTargetBonus(0),
@@ -119,7 +140,6 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iTradeRouteSeaGoldBonus(0),
 	m_iTradeRouteLandDistanceModifier(0),
 	m_iTradeRouteLandGoldBonus(0),
-	m_iCityStateTradeRouteProductionModifier(0),
 #ifdef MOD_BUILDINGS_GOLDEN_AGE_EXTEND
 	m_iGoldenAgeUnitCombatModifier(0),
 	m_iGoldenAgeMeterMod(0),
@@ -130,6 +150,7 @@ CvBuildingEntry::CvBuildingEntry(void):
 #endif
 	m_iInstantSpyRankChange(0),
 	m_iLandmarksTourismPercent(0),
+	m_iLandmarksTourismPerXForeignFollowers(0),
 	m_iInstantMilitaryIncrease(0),
 	m_iGreatWorksTourismModifier(0),
 	m_iXBuiltTriggersIdeologyChoice(0),
@@ -141,20 +162,19 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_bWater(false),
 	m_bRiver(false),
 	m_bFreshWater(false),
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 	m_bImmueVolcanoDamage(false),
 #endif
-#if defined(MOD_API_EXTENSIONS)
 	m_bAddsFreshWater(false),
 	m_bPurchaseOnly(false),
 	m_bHumanOnly(false),
-#endif
 
 	m_bMoveAfterCreated(false),
 
 #if defined(MOD_ROG_CORE)
 	m_piGreatWorkYieldChange(NULL),
 
+	m_iExtraDamageHealPercent(0),
 	m_iExtraDamageHeal(0),
 	m_iBombardRange(0),
 	m_bBombardIndirect(0),
@@ -162,12 +182,17 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_iPopulationChange(0),
 	m_iMinorCivFriendship(0),
 	m_iLiberatedInfluence(0),
+	m_iExtraUnitPlayerInstances(0),
 	m_iResetDamageValue(0),
 	m_iReduceDamageValue(0),
+	m_iFollowerCountDamageModifier(0),
+	m_iFollowingCityCountDamageModifier(0),
 
 	m_iGlobalCityStrengthMod(0),
 	m_iGlobalRangedStrikeModifier(0),
-
+	m_iResearchTotalCostModifier(0),
+	m_iResearchTotalCostModifierGoldenAge(0),
+	m_iImmigrationRegressandModifier(0),
 	m_iWaterTileDamage(0),
 	m_iWaterTileMovementReduce(0),
 	m_iWaterTileTurnDamage(0),
@@ -199,20 +224,11 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_piYieldPerFriend(NULL),
 	m_piYieldPerAlly(NULL),
 	m_ppiResourceYieldChangeGlobal(),
-	m_ppaiImprovementYieldChange(NULL),
-	m_ppaiImprovementYieldChangeGlobal(NULL),
-	m_ppiFeatureYieldChangesGlobal(NULL),
-	m_ppiTerrainYieldChangesGlobal(NULL),
-	m_ppaiYieldPerXTerrain(NULL),
-	m_ppaiYieldPerXFeature(NULL),
 
-	m_ppaiSpecialistYieldChangeLocal(NULL),
 	m_piYieldPerEspionageSpy(NULL),
 	m_piYieldChangeWorldWonder(NULL),
 	m_piYieldChangeWorldWonderGlobal(NULL),
 
-	m_ppiBuildingClassYieldModifiers(NULL),
-	m_ppiBuildingClassLocalYieldChanges(NULL),
 	m_piYieldChangePerPopInEmpire(),
 #endif
 
@@ -229,6 +245,7 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_bMapCentering(false),
 	m_bNeverCapture(false),
 	m_bNukeImmune(false),
+	m_bBannedCityStateQuest(false),
 	m_bExtraAttackOnKill(false),
 	m_bIsForbiddenForeignSpy(false),
 	m_bIsForbiddenForeignSpyGlobal(false),
@@ -244,8 +261,6 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_bAllowsFoodTradeRoutes(false),
 	m_bAllowsProductionTradeRoutes(false),
 	m_bNullifyInfluenceModifier(false),
-	m_piLockedBuildingClasses(NULL),
-	m_piPrereqAndTechs(NULL),
 	m_piResourceQuantityRequirements(NULL),
 	m_piResourceQuantity(NULL),
 	m_piResourceCultureChanges(NULL),
@@ -253,9 +268,14 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_piProductionTraits(NULL),
 	m_piSeaPlotYieldChange(NULL),
 	m_piRiverPlotYieldChange(NULL),
+	m_piRiverPlotYieldChangeGlobal(NULL),
 	m_piLakePlotYieldChange(NULL),
 	m_piSeaResourceYieldChange(NULL),
 	m_piYieldChange(NULL),
+	m_piYieldChangePerEra(NULL),
+	m_piYieldModifierChangePerEra(NULL),
+	m_piCityStateTradeRouteYieldModifier(NULL),
+	m_piCityStateTradeRouteYieldModifierGlobal(NULL),
 	m_piYieldChangePerPop(NULL),
 	m_piYieldChangePerReligion(NULL),
 	m_piYieldModifier(NULL),
@@ -267,6 +287,15 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_piUnitCombatProductionModifiers(NULL),
 	m_piDomainFreeExperience(NULL),
 	m_piDomainFreeExperiencePerGreatWork(NULL),
+	m_piDomainFreeExperiencesPerPop(NULL),
+	m_piDomainFreeExperiencesPerPopGlobal(NULL),
+	m_piDomainFreeExperiencesPerTurn(NULL),
+	m_piDomainFreeExperiencesPerTurnGlobal(NULL),
+	m_piDomainEnemyCombatModifier(NULL),
+	m_piDomainEnemyCombatModifierGlobal(NULL),
+	m_piDomainEnemyCombatModifierPerGold(NULL),
+	m_piDomainFriendsCombatModifierLocal(NULL),
+	m_piDomainFriendsCombatModifierGlobal(NULL),
 
 #if defined(MOD_ROG_CORE)
 	m_piYieldFromConstruction(NULL),
@@ -285,10 +314,16 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_paiSpecificGreatPersonRateModifier(NULL),
 #endif
 
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	m_bNoNuclearWinterLocal(false),
+#endif
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_piDomainTroops(NULL),
 	m_iNumCrops(0),
 	m_iNumArmee(0),
+	m_bEnableCrops(0),
+	m_bEnableArmee(0),
 #endif
 
 
@@ -302,42 +337,27 @@ CvBuildingEntry::CvBuildingEntry(void):
 	m_piEmpireResourceOrs(NULL),
     m_piLocalFeatureOrs(NULL),
 	m_piLocalFeatureAnds(NULL),
+	m_piLocalPlotAnds(NULL),
 
 	m_paiHurryModifier(NULL),
 	m_paiHurryModifierLocal(NULL),
-	m_pbBuildingClassNeededInCity(NULL),
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
 	m_iCityDefenseModifierGlobal(0),
 	m_iUnitMaxExperienceLocal(0),
 	m_iExtraSellRefund(0),
 	m_iExtraSellRefundModifierPerEra(0),
 	m_iMinNumReligions(0),
-	m_iCityStateTradeRouteProductionModifierGlobal(0),
 	m_iLandmarksTourismPercentGlobal(0),
 	m_iGreatWorksTourismModifierGlobal(0),
+	m_iTradeRouteRiverBonusModifier(0),
 	m_iTradeRouteSeaGoldBonusGlobal(0),
 	m_iTradeRouteLandGoldBonusGlobal(0),
 	m_bAnyWater(false),
 	m_bRiverOrCoastal(false),
-	m_pbBuildingClassNeededGlobal(NULL),
 #endif
 	m_bArtInfoEraVariation(false),
 	m_bArtInfoCulturalVariation(false),
 	m_bArtInfoRandomVariation(false),
-	m_ppaiResourceYieldChange(NULL),
-	m_ppaiFeatureYieldChange(NULL),
-	m_ppaiTerrainYieldModifier(NULL),
-	m_ppaiSpecialistYieldChange(NULL),
-	m_ppaiImprovementYieldModifier(NULL),
-	m_ppaiSpecialistYieldModifier(NULL),
-	m_ppaiSpecialistYieldModifierGlobal(NULL),
-	m_ppaiFeatureYieldModifier(NULL),
-	m_ppaiResourceYieldModifier(NULL),
-	m_ppaiTerrainYieldChange(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	m_ppaiPlotYieldChange(NULL),
-#endif
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_paiBuildingClassHappiness(NULL),
 	m_paYieldFromYieldGlobal(NULL),
 	m_paThemingBonusInfo(NULL),
@@ -352,22 +372,17 @@ CvBuildingEntry::CvBuildingEntry(void):
 #endif
 	m_iNumFreeUnit(0),
 	m_iNumFreeUnitTotal(0),
-	m_pFreeUnits(nullptr)
+	m_pFreeUnits(nullptr),
+
+	m_bCapitalOnly(false),
+	m_bOriginalCapitalOnly(false)
 
 {
-#ifdef MOD_API_BUILDING_ENABLE_PURCHASE_UNITS
-	for (int i = 0; i < NUM_YIELD_TYPES; i++) {
-		m_iNumAllowPurchaseUnits[i] = 0;
-		m_piAllowPurchaseUnits[i] = nullptr;
-	}
-#endif
 }
 
 /// Destructor
 CvBuildingEntry::~CvBuildingEntry(void)
 {
-	SAFE_DELETE_ARRAY(m_piLockedBuildingClasses);
-	SAFE_DELETE_ARRAY(m_piPrereqAndTechs);
 	SAFE_DELETE_ARRAY(m_piResourceQuantityRequirements);
 	SAFE_DELETE_ARRAY(m_piResourceQuantity);
 	SAFE_DELETE_ARRAY(m_piResourceCultureChanges);
@@ -375,9 +390,14 @@ CvBuildingEntry::~CvBuildingEntry(void)
 	SAFE_DELETE_ARRAY(m_piProductionTraits);
 	SAFE_DELETE_ARRAY(m_piSeaPlotYieldChange);
 	SAFE_DELETE_ARRAY(m_piRiverPlotYieldChange);
+	SAFE_DELETE_ARRAY(m_piRiverPlotYieldChangeGlobal);
 	SAFE_DELETE_ARRAY(m_piLakePlotYieldChange);
 	SAFE_DELETE_ARRAY(m_piSeaResourceYieldChange);
 	SAFE_DELETE_ARRAY(m_piYieldChange);
+	SAFE_DELETE_ARRAY(m_piYieldChangePerEra);
+	SAFE_DELETE_ARRAY(m_piYieldModifierChangePerEra);
+	SAFE_DELETE_ARRAY(m_piCityStateTradeRouteYieldModifier);
+	SAFE_DELETE_ARRAY(m_piCityStateTradeRouteYieldModifierGlobal);
 	SAFE_DELETE_ARRAY(m_piYieldChangePerPop);
 	SAFE_DELETE_ARRAY(m_piYieldChangePerReligion);
 	SAFE_DELETE_ARRAY(m_piYieldModifier);
@@ -389,7 +409,15 @@ CvBuildingEntry::~CvBuildingEntry(void)
 	SAFE_DELETE_ARRAY(m_piUnitCombatProductionModifiers);
 	SAFE_DELETE_ARRAY(m_piDomainFreeExperience);
 	SAFE_DELETE_ARRAY(m_piDomainFreeExperiencePerGreatWork);
-
+	SAFE_DELETE_ARRAY(m_piDomainFreeExperiencesPerPop);
+	SAFE_DELETE_ARRAY(m_piDomainFreeExperiencesPerPopGlobal);
+	SAFE_DELETE_ARRAY(m_piDomainFreeExperiencesPerTurn);
+	SAFE_DELETE_ARRAY(m_piDomainFreeExperiencesPerTurnGlobal);
+	SAFE_DELETE_ARRAY(m_piDomainEnemyCombatModifier);
+	SAFE_DELETE_ARRAY(m_piDomainEnemyCombatModifierGlobal);
+	SAFE_DELETE_ARRAY(m_piDomainEnemyCombatModifierPerGold);
+	SAFE_DELETE_ARRAY(m_piDomainFriendsCombatModifierLocal);
+	SAFE_DELETE_ARRAY(m_piDomainFriendsCombatModifierGlobal);
 #if defined(MOD_ROG_CORE)
 	SAFE_DELETE_ARRAY(m_piYieldFromConstruction);
 	SAFE_DELETE_ARRAY(m_piYieldFromUnitProduction);
@@ -411,20 +439,9 @@ CvBuildingEntry::~CvBuildingEntry(void)
 	SAFE_DELETE_ARRAY(m_piDomainProductionModifier);
 	SAFE_DELETE_ARRAY(m_piPrereqNumOfBuildingClass);
 	SAFE_DELETE_ARRAY(m_piFlavorValue);
-	SAFE_DELETE_ARRAY(m_piLocalResourceAnds);
-	SAFE_DELETE_ARRAY(m_piLocalResourceOrs);
-
-	SAFE_DELETE_ARRAY(m_piEmpireResourceAnds);
-	SAFE_DELETE_ARRAY(m_piEmpireResourceOrs);
-	SAFE_DELETE_ARRAY(m_piLocalFeatureOrs);
-	SAFE_DELETE_ARRAY(m_piLocalFeatureAnds);
 
 	SAFE_DELETE_ARRAY(m_paiHurryModifier);
 	SAFE_DELETE_ARRAY(m_paiHurryModifierLocal);
-	SAFE_DELETE_ARRAY(m_pbBuildingClassNeededInCity);
-#if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
-	SAFE_DELETE_ARRAY(m_pbBuildingClassNeededGlobal);
-#endif
 	SAFE_DELETE_ARRAY(m_paiBuildingClassHappiness);
 	SAFE_DELETE_ARRAY(m_paYieldFromYieldGlobal);
 	SAFE_DELETE_ARRAY(m_paThemingBonusInfo);
@@ -451,51 +468,18 @@ CvBuildingEntry::~CvBuildingEntry(void)
 	m_piiResourceFromImprovement.clear();
 #endif
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldModifierGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiFeatureYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiResourceYieldModifier);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiTerrainYieldChange);
 
 #if defined(MOD_ROG_CORE)
 	m_piYieldChangePerPopInEmpire.clear();
 	m_ppiResourceYieldChangeGlobal.clear();
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldChange);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldChangeGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChangesGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiImprovementYieldChangeGlobal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiYieldPerXTerrain);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiYieldPerXFeature);
 
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiSpecialistYieldChangeLocal);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldModifiers);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassLocalYieldChanges);
 #endif
 
 
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppaiPlotYieldChange);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
 	if(m_pFreeUnits)
 	{
 		delete m_pFreeUnits;
 	}
-
-
-#ifdef MOD_API_BUILDING_ENABLE_PURCHASE_UNITS
-	if (MOD_API_BUILDING_ENABLE_PURCHASE_UNITS) {
-		for (int i = 0; i < NUM_YIELD_TYPES; i++) {
-			if(m_piAllowPurchaseUnits[i]) delete[] m_piAllowPurchaseUnits[i];
-		}
-	}
-#endif
-
 }
 
 /// Read from XML file
@@ -506,25 +490,22 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 
 	//Basic Properties
 	m_iGoldMaintenance = kResults.GetInt("GoldMaintenance");
-	m_iMutuallyExclusiveGroup = kResults.GetInt("MutuallyExclusiveGroup");
 	m_bTeamShare = kResults.GetBool("TeamShare");
 	m_bWater = kResults.GetBool("Water");
 	m_bRiver = kResults.GetBool("River");
 	m_bFreshWater = kResults.GetBool("FreshWater");
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 	m_bImmueVolcanoDamage = kResults.GetBool("ImmueVolcanoDamage"); 
 #endif
-#if defined(MOD_API_EXTENSIONS)
-	if (MOD_API_EXTENSIONS) {
-		m_bAddsFreshWater = kResults.GetBool("AddsFreshWater");
-		m_bPurchaseOnly = kResults.GetBool("PurchaseOnly");
-		m_bHumanOnly = kResults.GetBool("HumanOnly");
-	}
-#endif
+
+	m_bAddsFreshWater = kResults.GetBool("AddsFreshWater");
+	m_bPurchaseOnly = kResults.GetBool("PurchaseOnly");
+	m_bHumanOnly = kResults.GetBool("HumanOnly");
 
 	m_bMoveAfterCreated = kResults.GetBool("MoveAfterCreated");
 
 #if defined(MOD_ROG_CORE)
+	m_iExtraDamageHealPercent = kResults.GetInt("ExtraDamageHealPercent");
 	m_iExtraDamageHeal = kResults.GetInt("ExtraDamageHeal");
 	m_iBombardRange = kResults.GetInt("BombardRange");
 	m_bBombardIndirect = kResults.GetInt("BombardIndirect");
@@ -532,12 +513,17 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iPopulationChange = kResults.GetInt("PopulationChange");
 	m_iMinorCivFriendship = kResults.GetInt("MinorCivFriendship");
 	m_iLiberatedInfluence = kResults.GetInt("LiberatedInfluence");
+	m_iExtraUnitPlayerInstances = kResults.GetInt("ExtraUnitPlayerInstances");
 	m_iResetDamageValue = kResults.GetInt("ResetDamageValue");
 	m_iReduceDamageValue = kResults.GetInt("ReduceDamageValue");
+	m_iFollowerCountDamageModifier = kResults.GetInt("FollowerCountDamageModifier");
+	m_iFollowingCityCountDamageModifier = kResults.GetInt("FollowingCityCountDamageModifier");
 
 	m_iGlobalCityStrengthMod = kResults.GetInt("GlobalCityStrengthMod");
 	m_iGlobalRangedStrikeModifier = kResults.GetInt("GlobalRangedStrikeModifier");
-
+	m_iResearchTotalCostModifier = kResults.GetInt("ResearchTotalCostModifier");
+	m_iResearchTotalCostModifierGoldenAge = kResults.GetInt("ResearchTotalCostModifierGoldenAge");
+	m_iImmigrationRegressandModifier = kResults.GetInt("ImmigrationRegressandModifier");
 	m_iWaterTileDamage = kResults.GetInt("WaterTileDamage");
 	m_iWaterTileMovementReduce = kResults.GetInt("WaterTileMovementReduce");
 	m_iWaterTileTurnDamage = kResults.GetInt("WaterTileTurnDamage");
@@ -562,9 +548,9 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iExtraSellRefund = kResults.GetInt("ExtraSellRefund");
 	m_iExtraSellRefundModifierPerEra = kResults.GetInt("ExtraSellRefundModifierPerEra");
 	m_iMinNumReligions = kResults.GetInt("MinNumReligions");
-	m_iCityStateTradeRouteProductionModifierGlobal = kResults.GetInt("CityStateTradeRouteProductionModifierGlobal");
 	m_iLandmarksTourismPercentGlobal = kResults.GetInt("LandmarksTourismPercentGlobal");
 	m_iGreatWorksTourismModifierGlobal = kResults.GetInt("GreatWorksTourismModifierGlobal");
+	m_iTradeRouteRiverBonusModifier = kResults.GetInt("TradeRouteRiverBonusModifier");
 	m_iTradeRouteSeaGoldBonusGlobal = kResults.GetInt("TradeRouteSeaGoldBonusGlobal");
 	m_iTradeRouteLandGoldBonusGlobal = kResults.GetInt("TradeRouteLandGoldBonusGlobal");
 	m_bAnyWater = kResults.GetBool("AnyWater");
@@ -582,6 +568,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_bMapCentering = kResults.GetBool("MapCentering");
 	m_bNeverCapture = kResults.GetBool("NeverCapture");
 	m_bNukeImmune = kResults.GetBool("NukeImmune");
+	m_bBannedCityStateQuest = kResults.GetBool("BannedCityStateQuest");
 	m_bExtraAttackOnKill = kResults.GetBool("CityCollateralDamage");
 	m_bIsForbiddenForeignSpy = kResults.GetBool("ForbiddenForeignSpy");
 	m_bIsForbiddenForeignSpyGlobal = kResults.GetBool("ForbiddenForeignSpyGlobal");
@@ -628,7 +615,15 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iHappinessPerCity = kResults.GetInt("HappinessPerCity");
 	m_iHappinessPerXPolicies = kResults.GetInt("HappinessPerXPolicies");
 	m_iCityCountUnhappinessMod = kResults.GetInt("CityCountUnhappinessMod");
+	m_iLocalHappinessCapModifier = kResults.GetInt("LocalHappinessCapModifier");
+	m_iCorruptionUnhappinessModifier = kResults.GetInt("CorruptionUnhappinessModifier");
+	m_iReligiousUnrestModifier = kResults.GetInt("ReligiousUnrestModifier");
+	m_iClassDivideUnrestModifier = kResults.GetInt("ClassDivideUnrestModifier");
+	m_iEthnicConflictUnrestModifier = kResults.GetInt("EthnicConflictUnrestModifier");
+	m_iCorruptionUnhappinessChange = kResults.GetInt("CorruptionUnhappinessChange");
 	m_bNoOccupiedUnhappiness = kResults.GetBool("NoOccupiedUnhappiness");
+	m_bNotNeedOccupied = kResults.GetBool("NotNeedOccupied");
+	m_bAllowSpaceshipLaunch = kResults.GetBool("AllowSpaceshipLaunch");
 	m_iWorkerSpeedModifier = kResults.GetInt("WorkerSpeedModifier");
 	m_iMilitaryProductionModifier = kResults.GetInt("MilitaryProductionModifier");
 	m_iSpaceProductionModifier = kResults.GetInt("SpaceProductionModifier");
@@ -670,7 +665,9 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iReligiousPressureModifier = kResults.GetInt("ReligiousPressureModifier");
 	m_iEspionageModifier = kResults.GetInt("EspionageModifier");
 	m_iGlobalEspionageModifier = kResults.GetInt("GlobalEspionageModifier");
+	m_iGlobalEspionageSpeedModifier = kResults.GetInt("GlobalEspionageSpeedModifier");
 	m_iExtraSpies = kResults.GetInt("ExtraSpies");
+	m_iSpyPoints = kResults.GetInt("SpyPoints");
 	m_iSpyRankChange = kResults.GetInt("SpyRankChange");
 	m_iTradeRouteRecipientBonus = kResults.GetInt("TradeRouteRecipientBonus");
 	m_iTradeRouteTargetBonus = kResults.GetInt("TradeRouteTargetBonus");
@@ -679,7 +676,6 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iTradeRouteSeaGoldBonus = kResults.GetInt("TradeRouteSeaGoldBonus");
 	m_iTradeRouteLandDistanceModifier = kResults.GetInt("TradeRouteLandDistanceModifier");
 	m_iTradeRouteLandGoldBonus = kResults.GetInt("TradeRouteLandGoldBonus");
-	m_iCityStateTradeRouteProductionModifier = kResults.GetInt("CityStateTradeRouteProductionModifier");
 #ifdef MOD_BUILDINGS_GOLDEN_AGE_EXTEND
 	m_iGoldenAgeUnitCombatModifier = kResults.GetInt("GoldenAgeUnitCombatModifier");
 	m_iGoldenAgeMeterMod = kResults.GetInt("GoldenAgeMeterMod");
@@ -690,6 +686,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 #endif
 	m_iInstantSpyRankChange = kResults.GetInt("InstantSpyRankChange");
 	m_iLandmarksTourismPercent = kResults.GetInt("LandmarksTourismPercent");
+	m_iLandmarksTourismPerXForeignFollowers = kResults.GetInt("LandmarksTourismPerXForeignFollowers");
 	m_iInstantMilitaryIncrease = kResults.GetInt("InstantMilitaryIncrease");
 	m_iGreatWorksTourismModifier = kResults.GetInt("GreatWorksTourismModifier");
 	m_iXBuiltTriggersIdeologyChoice = kResults.GetInt("XBuiltTriggersIdeologyChoice");
@@ -698,9 +695,15 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iPreferredDisplayPosition = kResults.GetInt("DisplayPosition");
 	m_iPortraitIndex = kResults.GetInt("PortraitIndex");
 
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	m_bNoNuclearWinterLocal = kResults.GetBool("NoNuclearWinterLocal");
+#endif
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 	m_iNumCrops = kResults.GetInt("NumCrops");
 	m_iNumArmee = kResults.GetInt("NumArmee");
+	m_bEnableCrops = kResults.GetBool("EnableCrops");
+	m_bEnableArmee = kResults.GetBool("EnableArmee");
 #endif
 
 	m_bArtInfoCulturalVariation = kResults.GetBool("ArtInfoCulturalVariation");
@@ -711,21 +714,36 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	m_iSiegeKillCitizensModifier = kResults.GetInt("SiegeKillCitizensModifier");
 #endif
 
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+	m_bCanAllScaleImmigrantIn = kResults.GetBool("EnableAlwaysImmigrantIn");
+#endif
+
 #ifdef MOD_GLOBAL_CORRUPTION
 	m_iCorruptionScoreChange = kResults.GetInt("CorruptionScoreChange");
+	m_iCorruptionScoreGlobalChange = kResults.GetInt("CorruptionScoreGlobalChange");
 	m_iCorruptionLevelChange = kResults.GetInt("CorruptionLevelChange");
 	m_iCorruptionPolicyCostModifier = kResults.GetInt("CorruptionPolicyCostModifier");
+	m_iMinCorruptionLevelNeeded = kResults.GetInt("MinCorruptionLevelNeeded");
+	m_iMaxCorruptionLevelNeeded = kResults.GetInt("MaxCorruptionLevelNeeded");
 #endif
 
 	m_iGlobalProductionNeededUnitModifier = kResults.GetInt("GlobalProductionNeededUnitModifier");
 	m_iGlobalProductionNeededBuildingModifier = kResults.GetInt("GlobalProductionNeededBuildingModifier");
 	m_iGlobalProductionNeededProjectModifier = kResults.GetInt("GlobalProductionNeededProjectModifier");
+	m_iGlobalProductionNeededUnitMax = kResults.GetInt("GlobalProductionNeededUnitMax");
+	m_iGlobalProductionNeededBuildingMax = kResults.GetInt("GlobalProductionNeededBuildingMax");
+	m_iGlobalProductionNeededProjectMax = kResults.GetInt("GlobalProductionNeededProjectMax");
 	m_bDummyBuilding = kResults.GetBool("DummyBuilding");
 	m_bNoPuppet = kResults.GetBool("NoPuppet");
 
 	m_iInstantResearchFromFriendlyGreatScientist = kResults.GetInt("InstantResearchFromFriendlyGreatScientist");
 
 	m_iGlobalGrowthFoodNeededModifier = kResults.GetInt("GlobalGrowthFoodNeededModifier");
+	m_iSecondCapitalsExtraScore = kResults.GetInt("SecondCapitalsExtraScore");
+	m_iFoodKeptFromPollution = kResults.GetInt("FoodKeptFromPollution");
+
+	m_bCapitalOnly = kResults.GetBool("CapitalOnly");
+	m_bOriginalCapitalOnly = kResults.GetBool("OriginalCapitalOnly");
 
 	//References
 	const char* szTextVal;
@@ -795,14 +813,30 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	szTextVal = kResults.GetText("PrereqTech");
 	m_iPrereqAndTech = GC.getInfoTypeForString(szTextVal, true);
 
+	szTextVal = kResults.GetText("PrereqEffect");
+	m_iPrereqEffect = GC.getInfoTypeForString(szTextVal, true);
+
+	szTextVal = kResults.GetText("TechNoPrereqClasses");
+	m_iTechNoPrereqClasses = GC.getInfoTypeForString(szTextVal, true);
+
 	szTextVal = kResults.GetText("PolicyBranchType");
 	m_iPolicyBranchType = GC.getInfoTypeForString(szTextVal, true);
+
+	szTextVal = kResults.GetText("PolicyNeededType");
+	m_iPolicyNeededType = GC.getInfoTypeForString(szTextVal, true);
+
+	m_bPuppetPurchaseOverride = kResults.GetBool("PuppetPurchaseOverride");
+	m_bAllowsPuppetPurchase = kResults.GetBool("AllowsPuppetPurchase");
 
 	szTextVal = kResults.GetText("SpecialistType");
 	m_iSpecialistType = GC.getInfoTypeForString(szTextVal, true);
 	m_iSpecialistCount = kResults.GetInt("SpecialistCount");
 	m_iSpecialistExtraCulture = kResults.GetInt("SpecialistExtraCulture");
 	m_iGreatPeopleRateChange= kResults.GetInt("GreatPeopleRateChange");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige = kResults.GetInt("DiplomaticPrestige");
+	m_iMinorCivAlliesThresholdModifier = kResults.GetInt("MinorCivAlliesThresholdModifier");
+#endif
 
 	szTextVal = kResults.GetText("GreatWorkSlotType");
 	m_eGreatWorkSlotType = (GreatWorkSlotType)GC.getInfoTypeForString(szTextVal, true);
@@ -821,9 +855,16 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	
 	kUtility.SetYields(m_piSeaPlotYieldChange, "Building_SeaPlotYieldChanges", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piRiverPlotYieldChange, "Building_RiverPlotYieldChanges", "BuildingType", szBuildingType);
+	kUtility.SetYields(m_piRiverPlotYieldChangeGlobal, "Building_RiverPlotYieldChangesGlobal", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piLakePlotYieldChange, "Building_LakePlotYieldChanges", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piSeaResourceYieldChange, "Building_SeaResourceYieldChanges", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piYieldChange, "Building_YieldChanges", "BuildingType", szBuildingType);
+	kUtility.SetYields(m_piYieldChangePerEra, "Building_YieldChangesPerEra", "BuildingType", szBuildingType);
+	kUtility.SetYields(m_piYieldModifierChangePerEra, "Building_YieldModifiersChangesPerEra", "BuildingType", szBuildingType);
+	kUtility.SetYields(m_piCityStateTradeRouteYieldModifier, "Building_CityStateTradeRouteYieldModifiers", "BuildingType", szBuildingType);
+	m_piCityStateTradeRouteYieldModifier[YIELD_PRODUCTION] += kResults.GetInt("CityStateTradeRouteProductionModifier");
+	kUtility.SetYields(m_piCityStateTradeRouteYieldModifierGlobal, "Building_CityStateTradeRouteYieldModifiersGlobal", "BuildingType", szBuildingType);
+	m_piCityStateTradeRouteYieldModifierGlobal[YIELD_PRODUCTION] += kResults.GetInt("CityStateTradeRouteProductionModifierGlobal");
 	kUtility.SetYields(m_piYieldChangePerPop, "Building_YieldChangesPerPop", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piYieldChangePerReligion, "Building_YieldChangesPerReligion", "BuildingType", szBuildingType);
 	kUtility.SetYields(m_piYieldModifier, "Building_YieldModifiers", "BuildingType", szBuildingType);
@@ -859,6 +900,15 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	kUtility.PopulateArrayByValue(m_piDomainFreeExperience, "Domains", "Building_DomainFreeExperiences", "DomainType", "BuildingType", szBuildingType, "Experience", 0, NUM_DOMAIN_TYPES);
 	kUtility.PopulateArrayByValue(m_piDomainFreeExperiencePerGreatWork, "Domains", "Building_DomainFreeExperiencePerGreatWork", "DomainType", "BuildingType", szBuildingType, "Experience", 0, NUM_DOMAIN_TYPES);
 	kUtility.PopulateArrayByValue(m_piDomainProductionModifier, "Domains", "Building_DomainProductionModifiers", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFreeExperiencesPerPop, "Domains", "Building_DomainFreeExperiencesPerPop", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFreeExperiencesPerPopGlobal, "Domains", "Building_DomainFreeExperiencesPerPopGlobal", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFreeExperiencesPerTurn, "Domains", "Building_DomainFreeExperiencesPerTurn", "DomainType", "BuildingType", szBuildingType, "Value", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFreeExperiencesPerTurnGlobal, "Domains", "Building_DomainFreeExperiencesPerTurnGlobal", "DomainType", "BuildingType", szBuildingType, "Value", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainEnemyCombatModifier, "Domains", "Building_DomainEnemyCombatModifier", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainEnemyCombatModifierGlobal, "Domains", "Building_DomainEnemyCombatModifierGlobal", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainEnemyCombatModifierPerGold, "Domains", "Building_DomainEnemyCombatModifierPerGold", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFriendsCombatModifierLocal, "Domains", "Building_DomainFriendsCombatModifierLocal", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
+	kUtility.PopulateArrayByValue(m_piDomainFriendsCombatModifierGlobal, "Domains", "Building_DomainFriendsCombatModifierGlobal", "DomainType", "BuildingType", szBuildingType, "Modifier", 0, NUM_DOMAIN_TYPES);
 
 
 #if defined(MOD_ROG_CORE)
@@ -871,13 +921,12 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 #endif
 
 	kUtility.PopulateArrayByValue(m_piPrereqNumOfBuildingClass, "BuildingClasses", "Building_PrereqBuildingClasses", "BuildingClassType", "BuildingType", szBuildingType, "NumBuildingNeeded");
-	kUtility.PopulateArrayByExistence(m_pbBuildingClassNeededInCity, "BuildingClasses", "Building_ClassesNeededInCity", "BuildingClassType", "BuildingType", szBuildingType);
-#if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
-	kUtility.PopulateArrayByExistence(m_pbBuildingClassNeededGlobal, "BuildingClasses", "Building_ClassesNeededGlobal", "BuildingClassType", "BuildingType", szBuildingType);
-#endif
+	kUtility.PopulateArrayByExistence(m_setBuildingClassesNeededInCity, "BuildingClasses", "Building_ClassesNeededInCity", "BuildingClassType", "BuildingType", szBuildingType);
+	kUtility.PopulateArrayByExistence(m_setBuildingClassesNeededGlobal, "BuildingClasses", "Building_ClassesNeededGlobal", "BuildingClassType", "BuildingType", szBuildingType);
+	kUtility.PopulateArrayByExistence(m_setBuildingsNeededInCity, "Buildings", "Building_BuildingsNeededInCity", "PreBuildingType", "BuildingType", szBuildingType);
+	kUtility.PopulateArrayByExistence(m_setBuildingsNeededGlobal, "Buildings", "Building_BuildingsNeededGlobal", "PreBuildingType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByValue(m_paiBuildingClassHappiness, "BuildingClasses", "Building_BuildingClassHappiness", "BuildingClassType", "BuildingType", szBuildingType, "Happiness");
 
-	kUtility.PopulateArrayByExistence(m_piLockedBuildingClasses, "BuildingClasses", "Building_LockedBuildingClasses", "BuildingClassType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByExistence(m_piPrereqAndTechs, "Technologies", "Building_TechAndPrereqs", "TechType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByExistence(m_piLocalResourceAnds, "Resources", "Building_LocalResourceAnds", "ResourceType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByExistence(m_piLocalResourceOrs, "Resources", "Building_LocalResourceOrs", "ResourceType", "BuildingType", szBuildingType);
@@ -886,6 +935,39 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	kUtility.PopulateArrayByExistence(m_piEmpireResourceOrs, "Resources", "Building_EmpireResourceOrs", "ResourceType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByExistence(m_piLocalFeatureOrs, "Features", "Building_LocalFeatureOrs", "FeatureType", "BuildingType", szBuildingType);
 	kUtility.PopulateArrayByExistence(m_piLocalFeatureAnds, "Features", "Building_LocalFeatureAnds", "FeatureType", "BuildingType", szBuildingType);
+	kUtility.PopulateArrayByExistence(m_piLocalPlotAnds, "Plots", "Building_LocalPlotAnds", "PlotType", "BuildingType", szBuildingType);
+	
+	// Building Locked By Buildings
+	// Read both table Building_LockedBuildingClasses and column MutuallyExclusiveGroup and expect to be more effective
+	{
+		m_piLockedByBuildings.clear();
+		std::string strKey("Building_LockedBuildingClasses");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		const char* szBuildingClass = kResults.GetText("BuildingClass");
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t2.ID from Building_LockedBuildingClasses t1 inner join Buildings t2 on t1.BuildingType = t2.Type where t1.BuildingClassType = ?");
+		}
+
+		pResults->Bind(1, szBuildingClass);
+		while(pResults->Step()) m_piLockedByBuildings.push_back(pResults->GetInt(0));
+		pResults->Reset();
+	}
+	int iMutuallyExclusiveGroup = kResults.GetInt("MutuallyExclusiveGroup");
+	if (iMutuallyExclusiveGroup != -1)
+	{
+		std::string strKey("Buildings.MutuallyExclusiveGroup");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select ID from Buildings where MutuallyExclusiveGroup != -1 and MutuallyExclusiveGroup = ? and Type != ?");
+		}
+
+		pResults->Bind(1, iMutuallyExclusiveGroup);
+		pResults->Bind(2, szBuildingType);
+		while(pResults->Step()) m_piLockedByBuildings.push_back(pResults->GetInt(0));
+		pResults->Reset();
+	}
 #if defined(MOD_GLOBAL_BUILDING_INSTANT_YIELD)
 	kUtility.SetYields(m_piInstantYield, "Building_InstantYield", "BuildingType", szBuildingType);
 	{
@@ -969,7 +1051,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldChange[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldChange.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -992,7 +1074,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldChange[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldChange.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1018,7 +1100,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldModifier[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldModifier.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1074,6 +1156,27 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 		std::map<int, int>(m_piUnitTypePrmoteHealGlobal).swap(m_piUnitTypePrmoteHealGlobal);
 	}
 #endif
+	{
+		std::string strKey("Building_UnitClassMaxInstances");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select UnitClasses.ID as UnitClassID, ExtraMax from Building_UnitClassMaxInstances inner join UnitClasses on UnitClasses.Type = UnitClassType where BuildingType = ?");
+		}
+		pResults->Bind(1, szBuildingType);
+
+		while (pResults->Step())
+		{
+			int iUnitClass = pResults->GetInt(0);
+			int iExtraMax = pResults->GetInt(1);
+
+			m_mapUnitClassMaxInstances[iUnitClass] += iExtraMax;
+		}
+		pResults->Reset();
+
+		//Trim extra memory off container since this is mostly read-only.
+		std::map<int, int>(m_mapUnitClassMaxInstances).swap(m_mapUnitClassMaxInstances);
+	}
 
 #if defined(MOD_ROG_CORE)
 	//SpecialistYieldChangesLocal
@@ -1095,7 +1198,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldChangeLocal[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldChangeLocal.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1118,8 +1221,62 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldChange[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldChange.Set(ImprovementID, YieldID, yield);
 		}
+	}
+	//AdjacentImprovementYieldChanges
+	{
+		std::string strKey("Building_AdjacentImprovementYieldChanges");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT Imp1.ID as ImprovementID, Imp2.ID as OtherImprovementID, "
+				"Yields.ID as YieldID, Yield "
+				"FROM Building_AdjacentImprovementYieldChanges "
+				"INNER JOIN Improvements AS Imp1 ON ImprovementType = Imp1.Type "
+				"INNER JOIN Improvements AS Imp2 ON OtherImprovementType = Imp2.Type "
+				"INNER JOIN Yields ON YieldType = Yields.Type "
+				"WHERE BuildingType = ?");
+		}
+		pResults->Bind(1, szBuildingType);
+		while (pResults->Step())
+		{
+			AdjacentImprovementYieldChange change;
+			change.m_iImprovementType = pResults->GetInt(0);
+			change.m_iOtherImprovementType = pResults->GetInt(1);
+			change.m_iYieldType = pResults->GetInt(2);
+			change.m_iYield = pResults->GetInt(3);
+			m_vAdjacentImprovementYieldChanges.push_back(change);
+		}
+		pResults->Reset();
+	}
+	//AdjacentImprovementYieldChangesGlobal
+	{
+		std::string strKey("Building_AdjacentImprovementYieldChangesGlobal");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT Imp1.ID as ImprovementID, Imp2.ID as OtherImprovementID, "
+				"Yields.ID as YieldID, Yield "
+				"FROM Building_AdjacentImprovementYieldChangesGlobal "
+				"INNER JOIN Improvements AS Imp1 ON ImprovementType = Imp1.Type "
+				"INNER JOIN Improvements AS Imp2 ON OtherImprovementType = Imp2.Type "
+				"INNER JOIN Yields ON YieldType = Yields.Type "
+				"WHERE BuildingType = ?");
+		}
+		pResults->Bind(1, szBuildingType);
+		while (pResults->Step())
+		{
+			AdjacentImprovementYieldChange change;
+			change.m_iImprovementType = pResults->GetInt(0);
+			change.m_iOtherImprovementType = pResults->GetInt(1);
+			change.m_iYieldType = pResults->GetInt(2);
+			change.m_iYield = pResults->GetInt(3);
+			m_vAdjacentImprovementYieldChangesGlobal.push_back(change);
+		}
+		pResults->Reset();
 	}
 	//ImprovementYieldChangesGlobal
 	{
@@ -1140,7 +1297,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldChangeGlobal[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldChangeGlobal.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1162,7 +1319,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChangesGlobal[FeatureID][YieldID] = yield;
+			m_ppiFeatureYieldChangesGlobal.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1184,7 +1341,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChangesGlobal[TerrainID][YieldID] = yield;
+			m_ppiTerrainYieldChangesGlobal.Set(TerrainID, YieldID, yield);
 		}
 	}
 
@@ -1207,7 +1364,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiYieldPerXTerrain[TerrainID][YieldID] = yield;
+			m_ppaiYieldPerXTerrain.Set(TerrainID, YieldID, yield);
 		}
 	}
 	//xFeatureYieldChanges
@@ -1229,7 +1386,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiYieldPerXFeature[FeatureID][YieldID] = yield;
+			m_ppaiYieldPerXFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1352,60 +1509,6 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 		pResults->Reset();
 	}
 
-#ifdef MOD_API_BUILDING_ENABLE_PURCHASE_UNITS
-	//Buildings enable city to purchase units.
-	{
-		if (MOD_API_BUILDING_ENABLE_PURCHASE_UNITS) {
-			for (int i = 0; i < NUM_YIELD_TYPES; i++) {
-				char namedText[512];
-				sprintf_s(namedText, "select count(*) from Building_EnableUnitPurchase inner join Yields on Yields.Type = YieldType where Yields.ID = %d and BuildingType = ?", i);
-				char cstrKey[512];
-				sprintf_s(cstrKey, "Building_EnableUnitPurchase_%d_Count", i);
-				std::string strKey(cstrKey);
-				auto pResultAllowUnitCount = kUtility.GetResults(strKey);
-				if (pResultAllowUnitCount == NULL)
-				{
-					pResultAllowUnitCount = kUtility.PrepareResults(strKey, namedText);
-				}
-
-				pResultAllowUnitCount->Bind(1, szBuildingType);
-
-				pResultAllowUnitCount->Step();
-				m_iNumAllowPurchaseUnits[i] = pResultAllowUnitCount->GetInt(0);
-
-				pResultAllowUnitCount->Reset();
-				m_piAllowPurchaseUnits[i] = new std::pair<UnitClassTypes, int>[m_iNumAllowPurchaseUnits[i]];
-			}
-		}
-	}
-
-	{
-		if (MOD_API_BUILDING_ENABLE_PURCHASE_UNITS) {
-			for (int i = 0; i < NUM_YIELD_TYPES; i++) {
-				char cstrKey[512];
-				sprintf_s(cstrKey, "Building_EnableUnitPurchase_%d", i);
-				std::string strKey(cstrKey);
-				char query[512];
-				sprintf_s(query, "select UnitClasses.ID as UnitClasseID, Building_EnableUnitPurchase.CostModifier as CostModifier from Building_EnableUnitPurchase\
-				inner join Yields on Yields.Type = YieldType inner join UnitClasses on UnitClasses.Type = UnitClassType where Yields.ID = %d and BuildingType = ?", i);
-				auto pResultAllowUnit = kUtility.GetResults(strKey);
-				if (pResultAllowUnit == NULL)
-				{
-					pResultAllowUnit = kUtility.PrepareResults(strKey, query);
-				}
-				pResultAllowUnit->Bind(1, szBuildingType);
-				int idx = 0;
-				while (pResultAllowUnit->Step()) {
-					const int UnitClasseID = pResultAllowUnit->GetInt(0);
-					const int CostModifier = pResultAllowUnit->GetInt(1);
-					m_piAllowPurchaseUnits[i][idx] = std::make_pair((UnitClassTypes)UnitClasseID, CostModifier);
-					idx++;
-				}
-			}
-		}
-	}
-#endif // MOD_API_BUILDING_ENABLE_PURCHASE_UNITS
-
 	//TerrainYieldChanges
 	{
 		kUtility.Initialize2DArray(m_ppaiTerrainYieldChange, "Terrains", "Yields");
@@ -1425,7 +1528,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiTerrainYieldChange[TerrainID][YieldID] = yield;
+			m_ppaiTerrainYieldChange.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -1450,7 +1553,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiPlotYieldChange[PlotID][YieldID] = yield;
+			m_ppaiPlotYieldChange.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
@@ -1474,7 +1577,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldChange[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldChange.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1498,7 +1601,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiImprovementYieldModifier[ImprovementID][YieldID] = yield;
+			m_ppaiImprovementYieldModifier.Set(ImprovementID, YieldID, yield);
 		}
 	}
 
@@ -1522,7 +1625,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldModifier[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldModifier.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1547,7 +1650,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiSpecialistYieldModifierGlobal[SpecialistID][YieldID] = yield;
+			m_ppaiSpecialistYieldModifierGlobal.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -1571,7 +1674,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiFeatureYieldModifier[FeatureID][YieldID] = yield;
+			m_ppaiFeatureYieldModifier.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -1594,7 +1697,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppaiResourceYieldModifier[ResourceID][YieldID] = yield;
+			m_ppaiResourceYieldModifier.Set(ResourceID, YieldID, yield);
 		}
 	}
 
@@ -1617,7 +1720,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 
@@ -1642,7 +1745,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldModifier = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldModifiers[BuildingClassID][iYieldID] = iYieldModifier;
+			m_ppiBuildingClassYieldModifiers.Set(BuildingClassID, iYieldID, iYieldModifier);
 		}
 	}
 
@@ -1666,7 +1769,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 			const int iYieldID = pResults->GetInt(1);
 			const int iYieldChange = pResults->GetInt(2);
 
-			m_ppiBuildingClassLocalYieldChanges[BuildingClassID][iYieldID] = iYieldChange;
+			m_ppiBuildingClassLocalYieldChanges.Set(BuildingClassID, iYieldID, iYieldChange);
 		}
 	}
 #endif
@@ -1819,6 +1922,34 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 		pResults->Reset();
 	}
 
+	// int GetTradeRouteFromTheCityYieldsPerEra(YieldTypes eYieldTypes);
+	{
+		for (size_t i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			m_aTradeRouteFromTheCityYieldsPerEra[i] = 0;
+		}
+
+		std::string strKey("Building_TradeRouteFromTheCityYieldsPerEra");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == nullptr)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select YieldType, YieldValue from Building_TradeRouteFromTheCityYieldsPerEra where BuildingType = ?");
+		}
+		pResults->Bind(1, szBuildingType);
+
+		while (pResults->Step())
+		{
+			const auto yieldType = (YieldTypes) GC.getInfoTypeForString(pResults->GetText(0));
+			const int yieldValue = pResults->GetInt(1);
+			if (yieldType >= 0 && yieldType < NUM_YIELD_TYPES)
+			{
+				m_aTradeRouteFromTheCityYieldsPerEra[yieldType] = yieldValue;
+			}
+		}
+
+		pResults->Reset();
+	}
+
 #ifdef MOD_GLOBAL_CITY_SCALES
 	m_bEnableAllCityScaleGrowth = kResults.GetBool("EnableAllCityScaleGrowth");
 	auto* strCityScale = kResults.GetText("EnableCityScaleGrowth");
@@ -1842,6 +1973,7 @@ bool CvBuildingEntry::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 		}
 	}
 #endif
+
 
 	return true;
 }
@@ -1921,12 +2053,6 @@ int CvBuildingEntry::GetGoldMaintenance() const
 	return m_iGoldMaintenance;
 }
 
-/// Only one Building from each Group may be constructed in a City
-int CvBuildingEntry::GetMutuallyExclusiveGroup() const
-{
-	return m_iMutuallyExclusiveGroup;
-}
-
 /// Upgraded version of this building
 int CvBuildingEntry::GetReplacementBuildingClass() const
 {
@@ -1939,10 +2065,38 @@ int CvBuildingEntry::GetPrereqAndTech() const
 	return m_iPrereqAndTech;
 }
 
+/// City-state UA effect required to construct this building (CSUA special buildings)
+int CvBuildingEntry::GetPrereqEffect() const
+{
+	return m_iPrereqEffect;
+}
+
+int CvBuildingEntry::GetTechNoPrereqClasses() const
+{
+	return m_iTechNoPrereqClasses;
+}
+
 /// Policy branch required for this building
 int CvBuildingEntry::GetPolicyBranchType() const
 {
 	return m_iPolicyBranchType;
+}
+
+// Policy  required for this building
+int CvBuildingEntry::GetPolicyNeededType() const
+{
+	return m_iPolicyNeededType;
+}
+
+/// Is this building purchaseable in any city?
+bool CvBuildingEntry::IsPuppetPurchaseOverride() const
+{
+	return m_bPuppetPurchaseOverride;
+}
+/// Does this building unlock purchasing in any city?
+bool CvBuildingEntry::IsAllowsPuppetPurchase() const
+{
+	return m_bAllowsPuppetPurchase;
 }
 
 /// What SpecialistType is allowed by this Building
@@ -1968,6 +2122,18 @@ int CvBuildingEntry::GetGreatPeopleRateChange() const
 {
 	return m_iGreatPeopleRateChange;
 }
+//	--------------------------------------------------------------------------
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+int CvBuildingEntry::GetDiplomaticPrestige() const
+{
+	return m_iDiplomaticPrestige;
+}
+
+int CvBuildingEntry::GetMinorCivAlliesThresholdModifier() const
+{
+	return m_iMinorCivAlliesThresholdModifier;
+}
+#endif
 
 /// What GreatWorkType is allowed by this Building
 GreatWorkSlotType CvBuildingEntry::GetGreatWorkSlotType() const
@@ -2305,6 +2471,18 @@ int CvBuildingEntry::GetGlobalRangedStrikeModifier() const
 	return m_iGlobalRangedStrikeModifier;
 }
 
+int CvBuildingEntry::GetResearchTotalCostModifier() const
+{
+	return m_iResearchTotalCostModifier;
+}
+int CvBuildingEntry::GetResearchTotalCostModifierGoldenAge() const
+{
+	return m_iResearchTotalCostModifierGoldenAge;
+}
+int CvBuildingEntry::GetImmigrationRegressandModifier() const
+{
+	return m_iImmigrationRegressandModifier;
+}
 
 /// Does this Building allow us to Range Strike?
 int CvBuildingEntry::CityRangedStrikeModifier() const
@@ -2312,6 +2490,10 @@ int CvBuildingEntry::CityRangedStrikeModifier() const
 	return m_iRangedStrikeModifier;
 }
 
+int CvBuildingEntry::GetExtraDamageHealPercent() const
+{
+	return m_iExtraDamageHealPercent;
+}
 int CvBuildingEntry::GetExtraDamageHeal() const
 {
 	return m_iExtraDamageHeal;
@@ -2343,6 +2525,12 @@ int CvBuildingEntry::GetLiberatedInfluence() const
 	return m_iLiberatedInfluence;
 }
 
+
+int CvBuildingEntry::GetExtraUnitPlayerInstances() const
+{
+	return m_iExtraUnitPlayerInstances;
+}
+
 int CvBuildingEntry::GetResetDamageValue() const
 {
 	return m_iResetDamageValue;
@@ -2351,6 +2539,16 @@ int CvBuildingEntry::GetResetDamageValue() const
 int CvBuildingEntry::GetReduceDamageValue() const
 {
 	return m_iReduceDamageValue;
+}
+
+int CvBuildingEntry::GetFollowerCountDamageModifier() const
+{
+	return m_iFollowerCountDamageModifier;
+}
+
+int CvBuildingEntry::GetFollowingCityCountDamageModifier() const
+{
+	return m_iFollowingCityCountDamageModifier;
 }
 
 
@@ -2426,15 +2624,36 @@ int CvBuildingEntry::GetSiegeKillCitizensModifier() const
 }
 #endif
 
+#if defined(MOD_INTERNATIONAL_IMMIGRATION_FOR_SP)
+bool CvBuildingEntry::CanAllScaleImmigrantIn() const
+{
+	return m_bCanAllScaleImmigrantIn;
+}
+#endif
+
 #ifdef MOD_GLOBAL_CORRUPTION
 int CvBuildingEntry::GetCorruptionScoreChange() const
 {
 	return m_iCorruptionScoreChange;
 }
+int CvBuildingEntry::GetCorruptionScoreGlobalChange() const
+{
+	return m_iCorruptionScoreGlobalChange;
+}
 
 int CvBuildingEntry::GetCorruptionLevelChange() const
 {
 	return m_iCorruptionLevelChange;
+}
+
+int CvBuildingEntry::GetMinCorruptionLevelNeeded() const
+{
+	return m_iMinCorruptionLevelNeeded;
+}
+
+int CvBuildingEntry::GetMaxCorruptionLevelNeeded() const
+{
+	return m_iMaxCorruptionLevelNeeded;
 }
 
 int CvBuildingEntry::GetCorruptionPolicyCostModifier() const
@@ -2452,6 +2671,15 @@ int CvBuildingEntry::GetGlobalProductionNeededBuildingModifier() const {
 int CvBuildingEntry::GetGlobalProductionNeededProjectModifier() const {
 	return m_iGlobalProductionNeededProjectModifier;
 }
+int CvBuildingEntry::GetGlobalProductionNeededUnitMax() const {
+	return m_iGlobalProductionNeededUnitMax;
+}
+int CvBuildingEntry::GetGlobalProductionNeededBuildingMax() const {
+	return m_iGlobalProductionNeededBuildingMax;
+}
+int CvBuildingEntry::GetGlobalProductionNeededProjectMax() const {
+	return m_iGlobalProductionNeededProjectMax;
+}
 
 bool CvBuildingEntry::IsDummyBuilding() const {
 	return m_bDummyBuilding;
@@ -2467,6 +2695,14 @@ int CvBuildingEntry::GetInstantResearchFromFriendlyGreatScientist() const {
 
 int CvBuildingEntry::GetGlobalGrowthFoodNeededModifier() const {
 	return m_iGlobalGrowthFoodNeededModifier;
+}
+
+int CvBuildingEntry::GetSecondCapitalsExtraScore() const {
+	return m_iSecondCapitalsExtraScore;
+}
+
+int CvBuildingEntry::GetFoodKeptFromPollution() const {
+	return m_iFoodKeptFromPollution;
 }
 
 int CvBuildingEntry::GetExtraAttacks() const
@@ -2510,11 +2746,59 @@ int CvBuildingEntry::GetCityCountUnhappinessMod() const
 	return m_iCityCountUnhappinessMod;
 }
 
+/// Local happiness cap modifier provided by this building (percent, per copy)
+int CvBuildingEntry::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
+}
+
+int CvBuildingEntry::GetCorruptionUnhappinessModifier() const
+{
+	return m_iCorruptionUnhappinessModifier;
+}
+
+/// City-local religious-unrest modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetReligiousUnrestModifier() const
+{
+	return m_iReligiousUnrestModifier;
+}
+
+/// City-local class-divide modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetClassDivideUnrestModifier() const
+{
+	return m_iClassDivideUnrestModifier;
+}
+
+/// City-local ethnic-conflict modifier (percent, negative lowers unrest)
+int CvBuildingEntry::GetEthnicConflictUnrestModifier() const
+{
+	return m_iEthnicConflictUnrestModifier;
+}
+
+int CvBuildingEntry::GetCorruptionUnhappinessChange() const
+{
+	return m_iCorruptionUnhappinessChange;
+}
+
+
 /// NoOccupiedUnhappiness
 bool CvBuildingEntry::IsNoOccupiedUnhappiness() const
 {
 	return m_bNoOccupiedUnhappiness;
 }
+
+/// NotNeedOccupied
+bool CvBuildingEntry::IsNotNeedOccupied() const
+{
+	return m_bNotNeedOccupied;
+}
+
+/// AllowSpaceshipLaunch
+bool CvBuildingEntry::IsAllowSpaceshipLaunch() const
+{
+	return m_bAllowSpaceshipLaunch;
+}
+
 
 /// Population added to every City in the player's empire
 int CvBuildingEntry::GetGlobalPopulationChange() const
@@ -2634,10 +2918,21 @@ int CvBuildingEntry::GetGlobalEspionageModifier() const
 	return m_iGlobalEspionageModifier;
 }
 
+int CvBuildingEntry::GetGlobalEspionageSpeedModifier() const
+{
+	return m_iGlobalEspionageSpeedModifier;
+}
+
 /// Extra spies after this is built
 int CvBuildingEntry::GetExtraSpies() const
 {
 	return m_iExtraSpies;
+}
+
+/// Spy points this building provides per turn
+int CvBuildingEntry::GetSpyPoints() const
+{
+	return m_iSpyPoints;
 }
 
 /// Increase in rank of all starting spies
@@ -2683,11 +2978,6 @@ int CvBuildingEntry::GetTradeRouteLandGoldBonus() const
 	return m_iTradeRouteLandGoldBonus;
 }
 
-int CvBuildingEntry::GetCityStateTradeRouteProductionModifier() const
-{
-	return m_iCityStateTradeRouteProductionModifier;
-}
-
 int CvBuildingEntry::GetGreatScientistBeakerModifier() const
 {
 	return m_iGreatScientistBeakerModifier;
@@ -2705,6 +2995,10 @@ int CvBuildingEntry::GetLandmarksTourismPercent() const
 	return m_iLandmarksTourismPercent;
 }
 
+int CvBuildingEntry::GetLandmarksTourismPerXForeignFollowers() const
+{
+	return m_iLandmarksTourismPerXForeignFollowers;
+}
 /// For the terra cotta army. DOUBLE THE SIZE OF YOUR ARMY
 int CvBuildingEntry::GetInstantMilitaryIncrease() const
 {
@@ -2755,6 +3049,13 @@ int CvBuildingEntry::GetPortraitIndex() const
 	return m_iPortraitIndex;
 }
 
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+bool CvBuildingEntry::IsNoNuclearWinterLocal() const
+{
+	return m_bNoNuclearWinterLocal;
+}
+#endif
+
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 int CvBuildingEntry::GetNumCrops() const
 {
@@ -2763,6 +3064,16 @@ int CvBuildingEntry::GetNumCrops() const
 int CvBuildingEntry::GetNumArmee() const
 {
 	return m_iNumArmee;
+}
+/// Does this building EnableCrops?
+bool CvBuildingEntry::IsEnableCrops() const
+{
+	return m_bEnableCrops;
+}
+/// Does this building EnableArmee?
+bool CvBuildingEntry::IsEnableArmee() const
+{
+	return m_bEnableArmee;
 }
 #endif
 
@@ -2790,7 +3101,7 @@ bool CvBuildingEntry::IsFreshWater() const
 	return m_bFreshWater;
 }
 
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 /// Does this building add FreshWater?
 bool CvBuildingEntry::IsImmueVolcanoDamage() const
 {
@@ -2798,7 +3109,6 @@ bool CvBuildingEntry::IsImmueVolcanoDamage() const
 }
 #endif
 
-#if defined(MOD_API_EXTENSIONS)
 /// Does this building add FreshWater?
 bool CvBuildingEntry::IsAddsFreshWater() const
 {
@@ -2815,7 +3125,6 @@ bool CvBuildingEntry::IsHumanOnly() const
 {
 	return m_bHumanOnly;
 }
-#endif
 
 bool CvBuildingEntry::IsMoveAfterCreated() const
 {
@@ -2832,7 +3141,7 @@ int CvBuildingEntry::GetGreatWorkYieldChange(int i) const
 	return m_piGreatWorkYieldChange ? m_piGreatWorkYieldChange[i] : -1;
 }
 /// Array of yield changes to Great Works
-int* CvBuildingEntry::GetGreatWorkYieldChangeArray() const
+const int* CvBuildingEntry::GetGreatWorkYieldChangeArray() const
 {
 	return m_piGreatWorkYieldChange;
 }
@@ -2967,6 +3276,13 @@ bool CvBuildingEntry::IsNukeImmune() const
 	return m_bNukeImmune;
 }
 
+/// SP: is this building banned as a city-state quest target? (e.g. it is destroyed on construction,
+/// so a "construct this building" quest could never be completed)
+bool CvBuildingEntry::IsBannedCityStateQuest() const
+{
+	return m_bBannedCityStateQuest;
+}
+
 
 bool CvBuildingEntry::IsExtraAttackOnKill() const
 {
@@ -3012,6 +3328,22 @@ bool CvBuildingEntry::IsScienceBuilding() const
 		bRtnValue = false;
 	}
 	else if(GetYieldChange(YIELD_SCIENCE) > 0)
+	{
+		bRtnValue = true;
+	}
+	else if(GetYieldChangePerEra(YIELD_SCIENCE) > 0)
+	{
+		bRtnValue = true;
+	}
+	else if(GetYieldModifierChangePerEra(YIELD_SCIENCE) > 0)
+	{
+		bRtnValue = true;
+	}
+	else if(GetCityStateTradeRouteYieldModifier(YIELD_SCIENCE) > 0)
+	{
+		bRtnValue = true;
+	}
+	else if(GetCityStateTradeRouteYieldModifierGlobal(YIELD_SCIENCE) > 0)
 	{
 		bRtnValue = true;
 	}
@@ -3095,9 +3427,51 @@ int CvBuildingEntry::GetYieldChange(int i) const
 }
 
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldChangeArray() const
+const int* CvBuildingEntry::GetYieldChangeArray() const
 {
 	return m_piYieldChange;
+}
+
+/// Change to yield by type per era
+int CvBuildingEntry::GetYieldChangePerEra(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piYieldChangePerEra ? m_piYieldChangePerEra[i] : -1;
+}
+
+/// Array of yield changes per era
+const int* CvBuildingEntry::GetYieldChangePerEraArray() const
+{
+	return m_piYieldChangePerEra;
+}
+/// Change to yieldModifier by type per era
+int CvBuildingEntry::GetYieldModifierChangePerEra(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piYieldModifierChangePerEra ? m_piYieldModifierChangePerEra[i] : -1;
+}
+
+/// Array of yieldModifier changes per era
+const int* CvBuildingEntry::GetYieldModifierChangePerEraArray() const
+{
+	return m_piYieldModifierChangePerEra;
+}
+/// Change to yieldModifier by type City State TradeRoute
+int CvBuildingEntry::GetCityStateTradeRouteYieldModifier(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piCityStateTradeRouteYieldModifier ? m_piCityStateTradeRouteYieldModifier[i] : -1;
+}
+
+/// Change to yieldModifier Global by type City State TradeRoute
+int CvBuildingEntry::GetCityStateTradeRouteYieldModifierGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piCityStateTradeRouteYieldModifierGlobal ? m_piCityStateTradeRouteYieldModifierGlobal[i] : -1;
 }
 
 /// Change to yield by type
@@ -3109,7 +3483,7 @@ int CvBuildingEntry::GetYieldChangePerPop(int i) const
 }
 
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldChangePerPopArray() const
+const int* CvBuildingEntry::GetYieldChangePerPopArray() const
 {
 	return m_piYieldChangePerPop;
 }
@@ -3121,7 +3495,7 @@ int CvBuildingEntry::GetYieldFromInternal(int i) const
 	return m_piYieldFromInternal[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromInternalArray() const
+const int* CvBuildingEntry::GetYieldFromInternalArray() const
 {
 	return m_piYieldFromInternal;
 }
@@ -3134,7 +3508,7 @@ int CvBuildingEntry::GetYieldFromProcessModifier(int i) const
 	return m_piYieldFromProcessModifier[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromProcessModifierArray() const
+const int* CvBuildingEntry::GetYieldFromProcessModifierArray() const
 {
 	return m_piYieldFromProcessModifier;
 }
@@ -3146,7 +3520,7 @@ int CvBuildingEntry::GetYieldFromProcessModifierGlobal(int i) const
 	return m_piYieldFromProcessModifierGlobal[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromProcessModifierArrayGlobal() const
+const int* CvBuildingEntry::GetYieldFromProcessModifierArrayGlobal() const
 {
 	return m_piYieldFromProcessModifierGlobal;
 }
@@ -3179,7 +3553,7 @@ int CvBuildingEntry::GetYieldChangePerReligion(int i) const
 }
 
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldChangePerReligionArray() const
+const int* CvBuildingEntry::GetYieldChangePerReligionArray() const
 {
 	return m_piYieldChangePerReligion;
 }
@@ -3193,7 +3567,7 @@ int CvBuildingEntry::GetYieldModifier(int i) const
 }
 
 /// Array of yield modifiers
-int* CvBuildingEntry::GetYieldModifierArray() const
+const int* CvBuildingEntry::GetYieldModifierArray() const
 {
 	return m_piYieldModifier;
 }
@@ -3207,7 +3581,7 @@ int CvBuildingEntry::GetYieldMultiplier(int i) const
 }
 
 /// Array of yield Multipliers
-int* CvBuildingEntry::GetYieldMultiplierArray() const
+const int* CvBuildingEntry::GetYieldMultiplierArray() const
 {
 	return m_piYieldMultiplier;
 }
@@ -3222,7 +3596,7 @@ int CvBuildingEntry::GetYieldFromConstruction(int i) const
 	return m_piYieldFromConstruction[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromConstructionArray() const
+const int* CvBuildingEntry::GetYieldFromConstructionArray() const
 {
 	return m_piYieldFromConstruction;
 }
@@ -3234,7 +3608,7 @@ int CvBuildingEntry::GetYieldFromUnitProduction(int i) const
 	return m_piYieldFromUnitProduction[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromUnitProductionArray() const
+const int* CvBuildingEntry::GetYieldFromUnitProductionArray() const
 {
 	return m_piYieldFromUnitProduction;
 }
@@ -3246,7 +3620,7 @@ int CvBuildingEntry::GetYieldFromBirth(int i) const
 	return m_piYieldFromBirth[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromBirthArray() const
+const int* CvBuildingEntry::GetYieldFromBirthArray() const
 {
 	return m_piYieldFromBirth;
 }
@@ -3258,7 +3632,7 @@ int CvBuildingEntry::GetYieldFromBorderGrowth(int i) const
 	return m_piYieldFromBorderGrowth[i];
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromBorderGrowthArray() const
+const int* CvBuildingEntry::GetYieldFromBorderGrowthArray() const
 {
 	return m_piYieldFromBorderGrowth;
 }
@@ -3271,7 +3645,7 @@ int CvBuildingEntry::GetYieldFromPillage(int i) const
 	return m_piYieldFromPillage ? m_piYieldFromPillage[i] : -1;
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromPillageArray() const
+const int* CvBuildingEntry::GetYieldFromPillageArray() const
 {
 	return m_piYieldFromPillage;
 }
@@ -3284,7 +3658,7 @@ int CvBuildingEntry::GetYieldFromPillageGlobal(int i) const
 	return m_piYieldFromPillageGlobal ? m_piYieldFromPillageGlobal[i] : -1;
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromPillageGlobalArray() const
+const int* CvBuildingEntry::GetYieldFromPillageGlobalArray() const
 {
 	return m_piYieldFromPillageGlobal;
 }
@@ -3297,7 +3671,7 @@ int CvBuildingEntry::GetYieldFromPillageGlobalPlayer(int i) const
 	return m_piYieldFromPillageGlobalPlayer ? m_piYieldFromPillageGlobalPlayer[i] : -1;
 }
 /// Array of yield changes
-int* CvBuildingEntry::GetYieldFromPillageGlobalPlayerArray() const
+const int* CvBuildingEntry::GetYieldFromPillageGlobalPlayerArray() const
 {
 	return m_piYieldFromPillageGlobalPlayer;
 }
@@ -3310,7 +3684,7 @@ int CvBuildingEntry::GetYieldModifierFromWonder(int i) const
 }
 
 /// Array of yield modifiers
-int* CvBuildingEntry::GetYieldModifierFromWonderArray() const
+const int* CvBuildingEntry::GetYieldModifierFromWonderArray() const
 {
 	return m_piYieldModifierFromWonder;
 }
@@ -3327,7 +3701,7 @@ int CvBuildingEntry::GetAreaYieldModifier(int i) const
 }
 
 /// Array of yield modifiers in area
-int* CvBuildingEntry::GetAreaYieldModifierArray() const
+const int* CvBuildingEntry::GetAreaYieldModifierArray() const
 {
 	return m_piAreaYieldModifier;
 }
@@ -3341,7 +3715,7 @@ int CvBuildingEntry::GetGlobalYieldModifier(int i) const
 }
 
 /// Array of global yield modifiers
-int* CvBuildingEntry::GetGlobalYieldModifierArray() const
+const int* CvBuildingEntry::GetGlobalYieldModifierArray() const
 {
 	return m_piGlobalYieldModifier;
 }
@@ -3355,7 +3729,7 @@ int CvBuildingEntry::GetTechEnhancedYieldChange(int i) const
 }
 
 /// Array of yield changes based on earning a tech
-int* CvBuildingEntry::GetTechEnhancedYieldChangeArray() const
+const int* CvBuildingEntry::GetTechEnhancedYieldChangeArray() const
 {
 	return m_piTechEnhancedYieldChange;
 }
@@ -3369,7 +3743,7 @@ int CvBuildingEntry::GetSeaPlotYieldChange(int i) const
 }
 
 /// Array of sea plot yield changes
-int* CvBuildingEntry::GetSeaPlotYieldChangeArray() const
+const int* CvBuildingEntry::GetSeaPlotYieldChangeArray() const
 {
 	return m_piSeaPlotYieldChange;
 }
@@ -3383,9 +3757,23 @@ int CvBuildingEntry::GetRiverPlotYieldChange(int i) const
 }
 
 /// Array of river plot yield changes
-int* CvBuildingEntry::GetRiverPlotYieldChangeArray() const
+const int* CvBuildingEntry::GetRiverPlotYieldChangeArray() const
 {
 	return m_piRiverPlotYieldChange;
+}
+
+/// Global River plot yield changes by type
+int CvBuildingEntry::GetRiverPlotYieldChangeGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piRiverPlotYieldChangeGlobal ? m_piRiverPlotYieldChangeGlobal[i] : -1;
+}
+
+/// Array of Global river plot yield changes
+const int* CvBuildingEntry::GetRiverPlotYieldChangeGlobalArray() const
+{
+	return m_piRiverPlotYieldChangeGlobal;
 }
 
 /// Lake plot yield changes by type
@@ -3397,7 +3785,7 @@ int CvBuildingEntry::GetLakePlotYieldChange(int i) const
 }
 
 /// Array of lake plot yield changes
-int* CvBuildingEntry::GetLakePlotYieldChangeArray() const
+const int* CvBuildingEntry::GetLakePlotYieldChangeArray() const
 {
 	return m_piLakePlotYieldChange;
 }
@@ -3411,7 +3799,7 @@ int CvBuildingEntry::GetSeaResourceYieldChange(int i) const
 }
 
 /// Array of sea resource yield changes
-int* CvBuildingEntry::GetSeaResourceYieldChangeArray() const
+const int* CvBuildingEntry::GetSeaResourceYieldChangeArray() const
 {
 	return m_piSeaResourceYieldChange;
 }
@@ -3448,6 +3836,75 @@ int CvBuildingEntry::GetDomainFreeExperiencePerGreatWork(int i) const
 	return m_piDomainFreeExperiencePerGreatWork ? m_piDomainFreeExperiencePerGreatWork[i] : -1;
 }
 
+/// Free experience gained for units in this domain from pops
+int CvBuildingEntry::GetDomainFreeExperiencesPerPop(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFreeExperiencesPerPop ? m_piDomainFreeExperiencesPerPop[i] : -1;
+}
+
+int CvBuildingEntry::GetDomainFreeExperiencesPerPopGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFreeExperiencesPerPopGlobal ? m_piDomainFreeExperiencesPerPopGlobal[i] : -1;
+}
+
+/// Free experience unit gained when doturn
+int CvBuildingEntry::GetDomainFreeExperiencesPerTurn(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFreeExperiencesPerTurn ? m_piDomainFreeExperiencesPerTurn[i] : -1;
+}
+
+int CvBuildingEntry::GetDomainFreeExperiencesPerTurnGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFreeExperiencesPerTurnGlobal ? m_piDomainFreeExperiencesPerTurnGlobal[i] : -1;
+}
+
+/// Enemy combat punishment from this building
+int CvBuildingEntry::GetDomainEnemyCombatModifier(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainEnemyCombatModifier ? m_piDomainEnemyCombatModifier[i] : -1;
+}
+
+int CvBuildingEntry::GetDomainEnemyCombatModifierGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainEnemyCombatModifierGlobal ? m_piDomainEnemyCombatModifierGlobal[i] : -1;
+}
+
+/// Enemy combat punishment per 100 CS treasury gold from this building
+int CvBuildingEntry::GetDomainEnemyCombatModifierPerGold(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainEnemyCombatModifierPerGold ? m_piDomainEnemyCombatModifierPerGold[i] : -1;
+}
+
+/// Our units' combat bonus in this city from this building
+int CvBuildingEntry::GetDomainFriendsCombatModifierLocal(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFriendsCombatModifierLocal ? m_piDomainFriendsCombatModifierLocal[i] : -1;
+}
+
+/// Our units' combat bonus in this domain from this building (global, player-level)
+int CvBuildingEntry::GetDomainFriendsCombatModifierGlobal(int i) const
+{
+	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piDomainFriendsCombatModifierGlobal ? m_piDomainFriendsCombatModifierGlobal[i] : -1;
+}
+
 #if defined(MOD_ROG_CORE)
 /// Free experience gained for units in this domain for each Great Work in this building
 int CvBuildingEntry::GetDomainFreeExperiencePerGreatWorkGlobal(int i) const
@@ -3471,19 +3928,16 @@ int CvBuildingEntry::GetDomainFreeExperienceGlobal(int i) const
 	return 0;
 }
 
-int CvBuildingEntry::GetUnitTypePrmoteHealGlobal(int i) const
+const std::map<int, int>& CvBuildingEntry::GetUnitTypePrmoteHealGlobal() const
 {
-	CvAssertMsg(i < GC.getNumUnitInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-
-	std::map<int, int>::const_iterator it = m_piUnitTypePrmoteHealGlobal.find(i);
-	if (it != m_piUnitTypePrmoteHealGlobal.end()) // find returns the iterator to map::end if the key i is not present in the map
-	{
-		return it->second;
-	}
-	return 0;
+	return m_piUnitTypePrmoteHealGlobal;
 }
 #endif
+
+const std::map<int, int>&  CvBuildingEntry::GetEraUnitClassMaxInstances() const
+{
+	return m_mapUnitClassMaxInstances;
+}
 
 #if defined(MOD_TROOPS_AND_CROPS_FOR_SP)
 int CvBuildingEntry::GetDomainTroops(int i) const
@@ -3500,22 +3954,6 @@ int CvBuildingEntry::GetDomainProductionModifier(int i) const
 	CvAssertMsg(i < NUM_DOMAIN_TYPES, "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_piDomainProductionModifier ? m_piDomainProductionModifier[i] : -1;
-}
-
-/// BuildingClasses that may no longer be constructed after this Building is built in a City
-int CvBuildingEntry::GetLockedBuildingClasses(int i) const
-{
-	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piLockedBuildingClasses ? m_piLockedBuildingClasses[i] : -1;
-}
-
-/// Prerequisite techs with AND
-int CvBuildingEntry::GetPrereqAndTechs(int i) const
-{
-	CvAssertMsg(i < GC.getNUM_BUILDING_AND_TECH_PREREQS(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piPrereqAndTechs ? m_piPrereqAndTechs[i] : -1;
 }
 
 /// Resources consumed to construct
@@ -3574,57 +4012,51 @@ int CvBuildingEntry::GetFlavorValue(int i) const
 	return m_piFlavorValue ? m_piFlavorValue[i] : 0;
 }
 
+/// Prerequisite Buildings with OR
+const std::vector<int>& CvBuildingEntry::GetLockedByBuildings() const
+{
+	return m_piLockedByBuildings;
+}
+/// Prerequisite techs with AND
+const std::vector<int>& CvBuildingEntry::GetPrereqAndTechs() const
+{
+	return m_piPrereqAndTechs;
+}
 /// Prerequisite resources with AND
-int CvBuildingEntry::GetLocalResourceAnd(int i) const
+const std::vector<int>& CvBuildingEntry::GetLocalResourceAnd() const
 {
-	CvAssertMsg(i < GC.getNUM_BUILDING_RESOURCE_PREREQS(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piLocalResourceAnds ? m_piLocalResourceAnds[i] : -1;
+	return m_piLocalResourceAnds;
 }
-
 /// Prerequisite resources with OR
-int CvBuildingEntry::GetLocalResourceOr(int i) const
+const std::vector<int>& CvBuildingEntry::GetLocalResourceOr() const
 {
-	CvAssertMsg(i < GC.getNUM_BUILDING_RESOURCE_PREREQS(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piLocalResourceOrs ? m_piLocalResourceOrs[i] : -1;
+	return m_piLocalResourceOrs;
 }
-
-
-
-
 /// Prerequisite Feature with AND
-int CvBuildingEntry::GetEmpireResourceAnd(int i) const
+const std::vector<int>& CvBuildingEntry::GetEmpireResourceAnd() const
 {
-	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piEmpireResourceAnds ? m_piEmpireResourceAnds[i] : -1;
+	return m_piEmpireResourceAnds;
 }
-
 /// Prerequisite resources with OR
-int CvBuildingEntry::GetEmpireResourceOr(int i) const
+const std::vector<int>& CvBuildingEntry::GetEmpireResourceOr() const
 {
-	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piEmpireResourceOrs ? m_piEmpireResourceOrs[i] : -1;
+	return m_piEmpireResourceOrs;
 }
-
-
 /// Prerequisite Feature with AND
-int CvBuildingEntry::GetFeatureAnd(int i) const
+const std::vector<int>& CvBuildingEntry::GetFeatureAnd() const
 {
-	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piLocalFeatureAnds ? m_piLocalFeatureAnds[i] : -1;
+	return m_piLocalFeatureAnds;
 }
 /// Prerequisite Feature with OR
-int CvBuildingEntry::GetFeatureOr(int i) const
+const std::vector<int>& CvBuildingEntry::GetFeatureOr() const
 {
-	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_piLocalFeatureOrs ? m_piLocalFeatureOrs[i] : -1;
+	return m_piLocalFeatureOrs;
 }
-
+/// Prerequisite Plot with AND
+const std::vector<int>& CvBuildingEntry::GetPlotAnd() const
+{
+	return m_piLocalPlotAnds;
+}
 
 /// Modifier to Hurry cost
 int CvBuildingEntry::GetHurryModifier(int i) const
@@ -3652,7 +4084,7 @@ int CvBuildingEntry::GetInstantYield(int i) const
 }
 
 /// Array of instant yields
-int* CvBuildingEntry::GetInstantYieldArray() const
+const int* CvBuildingEntry::GetInstantYieldArray() const
 {
 	return m_piInstantYield;
 }
@@ -3717,7 +4149,7 @@ int CvBuildingEntry::GetImprovementYieldChange(int i, int j) const
 }
 
 /// Array of changes to Improvement yield
-int* CvBuildingEntry::GetImprovementYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetImprovementYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumImprovementInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -3737,7 +4169,7 @@ int CvBuildingEntry::GetImprovementYieldChangeGlobal(int i, int j) const
 }
 
 /// Array of changes to Improvement yield
-int* CvBuildingEntry::GetImprovementYieldChangeGlobalArray(int i) const
+const int* CvBuildingEntry::GetImprovementYieldChangeGlobalArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
 	//CvAssertMsg(i < GC.getNumImprovementInfos(), "Index out of bounds");
@@ -3777,7 +4209,7 @@ int CvBuildingEntry::GetYieldPerXTerrain(int i, int j) const
 }
 
 /// Array of changes to Feature yield
-int* CvBuildingEntry::GetYieldPerXTerrainArray(int i) const
+const int* CvBuildingEntry::GetYieldPerXTerrainArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -3794,7 +4226,7 @@ int CvBuildingEntry::GetYieldPerXFeature(int i, int j) const
 }
 
 /// Array of changes to Feature yield
-int* CvBuildingEntry::GetYieldPerXFeatureArray(int i) const
+const int* CvBuildingEntry::GetYieldPerXFeatureArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -3812,7 +4244,7 @@ int CvBuildingEntry::GetSpecialistYieldChangeLocal(int i, int j) const
 	return m_ppaiSpecialistYieldChangeLocal ? m_ppaiSpecialistYieldChangeLocal[i][j] : -1;
 }
 /// Array of changes to specialist yield
-int* CvBuildingEntry::GetSpecialistYieldChangeLocalArray(int i) const
+const int* CvBuildingEntry::GetSpecialistYieldChangeLocalArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumSpecialistInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -3872,11 +4304,24 @@ int CvBuildingEntry::GetSpecificGreatPersonRateModifier(int i) const
 #endif
 
 /// Can it only built if there is a building of this class in the city?
-bool CvBuildingEntry::IsBuildingClassNeededInCity(int i) const
+const std::vector<int>& CvBuildingEntry::GetBuildingClassesNeededInCity() const
 {
-	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_pbBuildingClassNeededInCity ? m_pbBuildingClassNeededInCity[i] : false;
+	return m_setBuildingClassesNeededInCity;
+}
+/// Can it only built if there is a building of this class Global?
+const std::vector<int>& CvBuildingEntry::GetBuildingClassesNeededGlobal() const
+{
+	return m_setBuildingClassesNeededGlobal;
+}
+/// Can it only built if there is a building in the city?
+const std::vector<int>& CvBuildingEntry::GetBuildingsNeededInCity() const
+{
+	return m_setBuildingsNeededInCity;
+}
+/// Can it only built if there is a building Global?
+const std::vector<int>& CvBuildingEntry::GetBuildingsNeededGlobal() const
+{
+	return m_setBuildingsNeededGlobal;
 }
 
 #if defined(MOD_BUILDING_NEW_EFFECT_FOR_SP)
@@ -3905,11 +4350,6 @@ int CvBuildingEntry::GetMinNumReligions() const
 	return m_iMinNumReligions;
 }
 
-int CvBuildingEntry::GetCityStateTradeRouteProductionModifierGlobal() const
-{
-	return m_iCityStateTradeRouteProductionModifierGlobal;
-}
-
 int CvBuildingEntry::GetLandmarksTourismPercentGlobal() const
 {
 	return m_iLandmarksTourismPercentGlobal;
@@ -3918,6 +4358,11 @@ int CvBuildingEntry::GetLandmarksTourismPercentGlobal() const
 int CvBuildingEntry::GetGreatWorksTourismModifierGlobal() const
 {
 	return m_iGreatWorksTourismModifierGlobal;
+}
+
+int CvBuildingEntry::GetTradeRouteRiverBonusModifier() const
+{
+	return m_iTradeRouteRiverBonusModifier;
 }
 
 int CvBuildingEntry::GetTradeRouteSeaGoldBonusGlobal() const
@@ -3937,13 +4382,6 @@ bool CvBuildingEntry::IsAnyWater() const
 bool CvBuildingEntry::IsRiverOrCoastal() const
 {
 	return m_bRiverOrCoastal;
-}
-/// Can it only built if there is a building of this class Global?
-bool CvBuildingEntry::IsBuildingClassNeededGlobal(int i) const
-{
-	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
-	return m_pbBuildingClassNeededGlobal ? m_pbBuildingClassNeededGlobal[i] : false;
 }
 #endif
 
@@ -4004,7 +4442,7 @@ int CvBuildingEntry::GetResourceYieldChange(int i, int j) const
 }
 
 /// Array of changes to Resource yield
-int* CvBuildingEntry::GetResourceYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetResourceYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4022,7 +4460,7 @@ int CvBuildingEntry::GetFeatureYieldChange(int i, int j) const
 }
 
 /// Array of changes to Feature yield
-int* CvBuildingEntry::GetFeatureYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetFeatureYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4041,7 +4479,7 @@ int CvBuildingEntry::GetTerrainYieldModifier(int i, int j) const
 }
 
 /// Array of changes to Feature yield
-int* CvBuildingEntry::GetTerrainYieldModifierArray(int i) const
+const int* CvBuildingEntry::GetTerrainYieldModifierArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4060,7 +4498,7 @@ int CvBuildingEntry::GetSpecialistYieldChange(int i, int j) const
 }
 
 /// Array of changes to specialist yield
-int* CvBuildingEntry::GetSpecialistYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetSpecialistYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumSpecialistInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4079,7 +4517,7 @@ int CvBuildingEntry::GetImprovementYieldModifier(int i, int j) const
 }
 
 /// Array of modifiers to Improvement yield
-int* CvBuildingEntry::GetImprovementYieldModifierArray(int i) const
+const int* CvBuildingEntry::GetImprovementYieldModifierArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumImprovementInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4097,7 +4535,7 @@ int CvBuildingEntry::GetSpecialistYieldModifier(int i, int j) const
 }
 
 /// Array of modifiers to Improvement yield
-int* CvBuildingEntry::GetSpecialistYieldModifierArray(int i) const
+const int* CvBuildingEntry::GetSpecialistYieldModifierArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumSpecialistInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4114,7 +4552,7 @@ int CvBuildingEntry::GetSpecialistYieldModifierGlobal(int i, int j) const
 }
 
 /// Array of modifiers to Improvement yield
-int* CvBuildingEntry::GetSpecialistYieldModifierGlobalArray(int i) const
+const int* CvBuildingEntry::GetSpecialistYieldModifierGlobalArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumSpecialistInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4133,7 +4571,7 @@ int CvBuildingEntry::GetFeatureYieldModifier(int i, int j) const
 }
 
 /// Array of modifiers to Feature yield
-int* CvBuildingEntry::GetFeatureYieldModifierArray(int i) const
+const int* CvBuildingEntry::GetFeatureYieldModifierArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumFeatureInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4151,7 +4589,7 @@ int CvBuildingEntry::GetResourceYieldModifier(int i, int j) const
 }
 
 /// Array of modifiers to resource yield
-int* CvBuildingEntry::GetResourceYieldModifierArray(int i) const
+const int* CvBuildingEntry::GetResourceYieldModifierArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4169,7 +4607,7 @@ int CvBuildingEntry::GetTerrainYieldChange(int i, int j) const
 }
 
 /// Array of changes to Feature yield
-int* CvBuildingEntry::GetTerrainYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetTerrainYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4192,7 +4630,7 @@ int CvBuildingEntry::GetPlotYieldChange(int i, int j) const
 }
 
 /// Array of changes to Plot yield
-int* CvBuildingEntry::GetPlotYieldChangeArray(int i) const
+const int* CvBuildingEntry::GetPlotYieldChangeArray(int i) const
 {
 	CvAssertMsg(i < GC.getNumPlotInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
@@ -4240,13 +4678,6 @@ CvThemingBonusInfo *CvBuildingEntry::GetThemingBonusInfo(int i) const
 	}
 }
 
-#ifdef MOD_API_BUILDING_ENABLE_PURCHASE_UNITS
-int CvBuildingEntry::GetNumAllowPurchaseUnitsByYieldType(YieldTypes iType) {
-	CvAssertMsg(iType < NUM_YIELD_TYPES, "Index out of bounds");
-	CvAssertMsg(iType > -1, "Index out of bounds");
-	return m_iNumAllowPurchaseUnits[iType];
-}
-
 #ifdef MOD_BUILDINGS_YIELD_FROM_OTHER_YIELD
 int CvBuildingEntry::GetYieldFromOtherYield(const YieldTypes eInType, const YieldTypes eOutType, const YieldFromYield eConvertType) const
 {
@@ -4278,13 +4709,6 @@ bool CvBuildingEntry::GetEnableAllCityScaleGrowth() const
 }
 #endif
 
-std::pair<UnitClassTypes, int>* CvBuildingEntry::GetAllowPurchaseUnitsByYieldType(YieldTypes iType) {
-	CvAssertMsg(iType < NUM_YIELD_TYPES, "Index out of bounds");
-	CvAssertMsg(iType > -1, "Index out of bounds");
-	return m_piAllowPurchaseUnits[iType];
-}
-#endif
-
 #ifdef MOD_BUILDINGS_GOLDEN_AGE_EXTEND
 int CvBuildingEntry::GetGoldenAgeUnitCombatModifier() const
 {
@@ -4306,12 +4730,35 @@ int CvBuildingEntry::GetTradeRouteFromTheCityYields(YieldTypes eYieldTypes) cons
 	return m_aTradeRouteFromTheCityYields[eYieldTypes];
 }
 
+int CvBuildingEntry::GetTradeRouteFromTheCityYieldsPerEra(YieldTypes eYieldTypes) const
+{
+	if (eYieldTypes < 0 || eYieldTypes >= NUM_YIELD_TYPES)
+	{
+		return 0;
+	}
+
+	return m_aTradeRouteFromTheCityYieldsPerEra[eYieldTypes];
+}
+
+//This building can only be built in capital
+bool CvBuildingEntry::IsCapitalOnly() const
+{
+	return m_bCapitalOnly;
+}
+
+//This building can only be built in original capital city
+bool CvBuildingEntry::IsOriginalCapitalOnly() const
+{
+	return m_bOriginalCapitalOnly;
+}
+
 
 //=====================================
 // CvBuildingXMLEntries
 //=====================================
 /// Constructor
 CvBuildingXMLEntries::CvBuildingXMLEntries(void)
+	: m_bAdjacentYieldCacheBuilt(false)
 {
 
 }
@@ -4343,12 +4790,46 @@ void CvBuildingXMLEntries::DeleteArray()
 	}
 
 	m_paBuildingEntries.clear();
+	m_vAdjacentYieldBuildingTypes.clear();
+	m_vAdjacentYieldGlobalBuildingTypes.clear();
+	m_bAdjacentYieldCacheBuilt = false;
 }
 
 /// Get a specific entry
 CvBuildingEntry* CvBuildingXMLEntries::GetEntry(int index)
 {
+	if (index < 0) return nullptr;
 	return m_paBuildingEntries[index];
+}
+
+/// Lazy-build cached list of building types with adjacent yield entries
+void CvBuildingXMLEntries::BuildAdjacentYieldCache() const
+{
+	if (m_bAdjacentYieldCacheBuilt) return;
+	for (size_t i = 0; i < m_paBuildingEntries.size(); i++)
+	{
+		CvBuildingEntry* pEntry = m_paBuildingEntries[i];
+		if (pEntry)
+		{
+			if (!pEntry->GetAdjacentImprovementYieldChanges().empty())
+				m_vAdjacentYieldBuildingTypes.push_back((BuildingTypes)i);
+			if (!pEntry->GetAdjacentImprovementYieldChangesGlobal().empty())
+				m_vAdjacentYieldGlobalBuildingTypes.push_back((BuildingTypes)i);
+		}
+	}
+	m_bAdjacentYieldCacheBuilt = true;
+}
+
+const std::vector<BuildingTypes>& CvBuildingXMLEntries::GetBuildingsWithAdjacentYield() const
+{
+	BuildAdjacentYieldCache();
+	return m_vAdjacentYieldBuildingTypes;
+}
+
+const std::vector<BuildingTypes>& CvBuildingXMLEntries::GetBuildingsWithAdjacentYieldGlobal() const
+{
+	BuildAdjacentYieldCache();
+	return m_vAdjacentYieldGlobalBuildingTypes;
 }
 
 //=====================================
@@ -4368,9 +4849,9 @@ CvCityBuildings::CvCityBuildings():
 	m_iBuildingDefenseMod(0),
 	m_iMissionaryExtraSpreads(0),
 	m_iLandmarksTourismPercent(0),
+	m_iLandmarksTourismPerXForeignFollowers(0),
 	m_iGreatWorksTourismModifier(0),
 	m_iNumBuildingsFromFaith(0),
-	m_iCityStateTradeRouteProductionModifier(0),
 	m_bSoldBuildingThisTurn(false),
 	m_pBuildings(NULL),
 	m_pCity(NULL)
@@ -4430,10 +4911,59 @@ void CvCityBuildings::Uninit()
 	SAFE_DELETE_ARRAY(m_paiNumFreeBuilding);
 }
 
+/// Building types this City currently owns, ascending by type
+const std::vector<BuildingTypes>& CvCityBuildings::GetOwnedBuildings() const
+{
+	return m_vOwnedBuildings;
+}
+
+/// Rebuild the owned-building list from the per-type counts
+void CvCityBuildings::RebuildOwnedBuildings()
+{
+	m_vOwnedBuildings.clear();
+
+	if(m_pBuildings == NULL)
+	{
+		return;
+	}
+
+	for(int iI = 0; iI < m_pBuildings->GetNumBuildings(); iI++)
+	{
+		if(GetNumBuilding((BuildingTypes)iI) > 0)
+		{
+			m_vOwnedBuildings.push_back((BuildingTypes)iI);
+		}
+	}
+}
+
+/// Keep the owned-building list in step with one building type
+void CvCityBuildings::UpdateOwnedBuilding(BuildingTypes eIndex)
+{
+	size_t iPos = 0;
+	while(iPos < m_vOwnedBuildings.size() && m_vOwnedBuildings[iPos] < eIndex)
+	{
+		iPos++;
+	}
+
+	const bool bListed = (iPos < m_vOwnedBuildings.size() && m_vOwnedBuildings[iPos] == eIndex);
+	const bool bOwned = (GetNumBuilding(eIndex) > 0);
+
+	if(bOwned && !bListed)
+	{
+		m_vOwnedBuildings.insert(m_vOwnedBuildings.begin() + iPos, eIndex);
+	}
+	else if(!bOwned && bListed)
+	{
+		m_vOwnedBuildings.erase(m_vOwnedBuildings.begin() + iPos);
+	}
+}
+
 /// Reset status arrays to all false
 void CvCityBuildings::Reset()
 {
 	int iI;
+
+	m_vOwnedBuildings.clear();
 
 	// Initialize non-arrays
 	m_iNumBuildings = 0;
@@ -4442,9 +4972,9 @@ void CvCityBuildings::Reset()
 	m_iBuildingDefenseMod = 0;
 	m_iMissionaryExtraSpreads = 0;
 	m_iLandmarksTourismPercent = 0;
+	m_iLandmarksTourismPerXForeignFollowers = 0;
 	m_iGreatWorksTourismModifier = 0;
 	m_iNumBuildingsFromFaith = 0;
-	m_iCityStateTradeRouteProductionModifier = 0;
 
 	m_bSoldBuildingThisTurn = false;
 
@@ -4475,9 +5005,9 @@ void CvCityBuildings::Read(FDataStream& kStream)
 	kStream >> m_iBuildingDefenseMod;
 	kStream >> m_iMissionaryExtraSpreads;
 	kStream >> m_iLandmarksTourismPercent;
+	MOD_SERIALIZE_READ(159, kStream, m_iLandmarksTourismPerXForeignFollowers, 0);
 	kStream >> m_iGreatWorksTourismModifier;
 	kStream >> m_iNumBuildingsFromFaith;
-	kStream >> m_iCityStateTradeRouteProductionModifier;
 
 	kStream >> m_bSoldBuildingThisTurn;
 
@@ -4490,6 +5020,9 @@ void CvCityBuildings::Read(FDataStream& kStream)
 
 	kStream >> m_aBuildingYieldChange;
 	kStream >> m_aBuildingGreatWork;
+
+	// The owned-building list is derived from the counts we just read
+	RebuildOwnedBuildings();
 }
 
 /// Serialization write
@@ -4498,7 +5031,7 @@ void CvCityBuildings::Write(FDataStream& kStream)
 	CvAssertMsg(m_pBuildings != NULL && m_pBuildings->GetNumBuildings() > 0, "Number of buildings to serialize is expected to greater than 0");
 
 	// Current version number
-	uint uiVersion = 1;
+	uint uiVersion = 2;
 	kStream << uiVersion;
 	MOD_SERIALIZE_INIT_WRITE(kStream);
 
@@ -4508,9 +5041,9 @@ void CvCityBuildings::Write(FDataStream& kStream)
 	kStream << m_iBuildingDefenseMod;
 	kStream << m_iMissionaryExtraSpreads;
 	kStream << m_iLandmarksTourismPercent;
+	MOD_SERIALIZE_WRITE(kStream, m_iLandmarksTourismPerXForeignFollowers);
 	kStream << m_iGreatWorksTourismModifier;
 	kStream << m_iNumBuildingsFromFaith;
-	kStream << m_iCityStateTradeRouteProductionModifier;
 	kStream << m_bSoldBuildingThisTurn;
 
 #ifdef _MSC_VER
@@ -4888,6 +5421,8 @@ void CvCityBuildings::SetNumRealBuildingTimed(BuildingTypes eIndex, int iNewValu
 	const CvBuildingClassInfo& kBuildingClassInfo = buildingEntry->GetBuildingClassInfo();
 
 	int iOldNumBuilding = GetNumRealBuilding(eIndex);
+	// How many of this building the City counts as owned, before the change below
+	const int iNumBuildingBefore = GetNumBuilding(eIndex);
 	m_paiNumRealBuilding[eIndex] = iNewValue;
 
 	if (GetNumRealBuilding(eIndex) > 0)
@@ -4904,10 +5439,22 @@ void CvCityBuildings::SetNumRealBuildingTimed(BuildingTypes eIndex, int iNewValu
 	// Process building effects
 	m_pCity->processBuilding(eIndex, iChangeNumRealBuilding, bFirst);
 
+	// Specialist slots this building supplies. The change of GetNumBuilding() is passed
+	// rather than iChangeNumRealBuilding, because a building counts once while the City
+	// owns it (see CvCity::ChangeMaxSpecialistCountFromBuilding).
+	m_pCity->ChangeMaxSpecialistCountFromBuilding(eIndex, GetNumBuilding(eIndex) - iNumBuildingBefore);
+	UpdateOwnedBuilding(eIndex);
+
 	// Maintenance cost
 	if (buildingEntry->GetGoldMaintenance() != 0)
 	{
 		pPlayer->GetTreasury()->ChangeBaseBuildingGoldMaintenance(buildingEntry->GetGoldMaintenance() * iChangeNumRealBuilding);
+	}
+
+	// Spy points per turn contribution
+	if (buildingEntry->GetSpyPoints() != 0)
+	{
+		pPlayer->ChangeSpyPointsPerTurn(buildingEntry->GetSpyPoints() * iChangeNumRealBuilding);
 	}
 
 #if !defined(NO_ACHIEVEMENTS)
@@ -5122,13 +5669,24 @@ void CvCityBuildings::SetNumFreeBuilding(BuildingTypes eIndex, int iNewValue)
 	{
 		// This condensed logic comes from SetNumRealBuilding()
 		int iChangeNumFreeBuilding = iNewValue - GetNumFreeBuilding(eIndex);
-		
+		// How many of this building the City counts as owned, before the change below
+		const int iNumBuildingBefore = GetNumBuilding(eIndex);
+
 		m_paiNumFreeBuilding[eIndex] = iNewValue;
 
 		// Process building effects
 		m_pCity->processBuilding(eIndex, iChangeNumFreeBuilding, true);
 
+		// Specialist slots this building supplies, counted the way the City counts the
+		// building itself (see CvCity::ChangeMaxSpecialistCountFromBuilding)
+		m_pCity->ChangeMaxSpecialistCountFromBuilding(eIndex, GetNumBuilding(eIndex) - iNumBuildingBefore);
+		UpdateOwnedBuilding(eIndex);
+
 		CvBuildingEntry* buildingEntry = GC.getBuildingInfo(eIndex);
+		if(buildingEntry->GetSpyPoints() != 0)
+		{
+			GET_PLAYER(m_pCity->getOwner()).ChangeSpyPointsPerTurn(buildingEntry->GetSpyPoints() * iChangeNumFreeBuilding);
+		}
 		if(buildingEntry->IsCityWall())
 		{
 			auto_ptr<ICvPlot1> pDllPlot(new CvDllPlot(m_pCity->plot()));
@@ -5230,8 +5788,12 @@ int CvCityBuildings::GetBuildingGreatWork(BuildingClassTypes eBuildingClass, int
 }
 
 /// Accessor: Set yield boost for a specific building by yield type
-void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
+bool CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, int iSlot, int iGreatWorkIndex)
 {
+	if (m_pCity && !PlayerRelic::CanStore(*m_pCity, eBuildingClass, iGreatWorkIndex))
+	{
+		return false;
+	}
 	for(std::vector<BuildingGreatWork>::iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
 		if((*it).eBuildingClass == eBuildingClass && (*it).iSlot == iSlot)
@@ -5250,7 +5812,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 			}
 
 			GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
-			return;
+			return true;
 		}
 	}
 
@@ -5264,6 +5826,7 @@ void CvCityBuildings::SetBuildingGreatWork(BuildingClassTypes eBuildingClass, in
 	}
 
 	GC.GetEngineUserInterface()->setDirty(CityInfo_DIRTY_BIT, true);
+	return true;
 }
 
 /// Accessor: Is there a Great Work inside this building?
@@ -5315,14 +5878,18 @@ bool CvCityBuildings::HasAvailableGreatWorkSlot(GreatWorkSlotType eSlotType) con
 int CvCityBuildings::GetNumAvailableGreatWorkSlots() const
 {
 	int iCount = 0;
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
-		CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-		if (pkCivInfo)
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
 		{
-			BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eLoopBuildingClass);
+			continue;
+		}
+		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
+		{
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
 			{
 				if (GetNumBuilding(eBuilding) > 0)
@@ -5349,14 +5916,18 @@ int CvCityBuildings::GetNumAvailableGreatWorkSlots() const
 int CvCityBuildings::GetNumAvailableGreatWorkSlots(GreatWorkSlotType eSlotType) const
 {
 	int iCount = 0;
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
-		CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-		if (pkCivInfo)
+		if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
 		{
-			BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eLoopBuildingClass);
+			continue;
+		}
+		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
+		{
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
 			{
 				if (GetNumBuilding(eBuilding) > 0)
@@ -5387,10 +5958,16 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(BuildingClassTypes *eBuildin
 {
 	if (eBuildingClass && iSlot)
 	{
+		CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
-			BuildingTypes eBuilding = (BuildingTypes)GC.getCivilizationInfo(m_pCity->getCivilizationType())->getCivilizationBuildings(eLoopBuildingClass);
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
+			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
 			{
 				if (GetNumBuilding(eBuilding) > 0)
@@ -5418,10 +5995,16 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(GreatWorkSlotType eGreatWork
 {
 	if (eBuildingClass && iSlot)
 	{
+		CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 		for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 		{
 			BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
-			BuildingTypes eBuilding = (BuildingTypes)GC.getCivilizationInfo(m_pCity->getCivilizationType())->getCivilizationBuildings(eLoopBuildingClass);
+			if (PlayerRelic::IsRelicBuildingClass(eLoopBuildingClass))
+			{
+				continue;
+			}
+			if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) <= 0) continue;
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
 			{
 				if (GetNumBuilding(eBuilding) > 0)
@@ -5451,9 +6034,10 @@ bool CvCityBuildings::GetNextAvailableGreatWorkSlot(GreatWorkSlotType eGreatWork
 /// Accessor: How much of this yield are we generating from Great Works in our buildings?
 int CvCityBuildings::GetYieldFromGreatWorks(YieldTypes eYield) const
 {
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 	int iYieldPerBuilding = GC.getBASE_CULTURE_PER_GREAT_WORK();
-	int iYieldPerWork = GET_PLAYER(m_pCity->getOwner()).GetGreatWorkYieldChange(eYield);
-	iYieldPerWork += GET_PLAYER(m_pCity->getOwner()).GetPlayerTraits()->GetGreatWorkYieldChanges(eYield);
+	int iYieldPerWork = kPlayer.GetGreatWorkYieldChange(eYield);
+	iYieldPerWork += kPlayer.GetPlayerTraits()->GetGreatWorkYieldChanges(eYield);
 
 	ReligionTypes eMajority = m_pCity->GetCityReligions()->GetReligiousMajority();
 	if(eMajority >= RELIGION_PANTHEON)
@@ -5473,25 +6057,21 @@ int CvCityBuildings::GetYieldFromGreatWorks(YieldTypes eYield) const
 	int iWorkCount = 0;
 	int iBuildingCount = 0;
 
-	CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-	if (pkCivInfo)
+	for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
-		for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
+		BuildingClassTypes eBldgClass = (*it).eBuildingClass;
+		CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
+		if (pkClassInfo)
 		{
-			BuildingClassTypes eBldgClass = (*it).eBuildingClass;
-			CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
-			if (pkClassInfo)
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eBldgClass);
+			CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
+			if (pkInfo)
 			{
-				BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eBldgClass);
-				CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
-				if (pkInfo)
+				iWorkCount++;
+				
+				if ((MOD_GLOBAL_GREATWORK_YIELDTYPES && eYield == pkInfo->GetGreatWorkYieldType()) || (!MOD_GLOBAL_GREATWORK_YIELDTYPES && eYield == YIELD_CULTURE))
 				{
-					iWorkCount++;
-					
-					if ((MOD_GLOBAL_GREATWORK_YIELDTYPES && eYield == pkInfo->GetGreatWorkYieldType()) || (!MOD_GLOBAL_GREATWORK_YIELDTYPES && eYield == YIELD_CULTURE))
-					{
-						iBuildingCount++;
-					}
+					iBuildingCount++;
 				}
 			}
 		}
@@ -5533,27 +6113,24 @@ int CvCityBuildings::GetNumGreatWorks(bool bIgnoreYield, bool bIncludeArtifact, 
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 	int iRtnValue = 0;
 
-	CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-	if (pkCivInfo)
+	GreatWorkClass eArtifactClass = (GreatWorkClass)GC.getInfoTypeForString("GREAT_WORK_ARTIFACT");
+	GreatWorkClass eArtClass = (GreatWorkClass)GC.getInfoTypeForString("GREAT_WORK_ART");
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
+	for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
-		GreatWorkClass eArtifactClass = (GreatWorkClass)GC.getInfoTypeForString("GREAT_WORK_ARTIFACT");
-		GreatWorkClass eArtClass = (GreatWorkClass)GC.getInfoTypeForString("GREAT_WORK_ART");
-		for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
-		{
-			BuildingClassTypes eBldgClass = (*it).eBuildingClass;
-			CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
-			if(!pkClassInfo) continue;
-			
-			BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eBldgClass);
-			CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
-			if(!pkInfo) continue;
-			
-			if(!bIgnoreYield && pkInfo->GetGreatWorkYieldType() == NO_YIELD) continue;
-			if(!bIncludeArtifact && GC.getGame().GetGameCulture()->GetGreatWorkClass((*it).iGreatWorkIndex) == eArtifactClass) continue;
-			if(!bIncludeGreatWork && GC.getGame().GetGameCulture()->GetGreatWorkClass((*it).iGreatWorkIndex) == eArtClass) continue;
+		BuildingClassTypes eBldgClass = (*it).eBuildingClass;
+		CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
+		if(!pkClassInfo) continue;
+		
+		BuildingTypes eBuilding = kPlayer.GetCivBuilding(eBldgClass);
+		CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
+		if(!pkInfo) continue;
+		
+		if(!bIgnoreYield && pkInfo->GetGreatWorkYieldType() == NO_YIELD) continue;
+		if(!bIncludeArtifact && GC.getGame().GetGameCulture()->GetGreatWorkClass((*it).iGreatWorkIndex) == eArtifactClass) continue;
+		if(!bIncludeGreatWork && GC.getGame().GetGameCulture()->GetGreatWorkClass((*it).iGreatWorkIndex) == eArtClass) continue;
 
-			iRtnValue++;
-		}
+		iRtnValue++;
 	}
 	return iRtnValue;
 #else
@@ -5566,26 +6143,38 @@ int CvCityBuildings::GetNumGreatWorks(bool bIgnoreYield, bool bIncludeArtifact, 
 int CvCityBuildings::GetNumGreatWorks(GreatWorkSlotType eGreatWorkSlot) const
 {
 	int iRtnValue = 0;
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 
-	CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-	if (pkCivInfo)
+	for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
 	{
-		for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
+		BuildingClassTypes eBldgClass = (*it).eBuildingClass;
+		CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
+		if (pkClassInfo)
 		{
-			BuildingClassTypes eBldgClass = (*it).eBuildingClass;
-			CvBuildingClassInfo *pkClassInfo = GC.getBuildingClassInfo(eBldgClass);
-			if (pkClassInfo)
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eBldgClass);;
+			CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
+			if (pkInfo)
 			{
-				BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eBldgClass);
-				CvBuildingEntry *pkInfo = GC.getBuildingInfo(eBuilding);
-				if (pkInfo)
+				if (pkInfo->GetGreatWorkSlotType() == eGreatWorkSlot)
 				{
-					if (pkInfo->GetGreatWorkSlotType() == eGreatWorkSlot)
-					{
-						iRtnValue++;
-					}
+					iRtnValue++;
 				}
 			}
+		}
+	}
+
+	return iRtnValue;
+}
+
+/// Accessor: How many Great Works of a specific class (literature/art/music) present in this city?
+int CvCityBuildings::GetNumGreatWorks(GreatWorkClass eGreatWorkClass) const
+{
+	int iRtnValue = 0;
+	for(std::vector<BuildingGreatWork>::const_iterator it = m_aBuildingGreatWork.begin(); it != m_aBuildingGreatWork.end(); ++it)
+	{
+		if (GC.getGame().GetGameCulture()->GetGreatWorkClass((*it).iGreatWorkIndex) == eGreatWorkClass)
+		{
+			iRtnValue++;
 		}
 	}
 	return iRtnValue;
@@ -5604,6 +6193,21 @@ void CvCityBuildings::ChangeLandmarksTourismPercent(int iChange)
 	{
 		m_iLandmarksTourismPercent = (m_iLandmarksTourismPercent + iChange);
 		CvAssert(m_iLandmarksTourismPercent >= 0);
+	}
+}
+
+/// Accessor: Get tourism converted from culture from Improvements and Wonders per X foreign followers of the city's majority religion
+int CvCityBuildings::GetLandmarksTourismPerXForeignFollowers() const
+{
+	return m_iLandmarksTourismPerXForeignFollowers;
+}
+/// Accessor: Change tourism converted from culture from Improvements and Wonders per X foreign followers of the city's majority religion
+void CvCityBuildings::ChangeLandmarksTourismPerXForeignFollowers(int iChange)
+{
+	if(iChange != 0)
+	{
+		m_iLandmarksTourismPerXForeignFollowers = (m_iLandmarksTourismPerXForeignFollowers + iChange);
+		CvAssert(m_iLandmarksTourismPerXForeignFollowers >= 0);
 	}
 }
 
@@ -5635,25 +6239,6 @@ void CvCityBuildings::ChangeNumBuildingsFromFaith(int iChange)
 	}
 }
 
-/// Accessor: What is the production modifier for each city state trade route?
-int CvCityBuildings::GetCityStateTradeRouteProductionModifier() const
-{
-	if(m_iCityStateTradeRouteProductionModifier != 0)
-	{
-		int iCityStates = GET_PLAYER(m_pCity->getOwner()).GetTrade()->GetNumberOfCityStateTradeRoutes();
-		return m_iCityStateTradeRouteProductionModifier * iCityStates;
-	}
-	
-	return 0;
-}
-void CvCityBuildings::ChangeCityStateTradeRouteProductionModifier(int iChange)
-{
-	if(iChange != 0)
-	{
-		m_iCityStateTradeRouteProductionModifier = (m_iCityStateTradeRouteProductionModifier + iChange);
-	}
-}
-
 /// Accessor: Total theming bonus from all buildings in the city
 #if defined(MOD_GLOBAL_GREATWORK_YIELDTYPES)
 int CvCityBuildings::GetThemingBonuses(YieldTypes eYield) const
@@ -5662,14 +6247,14 @@ int CvCityBuildings::GetThemingBonuses() const
 #endif
 {
 	int iBonus = 0;
+	CvPlayerAI &kPlayer = GET_PLAYER(m_pCity->getOwner());
 
 	for(int iI = 0; iI < GC.getNumBuildingClassInfos(); iI++)
 	{
 		BuildingClassTypes eLoopBuildingClass = (BuildingClassTypes) iI;
-		CvCivilizationInfo *pkCivInfo = GC.getCivilizationInfo(m_pCity->getCivilizationType());
-		if (pkCivInfo)
+		if(m_pCity->GetNumBuildingClass(eLoopBuildingClass) > 0)
 		{
-			BuildingTypes eBuilding = (BuildingTypes)pkCivInfo->getCivilizationBuildings(eLoopBuildingClass);
+			BuildingTypes eBuilding = kPlayer.GetCivBuilding(eLoopBuildingClass);
 			if(NO_BUILDING != eBuilding)
 			{
 				if (GetNumBuilding(eBuilding) > 0)
@@ -5710,7 +6295,7 @@ void CvCityBuildings::ChangeBuildingProductionModifier(int iChange)
 /// Accessor: Get current defense boost from buildings
 int CvCityBuildings::GetBuildingDefense() const
 {
-	return m_iBuildingDefense;
+	return m_iBuildingDefense + (m_pCity ? BuildingCityAura::GetDefenseForCity(*m_pCity) : 0);
 }
 
 /// Accessor: Change current defense boost from buildings

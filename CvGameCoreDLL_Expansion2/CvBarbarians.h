@@ -17,6 +17,7 @@ class CvBarbarians
 public:
 	static void DoBarbCampCleared(CvPlot* pPlot, PlayerTypes ePlayer);
 	static bool ShouldSpawnBarbFromCamp(CvPlot* pPlot);
+	static void RemoveCamp(CvPlot* pPlot);
 	static void DoCampAttacked(CvPlot* pPlot);
 	static void BeginTurn();
 	static void DoCamps();

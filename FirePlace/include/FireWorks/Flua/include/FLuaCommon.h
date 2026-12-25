@@ -23,7 +23,11 @@
 class FCriticalSection;
 
 // Kind of like an assert for the compiler.  If the condition is not true then a compilation error is caused.
-#define FLUA_COMPILE_TIME_CONDITION(CONDITION, ERR_NAME) typedef int ERROR_##ERR_NAME##[(CONDITION)? 1 : -1]
+#ifdef __clang__
+#define FLUA_COMPILE_TIME_CONDITION(CONDITION, ERR_NAME) static_assert(CONDITION, #ERR_NAME)
+#else
+#define FLUA_COMPILE_TIME_CONDITION(CONDITION, ERR_NAME) typedef int ERROR_##ERR_NAME[(CONDITION)? 1 : -1]
+#endif // __clang__
 
 // Forces a compile time error.  Useful for template specializations that aren't suppose to compile.
 #define FLUA_COMPILE_TIME_ERROR(ERR_NAME) FLUA_COMPILE_TIME_CONDITION(false, ERR_NAME)
@@ -198,14 +202,15 @@ namespace FLua
 			T ret = T(); // Don't use with reference types!!! ...EVER!!!
 
 			// Get the lua analog for this type off of the lua stack
-			typedef Details::LuaAnalog<T>::Result Analog;
+			typedef typename Details::LuaAnalog<T>::Result Analog;
 			Analog analog = Details::Get<Analog>(m_pkLuaState, m_iStackIndex);
 
 			// Validate the value from lua
 			bool bValid(true); Details::ArgValidator<T>::Validate(analog, bValid);
 
 			// Convert and return the value if it is valid
-			if( bValid ) ret = Details::FromLuaAnalog<T>::Convert(analog);
+			if( bValid )
+				ret = Details::FromLuaAnalog<T>::Convert(analog);
 
 			return ret;
 		}
@@ -359,7 +364,8 @@ namespace FLua
 			assert(idx > 0);
 
 			// If T is a const type and the value at idx is a compatible non-const type then a cast is fine.
-			if( ConstCheck<T>::bIsConst && CompatibleType<StripConst<T>::Result>(L, idx)) return true;
+			if( ConstCheck<T>::bIsConst && CompatibleType<StripConst<T>::Result>(L, idx))
+				return true;
 
 			// Compare metatables to determine type compatibility
 			PushMetaTableFn pfnPushMetaTable = GetPushMetaTableFn<StripPtr<T>::Result>();
@@ -414,7 +420,8 @@ namespace FLua
 				lua_pop(L, 2);
 			}
 
-			if( !szTypeName ) szTypeName = "Unkown_Type";
+			if( !szTypeName )
+				szTypeName = "Unkown_Type";
 
 			return szTypeName;
 		}
@@ -432,7 +439,8 @@ namespace FLua
 				lua_pop(L, 2);
 			}
 
-			if( !szTypeName ) szTypeName = "Unkown_Type";
+			if( !szTypeName )
+				szTypeName = "Unkown_Type";
 
 			return szTypeName;
 		}
@@ -453,7 +461,8 @@ namespace FLua
 					pkRet = (T)kCData.GetPtr();
 					lua_pop(L, 2); // Pop table and CData field
 				}
-				else Error(_T("Cannot cast from %s to %s.  Using NULL instead."), GetTypeNameFromMetatable(L, idx), GetTypeNameFromMetatable<T>(L));
+				else
+					Error(_T("Cannot cast from %s to %s.  Using NULL instead."), GetTypeNameFromMetatable(L, idx), GetTypeNameFromMetatable<T>(L));
 			}
 			else if( lua_islightuserdata(L, idx) )
 			{
@@ -468,13 +477,13 @@ namespace FLua
 		}
 
 		// Get functions for primitive types
-		template<> static inline bool Get(lua_State *L, int idx) { return lua_toboolean(L, idx) != 0; }
-		template<> static inline lua_Integer Get(lua_State *L, int idx) { return lua_tointeger(L, idx); }
-		template<> static inline long Get(lua_State *L, int idx) { return (long)lua_tointeger(L, idx); }
-		template<> static inline lua_Number Get(lua_State *L, int idx) { return lua_tonumber(L, idx); }
-		template<> static inline float Get(lua_State *L, int idx) { return (float)lua_tonumber(L, idx); }
-		template<> static inline const char *Get(lua_State *L, int idx) { return lua_tostring(L, idx); }
-		template<> static inline StackValue Get(lua_State *L, int idx) { return StackValue(L, idx); }
+		template<> inline bool Get(lua_State *L, int idx) { return lua_toboolean(L, idx) != 0; }
+		template<> inline lua_Integer Get(lua_State *L, int idx) { return lua_tointeger(L, idx); }
+		template<> inline long Get(lua_State *L, int idx) { return (long)lua_tointeger(L, idx); }
+		template<> inline lua_Number Get(lua_State *L, int idx) { return lua_tonumber(L, idx); }
+		template<> inline float Get(lua_State *L, int idx) { return (float)lua_tonumber(L, idx); }
+		template<> inline const char *Get(lua_State *L, int idx) { return lua_tostring(L, idx); }
+		template<> inline StackValue Get(lua_State *L, int idx) { return StackValue(L, idx); }
 
 		// PushCData - Allows the creation of CData to be overriden for certain types
 		template<class T> static void PushCData(lua_State *L, T *pVal)
@@ -641,6 +650,7 @@ namespace FLua
 			// whose signature is not yet recognized by FLua.  You cannot expose this function
 			// until a template specialization for its signature is added.
 			FLUA_COMPILE_TIME_ERROR(CantDoCall);
+			return 0; // Should never be reached due to compile-time error above
 		}
 
 		// Call for lua_CFunctions
@@ -670,24 +680,24 @@ namespace FLua
 
 		// DescribeType - Used to describe function arguments and return values to lua.
 		template<class T> static const char *DescribeType() { return TypeNameHolder<StripPtrAndRef<T>::Result>::Get(); }
-		template<> static const char *DescribeType<void>() { return "void"; }
-		template<> static const char *DescribeType<bool>() { return "bool"; }
-		template<> static const char *DescribeType<const bool>() { return "const bool"; }
-		template<> static const char *DescribeType<char>() { return "char"; }
-		template<> static const char *DescribeType<const char>() { return "const char"; }
-		template<> static const char *DescribeType<int>() { return "int"; }
-		template<> static const char *DescribeType<const int>() { return "const int"; }
-		template<> static const char *DescribeType<unsigned int>() { return "uint"; }
-		template<> static const char *DescribeType<const unsigned int>() { return "const uint"; }
-		template<> static const char *DescribeType<unsigned long>() { return "unsigned long"; }
-		template<> static const char *DescribeType<const unsigned long>() { return "const unsigned long"; }
-		template<> static const char *DescribeType<float>() { return "float"; }
-		template<> static const char *DescribeType<const float>() { return "const float"; }
-		template<> static const char *DescribeType<double>() { return "double"; }
-		template<> static const char *DescribeType<const double>() { return "const double"; }
-		template<> static const char *DescribeType<char*>() { return "char"; } // Pointer notation added later
-		template<> static const char *DescribeType<const char*>() { return "const char"; }
-		template<> static const char *DescribeType<StackValue>() { return "variant"; }
+		template<> const char *DescribeType<void>() { return "void"; }
+		template<> const char *DescribeType<bool>() { return "bool"; }
+		template<> const char *DescribeType<const bool>() { return "const bool"; }
+		template<> const char *DescribeType<char>() { return "char"; }
+		template<> const char *DescribeType<const char>() { return "const char"; }
+		template<> const char *DescribeType<int>() { return "int"; }
+		template<> const char *DescribeType<const int>() { return "const int"; }
+		template<> const char *DescribeType<unsigned int>() { return "uint"; }
+		template<> const char *DescribeType<const unsigned int>() { return "const uint"; }
+		template<> const char *DescribeType<unsigned long>() { return "unsigned long"; }
+		template<> const char *DescribeType<const unsigned long>() { return "const unsigned long"; }
+		template<> const char *DescribeType<float>() { return "float"; }
+		template<> const char *DescribeType<const float>() { return "const float"; }
+		template<> const char *DescribeType<double>() { return "double"; }
+		template<> const char *DescribeType<const double>() { return "const double"; }
+		template<> const char *DescribeType<char*>() { return "char"; } // Pointer notation added later
+		template<> const char *DescribeType<const char*>() { return "const char"; }
+		template<> const char *DescribeType<StackValue>() { return "variant"; }
 
 		// PtrDescription - Used to add proper pointer or reference (&) notation to a described type.
 		template<class T> struct PtrDescription { static const char *Get() { return ""; } };
@@ -800,7 +810,7 @@ namespace FLua
 	// MakeProtectedCall specializations for static functions
 
 	template<>
-	static bool MakeProtectedCall(lua_State *L, void(*pfn)(lua_State*)) {
+	bool MakeProtectedCall(lua_State *L, void(*pfn)(lua_State*)) {
 		typedef void(*Func)(lua_State*); // typedef for the function signature
 		struct CallStruct { // The call struct serves as our user data
 			CallStruct(Func pfnFunc) : m_pfnFunc(pfnFunc) {}
@@ -1015,7 +1025,7 @@ namespace FLua
 	extern FCriticalSection	ms_CriticalSection;
 }
 
-#if !defined(FINAL_RELEASE)
+#if !defined(FINAL_RELEASE) || defined(VPDEBUG)
 #define FLUA_OUTPUT_CALLSTACKS
 #endif
 

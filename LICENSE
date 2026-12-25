@@ -1,0 +1,56 @@
+CIV5MPDLL Licence
+================================================================================
+
+This repository is built from several different code bases, each under its own
+terms. Every part is covered only by the terms listed for it below, and nothing
+in this file removes or replaces the terms a part came with.
+
+A. The 32-bit DLL tree and the mod
+--------------------------------------------------------------------------------
+
+Everything outside `sp64/`, the Firaxis SDK code in C and the third-party code
+in D below — in particular `CvGameCoreDLL_Expansion2/`, `CvGameCoreDLLUtil/`,
+`FirePlace/`, `CvGameDatabase/`, `CvLocalization/`, `CvWorldBuilderMap/` and the
+`(1) CIV5MPDLL` mod — comes from whoward69's "DLL - Various Mod Components" v97
+(https://github.com/whoward69/DLL-VMC) and the additions of the MPDLL / Super
+Power team.
+
+This code is used and conveyed under whoward69's terms as published for
+DLL-VMC (https://forums.civfanatics.com/threads/dll-various-mod-components.479600/):
+you are free to use, modify and redistribute it, provided you credit whoward69
+and the MPDLL / Super Power team, and provided you make no financial gain from
+the result.
+
+B. The 64-bit patch tree (`sp64/`)
+--------------------------------------------------------------------------------
+
+`sp64/` began as a copy of the 64-bit toolchain of the Community Patch DLL (the
+internal "VP64" plugin) and is being rewritten for SP. It still contains code
+from that toolchain, so it is licensed under the GNU General Public License
+version 3, with the GPLv3 section 7 additional permission recorded in
+`sp64/LICENSE`. Keep `sp64/LICENSE` and its notice when redistributing `sp64/`.
+Code written for SP64 that lives in `sp64/` is released under the same terms.
+
+C. Firaxis Games / Take-Two Interactive code
+--------------------------------------------------------------------------------
+
+The Civilization V SDK and the original game sources contained in this tree
+(the bulk of `CvGameCoreDLL_Expansion2/`, `FirePlace/`, `CvGameCoreDLLUtil/`,
+`CvGameDatabase/`, `CvLocalization/`, `CvWorldBuilderMap/` and the headers in
+`sp64/interfaces/`) belong to Firaxis Games and Take-Two Interactive and remain
+under their terms. This file does not licence that code and grants no right to
+redistribute it beyond what those terms allow. Changes the MPDLL team made to
+those files are covered by A (32-bit tree) or B (`sp64/`).
+
+D. Third-party libraries
+--------------------------------------------------------------------------------
+
+`third_party/` (the vendored VC9 / SDK 6.0A runtime), `ThirdPartyLibs/` and the
+third-party archives under `deps/` and `sp64/deps/` carry their own licences.
+The licence files shipped with them govern those files.
+
+E. Contributions
+--------------------------------------------------------------------------------
+
+Contributions to this repository are accepted under the terms of the part they
+touch, as set out above.

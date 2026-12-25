@@ -1,0 +1,26 @@
+pxw_white_path	0x96C7DC	26577625: the string pool entry 'assets\terrain\editor\Blank.dds' (same context as anchor 0xA3D66C; 'White.dds' follows)
+decal_s_blank_spec	0x955A04	26577625: the first 'blank_texture_spec_decal.dds' string (anchor 0xA272D4)
+water_water	0xBC32BC	26577625: TerrainSystem (bake_ts 0xB9BB90) + 0x2772C (hand case)
+lsc_scene_map	0xC27D24	26577625: low-confidence xrefs+off candidate (51/51): leader object 0xC27D00 + 0x24
+pace_core_thread_vtbl	0x985480	26577625: low-confidence vtable candidate, 4/4 entries agreeing (entries 0x6C9030, 0x6C9580, 0x429920, 0x429920)
+tf_a28_lists	0x01893EBC	26577625: xref through tf_l28_register (old 0x86DD60+66, new 0x5C06F0+66)
+uf_ps_8d853988_handle	0x02C7293C	26577625: xref through uf_ps_8d853988_push (old 0x4EDC03+34, new 0x7EE623+34)
+fg_listener_reg	0x4CB26B	26577625: in-function base 0x4CB260 (fg_area_reg 0x4CB2AC - 0x4C) + 0xB
+fg_type_handler	0x5F3A50	26577625: E9 target 0x5ED2D0 = fg_listener_walk 0x5ED2D5 - 5
+fg_register	0x4C9A70	26577625: call target at fg_listener_reg 0x4CB26B + 12
+fg_a_register	0x4C9B30	26577625: call target at fg_area_reg 0x4CB2AC + 13
+fg_a5_register	0x659420	26577625: call target at fg_farm_group 0x65A162 + 61
+fg_lockinit	0xB4A420	26577625: operand at fg_register 0x4C9A70 + 2/+11/+98/+107
+fg_lock	0xB4A410	26577625: operand at fg_register 0x4C9A70 + 18
+fg_a_lockinit	0xB4A400	26577625: operand at fg_a_register 0x4C9B30 + 2/+11
+fg_a_lock	0xB4A3F0	26577625: operand at fg_a_register 0x4C9B30 + 18/+38/+78
+fg_a_lists	0x1893A94	26577625: operand at fg_a_register 0x4C9B30 + 66
+fg_a5_lists	0x18939B4	26577625: operand at fg_a5_register 0x659420 + 66
+tf_l28_reg	0x5C0891	26577625: call target tf_l28_register 0x5C06F0 from 0x5C0891+17
+tf_l28_listener	0x64BB50	26577625: the 83 EC 58 55 8B E9 F6 85 98 00 00 00 01 56 57 pattern body (direct AOB search; the tf_l28_reg imm is another function, so that pattern stays BAD as on 2026-11-28)
+lt_ginv	0xC167C0	26577625: block base 0xC1656C (lt_corners 0xC166A0 - 0x134) + 0x254
+decal_farmsys_at24	0x65C2D5	26577625: the 8D 4E 24 E8 site whose call target 0x65A300 sits at farminit 0x65A3C6 - 0xC6 (old target 0x74CDBD = old farminit 0x74CE86 - 0xC9)
+decal_sort	0x514453	26577625: the insertion-sort bytes nearest decal_draw_* 0x51464D..0x514A8F (candidate filtered from 7 hits)
+bake_ts_site	0x4D2CB5	26577625: instruction-mnemonic match (mov/call/call/mov/push/mov/call/lea/push/call/mov/sub) among the 50 mov ecx,&TerrainSystem sites
+fg_b48_register	0x601840	26577625: call target at fg_farm_group 0x65A162 + 17
+lb_views_lists	0x1893A9C	26577625: the 8B 89 operand at lb_views_register + 66 (VPX_lb_views_register checks it)

@@ -21,6 +21,36 @@
 extern "C" unsigned int _ftoui3(const float x);
 extern "C" double _ltod3(const __int64 x);
 
+// The game saves through a stream that compresses every write it is given on its own, and the game core
+// writes one field (a few bytes) at a time, so a save spends most of its time on the compressor's per-call
+// work. CvBufferedWriteStream collects the writes of one save section and passes them on in larger blocks.
+// The bytes written are the same, in the same order. Write-only: the read functions are not used.
+class CvBufferedWriteStream : public FDataStream
+{
+public:
+	explicit CvBufferedWriteStream(FDataStream& kTarget);
+	virtual ~CvBufferedWriteStream();
+
+	virtual unsigned int WriteIt(unsigned int byteCount, const void* buffer);
+	virtual void Flush();
+
+	virtual unsigned int ReadIt(unsigned int byteCount, void* buffer);
+	virtual void Skip(unsigned int deltaByteCount);
+	virtual void Rewind();
+	virtual bool AtEnd() const;
+	virtual void FastFwd();
+	// The FireWorks library's own version cannot be linked into the DLL.
+	virtual void RaiseException(std::exception& kException) const;
+
+private:
+	CvBufferedWriteStream(const CvBufferedWriteStream&);
+	CvBufferedWriteStream& operator=(const CvBufferedWriteStream&);
+
+	FDataStream& m_kTarget;
+	char* m_pBuffer;
+	unsigned int m_uiUsed;
+};
+
 inline int range(int iNum, int iLow, int iHigh)
 {
 	CvAssertMsg(iHigh >= iLow, "High should be higher than low");
@@ -136,16 +166,68 @@ inline int hexDistance(int iDX, int iDY)
 //
 inline int plotDistance(int iX1, int iY1, int iX2, int iY2)
 {
+	// This helper is one of the hottest, so read the map size and the wrap flags once
+	// instead of three times. The arithmetic below is the arithmetic of
+	// wrapCoordDifference()/dxWrap()/dyWrap(), which stay unchanged for their other
+	// callers, and the comparison order is preserved exactly.
+	const CvMap& kMap = GC.getMap();
+	const uint uiGridWidth = kMap.getGridWidth();
+	const uint uiGridHeight = kMap.getGridHeight();
+	const bool bWrapX = kMap.isWrapX();
+	const bool bWrapY = kMap.isWrapY();
+
 	int iDX;
-	int iWrappedDX = dxWrap(iX2 - iX1);
-	int iWrappedDY = dyWrap(iY2 - iY1);
+	int iWrappedDX = iX2 - iX1;
+	int iWrappedDY = iY2 - iY1;
+
+	// dxWrap(iX2 - iX1)
+	if(bWrapX)
+	{
+		if(iWrappedDX > (int)(uiGridWidth >> 1))
+		{
+			iWrappedDX -= (int)uiGridWidth;
+		}
+		else if(iWrappedDX < -(int)(uiGridWidth >> 1))
+		{
+			iWrappedDX += (int)uiGridWidth;
+		}
+	}
+
+	// dyWrap(iY2 - iY1)
+	if(bWrapY)
+	{
+		if(iWrappedDY > (int)(uiGridHeight >> 1))
+		{
+			iWrappedDY -= (int)uiGridHeight;
+		}
+		else if(iWrappedDY < -(int)(uiGridHeight >> 1))
+		{
+			iWrappedDY += (int)uiGridHeight;
+		}
+	}
+
 	int iDY = abs(iWrappedDY);
 
 	// convert to hex-space coordinates - the coordinate system axes are E and NE (not orthogonal)
 	int iHX1 = xToHexspaceX(iX1, iY1);
 	int iHX2 = xToHexspaceX(iX1 + iWrappedDX, iY1 + iWrappedDY);
 
-	iDX = abs(dxWrap(iHX2 - iHX1));
+	// dxWrap(iHX2 - iHX1)
+	int iWrappedHexDX = iHX2 - iHX1;
+
+	if(bWrapX)
+	{
+		if(iWrappedHexDX > (int)(uiGridWidth >> 1))
+		{
+			iWrappedHexDX -= (int)uiGridWidth;
+		}
+		else if(iWrappedHexDX < -(int)(uiGridWidth >> 1))
+		{
+			iWrappedHexDX += (int)uiGridWidth;
+		}
+	}
+
+	iDX = abs(iWrappedHexDX);
 
 	if((iHX2 - iHX1 >= 0) == (iWrappedDY >= 0))  // the signs match
 	{
@@ -385,15 +467,17 @@ inline const CvUnit* GetPlayerUnit(const IDInfo& unit)
 
 bool isBeforeUnitCycle(const CvUnit* pFirstUnit, const CvUnit* pSecondUnit);
 bool IsPromotionValidForUnitCombatType(PromotionTypes ePromotion, UnitTypes eUnit);
-bool IsPromotionValidForCivilianUnitType(PromotionTypes ePromotion, UnitTypes eUnit);
 
-
-bool IsPromotionValidForUnitType(PromotionTypes ePromotion, UnitTypes eUnit);
+bool IsPromotionValidForCivilianUnitType(CvPromotionEntry* pPromotionInfo, UnitTypes eUnit);
+bool IsPromotionValidForUnitType(CvPromotionEntry* pPromotionInfo, UnitTypes eUnit);
 #if defined(MOD_POLICY_FREE_PROMOTION_FOR_PROMOTION)
-bool IsPromotionValidForUnitPromotions(PromotionTypes ePromotion, CvUnit& pUnit);
+bool IsPromotionValidForUnitPromotions(CvPromotionEntry* pPromotionInfo, CvUnit& pUnit);
 #endif
+bool IsPromotionValidForUnitPromotionAnds(CvPromotionEntry* pPromotionInfo, CvUnit& pUnit);
+bool IsPromotionValidForUnitPromotionExclusion(CvPromotionEntry* pPromotionInfo, CvUnit& pUnit);
+bool IsPromotionValidForUnit(PromotionTypes ePromotion, CvUnit& pUnit);
 
-bool isPromotionValid(PromotionTypes ePromotion, UnitTypes eUnit, bool bLeader, bool bTestingPrereq=false);
+bool isPromotionValid(PromotionTypes ePromotion, UnitTypes eUnit, bool bLeader, bool bTestingPrereq=false, const CvUnit* pUnit = nullptr);
 
 int getPopulationAsset(int iPopulation);
 int getLandPlotsAsset(int iLandPlots);

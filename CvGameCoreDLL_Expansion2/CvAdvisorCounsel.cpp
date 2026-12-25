@@ -1330,7 +1330,7 @@ void CvAdvisorCounsel::BuildCounselList(PlayerTypes ePlayer)
 	{
 		int iMessageRating = 0;
 		AdvisorTypes eAdvisor = ADVISOR_FOREIGN;
-		//MinorCivQuestTypes eQuest = NO_MINOR_CIV_QUEST_TYPE;
+		//QuestTypes eQuest = NO_QUEST_TYPE;
 		PlayerTypes eEnemyPlayer = NO_PLAYER;
 
 		PlayerTypes eMinorPlayer = (PlayerTypes)ui;
@@ -1417,46 +1417,46 @@ void CvAdvisorCounsel::BuildCounselList(PlayerTypes ePlayer)
 				strLoc << GET_PLAYER(eEnemyPlayer).getCivilizationInfo().GetTextKey();
 			}
 			/*
-			else if (eQuest != NO_MINOR_CIV_QUEST_TYPE)
+			else if (eQuest != NO_QUEST_TYPE)
 			{
 				int iQuestData = pMinorCivAI->GetQuestData1(ePlayer, eQuest);
 
-				switch (eQuest)
+				switch (GetQuestBehavior(eQuest))
 				{
-				case MINOR_CIV_QUEST_ROUTE:
+				case QB_ROUTE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_ROUTE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_KILL_CAMP:
+				case QB_KILL_CAMP:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_KILL_CAMP");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONNECT_RESOURCE:
+				case QB_CONNECT_RESOURCE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_CONNECT_RESOURCE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getResourceInfo((ResourceTypes)iQuestData)->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONSTRUCT_WONDER:
+				case QB_CONSTRUCT_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_CONSTRUCT_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getBuildingInfo((BuildingTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_GREAT_PERSON:
+				case QB_GREAT_PERSON:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_GREAT_PERSON");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getUnitInfo((UnitTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_KILL_CITY_STATE:
+				case QB_KILL_CITY_STATE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_KILL_CITY_STATE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getMinorCivInfo(GET_PLAYER((PlayerTypes)iQuestData).GetMinorCivAI()->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_PLAYER:
+				case QB_FIND_PLAYER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_FIND_PLAYER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GET_PLAYER((PlayerTypes)iQuestData).getCivilizationInfo().GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_NATURAL_WONDER:
+				case QB_FIND_NATURAL_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_ALLY_QUEST_FIND_NATURAL_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
@@ -1488,46 +1488,46 @@ void CvAdvisorCounsel::BuildCounselList(PlayerTypes ePlayer)
 				strLoc << GET_PLAYER(eEnemyPlayer).getCivilizationInfo().GetTextKey();
 			}
 			/*
-			else if (eQuest != NO_MINOR_CIV_QUEST_TYPE)
+			else if (eQuest != NO_QUEST_TYPE)
 			{
 				int iQuestData = pMinorCivAI->GetQuestData1(ePlayer, eQuest);
 
-				switch (eQuest)
+				switch (GetQuestBehavior(eQuest))
 				{
-				case MINOR_CIV_QUEST_ROUTE:
+				case QB_ROUTE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_ROUTE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_KILL_CAMP:
+				case QB_KILL_CAMP:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_KILL_CAMP");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONNECT_RESOURCE:
+				case QB_CONNECT_RESOURCE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_CONNECT_RESOURCE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getResourceInfo((ResourceTypes)iQuestData)->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONSTRUCT_WONDER:
+				case QB_CONSTRUCT_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_CONSTRUCT_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getBuildingInfo((BuildingTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_GREAT_PERSON:
+				case QB_GREAT_PERSON:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_GREAT_PERSON");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getUnitInfo((UnitTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_KILL_CITY_STATE:
+				case QB_KILL_CITY_STATE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_KILL_CITY_STATE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getMinorCivInfo(GET_PLAYER((PlayerTypes)iQuestData).GetMinorCivAI()->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_PLAYER:
+				case QB_FIND_PLAYER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_FIND_PLAYER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GET_PLAYER((PlayerTypes)iQuestData).getCivilizationInfo().GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_NATURAL_WONDER:
+				case QB_FIND_NATURAL_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_ALMOST_LOST_CITY_STATE_FRIENDSHIP_QUEST_FIND_NATURAL_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
@@ -1558,46 +1558,46 @@ void CvAdvisorCounsel::BuildCounselList(PlayerTypes ePlayer)
 				strLoc << GET_PLAYER(eEnemyPlayer).getCivilizationInfo().GetTextKey();
 			}
 			/*
-			else if (eQuest != NO_MINOR_CIV_QUEST_TYPE)
+			else if (eQuest != NO_QUEST_TYPE)
 			{
 				int iQuestData = pMinorCivAI->GetQuestData1(ePlayer, eQuest);
 
-				switch (eQuest)
+				switch (GetQuestBehavior(eQuest))
 				{
-				case MINOR_CIV_QUEST_ROUTE:
+				case QB_ROUTE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_ROUTE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_KILL_CAMP:
+				case QB_KILL_CAMP:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_KILL_CAMP");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONNECT_RESOURCE:
+				case QB_CONNECT_RESOURCE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_CONNECT_RESOURCE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getResourceInfo((ResourceTypes)iQuestData)->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_CONSTRUCT_WONDER:
+				case QB_CONSTRUCT_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_CONSTRUCT_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getBuildingInfo((BuildingTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_GREAT_PERSON:
+				case QB_GREAT_PERSON:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_GREAT_PERSON");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getUnitInfo((UnitTypes)iQuestData)->GetDescription();
 					break;
-				case MINOR_CIV_QUEST_KILL_CITY_STATE:
+				case QB_KILL_CITY_STATE:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_KILL_CITY_STATE");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GC.getMinorCivInfo(GET_PLAYER((PlayerTypes)iQuestData).GetMinorCivAI()->GetMinorCivType())->GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_PLAYER:
+				case QB_FIND_PLAYER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_FIND_PLAYER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					strLoc << GET_PLAYER((PlayerTypes)iQuestData).getCivilizationInfo().GetTextKey();
 					break;
-				case MINOR_CIV_QUEST_FIND_NATURAL_WONDER:
+				case QB_FIND_NATURAL_WONDER:
 					strLoc = Localization::Lookup("TXT_KEY_DIPLOSTRATEGY_BEFRIEND_CITY_STATE_QUEST_FIND_NATURAL_WONDER");
 					strLoc << GC.getMinorCivInfo(pMinorCivAI->GetMinorCivType())->GetTextKey();
 					break;

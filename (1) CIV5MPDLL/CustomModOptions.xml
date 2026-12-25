@@ -22,13 +22,19 @@
     <!--   The sql/xml changes for GLOBAL_STACKING_RULES can be found in DB/GLOBAL/SackingRules.sql/xml -->
     <!--   If these file(s) have been deleted, eg for compatibility with other mods, the option will be forced off -->
 
+    <!-- Han mod master switch; the Han mod provides the required database updates -->
+    <Row Class="2" Name="HAN_MOD_OPTIONS" Value="1" DbUpdates="1"/>
+
 	<!-- If A declares war on B that preempts a co-op war, A is locked into the war for the same number of turns as if they had agreed to the co-op war (v86) -->
     <!-- See also: "Global - Early Coop War Lock" -->
     
     <!-- Enabled option may influence Game -->
-    <Row Class="5" Name="GLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY" Value="1"/>
+    <Row Class="5" Name="GLOBAL_INTERNAL_TRADE_ROUTE_BONUS_FROM_ORIGIN_CITY" Value="0"/>
 
     <Row Class="5" Name="GLOBAL_EARLY_COOP_WAR_LOCK" Value="0"/>
+
+    <!-- Exe interop framework (YieldIconManager culling, etc) -->
+    <Row Class="5" Name="BIN_HOOKS" Value="1"/>
 
     <!-- Changes the stacking limits based on what the tile is (city, fort, plain, etc) (v19) -->
     <!-- See also: "Global - 2 Units Per Fort" -->
@@ -45,7 +51,10 @@
     <!-- This is the "No More Civilian Traffic Jams (NMCTJs) Mod" by Pazyryk - see http://forums.civfanatics.com/showthread.php?t=519754 (v45) -->
     <!-- See also: "Global - No More Civilian Traffic Jams" -->
     <Row Class="6" Name="GLOBAL_BREAK_CIVILIAN_1UPT" Value="0"/>
+    <!-- Now not allow civilian enter others city to avoid bug -->
     <Row Class="6" Name="GLOBAL_BREAK_CIVILIAN_RESTRICTIONS" Value="0"/>
+    <!-- Expansion civilian units (settlers, etc) cannot pass through foreign regular military units (v164) -->
+    <Row Class="6" Name="GLOBAL_BREAK_CIVILIAN_EXPANSION_BLOCK" Value="0" DbUpdates="1"/>
 
     <!-- Great Generals and Admirals gained from combat experience spawn in the war-zone and not in a distant city (v19) -->
     <!-- See also: "Global - Local Generals" -->
@@ -237,16 +246,19 @@
     <!-- Separates the Engineer, Scientist and Merchant GP counters (v52) -->
     <!-- See also: "Global - Separate GP Counters" -->
     <!-- Enabled option may influence Game -->
-    <Row Class="6" Name="GLOBAL_SEPARATE_GP_COUNTERS" Value="1"/>
+    <Row Class="6" Name="GLOBAL_SEPARATE_GP_COUNTERS" Value="0"/>
 
     <!-- Removes free GP (from buildings, policies, traits, etc) from the GP counters (v61) -->
     <!-- See also: "Global - Truly Free Great People" -->
     <Row Class="6" Name="GLOBAL_TRULY_FREE_GP" Value="0"/>
 
+    <!-- Overlord-Vassal suzerain system: vassal pays yields tax to overlord (v163). Enabled by the Tiandao mod. -->
+    <Row Class="6" Name="GLOBAL_SUZERAIN" Value="0"/>
+
     <!-- Displays the opinion weight in the tooltip when meeting a leader (v80) -->
     <!-- See also: "Diplomacy - By Numbers" -->
     <!-- Enabled option may influence Game -->
-    <Row Class="4" Name="DIPLOMACY_BY_NUMBERS" Value="1"/>
+    <Row Class="4" Name="DIPLOMACY_BY_NUMBERS" Value="0"/>
 
     <!-- Tech bonuses from other teams require an embassy or spy in their capital and not from just having met them (v30) -->
     <!-- See also: "Diplomacy - Tech Bonuses" -->
@@ -561,7 +573,7 @@
 	<!--   GameEvents.QuestSendNotification.Add(function(iMajor, iMinor, iQuest, iStartTurn, iEndTurn, iData1, iData2, bStarted, bFinished, sNames) end) -->
 	<!--   GameEvents.QuestContestValue.Add(function(iMajor, iMinor, iQuest) return 0 end) -->
 	<!--   pMajor:AddQuestNotification(iCS, sMessage, sSummary, iPlotX=-1, iPlotY=-1, bNewQuest=false) -->
-	<Row Class="3" Name="EVENTS_QUESTS" Value="0" DbUpdates="1"/>
+	<Row Class="3" Name="EVENTS_QUESTS" Value="1" DbUpdates="1"/>
 
     <!-- Events sent by Barbarians (v68) -->
     <!--   GameEvents.BarbariansCanFoundCamp.Add(function(iPlotX, iPlotY) return true end) -->
@@ -830,6 +842,14 @@
     <!-- See also: "Civilization - Morindim" -->
     <Row Class="3" Name="EVENTS_CAN_MOVE_INTO" Value="0" DbUpdates="1"/>
 
+    <!-- Vanilla (base game) Lua GameEvents raised from core code on every call with no listener check (v169) -->
+    <!-- Each raise costs several cross-process IPC round-trips with an out-of-process script system (SP64 remote mode) -->
+    <!--   GameEvents.CanDeclareWar.Add(function(iTeam, iAgainstTeam) return true end) -->
+    <!--   GameEvents.GetFounderBenefitsReligion.Add(function(iPlayer) return iReligion end) -->
+    <!-- WARNING: leave at 1 if any third-party mod registers these events, setting to 0 skips the raise entirely -->
+    <Row Class="3" Name="EVENTS_VANILLA_CAN_DECLARE_WAR" Value="1"/>
+    <Row Class="3" Name="EVENTS_VANILLA_FOUNDER_BENEFITS" Value="1"/>
+
     <!-- Most API enhancements cannot be turned on or off, those entries (*) are just here to get their entries into the CustomMod.log file -->
     <!-- Enables the Plot Based Damage API (replaces fixed damage from mountains) (v19) -->
     <!-- Take care when enabling this and adding terrain based damage for ice as you will probably want to give submarines the IgnoreTerrainDamage promotion -->
@@ -877,6 +897,8 @@
     <!-- function City:IsSecondaryReligionActive() true/false -->
     <!-- function Player:IsSecondaryReligionActive() true/false -->
     <Row Class="2" Name="API_RELIGION_EXTENSIONS" Value="1"/>
+    <!-- * Enables the area effect promotion API (IsNearbyPromotion / Give* / NearbyCityCombatMod etc.) -->
+    <Row Class="2" Name="API_AREA_EFFECT_PROMOTIONS" Value="1"/>
 
     <!-- * Push various hard-coded values controlling the game out into XML - see DB/CONFIG/GameInXml.sql for specific values (v53) -->
     <Row Class="2" Name="CONFIG_GAME_IN_XML" Value="1"/>
@@ -997,7 +1019,7 @@
     <Row Class="5" Name="API_PROMOTION_TO_PROMOTION_MODIFIERS" Value="1"/>
 
     <Row Class="2" Name="ROG_CORE" Value="1"/>
-   <Row Class="2" Name="DISEASE_BREAK" Value="0"/>
+    <Row Class="2" Name="DISEASE_BREAK" Value="0"/>
     <Row Class="2" Name="IMPROVEMENT_FUNCTION" Value="0"/>
     <Row Class="2" Name="BUILDING_IMPROVEMENT_RESOURCES" Value="0"/>
 
@@ -1098,14 +1120,19 @@
     <!-- INSERT INTO Defines(Name, Value) VALUES('UNIT_MOVES_AFTER_DISEMBARK', 60); --> 
     <Row Class="6" Name="GLOBAL_UNIT_MOVES_AFTER_DISEMBARK" Value="0"/>
 
+    <Row Class="6" Name="GLOBAL_INCREASE_SS_PART_PURCHASE_COST" Value="0"/>
+
     <Row Class="6" Name="GLOBAL_RANGE_ATTACK_KILL_POPULATION_OF_HEAVY" Value="0"/>
     
     <!-- table changes: -->
     <!-- see NewTableChanges.sql DDL_Policies.sql -->
     <Row Class="6" Name="POLICY_NEW_EFFECT_FOR_SP" Value="1"/>
-     <!-- table changes: -->
+    <!-- table changes: -->
     <!-- see NewTableChanges.sql -->
     <Row Class="6" Name="PROMOTION_NEW_EFFECT_FOR_SP" Value="1"/>
+    <!-- table changes: -->
+    <!-- see NewTableChanges.sql -->
+    <Row Class="6" Name="PROMOTION_AURA_PROMOTION" Value="0"/>
     <!-- table changes: -->
     <!-- see Belief_Table_Changes.sql -->
     <Row Class="6" Name="BELIEF_NEW_EFFECT_FOR_SP" Value="1"/>
@@ -1128,13 +1155,23 @@
 
     <Row Class="6" Name="INTERNATIONAL_IMMIGRATION_FOR_SP" Value="0"/>
 
+    <!-- Fires GameEvents.InternationalImmigration(eInPlayer, eOutPlayer, iInCity, iOutCity) -->
+    <Row Class="3" Name="EVENTS_INTERNATIONAL_IMMIGRATION" Value="0"/>
+
+    <Row Class="6" Name="NUCLEAR_WINTER_FOR_SP" Value="0"/>
+
     <Row Class="6" Name="UNIT_COST_DONOT_INCTEASE_WITH_TURN" Value="0"/> 
+    <Row Class="6" Name="NO_FASTER_REPAIR_OUTSIDE" Value="0"/>
+    <!-- set NUM_OUTSIZE_PLOT_MAX_BUILD to make it valid, only for human -->
+    <Row Class="6" Name="GLOBAL_MAX_PLOT_BUILD" Value="0"/>
+    <!-- city will not doDecay -->
+    <Row Class="6" Name="CITY_NO_DECAY" Value="0"/> 
 
     <!-- Enabled option may influence Game -->
-    <Row Class="6" Name="CHANGE_RESOURCE_LINK_AFTER_ALTER_PLOT" Value="1"/>
+    <Row Class="6" Name="CHANGE_RESOURCE_LINK_AFTER_ALTER_PLOT" Value="0"/>
 
     <!-- Enabled option may influence Game -->
-    <Row Class="6" Name="GLOBAL_CAPTURE_UNIT_CANNOT_MAX_OUT" Value="1"/>
+    <Row Class="6" Name="GLOBAL_CAPTURE_UNIT_CANNOT_MAX_OUT" Value="0"/>
 
     <Row Class="6" Name="GLOBAL_BUILDING_INSTANT_YIELD" Value="1"/>
 
@@ -1145,6 +1182,7 @@
     <Row Class="6" Name="PROMOTION_COLLATERAL_DAMAGE" Value="0"/>
     <Row Class="6" Name="PROMOTION_ADD_ENEMY_PROMOTIONS" Value="0"/>
     <Row Class="6" Name="PROMOTION_CITY_DESTROYER" Value="0"/>
+    <Row Class="4" Name="PROMOTION_INSTANT_MOVES" Value="0"/>
 
     <Row Class="6" Name="GLOBAL_PROMOTIONS_REMOVAL" Value="0"/>
 
@@ -1164,8 +1202,6 @@
     <!-- table change: Improvement_TradeRouteYieldChanges.sql -->
     <Row Class="4" Name="IMPROVEMENT_TRADE_ROUTE_BONUSES" Value="0"/>
 
-    <Row Class="6" Name="TRAITS_GOLDEN_AGE_YIELD_MODIFIER" Value="0"/>
-
     <Row Class="6" Name="POLICIY_PUBLIC_OPTION" Value="0"/>
 
     <Row Class="6" Name="BATTLE_CAPTURE_NEW_RULE" Value="0"/>
@@ -1176,6 +1212,36 @@
     <Row Class="6" Name="RESOURCE_EXTRA_BUFF" Value="0"/>
 
     <Row Class="6" Name="SP_SMART_AI" Value="0"/>
+    <Row Class="6" Name="SP_FASTER_AI" Value="0"/>
+    <Row Class="6" Name="SP_UNIQUE_CITYSTATE" Value="0"/>
+    <Row Class="6" Name="SP_CITYSTATE_BASIC" Value="0"/>
+    <!-- Policy/belief building-class bonuses count all (non-obsolete) buildings of the class in a city -->
+    <Row Class="6" Name="SP_BUILDING_CLASS_COUNT_ALL_TYPES" Value="0"/>
+    <!-- Specialist AI searches the best Specialist TYPE in the City-owned slot inventory instead of
+         every building; set to 0 to use the original per-building search -->
+    <Row Class="6" Name="SP_SPECIALIST_AI_BY_TYPE" Value="0"/>
+    <!-- Citizen reallocation plans the whole assignment and applies only the differences -->
+    <Row Class="6" Name="SP_CITIZEN_REALLOC_PLANNED" Value="0"/>
+    <!-- SP_NEW_AI_CITIZEN_VALUE: the AI values each Yield from Yields.DefaultValue and keeps the share
+         Yields.ValueChangeWhenUnhappyMod asks for while unhappy, instead of the AI_CITIZEN_VALUE_* Defines -->
+    <Row Class="6" Name="SP_NEW_AI_CITIZEN_VALUE" Value="0"/>
+    <Row Class="6" Name="SP_CITIZEN_REALLOC_AUDIT" Value="0"/>
+    <Row Class="6" Name="LUXURY_ERA_DECAY" Value="0"/>
+
+    <!-- Wittenberg: base faith cost of the CSUA self-chosen belief purchase, scaled by the game speed FaithPercent -->
+    <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_COST" Value="2500"/>
+    <!-- Wittenberg: how many beliefs the ally may buy at one city-state, and the price multiplier per purchase -->
+    <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_MAX" Value="4"/>
+    <Row Class="5" Name="SP_FAITH_BELIEF_PURCHASE_COST_MULT" Value="10"/>
+    <!-- La Venta: base faith cost of the CSUA idle pantheon belief purchase, doubled per purchase, scaled by FaithPercent -->
+    <Row Class="5" Name="SP_PANTHEON_BELIEF_PURCHASE_BASE_COST" Value="500"/>
+
+    <!-- Economic Aid point spending (Super Power V11). Prices live in the AidPointActions table
+         (DefaultCost), which is the single source of truth; there are no cost options any more. -->
+    <!-- Cost (aid points) and effect (turns) of pulling the next World Congress / United Nations session forward -->
+    <Row Class="5" Name="SP_AID_POINT_HASTEN_CONGRESS_TURNS" Value="3"/>
+    <!-- Share of the city-state treasury seized when a major bullies gold (percent, 0 = disabled) -->
+    <Row Class="5" Name="SP_BULLY_TREASURY_SHARE_PERCENT" Value="25"/>
 
     <Row Class="6" Name="TRAITS_SPREAD_RELIGION_AFTER_KILLING" Value="0"/>
     <Row Class="6" Name="TRAITS_COMBAT_BONUS_FROM_CAPTURED_HOLY_CITY" Value="0"/>
@@ -1189,8 +1255,11 @@
     <Row Class="6" Name="GLOBAL_CORRUPTION_POLICY_COST_MIN_ZERO" Value="0"/>
 
     <Row Class="6" Name="GLOBAL_UNIT_BARBARIAN_CAN_TRAIN" Value="0"/>
+    <Row Class="6" Name="GLOBAL_SP_BARBARIAN_ENHANCE" Value="0"/>
 
     <Row Class="6" Name="GLOBAL_UNIQUE_PROJECT_CAPTURE" Value="0"/>
+    <Row Class="6" Name="GLOBAL_HOLY_CITY_FOUNDER_CHANGE" Value="0"/>
+    <Row Class="6" Name="GLOBAL_OPTIONAL_UC" Value="0"/>
 
     <Row Class="6" Name="DISABLE_AI_DO_TURN_DIPLOMACY_TO_HUMAN" Value="0"/>
   </CustomModOptions>

@@ -18,6 +18,7 @@
 #pragma		once
 
 #include	"CvAStarNode.h"
+#include	<vector>
 
 class CvAStar;
 
@@ -81,14 +82,18 @@ public:
 
 	void DeInit();		// free memory
 
-	// Generates a path
-	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false);
+	// Generates a path. With iMaxCost the search gives up once no path can be that cheap. A heuristic that can exceed
+	// the real cost has to say by how many times at most, or cheaper paths would be missed.
+	bool GeneratePath(int iXstart, int iYstart, int iXdest, int iYdest, int iInfo = 0, bool bReuse = false, int iUnitTurnLimit = MAX_INT, int iMaxCost = MAX_INT, int iHeuristicExcess = 1);
 
 	// Gets the last node in the path (from the origin) - Traverse the parents to get full path (linked list starts at destination)
 	inline CvAStarNode* GetLastNode()
 	{
 		return m_pBest;
 	}
+
+	// The same, but finishes a search that gave up at iMaxCost first
+	CvAStarNode* GetLastNodeAnyCost();
 
 	inline bool IsPathStart(int iX, int iY)
 	{
@@ -127,6 +132,13 @@ public:
 	inline int GetInfo()
 	{
 		return m_iInfo;
+	}
+
+	// Generation tag of the search currently running (or of the last one). Each node's cost cache is
+	// stamped with it, so a node's cache data is computed at most once per GeneratePath call.
+	inline unsigned int GetCurrentGenerationID() const
+	{
+		return m_iCurrentGenerationID;
 	}
 
 	inline void ForceReset()
@@ -273,10 +285,22 @@ public:
 	void  SetScratchPointer2(void* pPtr) { m_pScratchPtr1 = pPtr; }
 
 	void* GetScratchBuffer() { return &m_ScratchBuffer[0]; }
+
+	// What the validity function has worked out about the node being expanded. It holds for each of its neighbours:
+	// every step costs something, so linking them only changes nodes that cost more, never the path behind this one.
+	struct ExpansionCache
+	{
+		bool bPassageKnown;		// bCanPass is set
+		bool bCanPass;			// the unit may move on from this node's plot
+		bool bPathValid;		// the path behind this node has been checked back to the origin
+	};
+	ExpansionCache& GetExpansionCache() { return m_kExpansion; }
 	//--------------------------------------- PROTECTED FUNCTIONS -------------------------------------------
 protected:
 
 	int     Step();
+	bool    HasOpenUnitMove(int iTurnLimit) const;
+	const CvAStarNode* FindOpenNodeWithin(int iMaxCost, int iHeuristicExcess) const;
 	void    Reset()
 	{
 		m_pBest = NULL;
@@ -285,9 +309,16 @@ protected:
 	CvAStarNode*	GetBest();
 
 	void CreateChildren(CvAStarNode* node);
+	void PrecalcNeighbors();
 	void LinkChild(CvAStarNode* node, CvAStarNode* check);
+	// x64: appends check to node's children in m_childNodes, keeping them contiguous
+	void AddChild(CvAStarNode* node, CvAStarNode* check);
 	void UpdateOpenNode(CvAStarNode* node);
 	void UpdateParents(CvAStarNode* node);
+
+	// Open-heap helpers
+	void OpenHeapSiftUp(int iIndex);
+	void OpenHeapSiftDown(int iIndex);
 
 	void Push(CvAStarNode* node);
 	CvAStarNode* Pop();
@@ -323,19 +354,48 @@ protected:
 	int m_iYdest;
 	int m_iInfo;
 
+	// Search generation counter for the per-node cost cache; bumped by every GeneratePath call.
+	// Runtime only, never serialized.
+	unsigned int m_iCurrentGenerationID;
+
+	// x64: children of all nodes in the current search, each node's children stored contiguously (one buffer per
+	// pathfinder instead of one heap block per node); see CvAStarNode::m_iFirstChild and CvAStar::LinkChild.
+	std::vector<CvAStarNode*> m_childNodes;
+
 	bool m_bWrapX;
 	bool m_bWrapY;
 	bool m_bForceReset;
+	bool m_bGaveUpAtMaxCost;		// The last search can be continued by GetLastNodeAnyCost
 	bool m_bIsMPCacheSafe;
 	bool m_bDataChangeInvalidatesCache;
 
-	CvAStarNode* m_pOpen;            // The open list
-	CvAStarNode* m_pOpenTail;        // The open list tail pointer (to speed up inserts)
 	CvAStarNode* m_pClosed;          // The closed list
 	CvAStarNode* m_pBest;            // The best node
 	CvAStarNode* m_pStackHead;		// The Push/Pop stack head
 
+	// Open list: an indexed 4-ary min-heap ordered by (m_iTotalCost, m_uiOpenSerial).
+	// Replaces the old sorted doubly-linked list; insert/pop/update are O(log n) instead of O(n).
+	// Ties on total cost pop in insertion order (FIFO), so results are MP-deterministic across machines.
+	// No two nodes compare equal, so the next node does not depend on the shape of the heap. The order is kept as
+	// one number beside the pointer, which saves loading the nodes to compare them.
+	struct OpenEntry
+	{
+		explicit OpenEntry(CvAStarNode* pEntryNode) : pNode(pEntryNode) { UpdateKey(); }
+		inline void UpdateKey() { uiKey = ((unsigned long long)((unsigned int)pNode->m_iTotalCost ^ 0x80000000u) << 32) | pNode->m_uiOpenSerial; }
+
+		unsigned long long uiKey;
+		CvAStarNode* pNode;
+	};
+	std::vector<OpenEntry> m_vOpenHeap;
+	unsigned int m_uiOpenSerialGenerator;
+
 	CvAStarNode** m_ppaaNodes;
+
+	ExpansionCache m_kExpansion;	// Cleared by CreateChildren
+
+	// Per-node 6-neighbour table, indexed by (x * m_iRows + y) * 6. Entries point into m_ppaaNodes,
+	// or are NULL when the neighbour coordinate is off-map. Rebuilt by Initialize()/PrecalcNeighbors().
+	CvAStarNode** m_papNeighbors;
 
 	// Scratch buffers
 	void* m_pScratchPtr1;						// Will be cleared to NULL before each GeneratePath call
@@ -457,7 +517,7 @@ int AttackCityPathDest(int iToX, int iToY, const void* pointer, CvAStar* finder)
 int TacticalAnalysisMapPathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);
 int FindValidDestinationDest(int iToX, int iToY, const void* pointer, CvAStar* finder);
 int FindValidDestinationPathValid(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);
-int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths=false, bool bIgnoreUnits=false, bool bIgnoreStacking=false);
+int TurnsToReachTarget(UnitHandle pUnit, CvPlot* pTarget, bool bReusePaths=false, bool bIgnoreUnits=false, bool bIgnoreStacking=false, int iTargetTurns=MAX_INT);
 bool CanReachInXTurns(UnitHandle pUnit, CvPlot* pTarget, int iTurns, bool bIgnoreUnits=false, int* piTurns = NULL);
 int TradeRouteHeuristic(int iFromX, int iFromY, int iToX, int iToY);
 int TradeRouteLandPathCost(CvAStarNode* parent, CvAStarNode* node, int data, const void* pointer, CvAStar* finder);
@@ -498,7 +558,7 @@ public:
 class CvIgnoreUnitsPathFinder: public CvAStar
 {
 public:
-	bool DoesPathExist(CvUnit& unit, CvPlot* pStartPlot, CvPlot* pEndPlot);
+	bool DoesPathExist(CvUnit& unit, CvPlot* pStartPlot, CvPlot* pEndPlot, int iFlags = 0);
 	CvPlot* GetLastOwnedPlot(CvPlot* pStartPlot, CvPlot* pEndPlot, PlayerTypes iOwner) const;
 	int GetPathLength();
 	CvPlot* GetPathFirstPlot() const;

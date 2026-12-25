@@ -11,6 +11,8 @@
 #include "CvGameCoreUtils.h"
 #include "CvDiplomacyAI.h"
 #include "CvMinorCivAI.h"
+#include "CvCityStateUAClasses.h"
+#include "CvDealAI.h"
 
 // must be included after all other headers
 #include "LintFree.h"
@@ -151,6 +153,13 @@ CvDeal::CvDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer)
 {
 	m_eFromPlayer = eFromPlayer;
 	m_eToPlayer = eToPlayer;
+	m_iStartTurn = 0;
+	m_iFinalTurn = 0;
+	m_iDuration = 0;
+	m_ePeaceTreatyType = NO_PEACE_TREATY_TYPE;
+	m_eSurrenderingPlayer = NO_PLAYER;
+	m_eDemandingPlayer = NO_PLAYER;
+	m_eRequestingPlayer = NO_PLAYER;
 	m_TradedItems.clear();
 	m_bConsideringForRenewal = false;
 	m_bCheckedForRenewal = false;
@@ -316,10 +325,11 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 	CvTeam* pFromTeam = &GET_TEAM(eFromTeam);
 	CvTeam* pToTeam = &GET_TEAM(eToTeam);
 
-	CvDeal* pRenewDeal = pFromPlayer->GetDiplomacyAI()->GetDealToRenew();
+	int iDealType = 0;
+	CvDeal* pRenewDeal = pFromPlayer->GetDiplomacyAI()->GetDealToRenew(&iDealType);
 	if (!pRenewDeal)
 	{
-		pRenewDeal = pToPlayer->GetDiplomacyAI()->GetDealToRenew();
+		pRenewDeal = pToPlayer->GetDiplomacyAI()->GetDealToRenew(&iDealType);
 	}
 
 	int iGoldAvailable = GetGoldAvailable(ePlayer, eItem);
@@ -352,8 +362,11 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 	else if(eItem == TRADE_ITEM_GOLD_PER_TURN)
 	{
 		// Can't trade more GPT than you're making
+		// GetTradableGoldRate() nets out the Economic Aid this player pays (Super Power V11). Without
+		// it the AI would offer its full gross rate and then also pay the aid, draining the treasury
+		// twice.
 		int iGoldPerTurn = iData1;
-		if(iGoldPerTurn != -1 && pFromPlayer->calculateGoldRate() < iGoldPerTurn)
+		if(iGoldPerTurn != -1 && pFromPlayer->GetTradableGoldRate() < iGoldPerTurn)
 			return false;
 
 		//int iDuration = iData2;
@@ -377,6 +390,13 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 			if(iResourceQuantity < 0)
 				return false;
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+			// A resource embargo blocks any player from supplying that resource
+			// to the embargoed civilization.
+			if (MOD_GLOBAL_SUZERAIN && GET_PLAYER(eToPlayer).IsResourceEmbargoed(eResource))
+				return false;
+#endif
+
 			if (GC.getGame().GetGameLeagues()->IsLuxuryHappinessBanned(ePlayer, eResource) || GC.getGame().GetGameLeagues()->IsLuxuryHappinessBanned(eToPlayer, eResource))
 			{
 				return false;
@@ -388,7 +408,8 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 			int iNumInRenewDeal = 0;
 			int iNumInExistingDeal = 0;
 
-			if (pRenewDeal)
+			// We should not count this in history Deal
+			if (pRenewDeal && iDealType != 0)
 			{
 				// count any that are in the renew deal
 				TradedItemList::iterator it;
@@ -439,7 +460,7 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 				return false;
 			}
 
-			if(MOD_SP_SMART_AI)
+			if(MOD_SP_SMART_AI_DEAL)
 			{
 				// AI try to avoid human deception: never accept a not enough resource when trade done
 				int iTrueAvailable = iNumAvailable + iNumInRenewDeal - iNumInExistingDeal;
@@ -495,6 +516,26 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 	{
 		return false;
 	}
+	// Technology sale: only the overlord may sell a technology to a direct vassal.
+	else if(eItem == TRADE_ITEM_TECHS)
+	{
+		if (GC.getGame().isOption(GAMEOPTION_NO_SCIENCE))
+			return false;
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (!MOD_GLOBAL_SUZERAIN || pToPlayer->GetOverlord() != ePlayer)
+			return false;
+#else
+		return false;
+#endif
+		TechTypes eTech = (TechTypes)iData1;
+		CvTechEntry* pTechInfo = eTech == NO_TECH ? NULL : GC.getTechInfo(eTech);
+		if (pTechInfo == NULL || pTechInfo->IsRepeat() || !pFromTeam->GetTeamTechs()->HasTech(eTech))
+			return false;
+		if (!pToPlayer->GetPlayerTechs()->CanResearch(eTech, false))
+			return false;
+		if (!bFinalizing && IsTechTrade(ePlayer, eTech))
+			return false;
+	}
 	// Embassy
 	else if(eItem == TRADE_ITEM_ALLOW_EMBASSY)
 	{
@@ -542,7 +583,7 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 		}
 
 		// Already has OP
-		if(pFromTeam->IsAllowsOpenBordersToTeam(eToTeam) && bIgnoreExistingOP)
+		if(GET_PLAYER(ePlayer).IsAllowsOpenBordersToPlayer(eToPlayer) && bIgnoreExistingOP)
 			return false;
 		// Same Team
 		if(eFromTeam == eToTeam)
@@ -608,6 +649,12 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 	{
 		// Neither of us yet has the Tech for TA
 		if(!pFromTeam->IsTradeAgreementTradingAllowed() && !pToTeam->IsTradeAgreementTradingAllowed())
+			return false;
+		// Embassy has not been established
+		if(!pFromTeam->HasEmbassyAtTeam(eToTeam) || !pToTeam->HasEmbassyAtTeam(eFromTeam))
+			return false;
+		// DoF has not been made with this player
+		if(!pFromPlayer->GetDiplomacyAI()->IsDoFAccepted(eToPlayer) || !pToPlayer->GetDiplomacyAI()->IsDoFAccepted(ePlayer))
 			return false;
 		// Already has TA
 		if(pFromTeam->IsHasTradeAgreement(eToTeam))
@@ -911,6 +958,41 @@ bool CvDeal::IsPossibleToTradeItem(PlayerTypes ePlayer, PlayerTypes eToPlayer, T
 
 		return true;
 	}
+	else if (eItem == TRADE_ITEM_NON_AGGRESSION_PACT)
+	{
+		// Same team - teammates can never fight each other anyway
+		if (eFromTeam == eToTeam)
+			return false;
+
+		// Only one pact item per deal: the initiator offers it and both sides are bound by it.
+		// (Skip this when finalizing a deal that already contains the item.)
+		if (!bFinalizing && ContainsItemType(TRADE_ITEM_NON_AGGRESSION_PACT))
+			return false;
+
+		// Both teams must be at peace. A pact is something you sign instead of fighting.
+		if (pFromTeam->isAtWar(eToTeam))
+			return false;
+
+		// Both sides need an embassy in the other's capital
+		if (!pFromTeam->HasEmbassyAtTeam(eToTeam) || !pToTeam->HasEmbassyAtTeam(eFromTeam))
+			return false;
+
+		// The initiator must have a spy in the other capital working as a diplomat
+		if (!pFromPlayer->GetEspionage()->IsMyDiplomatVisitingThem(eToPlayer))
+			return false;
+
+		// No defensive pact between the two teams
+		if (pFromTeam->IsHasDefensivePact(eToTeam))
+			return false;
+
+		// Only one pact at a time
+		if (GC.getGame().GetGameDeals()->IsNonAggressionPactActive(eFromTeam, eToTeam))
+			return false;
+
+		// Cooldown between two signings
+		if (GC.getGame().GetGameDeals()->GetNonAggressionPactCooldownTurns(eFromTeam, eToTeam) > 0)
+			return false;
+	}
 
 	return true;
 }
@@ -922,18 +1004,19 @@ int CvDeal::GetNumResource(PlayerTypes ePlayer, ResourceTypes eResource)
 	int iNumInRenewDeal = 0;
 	int iNumInExistingDeal = 0;
 
-
-	CvDeal* pRenewDeal = GET_PLAYER(ePlayer).GetDiplomacyAI()->GetDealToRenew();
+	int iDealType = 0;
+	CvDeal* pRenewDeal = GET_PLAYER(ePlayer).GetDiplomacyAI()->GetDealToRenew(&iDealType);
 	if (!pRenewDeal)
 	{
 		PlayerTypes eOtherPlayer = GetOtherPlayer(ePlayer);
 		if (eOtherPlayer != NO_PLAYER)
 		{
-			pRenewDeal = GET_PLAYER(eOtherPlayer).GetDiplomacyAI()->GetDealToRenew();
+			pRenewDeal = GET_PLAYER(eOtherPlayer).GetDiplomacyAI()->GetDealToRenew(&iDealType);
 		}
 	}
 
-	if (pRenewDeal)
+	// We should not count this in history Deal
+	if (pRenewDeal && iDealType != 0)
 	{
 		// count any that are in the renew deal
 		TradedItemList::iterator it;
@@ -1158,6 +1241,22 @@ void CvDeal::AddUnitTrade(PlayerTypes eFrom, int iUnitID)
 	else
 	{
 		CvAssertMsg(false, "DEAL: Trying to add an invalid Unit to a deal");
+	}
+}
+
+/// Insert a technology trade.
+void CvDeal::AddTechTrade(PlayerTypes eFrom, TechTypes eTech)
+{
+	CvAssertMsg(eFrom == m_eFromPlayer || eFrom == m_eToPlayer, "DEAL: Adding deal item for a player that's not actually in this deal!");
+	if (IsPossibleToTradeItem(eFrom, GetOtherPlayer(eFrom), TRADE_ITEM_TECHS, eTech))
+	{
+		CvTradedItem item;
+		item.m_eItemType = TRADE_ITEM_TECHS;
+		item.m_iDuration = 0;
+		item.m_iFinalTurn = -1;
+		item.m_iData1 = (int)eTech;
+		item.m_eFromPlayer = eFrom;
+		m_TradedItems.push_back(item);
 	}
 }
 
@@ -1486,6 +1585,26 @@ void CvDeal::AddDualEmpireTreaty(PlayerTypes eFrom)
 	}
 }
 
+/// Insert a non-aggression pact. The length is fixed, whatever the caller passes in.
+void CvDeal::AddNonAggressionPact(PlayerTypes eFrom, int iDuration)
+{
+	CvAssertMsg(eFrom == m_eFromPlayer || eFrom == m_eToPlayer, "DEAL: Adding deal item for a player that's not actually in this deal!");
+
+	if(IsPossibleToTradeItem(eFrom, GetOtherPlayer(eFrom), TRADE_ITEM_NON_AGGRESSION_PACT, iDuration))
+	{
+		CvTradedItem item;
+		item.m_eItemType = TRADE_ITEM_NON_AGGRESSION_PACT;
+		item.m_iDuration = CvGameDeals::GetNonAggressionPactLength();
+		item.m_iFinalTurn = -1;
+		item.m_eFromPlayer = eFrom;
+		m_TradedItems.push_back(item);
+	}
+	else
+	{
+		CvAssertMsg(false, "DEAL: Trying to add an invalid Non-Aggression Pact item to a deal");
+	}
+}
+
 int CvDeal::GetGoldTrade(PlayerTypes eFrom)
 {
 	TradedItemList::iterator it;
@@ -1764,6 +1883,30 @@ bool CvDeal::IsDualEmpireTreaty(PlayerTypes eFrom)
 	return false;
 }
 
+bool CvDeal::IsTechTrade(PlayerTypes eFrom, TechTypes eTech)
+{
+	TradedItemList::iterator it;
+	for (it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if (it->m_eItemType == TRADE_ITEM_TECHS && it->m_eFromPlayer == eFrom && (TechTypes)it->m_iData1 == eTech)
+			return true;
+	}
+	return false;
+}
+
+bool CvDeal::IsNonAggressionPactTrade(PlayerTypes eFrom)
+{
+	TradedItemList::iterator it;
+	for(it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if(it->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT && it->m_eFromPlayer == eFrom)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 CvDeal::DealRenewStatus CvDeal::GetItemTradeableState(TradeableItems eTradeItem)
 {
 	switch(eTradeItem)
@@ -1781,6 +1924,8 @@ CvDeal::DealRenewStatus CvDeal::GetItemTradeableState(TradeableItems eTradeItem)
 	case TRADE_ITEM_VOTE_COMMITMENT:
 	case TRADE_ITEM_DIPLOMATIC_MARRIAGE:
 	case TRADE_ITEM_DUAL_EMPIRE_TREATY:
+	case TRADE_ITEM_TECHS:
+	case TRADE_ITEM_NON_AGGRESSION_PACT:
 		return DEAL_NONRENEWABLE;
 		break;
 
@@ -1891,6 +2036,19 @@ void CvDeal::RemoveUnitTrade(int iUnitID)
 	}
 }
 
+void CvDeal::RemoveTechTrade(TechTypes eTech)
+{
+	TradedItemList::iterator it;
+	for (it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if (it->m_eItemType == TRADE_ITEM_TECHS && (TechTypes)it->m_iData1 == eTech)
+		{
+			m_TradedItems.erase(it);
+			break;
+		}
+	}
+}
+
 /// Delete a peace deal with a third party
 void CvDeal::RemoveThirdPartyPeace(PlayerTypes eFrom, TeamTypes eThirdPartyTeam)
 {
@@ -1978,6 +2136,20 @@ void CvDeal::RemoveDualEmpireTreaty(PlayerTypes eFrom)
 	for(it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
 	{
 		if (it->m_eItemType == TRADE_ITEM_DUAL_EMPIRE_TREATY &&
+			it->m_eFromPlayer == eFrom)
+		{
+			m_TradedItems.erase(it);
+			break;
+		}
+	}
+}
+
+void CvDeal::RemoveNonAggressionPact(PlayerTypes eFrom)
+{
+	TradedItemList::iterator it;
+	for(it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if (it->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT &&
 			it->m_eFromPlayer == eFrom)
 		{
 			m_TradedItems.erase(it);
@@ -2145,7 +2317,7 @@ FDataStream& operator<<(FDataStream& saveTo, const CvDeal& readFrom)
 	saveTo << readFrom.m_eSurrenderingPlayer;
 	saveTo << readFrom.m_eDemandingPlayer;
 	saveTo << readFrom.m_eRequestingPlayer;
-	saveTo << readFrom.m_TradedItems.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_TradedItems.size());
 	TradedItemList::const_iterator it;
 	for(it = readFrom.m_TradedItems.begin(); it != readFrom.m_TradedItems.end(); ++it)
 	{
@@ -2238,11 +2410,99 @@ bool CvGameDeals::RemoveProposedDeal(PlayerTypes eFromPlayer, PlayerTypes eToPla
 
 	m_ProposedDeals.erase(pDeal);
 
+	// Super Power V11: refresh the score list / diplomacy lists. They rebuild their
+	// "proposal pending" icons from SerialEventGameDataDirty, which AddProposedDeal
+	// already marks; without this the icons keep showing a proposal that was just
+	// accepted/withdrawn until some unrelated dirty event happens.
+	PlayerTypes eActivePlayer = GC.getGame().getActivePlayer();
+	if(eFromPlayer == eActivePlayer || eToPlayer == eActivePlayer)
+	{
+		GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+	}
+
 	return true;
 }
 
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+bool CvDeal::ValidateVassalDemand() const
+{
+	const PlayerTypes eOverlord = GetDemandingPlayer();
+	if (eOverlord == NO_PLAYER || eOverlord < 0 || eOverlord >= MAX_MAJOR_CIVS) return true;
+	const PlayerTypes eVassal = GetOtherPlayer(eOverlord);
+	if (eVassal == NO_PLAYER || eVassal < 0 || eVassal >= MAX_MAJOR_CIVS || GET_PLAYER(eVassal).GetOverlord() != eOverlord) return true;
+	const CvPlayer& kOverlord = GET_PLAYER(eOverlord);
+	const CvPlayer& kVassal = GET_PLAYER(eVassal);
+	int iGold = 0;
+	int iGoldPerTurn = 0;
+	int iCityPopulation = 0;
+	std::vector<int> vResourceDemand(GC.getNumResourceInfos(), 0);
+	bool bHasItem = false;
+	for (TradedItemList::const_iterator it = m_TradedItems.begin(); it != m_TradedItems.end(); ++it)
+	{
+		if (it->m_eFromPlayer != eVassal) return false;
+		bHasItem = true;
+		switch (it->m_eItemType)
+		{
+		case TRADE_ITEM_GOLD:
+			if (it->m_iData1 < 0 || iGold > INT_MAX - it->m_iData1) return false;
+			iGold += it->m_iData1;
+			break;
+		case TRADE_ITEM_GOLD_PER_TURN:
+			if (it->m_iData1 < 0 || iGoldPerTurn > INT_MAX - it->m_iData1) return false;
+			iGoldPerTurn += it->m_iData1;
+			break;
+		case TRADE_ITEM_CITIES:
+		{
+			CvPlot* pPlot = GC.getMap().plot(it->m_iData1, it->m_iData2);
+			CvCity* pCity = pPlot ? pPlot->getPlotCity() : NULL;
+			if (pCity == NULL || pCity->getOwner() != eVassal) return false;
+			for (TradedItemList::const_iterator itPrevious = m_TradedItems.begin(); itPrevious != it; ++itPrevious)
+			{
+				if (itPrevious->m_eItemType == TRADE_ITEM_CITIES && itPrevious->m_iData1 == it->m_iData1 && itPrevious->m_iData2 == it->m_iData2) return false;
+			}
+			iCityPopulation += pCity->getPopulation();
+			break;
+		}
+		case TRADE_ITEM_RESOURCES:
+		{
+			const ResourceTypes eResource = (ResourceTypes)it->m_iData1;
+			if (eResource < 0 || eResource >= GC.getNumResourceInfos() || it->m_iData2 < 0) return false;
+			if (vResourceDemand[eResource] > INT_MAX - it->m_iData2) return false;
+			vResourceDemand[eResource] += it->m_iData2;
+			break;
+		}
+		default: return false;
+		}
+	}
+	if (!bHasItem) return false;
+	const int iCityPercent = kOverlord.GetVassalDemandCityPopulationPercentFor(eVassal);
+	const int iGoldPercent = kOverlord.GetVassalDemandGoldPercentFor(eVassal);
+	const int iGPTPercent = kOverlord.GetVassalDemandGoldPerTurnPercentFor(eVassal);
+	const int iLuxuryPercent = kOverlord.GetVassalDemandLuxuryResourcePercentFor(eVassal);
+	const int iStrategicPercent = kOverlord.GetVassalDemandStrategicResourcePercentFor(eVassal);
+	if (iGold > (std::max(0, kVassal.GetTreasury()->GetGold()) * iGoldPercent) / 100) return false;
+	if (iGoldPerTurn > (std::max(0, kVassal.calculateGoldRate()) * iGPTPercent) / 100) return false;
+	if (iCityPopulation > (std::max(0, kVassal.getTotalPopulation()) * iCityPercent) / 100) return false;
+	for (int iResource = 0; iResource < GC.getNumResourceInfos(); ++iResource)
+	{
+		if (vResourceDemand[iResource] <= 0) continue;
+		CvResourceInfo* pResource = GC.getResourceInfo((ResourceTypes)iResource);
+		if (pResource == NULL) return false;
+		const int iPercent = pResource->getResourceUsage() == RESOURCEUSAGE_LUXURY ? iLuxuryPercent : (pResource->getResourceUsage() == RESOURCEUSAGE_STRATEGIC ? iStrategicPercent : 0);
+		if (iPercent <= 0 || vResourceDemand[iResource] > (std::max(0, kVassal.getNumResourceAvailable((ResourceTypes)iResource, false)) * iPercent) / 100) return false;
+	}
+	return true;
+}
+#endif
+
+#if defined(MOD_AI_MP_DIPLOMACY)
 bool CvDeal::AreAllTradeItemsValid()
 {
+#if defined(MOD_GLOBAL_SUZERAIN)
+	if (GetDemandingPlayer() != NO_PLAYER && !ValidateVassalDemand()) return false;
+#endif
 	TradedItemList::iterator iter;
 	for (iter = m_TradedItems.begin(); iter != m_TradedItems.end(); ++iter)
 	{
@@ -2256,6 +2516,51 @@ bool CvDeal::AreAllTradeItemsValid()
 	}
 	return true;
 }
+#endif
+
+#if defined(MOD_GLOBAL_SUZERAIN)
+//--------------------------------------------------------------------------------
+// A positive tariff is received by the item giver, a negative one by the recipient.
+static int GetDealTariff(PlayerTypes eFrom, PlayerTypes eTo, int iAmount)
+{
+	if (!MOD_GLOBAL_SUZERAIN || iAmount <= 0) return 0;
+	if (GET_PLAYER(eFrom).HasAnyVassal() && !GET_PLAYER(eTo).IsVassalOf(eFrom))
+		return (int)std::min((long long)INT_MAX, (long long)iAmount * std::max(0, GET_PLAYER(eFrom).GetTariffPercentFor(eTo)) / 100);
+	if (GET_PLAYER(eTo).HasAnyVassal() && !GET_PLAYER(eFrom).IsVassalOf(eTo))
+		return -(int)std::min((long long)INT_MAX, (long long)iAmount * std::max(0, GET_PLAYER(eTo).GetTariffPercentFor(eFrom)) / 100);
+	return 0;
+}
+
+// GPT items already serialize Data3 and Flag1. The flag distinguishes a known zero
+// from a deal written before per-item tariffs were recorded.
+static int GetBookedTariff(const CvTradedItem& item, PlayerTypes eTo)
+{
+	if (item.m_bFlag1) return item.m_iData3;
+	return GetDealTariff(item.m_eFromPlayer, eTo, item.m_iData1);
+}
+
+static void BookDealTariff(PlayerTypes eFrom, PlayerTypes eTo, int iTariff, bool bPerTurn, bool bEnding = false)
+{
+	if (iTariff == 0) return;
+	CvPlayer& kOverlord = GET_PLAYER(iTariff > 0 ? eFrom : eTo);
+	CvPlayer& kPayer = GET_PLAYER(iTariff > 0 ? eTo : eFrom);
+	const int iTax = abs(iTariff);
+	if (bPerTurn)
+	{
+		const int iChange = bEnding ? -iTax : iTax;
+		kPayer.GetTreasury()->ChangeGoldPerTurnFromDiplomacy(-iChange);
+		kOverlord.GetTreasury()->ChangeGoldPerTurnFromDiplomacy(iChange);
+		if (bEnding) kOverlord.RecordVassalDealGPTEnd(kPayer.GetID(), iTax);
+		else kOverlord.RecordVassalDealGPT(kPayer.GetID(), kPayer.GetID(), iTax);
+	}
+	else
+	{
+		kPayer.GetTreasury()->ChangeGold(-iTax);
+		kOverlord.GetTreasury()->ChangeGold(iTax);
+		kOverlord.RecordVassalDealGold(kPayer.GetID(), kPayer.GetID(), iTax);
+	}
+}
+
 #endif
 
 #if defined(MOD_AI_MP_DIPLOMACY)
@@ -2320,6 +2625,10 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 
 	if(bFoundIt)
 	{
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (kDeal.GetDemandingPlayer() != NO_PLAYER && !kDeal.ValidateVassalDemand())
+			bValid = false;
+#endif
 
 		TradedItemList::iterator iter;
 		for(iter = kDeal.m_TradedItems.begin(); iter != kDeal.m_TradedItems.end(); ++iter)
@@ -2359,6 +2668,13 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 		}
 		// **** END HACK ****
 
+		// Super Power V11: make the UI drop the pending-proposal indicator right away.
+		PlayerTypes eActivePlayer = GC.getGame().getActivePlayer();
+		if(eFromPlayer == eActivePlayer || eToPlayer == eActivePlayer)
+		{
+			GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
+		}
+
 		if(bValid && bAccepted)
 		{
 			FinalizeDealValidAndAccepted(eFromPlayer, eToPlayer, kDeal, bAccepted, veNowAtPeacePairs);
@@ -2382,6 +2698,13 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 	{
 		CvAssertMsg(it->m_eFromPlayer == kDeal.m_eFromPlayer || it->m_eFromPlayer == kDeal.m_eToPlayer, "DEAL: Adding deal that has an item for a player that's not actually in this deal!  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (it->m_eItemType == TRADE_ITEM_GOLD_PER_TURN && !it->m_bToRenewed)
+		{
+			it->m_iData3 = GetDealTariff(it->m_eFromPlayer, kDeal.GetOtherPlayer(it->m_eFromPlayer), it->m_iData1);
+			it->m_bFlag1 = true;
+		}
+#endif
 		// Calculate duration
 		if(it->m_iDuration > 0)
 		{
@@ -2441,6 +2764,9 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 			int iGoldAmount = it->m_iData1;
 			GET_PLAYER(eAcceptedFromPlayer).GetTreasury()->ChangeGold(-iGoldAmount);
 			GET_PLAYER(eAcceptedToPlayer).GetTreasury()->ChangeGold(iGoldAmount);
+#if defined(MOD_GLOBAL_SUZERAIN)
+			BookDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, GetDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, iGoldAmount), false);
+#endif
 		}
 		// Gold Per Turn
 		else if(it->m_eItemType == TRADE_ITEM_GOLD_PER_TURN)
@@ -2448,6 +2774,9 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 			int iGoldPerTurn = it->m_iData1;
 			GET_PLAYER(eAcceptedFromPlayer).GetTreasury()->ChangeGoldPerTurnFromDiplomacy(-iGoldPerTurn);
 			GET_PLAYER(eAcceptedToPlayer).GetTreasury()->ChangeGoldPerTurnFromDiplomacy(iGoldPerTurn);
+#if defined(MOD_GLOBAL_SUZERAIN)
+			BookDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, it->m_iData3, true);
+#endif
 		}
 		// Resource
 		else if(it->m_eItemType == TRADE_ITEM_RESOURCES)
@@ -2500,6 +2829,10 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 			CvCity* pCity = GC.getMap().plot(it->m_iData1, it->m_iData2)->getPlotCity();
 			if(pCity != NULL)
 				GET_PLAYER(eAcceptedToPlayer).acquireCity(pCity, false, true);
+		}
+		else if (it->m_eItemType == TRADE_ITEM_TECHS)
+		{
+			GET_TEAM(eToTeam).setHasTech((TechTypes)it->m_iData1, true, eAcceptedToPlayer, true, true);
 		}
 		else if(it->m_eItemType == TRADE_ITEM_ALLOW_EMBASSY)
 		{
@@ -2587,7 +2920,7 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 		// Open Borders
 		else if(it->m_eItemType == TRADE_ITEM_OPEN_BORDERS)
 		{
-			GET_TEAM(eFromTeam).SetAllowsOpenBordersToTeam(eToTeam, true);
+			GET_PLAYER(eAcceptedFromPlayer).SetAllowsOpenBordersToPlayer(eAcceptedToPlayer, true);
 		}
 		// Defensive Pact
 		else if(it->m_eItemType == TRADE_ITEM_DEFENSIVE_PACT)
@@ -2656,6 +2989,10 @@ void CvGameDeals::FinalizeDealValidAndAccepted(PlayerTypes eFromPlayer, PlayerTy
 	}
 
 	LogDealComplete(&kDeal);
+
+	// Everything the deal changed is now owned or promised, so both sides' cached item values are stale
+	GET_PLAYER(kDeal.m_eFromPlayer).GetDealAI()->ClearCachedDealItemValues();
+	GET_PLAYER(kDeal.m_eToPlayer).GetDealAI()->ClearCachedDealItemValues();
 }
 
 void CvGameDeals::FinalizeDealNotify(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, CvWeightedVector<TeamTypes, MAX_CIV_TEAMS, true>& veNowAtPeacePairs)
@@ -2746,6 +3083,10 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 
 	if(bFoundIt)
 	{
+#if defined(MOD_GLOBAL_SUZERAIN)
+		if (kDeal.GetDemandingPlayer() != NO_PLAYER && !kDeal.ValidateVassalDemand())
+			bValid = false;
+#endif
 
 		TradedItemList::iterator iter;
 		for(iter = kDeal.m_TradedItems.begin(); iter != kDeal.m_TradedItems.end(); ++iter)
@@ -2798,6 +3139,13 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 			{
 				CvAssertMsg(it->m_eFromPlayer == kDeal.m_eFromPlayer || it->m_eFromPlayer == kDeal.m_eToPlayer, "DEAL: Adding deal that has an item for a player that's not actually in this deal!  Please send Jon this with your last 5 autosaves and what changelist # you're playing.");
 
+#if defined(MOD_GLOBAL_SUZERAIN)
+				if (it->m_eItemType == TRADE_ITEM_GOLD_PER_TURN && !it->m_bToRenewed)
+				{
+					it->m_iData3 = GetDealTariff(it->m_eFromPlayer, kDeal.GetOtherPlayer(it->m_eFromPlayer), it->m_iData1);
+					it->m_bFlag1 = true;
+				}
+#endif
 				// Calculate duration
 				if(it->m_iDuration > 0)
 				{
@@ -2854,6 +3202,9 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 					int iGoldAmount = it->m_iData1;
 					GET_PLAYER(eAcceptedFromPlayer).GetTreasury()->ChangeGold(-iGoldAmount);
 					GET_PLAYER(eAcceptedToPlayer).GetTreasury()->ChangeGold(iGoldAmount);
+#if defined(MOD_GLOBAL_SUZERAIN)
+					BookDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, GetDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, iGoldAmount), false);
+#endif
 				}
 				// Gold Per Turn
 				else if(it->m_eItemType == TRADE_ITEM_GOLD_PER_TURN)
@@ -2861,6 +3212,9 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 					int iGoldPerTurn = it->m_iData1;
 					GET_PLAYER(eAcceptedFromPlayer).GetTreasury()->ChangeGoldPerTurnFromDiplomacy(-iGoldPerTurn);
 					GET_PLAYER(eAcceptedToPlayer).GetTreasury()->ChangeGoldPerTurnFromDiplomacy(iGoldPerTurn);
+#if defined(MOD_GLOBAL_SUZERAIN)
+					BookDealTariff(eAcceptedFromPlayer, eAcceptedToPlayer, it->m_iData3, true);
+#endif
 				}
 				// Resource
 				else if(it->m_eItemType == TRADE_ITEM_RESOURCES)
@@ -2914,6 +3268,10 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 					if(pCity != NULL)
 						GET_PLAYER(eAcceptedToPlayer).acquireCity(pCity, false, true);
 				}
+				else if (it->m_eItemType == TRADE_ITEM_TECHS)
+				{
+					GET_TEAM(eToTeam).setHasTech((TechTypes)it->m_iData1, true, eAcceptedToPlayer, true, true);
+				}
 				else if(it->m_eItemType == TRADE_ITEM_ALLOW_EMBASSY)
 				{
 					GET_TEAM(eToTeam).SetHasEmbassyAtTeam(eFromTeam, true);
@@ -2943,7 +3301,7 @@ bool CvGameDeals::FinalizeDeal(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, b
 				// Open Borders
 				else if(it->m_eItemType == TRADE_ITEM_OPEN_BORDERS)
 				{
-					GET_TEAM(eFromTeam).SetAllowsOpenBordersToTeam(eToTeam, true);
+					GET_PLAYER(eAcceptedFromPlayer).SetAllowsOpenBordersToPlayer(eAcceptedToPlayer, true);
 				}
 				// Defensive Pact
 				else if(it->m_eItemType == TRADE_ITEM_DEFENSIVE_PACT)
@@ -3256,8 +3614,8 @@ CvDeal* CvGameDeals::GetProposedDeal(PlayerTypes eFromPlayer, PlayerTypes eToPla
 {
 #if defined(MOD_AI_MP_DIPLOMACY)
 	if (MOD_AI_MP_DIPLOMACY) {
-		int start = latest ? m_ProposedDeals.size() - 1 : 0;
-		int end = latest ? -1 : m_ProposedDeals.size();
+		int start = latest ? static_cast<int>(m_ProposedDeals.size()) - 1 : 0;
+		int end = latest ? -1 : static_cast<int>(m_ProposedDeals.size());
 		int inc = latest ? -1 : 1;
 		for (int i = start; i != end; i += inc) {
 			CvDeal* pDeal = &m_ProposedDeals[i];
@@ -3346,14 +3704,15 @@ void CvGameDeals::DoCancelDealsBetweenTeams(TeamTypes eTeam1, TeamTypes eTeam2)
 					continue;
 				}
 
-				DoCancelDealsBetweenPlayers(eFromPlayer, eToPlayer);
+				// Called from a war declaration, so eFromPlayer (on the declaring team) is the aggressor
+				DoCancelDealsBetweenPlayers(eFromPlayer, eToPlayer, eFromPlayer);
 			}
 		}
 	}
 }
 
 /// Deals between these two Players were interrupted (death)
-void CvGameDeals::DoCancelDealsBetweenPlayers(PlayerTypes eFromPlayer, PlayerTypes eToPlayer)
+void CvGameDeals::DoCancelDealsBetweenPlayers(PlayerTypes eFromPlayer, PlayerTypes eToPlayer, PlayerTypes eWarAggressor)
 {
 	DealList::iterator it;
 	DealList tempDeals;
@@ -3394,7 +3753,7 @@ void CvGameDeals::DoCancelDealsBetweenPlayers(PlayerTypes eFromPlayer, PlayerTyp
 					eFromPlayer = itemIter->m_eFromPlayer;
 					eToPlayer = it->GetOtherPlayer(eFromPlayer);
 
-					DoEndTradedItem(&*itemIter, eToPlayer, true);
+					DoEndTradedItem(&*itemIter, eToPlayer, true, eWarAggressor);
 
 					if(itemIter->m_eItemType == TRADE_ITEM_GOLD && eFromPlayer == eDefensePlayer)
 					{
@@ -3418,7 +3777,7 @@ void CvGameDeals::DoCancelDealsBetweenPlayers(PlayerTypes eFromPlayer, PlayerTyp
 				GC.GetEngineUserInterface()->setDirty(GameData_DIRTY_BIT, true);
 			}
 
-			if(MOD_SP_SMART_AI && iGoldToCompensate > iDealDuration * iDealDuration)
+			if(MOD_SP_SMART_AI_DEAL && iGoldToCompensate > iDealDuration * iDealDuration)
 			{
 				CvPlayerAI& pAttackPlayer = GET_PLAYER(eAttackPlayer);
 				if(!pAttackPlayer.isHuman()) return;
@@ -3454,6 +3813,22 @@ void CvGameDeals::DoCancelDealsBetweenPlayers(PlayerTypes eFromPlayer, PlayerTyp
 						strMessage << iGoldToCompensate;
 						Localization::String strSummary = Localization::Lookup("TXT_KEY_NOTIFICATION_CLOSE_TRANSACTION_EARLY_SHORT");
 						pNotifications->Add(NOTIFICATION_DEAL_EXPIRED_GPT, strMessage.toUTF8(), strSummary.toUTF8(), -1, -1, -1);
+					}
+				}
+
+				// Diplomacy Bargain dishonesty punishment: if the human cheated on a deal that was struck while their
+				// diplomat had a successful bargaining buff on us, demote that diplomat to a level-1 recruit.
+				CvPlayerEspionage* pAttackEspionage = pAttackPlayer.GetEspionage();
+				if(pAttackEspionage && pAttackEspionage->HasDiplomacyBargainOnDeal(eDefensePlayer)
+				        && pAttackEspionage->DemoteDiplomatToRecruit(eDefensePlayer))
+				{
+					CvNotifications *pDemoteNotifications = pAttackPlayer.GetNotifications();
+					if(pDemoteNotifications)
+					{
+						Localization::String strDemote = Localization::Lookup("TXT_KEY_DIPLO_BARGAIN_DEMOTED");
+						strDemote << pDefensePlayer.getName();
+						Localization::String strDemoteSum = Localization::Lookup("TXT_KEY_DIPLO_BARGAIN_DEMOTED_SHORT");
+						pDemoteNotifications->Add(NOTIFICATION_DEAL_EXPIRED_GPT, strDemote.toUTF8(), strDemoteSum.toUTF8(), -1, -1, -1);
 					}
 				}
 			}
@@ -3537,7 +3912,7 @@ void CvGameDeals::DoCancelAllProposedDealsWithPlayer(PlayerTypes eCancelPlayer)
 }
 
 /// End a TradedItem (if it's an ongoing item)
-void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bool bCancelled)
+void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bool bCancelled, PlayerTypes eWarAggressor)
 {
 	CvString strBuffer;
 	CvString strSummary;
@@ -3546,6 +3921,10 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 
 	CvPlayerAI& fromPlayer = GET_PLAYER(eFromPlayer);
 	CvPlayerAI& toPlayer = GET_PLAYER(eToPlayer);
+
+	// Ending an item changes what both sides can still offer
+	fromPlayer.GetDealAI()->ClearCachedDealItemValues();
+	toPlayer.GetDealAI()->ClearCachedDealItemValues();
 
 	TeamTypes eFromTeam = fromPlayer.getTeam();
 	TeamTypes eToTeam = toPlayer.getTeam();
@@ -3565,6 +3944,11 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 		int iGoldPerTurn = pItem->m_iData1;
 		fromPlayer.GetTreasury()->ChangeGoldPerTurnFromDiplomacy(iGoldPerTurn);
 		toPlayer.GetTreasury()->ChangeGoldPerTurnFromDiplomacy(-iGoldPerTurn);
+#if defined(MOD_GLOBAL_SUZERAIN)
+		BookDealTariff(eFromPlayer, eToPlayer, GetBookedTariff(*pItem, eToPlayer), true, true);
+		pItem->m_iData3 = 0;
+		pItem->m_bFlag1 = true;
+#endif
 
 		pNotifications = GET_PLAYER(eFromPlayer).GetNotifications();
 		if(pNotifications)
@@ -3614,7 +3998,7 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 	// Open Borders
 	else if(pItem->m_eItemType == TRADE_ITEM_OPEN_BORDERS)
 	{
-		GET_TEAM(eFromTeam).SetAllowsOpenBordersToTeam(eToTeam, false);
+		fromPlayer.SetAllowsOpenBordersToPlayer(toPlayer.GetID(), false);
 
 		pNotifications = fromPlayer.GetNotifications();
 		if(pNotifications)
@@ -3653,6 +4037,28 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 			pNotifications->Add(NOTIFICATION_DEAL_EXPIRED_DEFENSIVE_PACT, strBuffer, strSummary, -1, -1, -1);
 		}
 	}
+	// Non-Aggression Pact
+	else if(pItem->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT)
+	{
+		// The pact has no per-turn effect; expiring it only needs to be announced. Reuse the
+		// defensive pact notification type so both sides share the same icon and click action.
+		// Announce it even when the deal was cancelled, matching the defensive pact branch.
+		pNotifications = fromPlayer.GetNotifications();
+		if(pNotifications)
+		{
+			strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_DEAL_EXPIRED_NON_AGGRESSION_PACT_FROM_US", toPlayer.getNameKey());
+			strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_DEAL_EXPIRED_NON_AGGRESSION_PACT_FROM_US", toPlayer.getNameKey());
+			pNotifications->Add(NOTIFICATION_DEAL_EXPIRED_DEFENSIVE_PACT, strBuffer, strSummary, -1, -1, -1);
+		}
+
+		pNotifications = toPlayer.GetNotifications();
+		if(pNotifications)
+		{
+			strBuffer = GetLocalizedText("TXT_KEY_NOTIFICATION_DEAL_EXPIRED_NON_AGGRESSION_PACT_TO_US", fromPlayer.getNameKey());
+			strSummary = GetLocalizedText("TXT_KEY_NOTIFICATION_SUMMARY_DEAL_EXPIRED_NON_AGGRESSION_PACT_TO_US", fromPlayer.getNameKey());
+			pNotifications->Add(NOTIFICATION_DEAL_EXPIRED_DEFENSIVE_PACT, strBuffer, strSummary, -1, -1, -1);
+		}
+	}
 	// Research Agreement
 	else if(pItem->m_eItemType == TRADE_ITEM_RESEARCH_AGREEMENT)
 	{
@@ -3664,7 +4070,12 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 			CvTeam& kTeam = GET_TEAM(toPlayer.getTeam());
 			int iToPlayerBeakers = toPlayer.GetResearchAgreementCounter(eFromPlayer);
 			int iFromPlayerBeakers = fromPlayer.GetResearchAgreementCounter(eToPlayer);
+#if defined(MOD_GLOBAL_SUZERAIN)
+			bool bToPlayerCountsVassals = toPlayer.GetPlayerTraits()->IsResearchAgreementCountVassalScience() && toPlayer.HasAnyVassal();
+			int iBeakersBonus = (bToPlayerCountsVassals ? iToPlayerBeakers : min(iToPlayerBeakers, iFromPlayerBeakers)) / GC.getRESEARCH_AGREEMENT_BOOST_DIVISOR();
+#else
 			int iBeakersBonus = min(iToPlayerBeakers, iFromPlayerBeakers) / GC.getRESEARCH_AGREEMENT_BOOST_DIVISOR(); //one (third) of minimum contribution
+#endif
 			iBeakersBonus = (iBeakersBonus * toPlayer.GetMedianTechPercentage()) / 100;
 
 			TechTypes eCurrentTech = toPlayer.GetPlayerTechs()->GetCurrentResearch();
@@ -3687,6 +4098,39 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 		}
 		else
 		{
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			// Mogadishu: if the agreement was broken by the OTHER side declaring war (and this player is
+			// not on the aggressor's team), grant a multiple of the normal completion bonus
+			if(eWarAggressor != NO_PLAYER && toPlayer.getTeam() != GET_PLAYER(eWarAggressor).getTeam())
+			{
+				CvPlayerCityStateUA* pCSUA = toPlayer.GetPlayerCityStateUA();
+				int iPercent = pCSUA ? pCSUA->GetResearchAgreementBreakBonusPercent() : 0;
+				if(iPercent > 0)
+				{
+					CvTeam& kTeam = GET_TEAM(toPlayer.getTeam());
+					int iToPlayerBeakers = toPlayer.GetResearchAgreementCounter(eFromPlayer);
+					int iFromPlayerBeakers = fromPlayer.GetResearchAgreementCounter(eToPlayer);
+#if defined(MOD_GLOBAL_SUZERAIN)
+					bool bToPlayerCountsVassals = toPlayer.GetPlayerTraits()->IsResearchAgreementCountVassalScience() && toPlayer.HasAnyVassal();
+					int iBeakersBonus = (bToPlayerCountsVassals ? iToPlayerBeakers : min(iToPlayerBeakers, iFromPlayerBeakers)) / GC.getRESEARCH_AGREEMENT_BOOST_DIVISOR();
+#else
+					int iBeakersBonus = min(iToPlayerBeakers, iFromPlayerBeakers) / GC.getRESEARCH_AGREEMENT_BOOST_DIVISOR();
+#endif
+					iBeakersBonus = (iBeakersBonus * toPlayer.GetMedianTechPercentage()) / 100;
+					iBeakersBonus = (iBeakersBonus * iPercent) / 100;
+
+					TechTypes eCurrentTech = toPlayer.GetPlayerTechs()->GetCurrentResearch();
+					if(eCurrentTech == NO_TECH)
+					{
+						toPlayer.changeOverflowResearch(iBeakersBonus);
+					}
+					else
+					{
+						kTeam.GetTeamTechs()->ChangeResearchProgress(eCurrentTech, iBeakersBonus, eToPlayer);
+					}
+				}
+			}
+#endif
 			pNotifications = toPlayer.GetNotifications();
 			if(pNotifications)
 			{
@@ -3777,6 +4221,105 @@ void CvGameDeals::DoEndTradedItem(CvTradedItem* pItem, PlayerTypes eToPlayer, bo
 	}
 }
 
+/// Non-Aggression Pact length in turns
+int CvGameDeals::GetNonAggressionPactLength()
+{
+	return 10;
+}
+
+/// Turns that must pass before the same two teams may sign a new Non-Aggression Pact
+int CvGameDeals::GetNonAggressionPactCooldown()
+{
+	return 15;
+}
+
+/// Is this deal between the two teams (in either player order)?
+static bool IsDealBetweenTeams(const CvDeal& kDeal, TeamTypes eTeam1, TeamTypes eTeam2)
+{
+	if(kDeal.m_eFromPlayer == NO_PLAYER || kDeal.m_eToPlayer == NO_PLAYER)
+		return false;
+
+	TeamTypes eFromTeam = GET_PLAYER(kDeal.m_eFromPlayer).getTeam();
+	TeamTypes eToTeam = GET_PLAYER(kDeal.m_eToPlayer).getTeam();
+
+	return (eFromTeam == eTeam1 && eToTeam == eTeam2) || (eFromTeam == eTeam2 && eToTeam == eTeam1);
+}
+
+/// How many turns the pact between these two teams still has to run (0 if there is none)
+int CvGameDeals::GetNonAggressionPactTurnsLeft(TeamTypes eTeam1, TeamTypes eTeam2) const
+{
+	if(eTeam1 == NO_TEAM || eTeam2 == NO_TEAM || eTeam1 == eTeam2)
+		return 0;
+
+	const int iGameTurn = GC.getGame().getGameTurn();
+	int iTurnsLeft = 0;
+
+	for(DealList::const_iterator it = m_CurrentDeals.begin(); it != m_CurrentDeals.end(); ++it)
+	{
+		if(!IsDealBetweenTeams(*it, eTeam1, eTeam2))
+			continue;
+
+		for(TradedItemList::const_iterator itemIter = it->m_TradedItems.begin(); itemIter != it->m_TradedItems.end(); ++itemIter)
+		{
+			if(itemIter->m_eItemType != TRADE_ITEM_NON_AGGRESSION_PACT)
+				continue;
+
+			int iTurns = (int)itemIter->m_iFinalTurn - iGameTurn;
+			if(iTurns > iTurnsLeft)
+				iTurnsLeft = iTurns;
+		}
+	}
+
+	return iTurnsLeft;
+}
+
+/// Turns before these two teams may sign another pact (0 when they are free to sign)
+int CvGameDeals::GetNonAggressionPactCooldownTurns(TeamTypes eTeam1, TeamTypes eTeam2) const
+{
+	if(eTeam1 == NO_TEAM || eTeam2 == NO_TEAM || eTeam1 == eTeam2)
+		return 0;
+
+	int iLastSignTurn = -1;
+
+	// Look through current deals
+	for(DealList::const_iterator it = m_CurrentDeals.begin(); it != m_CurrentDeals.end(); ++it)
+	{
+		if(!IsDealBetweenTeams(*it, eTeam1, eTeam2))
+			continue;
+
+		for(TradedItemList::const_iterator itemIter = it->m_TradedItems.begin(); itemIter != it->m_TradedItems.end(); ++itemIter)
+		{
+			if(itemIter->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT && (int)it->m_iStartTurn > iLastSignTurn)
+				iLastSignTurn = (int)it->m_iStartTurn;
+		}
+	}
+
+	// Look through historical deals as well (a pact that expired or was cancelled)
+	for(DealList::const_iterator it = m_HistoricalDeals.begin(); it != m_HistoricalDeals.end(); ++it)
+	{
+		if(!IsDealBetweenTeams(*it, eTeam1, eTeam2))
+			continue;
+
+		for(TradedItemList::const_iterator itemIter = it->m_TradedItems.begin(); itemIter != it->m_TradedItems.end(); ++itemIter)
+		{
+			if(itemIter->m_eItemType == TRADE_ITEM_NON_AGGRESSION_PACT && (int)it->m_iStartTurn > iLastSignTurn)
+				iLastSignTurn = (int)it->m_iStartTurn;
+		}
+	}
+
+	if(iLastSignTurn < 0)
+		return 0;
+
+	int iRemaining = GetNonAggressionPactCooldown() - (GC.getGame().getGameTurn() - iLastSignTurn);
+	return max(0, iRemaining);
+}
+
+/// Is a Non-Aggression Pact in force between the two teams right now?
+bool CvGameDeals::IsNonAggressionPactActive(TeamTypes eTeam1, TeamTypes eTeam2) const
+{
+	return GetNonAggressionPactTurnsLeft(eTeam1, eTeam2) > 0;
+}
+
 /// Some trade items require Gold to be spent by both players
 int CvGameDeals::GetTradeItemGoldCost(TradeableItems eItem, PlayerTypes ePlayer1, PlayerTypes ePlayer2) const
 {
@@ -3790,7 +4333,7 @@ int CvGameDeals::GetTradeItemGoldCost(TradeableItems eItem, PlayerTypes ePlayer1
 		break;
 	}
 	case TRADE_ITEM_TRADE_AGREEMENT:
-		iGoldCost = 250;
+		iGoldCost = 0;
 		break;
 	}
 
@@ -3873,6 +4416,19 @@ void CvGameDeals::PrepareRenewDeal(CvDeal* pOldDeal, const CvDeal* pNewDeal)
 
 			if(oldDealItemIter->m_eItemType == TRADE_ITEM_GOLD_PER_TURN)
 			{
+#if defined(MOD_GLOBAL_SUZERAIN)
+				const PlayerTypes eFrom = oldDealItemIter->m_eFromPlayer;
+				const PlayerTypes eTo = pOldDeal->GetOtherPlayer(eFrom);
+				const int iOldTariff = GetBookedTariff(*oldDealItemIter, eTo);
+				const int iNewTariff = GetDealTariff(eFrom, eTo, newDealItemIter->m_iData1);
+				if (iOldTariff != iNewTariff)
+				{
+					BookDealTariff(eFrom, eTo, iOldTariff, true, true);
+					BookDealTariff(eFrom, eTo, iNewTariff, true);
+				}
+				newDealItemIter->m_iData3 = iNewTariff;
+				newDealItemIter->m_bFlag1 = true;
+#endif
 				int iOldGPTAmount = oldDealItemIter->m_iData1;
 				int iNewGPTAmount = newDealItemIter->m_iData1;
 
@@ -3998,7 +4554,7 @@ void CvGameDeals::LogDealComplete(CvDeal* pDeal)
 			}
 
 			// Is someone surrendering?
-			if(pDeal->GetSurrenderingPlayer() != NO_PLAYER)
+			if(pDeal->GetSurrenderingPlayer() >= 0 && pDeal->GetSurrenderingPlayer() < MAX_CIV_PLAYERS)
 			{
 				playerName = GET_PLAYER(pDeal->GetSurrenderingPlayer()).getCivilizationShortDescription();
 #if defined(MOD_AI_MP_DIPLOMACY)
@@ -4080,6 +4636,12 @@ void CvGameDeals::LogDealComplete(CvDeal* pDeal)
 				break;
 			case TRADE_ITEM_VOTE_COMMITMENT:
 				strTemp.Format("***** Vote Commitment: ID %d, Choice %d *****", itemIter->m_iData1, itemIter->m_iData2);
+				break;
+			case TRADE_ITEM_TECHS:
+				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
+				break;
+			case TRADE_ITEM_NON_AGGRESSION_PACT:
+				strTemp.Format("***** Non-Aggression Pact Trade *****");
 				break;
 			default:
 				strTemp.Format("***** UNKNOWN TRADE!!! *****");
@@ -4211,7 +4773,7 @@ void CvGameDeals::LogDealFailed(CvDeal* pDeal, bool bNoRenew, bool bNotAccepted,
 			}
 
 			// Is someone surrendering?
-			if(pDeal->GetSurrenderingPlayer() != NO_PLAYER)
+			if(pDeal->GetSurrenderingPlayer() >= 0 && pDeal->GetSurrenderingPlayer() < MAX_CIV_PLAYERS)
 			{
 				playerName = GET_PLAYER(pDeal->GetSurrenderingPlayer()).getCivilizationShortDescription();
 				int iWarScore = GET_PLAYER(eFromPlayer).GetDiplomacyAI()->GetWarScore(eToPlayer);
@@ -4287,6 +4849,12 @@ void CvGameDeals::LogDealFailed(CvDeal* pDeal, bool bNoRenew, bool bNotAccepted,
 			case TRADE_ITEM_DUAL_EMPIRE_TREATY:
 				strTemp.Format("***** Dual Empire Treaty *****");
 				break;
+			case TRADE_ITEM_TECHS:
+				strTemp.Format("***** Technology Trade: ID %d *****", itemIter->m_iData1);
+				break;
+			case TRADE_ITEM_NON_AGGRESSION_PACT:
+				strTemp.Format("***** Non-Aggression Pact Trade *****");
+				break;
 			default:
 				strTemp.Format("***** UNKNOWN TRADE!!! *****");
 				break;
@@ -4329,7 +4897,7 @@ CvDeal* CvGameDeals::GetHistoricDeal(PlayerTypes ePlayer, uint index)
 	if (MOD_AI_MP_DIPLOMACY) {
 		//iterate backwards, usually the latest deals are most interesting
 		uint iCount = 0;
-		for (int i = m_HistoricalDeals.size() - 1; i >= 0; --i)
+		for (int i = static_cast<int>(m_HistoricalDeals.size()) - 1; i >= 0; --i)
 		{
 			CvDeal& kDeal = m_HistoricalDeals[i];
 			if((kDeal.m_eToPlayer == ePlayer || kDeal.m_eFromPlayer == ePlayer) && (iCount++ == index))
@@ -4565,14 +5133,14 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameDeals& readFrom)
 				saveList.push_back(*it);
 			}
 		}
-		saveTo << saveList.size();
+		saveTo << static_cast<unsigned int>(saveList.size());
 		for (it = saveList.begin(); it != saveList.end(); ++it) 
 		{
 			saveTo << *it;
 		}
 	} else {
 #endif
-	saveTo << readFrom.m_ProposedDeals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_ProposedDeals.size());
 	for(it = readFrom.m_ProposedDeals.begin(); it != readFrom.m_ProposedDeals.end(); ++it)
 	{
 		saveTo << *it;
@@ -4580,12 +5148,12 @@ FDataStream& operator<<(FDataStream& saveTo, const CvGameDeals& readFrom)
 #if defined(MOD_AI_MP_DIPLOMACY)
 	}
 #endif
-	saveTo << readFrom.m_CurrentDeals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_CurrentDeals.size());
 	for(it = readFrom.m_CurrentDeals.begin(); it != readFrom.m_CurrentDeals.end(); ++it)
 	{
 		saveTo << *it;
 	}
-	saveTo << readFrom.m_HistoricalDeals.size();
+	saveTo << static_cast<unsigned int>(readFrom.m_HistoricalDeals.size());
 	for(it = readFrom.m_HistoricalDeals.begin(); it != readFrom.m_HistoricalDeals.end(); ++it)
 	{
 		saveTo << *it;

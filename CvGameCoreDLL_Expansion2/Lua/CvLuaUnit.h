@@ -199,6 +199,8 @@ protected:
 
 	static int lFlavorValue(lua_State* L);
 	static int lIsBarbarian(lua_State* L);
+	static int lGetBarbarianTribe(lua_State* L);
+	static int lSetBarbarianTribe(lua_State* L);
 
 	static int lIsHuman(lua_State* L);
 	static int lVisibilityRange(lua_State* L);
@@ -242,6 +244,8 @@ protected:
 	LUAAPIEXTN(GetMaxHitPointsChangeFromRazedCityPop, int);
 	LUAAPIEXTN(SetMaxHitPointsChangeFromRazedCityPop, void, int);
 #endif
+	static int lGetTotalKills(lua_State* L);
+	static int lChangeTotalKills(lua_State* L);
 
 	static int lGetCombatStrengthChangeFromKilledUnits(lua_State* L);
 	static int lChangeCombatStrengthChangeFromKilledUnits(lua_State* L);
@@ -294,6 +298,10 @@ protected:
 	static int lGetAirCombatDamage(lua_State* L);
 	static int lGetRangeCombatDamage(lua_State* L);
 	static int lGetAirStrikeDefenseDamage(lua_State* L);
+	static int lGetInterceptionCombatStrength(lua_State* L);
+	static int lGetAirSweepCombatStrength(lua_State* L);
+	static int lGetAirSweepDamageToInterceptor(lua_State* L);
+	static int lGetAirSweepDamageFromInterceptor(lua_State* L);
 	static int lGetBestInterceptor(lua_State* L);
 	static int lGetInterceptorCount(lua_State* L);
 	static int lGetBestSeaPillageInterceptor(lua_State* L);
@@ -419,9 +427,14 @@ protected:
 	static int lGetStrategicResourceCombatPenalty(lua_State* L);
 	static int lGetUnhappinessCombatPenalty(lua_State* L);
 	static int lAirSweepCombatMod(lua_State* L);
+	static int lInterceptionCombatMod(lua_State* L);
 	static int lCapitalDefenseModifier(lua_State* L);
 	static int lCapitalDefenseFalloff(lua_State* L);
 	
+	static int lGetUnitRangeSuppressModifier(lua_State* L);
+	static int lGetPromotionMaintenanceCost(lua_State* L);
+	static int lGetInterceptionDamageMod(lua_State* L);
+	static int lGetAirSweepDamageMod(lua_State* L);
 #if defined(MOD_API_PROMOTION_TO_PROMOTION_MODIFIERS)
 	static int lOtherPromotionModifier(lua_State* L);
 	static int lOtherPromotionAttackModifier(lua_State* L);
@@ -449,10 +462,15 @@ protected:
 	static int lGoldenAgeModTotal(lua_State* L);
 	static int lGetForcedDamageValue(lua_State* L);
 	static int lGetChangeDamageValue(lua_State* L);
-	static int lGetNearbyUnitPromotionModifierFromUnitPromotion(lua_State* L);
 	static int lGetHPHealedIfDefeatEnemyGlobal(lua_State* L);
 	static int lGetNumOriginalCapitalDefenseMod(lua_State* L);
 	static int lGetNumOriginalCapitalAttackMod(lua_State* L);
+	static int lGetGoldAttackBonus(lua_State* L);
+	static int lGetCultureAttackBonus(lua_State* L);
+	static int lGetFaithAttackBonus(lua_State* L);
+	static int lGetGoldDefenseBonus(lua_State* L);
+	static int lGetCultureDefenseBonus(lua_State* L);
+	static int lGetFaithDefenseBonus(lua_State* L);
 	static int lGetBarbarianCombatBonus(lua_State* L);
 	static int lGetNumSpyDefenseMod(lua_State* L);
 	static int lGetNumSpyAttackMod(lua_State* L);
@@ -473,7 +491,28 @@ protected:
 	static int lGetOnCapitalLandDefenseMod(lua_State* L);
 	static int lGetOutsideCapitalLandDefenseMod(lua_State* L);
 #endif
-
+	static int lGetDamageFixValueToUnit(lua_State* L);
+	static int lGetDamageFixValueToCity(lua_State* L);
+	static int lGetPromotionRankPoints(lua_State* L);
+	static int lGetPromotionRank(lua_State* L);
+	static int lIsUnitActionAvailable(lua_State* L);
+	static int lCanDoUnitAction(lua_State* L);
+	static int lIsUnitActionTargetValid(lua_State* L);
+	static int lGetUnitActionTargets(lua_State* L);
+	static int lDoUnitAction(lua_State* L);
+	static int lGetPromotionRankNextPoints(lua_State* L);
+	static int lGetPromotionRankPurchaseCost(lua_State* L);
+	static int lGetPromotionRankGateRequired(lua_State* L);
+	static int lCanBuyPromotionRank(lua_State* L);
+	static int lBuyPromotionRank(lua_State* L);
+	static int lCanConvertPromotionRank(lua_State* L);
+	static int lConvertPromotionRank(lua_State* L);
+	static int lGrantPromotionRank(lua_State* L);
+	static int lRevokePromotionRank(lua_State* L);
+	static int lGetPromotionRankLadderType(lua_State* L);
+	static int lAddPromotionRankPoints(lua_State* L);
+	static int lGetFixDamagePerPromotionTotalMod(lua_State* L);
+	static int lGetFixReducePerPromotionTotalMod(lua_State* L);
 	static int lGetDamageCombatModifier(lua_State* L);
 	static int lDomainAttack(lua_State* L);
 	static int lDomainDefense(lua_State* L);
@@ -577,6 +616,13 @@ protected:
 #endif
 
 	static int lGetExtraCombatPercent(lua_State* L);
+	static int lGetCombatModifierFromBuilding(lua_State* L);
+	static int lGetCSUACombatModifierInBorders(lua_State* L);
+	static int lGetCSUACombatModifier(lua_State* L);
+	static int lGetCSUAFixedDamageScale(lua_State* L);
+	static int lGetCSUADamageTakenScale(lua_State* L);
+	static int lGetMeleeAttackCityReduceDamage(lua_State* L);
+	static int lGetMeleeAttackUnitReduceDamage(lua_State* L);
 	static int lGetFriendlyLandsModifier(lua_State* L);
 	static int lGetFriendlyLandsAttackModifier(lua_State* L);
 	static int lGetOutsideFriendlyLandsModifier(lua_State* L);
@@ -590,6 +636,7 @@ protected:
 	static int lGetExtraRoughRangedAttackMod(lua_State* L);
 	static int lGetExtraAttackFortifiedMod(lua_State* L);
 	static int lGetExtraAttackWoundedMod(lua_State* L);
+	static int lGetExtraWoundedMod(lua_State* L);
 	static int lGetExtraOpenDefensePercent(lua_State* L);
 	static int lGetPillageChange(lua_State* L);
 	static int lGetUpgradeDiscount(lua_State* L);
@@ -602,6 +649,7 @@ protected:
 	static int lGetNumAttacks(lua_State* L);
 	static int lChangeMadeAttackNum(lua_State* L);
 	static int lGetNumAttacksMadeThisTurn(lua_State* L);
+	static int lGetNumPromotions(lua_State* L);
 
 	static int lisOutOfInterceptions(lua_State* L);
 	static int lSetMadeInterception(lua_State* L);
@@ -632,6 +680,8 @@ protected:
 #endif
 	static int lIsNearSapper(lua_State* L);
 	static int lGetNearbyImprovementModifier(lua_State* L);
+	static int lGetNearbyCityBonusCombatMod(lua_State* L);
+	static int lGetGiveCombatModToUnit(lua_State* L);
 	static int lIsFriendlyUnitAdjacent(lua_State* L);
 	static int lGetNumEnemyUnitsAdjacent(lua_State* L);
 	static int lGetNumNearByEnemyUnitsAdjacent(lua_State* L);
@@ -768,19 +818,36 @@ protected:
 	LUAAPIEXTN(IsCanBeEstablishedCorps, bool);
 	LUAAPIEXTN(ChangeNumCannotBeEstablishedCorps, void, iValue);
 #endif
+#if defined(MOD_NUCLEAR_WINTER_FOR_SP)
+	LUAAPIEXTN(GetNuclearWinterProcess, int);
+#endif
 #ifdef MOD_GLOBAL_CORRUPTION
 	static int lGetPlotCorruptionScoreReport(lua_State* L);
 #endif
 	LUAAPIEXTN(GetGreatPersonOutputModifierFromGWs, int);
+	// --TODO: deprecated
 	LUAAPIEXTN(GetStrengthModifierFromExtraResource, int);
 	LUAAPIEXTN(GetStrengthModifierFromExtraHappiness, int);
+	LUAAPIEXTN(GetNearbyUnitPromotionModifierFromUnitPromotion, int);
+	// --TODO: deprecated END
+	LUAAPIEXTN(GetAllyCityStateCombatModifier, int);
+	LUAAPIEXTN(GetHappinessCombatModifier, int);
+	LUAAPIEXTN(GetResourceCombatModifier, int);
+	LUAAPIEXTN(GetDifferentReligionAttackModifier, int);
+	LUAAPIEXTN(GetDifferentReligionDefenseModifier, int);
+	LUAAPIEXTN(GetGoldenAgeTurnAttackModifier, int);
+	LUAAPIEXTN(GetGoldenAgeTurnDefenseModifier, int);
+	LUAAPIEXTN(GetFollowerCountCombatModifier, int);
+	LUAAPIEXTN(GetFollowingCityCountCombatModifier, int);
+	LUAAPIEXTN(GetNearbyUnitPromotionBonus, int);
 	LUAAPIEXTN(GetBarbarianCombatBonusTotal, int);
 	LUAAPIEXTN(IsBatchMark, bool);
 	LUAAPIEXTN(SetIsBatchMark, void, value);
 	LUAAPIEXTN(IsCheat, bool);
 	LUAAPIEXTN(SetIsCheat, void, value);
+	LUAAPIEXTN(LoadUnit, void, pUnit);
+	LUAAPIEXTN(SetGraphicalFortify, void, value);
 };
 
 
 #endif //CVLUAUNIT_H
-

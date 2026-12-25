@@ -6,6 +6,7 @@
 	All rights reserved. 
 	------------------------------------------------------------------------------------------------------- */
 #include "CvGameCoreDLLPCH.h"
+#include "CvBarbarianTribes.h"
 #include "CvGameCoreDLLUtil.h"
 #include "CvTraitClasses.h"
 #include "ICvDLLUserInterface.h"
@@ -27,14 +28,24 @@ CvTraitEntry::CvTraitEntry() :
 	m_iGreatGeneralRateModifier(0),
 	m_iGreatGeneralExtraBonus(0),
 	m_iGreatPersonGiftInfluence(0),
+	m_bGreatPersonGiftPermanentAlly(false),
+	m_bNoSpecialistFood(false),
+	m_bNoSpecialistUnhappiness(false),
 	m_iMaxGlobalBuildingProductionModifier(0),
 	m_iMaxTeamBuildingProductionModifier(0),
 	m_iMaxPlayerBuildingProductionModifier(0),
 	m_iCityUnhappinessModifier(0),
+	m_iLocalHappinessCapModifier(0),
 	m_iPopulationUnhappinessModifier(0),
 	m_iCityStateBonusModifier(0),
 	m_iCityStateFriendshipModifier(0),
 	m_iCityStateCombatModifier(0),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige(0),
+	m_iMinorCivAlliesThresholdModifier(0),
+	m_bGainConqueredCityStateUA(false),
+	m_bGainAnnexedCityStateUA(false),
+#endif
 	m_iLandBarbarianConversionPercent(0),
 	m_iLandBarbarianConversionExtraUnits(0),
 	m_iSeaBarbarianConversionPercent(0),
@@ -77,12 +88,21 @@ CvTraitEntry::CvTraitEntry() :
 	m_iFreeUnitClassType(NO_UNITCLASS),
 	m_iNaturalWonderFirstFinderGold(0),
 	m_iNaturalWonderSubsequentFinderGold(0),
+	m_iNaturalWonderFirstFinderPolicies(0),
+	m_iNaturalWonderSubsequentFinderPolicies(0),
+	m_iNaturalWonderFirstFinderTech(0),
+	m_iNaturalWonderSubsequentFinderTech(0),
 	m_iNaturalWonderYieldModifier(0),
+	m_iNaturalWonderYieldModifierPerEra(0),
 	m_iNaturalWonderHappinessModifier(0),
 	m_iNearbyImprovementCombatBonus(0),
 	m_iNearbyImprovementBonusRange(0),
 	m_iCultureBuildingYieldChange(0),
 	m_iCombatBonusVsHigherTech(0),
+	m_iAwayFromCapitalCombatModifier(0),
+	m_iAwayFromCapitalCombatModifierMax(0),
+	m_iInfluenceFromGreatPeopleBirth(0),
+	m_iWLKDLengthChangeModifier(0),
 	m_iCombatBonusVsLargerCiv(0),
 	m_iLandUnitMaintenanceModifier(0),
 	m_iNavalUnitMaintenanceModifier(0),
@@ -95,9 +115,14 @@ CvTraitEntry::CvTraitEntry() :
 	m_iExtraSupplyPerPopulation(0),
 #endif
 	m_iExtraSpies(0),
+	m_iSpyPoints(0),
 	m_iUnresearchedTechBonusFromKills(0),
 	m_iExtraFoundedCityTerritoryClaimRange(0),
 	m_iFreeSocialPoliciesPerEra(0),
+	m_iFreeGreatPeoplePerEra(0),
+	m_iExtraUnitPlayerInstances(0),
+	m_iConquestCasualtiesModifier(0),
+	m_iOwnedReligionUnitCultureExtraTurns(0),
 	m_iNumTradeRoutesModifier(0),
 	m_iTradeRouteResourceModifier(0),
 	m_iUniqueLuxuryCities(0),
@@ -112,6 +137,15 @@ CvTraitEntry::CvTraitEntry() :
 	m_iLandTradeRouteRangeBonus(0),
 #endif
 	m_iGoldenAgeMinorPerTurnInfluence(0),
+	m_iGoldenAgeMinorPerTurnInfluencePerEra(0),
+	m_iMinorFirstMeetInfluence(0),
+	m_iMinorFirstMeetInfluencePerEra(0),
+	m_bMinorFirstMeetRequireUnmetMajor(true),
+	m_eMinorQuestRewardUnit(NO_UNIT),
+	m_iMinorQuestRewardUnitCount(0),
+	m_eMinorQuestRewardUnitAI(NO_UNITAI),
+	m_bMinorQuestRewardCapitalExperience(false),
+	m_bMinorQuestRewardJumpToNearest(false),
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	m_iSeaTradeRouteRangeBonus(0),
 #endif
@@ -120,8 +154,10 @@ CvTraitEntry::CvTraitEntry() :
 	m_iTradeBuildingModifier(0),
 #endif
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+	m_iNumFreeWorldWonderPerCity(0),
 	m_iExceedingHappinessImmigrationModifier(0),
 	m_iNumCityAdjacentFeatureModifier(0),
+	m_iNumCityYieldPerAdjacentFeature(0),
 	m_iPromotionWhenKilledUnit(NO_PROMOTION),
 	m_iPromotionRadiusWhenKilledUnit(0),
 	m_iAttackBonusAdjacentWhenUnitKilled(0),
@@ -135,12 +171,18 @@ CvTraitEntry::CvTraitEntry() :
 	m_iCiviliansFreePromotion(NO_PROMOTION),
 	m_iTradeRouteLandGoldBonus(0),
 	m_iTradeRouteSeaGoldBonus(0),
+	m_bNewCityAutomaticReligion(false),
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_bResearchAgreementCountVassalScience(false),
 #endif
 
 	m_eFreeUnitPrereqTech(NO_TECH),
+	m_eCombatBonusImprovement(NO_IMPROVEMENT),
 	m_eFreeBuilding(NO_BUILDING),
 	m_eFreeBuildingOnConquest(NO_BUILDING),
 	m_bTrainedAll(false),
+	m_bCanConquerUC(false),
 	m_bFightWellDamaged(false),
 	m_bBuyOwnedTiles(false),
 	m_bMoveFriendlyWoodsAsRoad(false),
@@ -150,14 +192,19 @@ CvTraitEntry::CvTraitEntry() :
 	m_bEmbarkedToLandFlatCost(false),
 	m_bNoHillsImprovementMaintenance(false),
 	m_bTechBoostFromCapitalScienceBuildings(false),
+	m_bArtistGoldenAgeTechBoost(false),
+	m_bGoldenAgeTechChainBoost(false),
 	m_bStaysAliveZeroCities(false),
 	m_bFaithFromUnimprovedForest(false),
+	m_bWLKDCityNoResearchCost(false),
+	m_bGoodyUnitUpgradeFirst(false),
 #if defined(MOD_TRAITS_ANY_BELIEF)
 	m_bAnyBelief(false),
 #endif
 	m_bBonusReligiousBelief(false),
 	m_bAbleToAnnexCityStates(false),
 	m_bAbleToDualEmpire(false),
+	m_bNoDoDeficit(false),
 	m_bCrossesMountainsAfterGreatGeneral(false),
 #if defined(MOD_TRAITS_CROSSES_ICE)
 	m_bCrossesIce(false),
@@ -183,62 +230,61 @@ CvTraitEntry::CvTraitEntry() :
 	m_paiYieldChangePerTradePartner(NULL),
 	m_paiYieldChangeIncomingTradeRoute(NULL),
 	m_paiYieldModifier(NULL),
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	m_paiGoldenAgeYieldModifier(NULL),
-#endif
+	m_paiGoldenAgeYieldChange(NULL),
 	m_piStrategicResourceQuantityModifier(NULL),
 	m_piResourceQuantityModifiers(NULL),
-	m_ppiImprovementYieldChanges(NULL),
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	m_ppiPlotYieldChanges(NULL),
-#endif
+	m_piBuildCostChange(NULL),
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiBuildingClassYieldChanges(NULL),
 	m_piCapitalYieldChanges(NULL),
 	m_piCityYieldChanges(NULL),
 	m_piCoastalCityYieldChanges(NULL),
 	m_piGreatWorkYieldChanges(NULL),
-	m_ppiFeatureYieldChanges(NULL),
-	m_ppiResourceYieldChanges(NULL),
-	m_ppiTerrainYieldChanges(NULL),
 	m_piYieldFromKills(NULL),
 	m_piYieldFromBarbarianKills(NULL),
 	m_piYieldChangeTradeRoute(NULL),
 	m_piYieldChangeWorldWonder(NULL),
-	m_ppiTradeRouteYieldChange(NULL),
+	m_piRiverPlotYieldChanges(NULL),
 #endif
-	m_ppiSpecialistYieldChanges(NULL),
 #if defined(MOD_API_UNIFIED_YIELDS)
-	m_ppiGreatPersonExpendedYield(NULL),
-	m_piGoldenAgeGreatPersonRateModifier(NULL),
-	m_ppiCityYieldFromUnimprovedFeature(NULL),
+	m_piGoldenAgeGreatPersonRateModifier(NULL)
 #endif
-	m_ppiUnimprovedFeatureYieldChanges(NULL),
-	m_ppiCityYieldModifierFromAdjacentFeature(NULL)
 {
 }
 
 /// Destructor
 CvTraitEntry::~CvTraitEntry()
 {
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiImprovementYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiPlotYieldChanges);
+	SAFE_DELETE_ARRAY(m_paiExtraYieldThreshold);
+	SAFE_DELETE_ARRAY(m_paiYieldChange);
+	SAFE_DELETE_ARRAY(m_paiYieldChangeStrategicResources);
+	SAFE_DELETE_ARRAY(m_paiYieldChangeNaturalWonder);
+	SAFE_DELETE_ARRAY(m_paiYieldChangePerTradePartner);
+	SAFE_DELETE_ARRAY(m_paiYieldChangeIncomingTradeRoute);
+	SAFE_DELETE_ARRAY(m_paiYieldModifier);
+	SAFE_DELETE_ARRAY(m_paiGoldenAgeYieldModifier);
+	SAFE_DELETE_ARRAY(m_paiGoldenAgeYieldChange);
+	SAFE_DELETE_ARRAY(m_piStrategicResourceQuantityModifier);
+	SAFE_DELETE_ARRAY(m_piResourceQuantityModifiers);
+	SAFE_DELETE_ARRAY(m_piBuildCostChange);
+	SAFE_DELETE_ARRAY(m_piMovesChangeUnitCombats);
+	SAFE_DELETE_ARRAY(m_piMaintenanceModifierUnitCombats);
+#if defined(MOD_API_UNIFIED_YIELDS)
+	SAFE_DELETE_ARRAY(m_piCapitalYieldChanges);
+	SAFE_DELETE_ARRAY(m_piCityYieldChanges);
+	SAFE_DELETE_ARRAY(m_piCoastalCityYieldChanges);
+	SAFE_DELETE_ARRAY(m_piGreatWorkYieldChanges);
+	SAFE_DELETE_ARRAY(m_piYieldFromKills);
+	SAFE_DELETE_ARRAY(m_piYieldFromBarbarianKills);
+	SAFE_DELETE_ARRAY(m_piYieldChangeTradeRoute);
+	SAFE_DELETE_ARRAY(m_piYieldChangeWorldWonder);
+	SAFE_DELETE_ARRAY(m_piRiverPlotYieldChanges);
 #endif
 #if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiBuildingClassYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiResourceYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTerrainYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiTradeRouteYieldChange);
+	SAFE_DELETE_ARRAY(m_piGoldenAgeGreatPersonRateModifier);
 #endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiSpecialistYieldChanges);
-#if defined(MOD_API_UNIFIED_YIELDS)
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiGreatPersonExpendedYield);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldFromUnimprovedFeature);
-#endif
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiUnimprovedFeatureYieldChanges);
-	CvDatabaseUtility::SafeDelete2DArray(m_ppiCityYieldModifierFromAdjacentFeature);
+	SAFE_DELETE_ARRAY(m_piBuildingClassFaithCost);
+
 }
 
 /// Accessor:: Modifier to experience needed for new level
@@ -277,6 +323,23 @@ int CvTraitEntry::GetGreatPersonGiftInfluence() const
 	return m_iGreatPersonGiftInfluence;
 }
 
+bool CvTraitEntry::IsGreatPersonGiftPermanentAlly() const
+{
+	return m_bGreatPersonGiftPermanentAlly;
+}
+
+/// Accessor:: Specialists consume no food
+bool CvTraitEntry::IsNoSpecialistFood() const
+{
+	return m_bNoSpecialistFood;
+}
+
+/// Accessor:: Specialists cause no unhappiness
+bool CvTraitEntry::IsNoSpecialistUnhappiness() const
+{
+	return m_bNoSpecialistUnhappiness;
+}
+
 /// Accessor:: Overall production boost
 int CvTraitEntry::GetMaxGlobalBuildingProductionModifier() const
 {
@@ -299,6 +362,12 @@ int CvTraitEntry::GetMaxPlayerBuildingProductionModifier() const
 int CvTraitEntry::GetCityUnhappinessModifier() const
 {
 	return m_iCityUnhappinessModifier;
+}
+
+/// Local happiness cap modifier (-50 = -50% cap, 100 = +100% cap)
+int CvTraitEntry::GetLocalHappinessCapModifier() const
+{
+	return m_iLocalHappinessCapModifier;
 }
 
 /// Accessor:: Unhappiness change based on overall population
@@ -324,6 +393,33 @@ int CvTraitEntry::GetCityStateCombatModifier() const
 {
 	return m_iCityStateCombatModifier;
 }
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	//	--------------------------------------------------------------------------
+	int CvTraitEntry::GetDiplomaticPrestige() const
+	{
+		return m_iDiplomaticPrestige;
+	}
+
+	int CvTraitEntry::GetMinorCivAlliesThresholdModifier() const
+	{
+		return m_iMinorCivAlliesThresholdModifier;
+	}
+
+	//	--------------------------------------------------------------------------
+	/// Accessor:: keep conquered city-states' ally-tier UA effects
+	bool CvTraitEntry::IsGainConqueredCityStateUA() const
+	{
+		return m_bGainConqueredCityStateUA;
+	}
+
+	//	--------------------------------------------------------------------------
+	/// Accessor:: keep the ally-tier UA effects of city-states annexed by buyout
+	bool CvTraitEntry::IsGainAnnexedCityStateUA() const
+	{
+		return m_bGainAnnexedCityStateUA;
+	}
+#endif
 
 /// Accessor:: percent chance a barbarian camp joins this civ
 int CvTraitEntry::GetLandBarbarianConversionPercent() const
@@ -496,11 +592,36 @@ int CvTraitEntry::GetNaturalWonderSubsequentFinderGold() const
 {
 	return m_iNaturalWonderSubsequentFinderGold;
 }
+/// Accessor:: bonus policies for being first to find a natural wonder
+int CvTraitEntry::GetNaturalWonderFirstFinderPolicies() const
+{
+	return m_iNaturalWonderFirstFinderPolicies;
+}
 
+/// Accessor:: bonus policies for being subsequent to find a natural wonder
+int CvTraitEntry::GetNaturalWonderSubsequentFinderPolicies() const
+{
+	return m_iNaturalWonderSubsequentFinderPolicies;
+}
+/// Accessor:: bonus techs for being first to find a natural wonder
+int CvTraitEntry::GetNaturalWonderFirstFinderTech() const
+{
+	return m_iNaturalWonderFirstFinderTech;
+}
+/// Accessor:: bonus techs for being subsequent to find a natural wonder
+int CvTraitEntry::GetNaturalWonderSubsequentFinderTech() const
+{
+	return m_iNaturalWonderSubsequentFinderTech;
+}	
 /// Accessor:: modifier to bonuses for having natural wonders worked or in territory
 int CvTraitEntry::GetNaturalWonderYieldModifier() const
 {
 	return m_iNaturalWonderYieldModifier;
+}
+/// Accessor:: modifier to bonuses for having natural wonders worked or in territory, scaled by current era
+int CvTraitEntry::GetNaturalWonderYieldModifierPerEra() const
+{
+	return m_iNaturalWonderYieldModifierPerEra;
 }
 
 /// Accessor: modifier to happiness received from finding natural wonders
@@ -531,6 +652,30 @@ int CvTraitEntry::GetCultureBuildingYieldChange() const
 int CvTraitEntry::GetCombatBonusVsHigherTech() const
 {
 	return m_iCombatBonusVsHigherTech;
+}
+
+/// combat bonus away from capital
+int CvTraitEntry::GetAwayFromCapitalCombatModifier() const
+{
+	return m_iAwayFromCapitalCombatModifier;
+}
+
+/// max combat bonus away from capital
+int CvTraitEntry::GetAwayFromCapitalCombatModifierMax() const
+{
+	return m_iAwayFromCapitalCombatModifierMax;
+}
+
+/// Influence From Greatpeople's Birth
+int CvTraitEntry::GetInfluenceFromGreatPeopleBirth() const
+{
+	return m_iInfluenceFromGreatPeopleBirth;
+}
+
+/// We Love King Days Length Change
+int CvTraitEntry::GetWLKDLengthChangeModifier() const
+{
+	return m_iWLKDLengthChangeModifier;
 }
 
 /// Accessor: combat bonus vs. civ with more cities
@@ -595,6 +740,12 @@ int CvTraitEntry::GetExtraSpies() const
 	return m_iExtraSpies;
 }
 
+/// Accessor: spy points provided per turn
+int CvTraitEntry::GetSpyPoints() const
+{
+	return m_iSpyPoints;
+}
+
 /// Accessor: modifier for beaker bonus towards unresearched tech upon killing unit from that tech
 int CvTraitEntry::GetUnresearchedTechBonusFromKills() const
 {
@@ -610,6 +761,27 @@ int CvTraitEntry::GetExtraFoundedCityTerritoryClaimRange() const
 int CvTraitEntry::GetFreeSocialPoliciesPerEra() const
 {
 	return m_iFreeSocialPoliciesPerEra;
+}
+
+/// Accessor: extra great people from advancing to the next age
+int CvTraitEntry::GetFreeGreatPeoplePerEra() const
+{
+	return m_iFreeGreatPeoplePerEra;
+}
+
+/// Accessor: extra unit instances for player
+int CvTraitEntry::GetExtraUnitPlayerInstances() const
+{
+	return m_iExtraUnitPlayerInstances;
+}
+
+int CvTraitEntry::GetConquestCasualtiesModifier() const
+{
+	return m_iConquestCasualtiesModifier;
+}
+int CvTraitEntry::GetOwnedReligionUnitCultureExtraTurns() const
+{
+	return m_iOwnedReligionUnitCultureExtraTurns;
 }
 
 int CvTraitEntry::GetNumTradeRoutesModifier() const
@@ -671,6 +843,51 @@ int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluence() const
 	return m_iGoldenAgeMinorPerTurnInfluence;
 }
 
+int CvTraitEntry::GetGoldenAgeMinorPerTurnInfluencePerEra() const
+{
+	return m_iGoldenAgeMinorPerTurnInfluencePerEra;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluence() const
+{
+	return m_iMinorFirstMeetInfluence;
+}
+
+int CvTraitEntry::GetMinorFirstMeetInfluencePerEra() const
+{
+	return m_iMinorFirstMeetInfluencePerEra;
+}
+
+bool CvTraitEntry::IsMinorFirstMeetRequireUnmetMajor() const
+{
+	return m_bMinorFirstMeetRequireUnmetMajor;
+}
+
+UnitTypes CvTraitEntry::GetMinorQuestRewardUnit() const
+{
+	return m_eMinorQuestRewardUnit;
+}
+
+int CvTraitEntry::GetMinorQuestRewardUnitCount() const
+{
+	return m_iMinorQuestRewardUnitCount;
+}
+
+UnitAITypes CvTraitEntry::GetMinorQuestRewardUnitAI() const
+{
+	return m_eMinorQuestRewardUnitAI;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardCapitalExperience() const
+{
+	return m_bMinorQuestRewardCapitalExperience;
+}
+
+bool CvTraitEntry::IsMinorQuestRewardJumpToNearest() const
+{
+	return m_bMinorQuestRewardJumpToNearest;
+}
+
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 int CvTraitEntry::GetSeaTradeRouteRangeBonus() const
 {
@@ -689,9 +906,17 @@ int CvTraitEntry::GetTradeBuildingModifier() const
 }
 
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+int CvTraitEntry::GetNumFreeWorldWonderPerCity() const
+{
+	return m_iNumFreeWorldWonderPerCity;
+}
 int CvTraitEntry::GetExceedingHappinessImmigrationModifier() const
 {
 	return m_iExceedingHappinessImmigrationModifier;
+}
+int CvTraitEntry::GetNumCityYieldPerAdjacentFeature() const
+{
+	return m_iNumCityYieldPerAdjacentFeature;
 }
 int CvTraitEntry::GetNumCityAdjacentFeatureModifier() const
 {
@@ -749,6 +974,17 @@ int CvTraitEntry::GetTradeRouteSeaGoldBonus() const
 {
 	return m_iTradeRouteSeaGoldBonus;
 }
+
+bool CvTraitEntry::IsNewCityAutomaticReligion() const
+{
+	return m_bNewCityAutomaticReligion;
+}
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+bool CvTraitEntry::IsResearchAgreementCountVassalScience() const
+{
+	return m_bResearchAgreementCountVassalScience;
+}
 #endif
 
 /// Accessor: tech that triggers this free unit
@@ -790,6 +1026,11 @@ bool CvTraitEntry::IsBuyOwnedTiles() const
 bool CvTraitEntry::IsTrainedAll() const
 {
 	return m_bTrainedAll;
+}
+
+bool CvTraitEntry::IsCanConquerUC() const
+{
+	return m_bCanConquerUC;
 }
 
 /// Accessor:: does this civ move units through forest as if it is road?
@@ -834,6 +1075,15 @@ bool CvTraitEntry::IsTechBoostFromCapitalScienceBuildings() const
 	return m_bTechBoostFromCapitalScienceBuildings;
 }
 
+/// Check if the player has the trait of getting science output when an artist is consumed
+bool CvTraitEntry::IsArtistGoldenAgeTechBoost() const
+{
+	return m_bArtistGoldenAgeTechBoost;
+}
+bool CvTraitEntry::IsGoldenAgeTechChainBoost() const
+{
+	return m_bGoldenAgeTechChainBoost;
+}
 /// Accessor:: does this civ still exist with zero cities?
 bool CvTraitEntry::IsStaysAliveZeroCities() const
 {
@@ -879,6 +1129,12 @@ bool CvTraitEntry::IsAbleToAnnexCityStates() const
 bool CvTraitEntry::IsAbleToDualEmpire() const
 {
 	return m_bAbleToDualEmpire;
+}
+
+/// Accessor: Never disbanding things in DoDeficit()
+bool CvTraitEntry::IsNoDoDeficit() const
+{
+	return m_bNoDoDeficit;
 }
 
 /// Accessor: do combat units have the ability to cross mountains after a great general is born?
@@ -993,12 +1249,15 @@ int CvTraitEntry::GetYieldModifier(int i) const
 	return m_paiYieldModifier ? m_paiYieldModifier[i] : -1;
 }
 
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 int CvTraitEntry::GetGoldenAgeYieldModifier(int i) const
 {
 	return m_paiGoldenAgeYieldModifier ? m_paiGoldenAgeYieldModifier[i] : -1;
 }
-#endif
+
+int CvTraitEntry::GetGoldenAgeYieldChange(int i) const
+{
+	return m_paiGoldenAgeYieldChange ? m_paiGoldenAgeYieldChange[i] : -1;
+}
 
 /// Accessor:: Additional quantity of strategic resources
 int CvTraitEntry::GetStrategicResourceQuantityModifier(int i) const
@@ -1012,6 +1271,13 @@ int CvTraitEntry::GetResourceQuantityModifier(int i) const
 	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
 	CvAssertMsg(i > -1, "Index out of bounds");
 	return m_piResourceQuantityModifiers ? m_piResourceQuantityModifiers[i] : -1;
+}
+
+int CvTraitEntry::GetBuildCostChange(int i) const
+{
+	CvAssertMsg(i < GC.getNumBuildInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_piBuildCostChange ? m_piBuildCostChange[i] : 0;
 }
 
 /// Accessor:: Extra yield from an improvement
@@ -1121,6 +1387,11 @@ int CvTraitEntry::GetYieldChangeWorldWonder(int i) const
 	return m_piYieldChangeWorldWonder ? m_piYieldChangeWorldWonder[i] : 0;
 }
 
+int CvTraitEntry::GetRiverPlotYieldChanges(int i) const
+{
+	return m_piRiverPlotYieldChanges ? m_piRiverPlotYieldChanges[i] : 0;
+}
+
 int CvTraitEntry::GetTradeRouteYieldChange(DomainTypes eIndex1, YieldTypes eIndex2) const
 {
 	CvAssertMsg(eIndex1 < GC.getNumDomainInfos(), "Index out of bounds");
@@ -1186,6 +1457,16 @@ int CvTraitEntry::GetCityYieldModifierFromAdjacentFeature(FeatureTypes eIndex1, 
 	CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "Index out of bounds");
 	CvAssertMsg(eIndex2 > -1, "Index out of bounds");
 	return m_ppiCityYieldModifierFromAdjacentFeature ? m_ppiCityYieldModifierFromAdjacentFeature[eIndex1][eIndex2] : 0;
+}
+
+/// Accessor:: City Yield from per Adjacent Feature
+int CvTraitEntry::GetCityYieldPerAdjacentFeature(FeatureTypes eIndex1, YieldTypes eIndex2) const
+{
+	CvAssertMsg(eIndex1 < GC.getNumFeatureInfos(), "Index out of bounds");
+	CvAssertMsg(eIndex1 > -1, "Index out of bounds");
+	CvAssertMsg(eIndex2 < NUM_YIELD_TYPES, "Index out of bounds");
+	CvAssertMsg(eIndex2 > -1, "Index out of bounds");
+	return m_ppiCityYieldPerAdjacentFeature ? m_ppiCityYieldPerAdjacentFeature[eIndex1][eIndex2] : 0;
 }
 
 /// Accessor:: Additional moves for a class of combat unit
@@ -1290,6 +1571,16 @@ bool CvTraitEntry::IsFreePromotionUnitClass(const int promotionID, const int uni
 	return false;
 }
 #endif
+
+bool CvTraitEntry::IsHasBuildingClassFaithCost() const
+{
+	return m_piBuildingClassFaithCost != nullptr;
+}
+int CvTraitEntry::GetBuildingClassFaithCost(int iBuildingClass) const
+{
+	return m_piBuildingClassFaithCost ? m_piBuildingClassFaithCost[iBuildingClass] : 0;
+}
+
 /// Has this trait become obsolete?
 bool CvTraitEntry::IsObsoleteByTech(TeamTypes eTeam)
 {
@@ -1400,10 +1691,23 @@ bool CvTraitEntry::IsCanFoundCoastCity() const
 }
 #endif
 
-#ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
-int CvTraitEntry::GetPerMajorReligionFollowerYieldModifier(const YieldTypes eYield) const
+int CvTraitEntry::GetSeaTradeRouteYieldPerEraTimes100(const YieldTypes eYield) const
 {
-	return m_piPerMajorReligionFollowerYieldModifier[eYield];
+	return m_piSeaTradeRouteYieldPerEraTimes100[eYield];
+}
+int CvTraitEntry::GetSeaTradeRouteYieldTimes100(const YieldTypes eYield) const
+{
+	return m_piSeaTradeRouteYieldTimes100[eYield];
+}
+
+#ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
+int CvTraitEntry::GetPerMajorReligionFollowerYieldModifierTimes100(const YieldTypes eYield) const
+{
+	return m_piPerMajorReligionFollowerYieldModifierTimes100[eYield];
+}
+int CvTraitEntry::GetPerMajorReligionFollowerYieldModifierMax(const YieldTypes eYield) const
+{
+	return m_piPerMajorReligionFollowerYieldModifierMax[eYield];
 }
 #endif
 
@@ -1486,6 +1790,10 @@ int CvTraitEntry::GetGoldenAgeResearchCityCountCostModifier() const
 {
 	return m_iGoldenAgeResearchCityCountCostModifier;
 }
+int CvTraitEntry::GetOthersTradeBonusModifier() const
+{
+	return m_iOthersTradeBonusModifier;
+}
 int CvTraitEntry::GetGoldenAgeGrowThresholdModifier() const
 {
 	return m_iGoldenAgeGrowThresholdModifier;
@@ -1496,9 +1804,39 @@ int CvTraitEntry::GetShareAllyResearchPercent() const
 	return m_iShareAllyResearchPercent;
 }
 
+int CvTraitEntry::GetCityStateBaseEffectModifier() const
+{
+	return m_iCityStateBaseEffectModifier;
+}
+
+int CvTraitEntry::GetWorldCongressTurnModifier() const
+{
+	return m_iWorldCongressTurnModifier;
+}
+
+int CvTraitEntry::GetWorldCongressTechPrereq() const
+{
+	return m_iWorldCongressTechPrereq;
+}
+
+bool CvTraitEntry::CanPurchaseWonderInGoldenAge() const
+{
+	return m_bCanPurchaseWonderInGoldenAge;
+}
+
 bool CvTraitEntry::CanDiplomaticMarriage() const
 {
 	return m_bCanDiplomaticMarriage;
+}
+
+bool CvTraitEntry::IsWLKDCityNoResearchCost() const
+{
+	return m_bWLKDCityNoResearchCost;
+}
+
+bool CvTraitEntry::IsGoodyUnitUpgradeFirst() const
+{
+	return m_bGoodyUnitUpgradeFirst;
 }
 
 /// Load XML data
@@ -1516,13 +1854,23 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iGreatGeneralRateModifier				= kResults.GetInt("GreatGeneralRateModifier");
 	m_iGreatGeneralExtraBonus				= kResults.GetInt("GreatGeneralExtraBonus");
 	m_iGreatPersonGiftInfluence				= kResults.GetInt("GreatPersonGiftInfluence");
+	m_bGreatPersonGiftPermanentAlly		    = kResults.GetBool("GreatPersonGiftPermanentAlly");
+	m_bNoSpecialistFood					= kResults.GetBool("NoSpecialistFood");
+	m_bNoSpecialistUnhappiness			= kResults.GetBool("NoSpecialistUnhappiness");
 	m_iMaxGlobalBuildingProductionModifier	= kResults.GetInt("MaxGlobalBuildingProductionModifier");
 	m_iMaxTeamBuildingProductionModifier	= kResults.GetInt("MaxTeamBuildingProductionModifier");
 	m_iMaxPlayerBuildingProductionModifier	= kResults.GetInt("MaxPlayerBuildingProductionModifier");
 	m_iCityUnhappinessModifier           	= kResults.GetInt("CityUnhappinessModifier");
+	m_iLocalHappinessCapModifier         	= kResults.GetInt("LocalHappinessCapModifier");
 	m_iPopulationUnhappinessModifier    	= kResults.GetInt("PopulationUnhappinessModifier");
 	m_iCityStateBonusModifier               = kResults.GetInt("CityStateBonusModifier");
 	m_iCityStateFriendshipModifier          = kResults.GetInt("CityStateFriendshipModifier");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iDiplomaticPrestige					= kResults.GetInt("DiplomaticPrestige");
+	m_iMinorCivAlliesThresholdModifier					= kResults.GetInt("MinorCivAlliesThresholdModifier");
+	m_bGainConqueredCityStateUA							= kResults.GetBool("GainConqueredCityStateUA");
+	m_bGainAnnexedCityStateUA							= kResults.GetBool("GainAnnexedCityStateUA");
+#endif
 	m_iCityStateCombatModifier				= kResults.GetInt("CityStateCombatModifier");
 	m_iLandBarbarianConversionPercent       = kResults.GetInt("LandBarbarianConversionPercent");
 	m_iLandBarbarianConversionExtraUnits    = kResults.GetInt("LandBarbarianConversionExtraUnits");
@@ -1557,12 +1905,21 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iExtraEmbarkMoves						= kResults.GetInt("ExtraEmbarkMoves");
 	m_iNaturalWonderFirstFinderGold         = kResults.GetInt("NaturalWonderFirstFinderGold");
 	m_iNaturalWonderSubsequentFinderGold    = kResults.GetInt("NaturalWonderSubsequentFinderGold");
+	m_iNaturalWonderFirstFinderPolicies     = kResults.GetInt("NaturalWonderFirstFinderPolicies");
+	m_iNaturalWonderSubsequentFinderPolicies = kResults.GetInt("NaturalWonderSubsequentFinderPolicies");
+	m_iNaturalWonderFirstFinderTech         = kResults.GetInt("NaturalWonderFirstFinderTech");
+	m_iNaturalWonderSubsequentFinderTech    = kResults.GetInt("NaturalWonderSubsequentFinderTech");
 	m_iNaturalWonderYieldModifier           = kResults.GetInt("NaturalWonderYieldModifier");
+	m_iNaturalWonderYieldModifierPerEra      = kResults.GetInt("NaturalWonderYieldModifierPerEra");
 	m_iNaturalWonderHappinessModifier       = kResults.GetInt("NaturalWonderHappinessModifier");
 	m_iNearbyImprovementCombatBonus			= kResults.GetInt("NearbyImprovementCombatBonus");
 	m_iNearbyImprovementBonusRange			= kResults.GetInt("NearbyImprovementBonusRange");
 	m_iCultureBuildingYieldChange			= kResults.GetInt("CultureBuildingYieldChange");
 	m_iCombatBonusVsHigherTech				= kResults.GetInt("CombatBonusVsHigherTech");
+	m_iAwayFromCapitalCombatModifier		= kResults.GetInt("AwayFromCapitalCombatModifier");
+	m_iAwayFromCapitalCombatModifierMax		= kResults.GetInt("AwayFromCapitalCombatModifierMax");
+	m_iInfluenceFromGreatPeopleBirth		= kResults.GetInt("InfluenceFromGreatPeopleBirth");
+	m_iWLKDLengthChangeModifier		= kResults.GetInt("WLKDLengthChangeModifier");
 	m_iCombatBonusVsLargerCiv				= kResults.GetInt("CombatBonusVsLargerCiv");
 	m_iLandUnitMaintenanceModifier          = kResults.GetInt("LandUnitMaintenanceModifier");
 	m_iNavalUnitMaintenanceModifier         = kResults.GetInt("NavalUnitMaintenanceModifier");
@@ -1577,9 +1934,14 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	}
 #endif
 	m_iExtraSpies							= kResults.GetInt("ExtraSpies");
+	m_iSpyPoints							= kResults.GetInt("SpyPoints");
 	m_iUnresearchedTechBonusFromKills		= kResults.GetInt("UnresearchedTechBonusFromKills");
 	m_iExtraFoundedCityTerritoryClaimRange  = kResults.GetInt("ExtraFoundedCityTerritoryClaimRange");
 	m_iFreeSocialPoliciesPerEra				= kResults.GetInt("FreeSocialPoliciesPerEra");
+	m_iFreeGreatPeoplePerEra				= kResults.GetInt("FreeGreatPeoplePerEra");
+	m_iExtraUnitPlayerInstances				= kResults.GetInt("ExtraUnitPlayerInstances");
+	m_iConquestCasualtiesModifier			= kResults.GetInt("ConquestCasualtiesModifier");
+	m_iOwnedReligionUnitCultureExtraTurns	= kResults.GetInt("OwnedReligionUnitCultureExtraTurns");
 	m_iNumTradeRoutesModifier				= kResults.GetInt("NumTradeRoutesModifier");
 	m_iTradeRouteResourceModifier			= kResults.GetInt("TradeRouteResourceModifier");
 	m_iUniqueLuxuryCities					= kResults.GetInt("UniqueLuxuryCities");
@@ -1592,6 +1954,13 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iAfraidMinorPerTurnInfluence			= kResults.GetInt("AfraidMinorPerTurnInfluence");
 	m_iLandTradeRouteRangeBonus				= kResults.GetInt("LandTradeRouteRangeBonus");
 	m_iGoldenAgeMinorPerTurnInfluence		= kResults.GetInt("GoldenAgeMinorPerTurnInfluence");
+	m_iGoldenAgeMinorPerTurnInfluencePerEra = kResults.GetInt("GoldenAgeMinorPerTurnInfluencePerEra");
+	m_iMinorFirstMeetInfluence = kResults.GetInt("MinorFirstMeetInfluence");
+	m_iMinorFirstMeetInfluencePerEra = kResults.GetInt("MinorFirstMeetInfluencePerEra");
+	m_bMinorFirstMeetRequireUnmetMajor = kResults.GetBool("MinorFirstMeetRequireUnmetMajor");
+	m_iMinorQuestRewardUnitCount = kResults.GetInt("MinorQuestRewardUnitCount");
+	m_bMinorQuestRewardCapitalExperience = kResults.GetBool("MinorQuestRewardCapitalExperience");
+	m_bMinorQuestRewardJumpToNearest = kResults.GetBool("MinorQuestRewardJumpToNearest");
 #if defined(MOD_TRAITS_TRADE_ROUTE_BONUSES)
 	if (MOD_TRAITS_TRADE_ROUTE_BONUSES) {
 		m_iSeaTradeRouteRangeBonus			= kResults.GetInt("SeaTradeRouteRangeBonus");
@@ -1601,6 +1970,24 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_iTradeBuildingModifier				= kResults.GetInt("TradeBuildingModifier");
 
 	const char* szTextVal = NULL;
+	szTextVal = kResults.GetText("MinorQuestRewardUnit");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnit = (UnitTypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnit = NO_UNIT;
+	}
+	szTextVal = kResults.GetText("MinorQuestRewardUnitAI");
+	if(szTextVal && *szTextVal)
+	{
+		m_eMinorQuestRewardUnitAI = (UnitAITypes)GC.getInfoTypeForString(szTextVal, true);
+	}
+	else
+	{
+		m_eMinorQuestRewardUnitAI = NO_UNITAI;
+	}
 	szTextVal = kResults.GetText("FreeUnit");
 	if(szTextVal)
 	{
@@ -1631,6 +2018,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 		m_iPrereqTech = GC.getInfoTypeForString(szTextVal, true);
 	}
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+	m_iNumFreeWorldWonderPerCity = kResults.GetInt("NumFreeWorldWonderPerCity");
 	m_iExceedingHappinessImmigrationModifier = kResults.GetInt("ExceedingHappinessImmigrationModifier");
 	szTextVal = kResults.GetText("PromotionWhenKilledUnit");
 	if(szTextVal)
@@ -1657,6 +2045,10 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	}
 	m_iTradeRouteLandGoldBonus = kResults.GetInt("TradeRouteLandGoldBonus");
 	m_iTradeRouteSeaGoldBonus = kResults.GetInt("TradeRouteSeaGoldBonus");
+	m_bNewCityAutomaticReligion = kResults.GetBool("NewCityAutomaticReligion");
+#endif
+#if defined(MOD_GLOBAL_SUZERAIN)
+	m_bResearchAgreementCountVassalScience = kResults.GetBool("ResearchAgreementCountVassalScience");
 #endif
 
 #if defined(MOD_TRAITS_OTHER_PREREQS)
@@ -1699,6 +2091,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 		m_eFreeBuildingOnConquest = (BuildingTypes)GC.getInfoTypeForString(szTextVal, true);
 	}
 	m_bTrainedAll = kResults.GetBool("TrainedAll");
+	m_bCanConquerUC = kResults.GetBool("CanConquerUC");
 	m_bFightWellDamaged = kResults.GetBool("FightWellDamaged");
 	m_bBuyOwnedTiles = kResults.GetBool("BuyOwnedTiles");
 	m_bMoveFriendlyWoodsAsRoad = kResults.GetBool("MoveFriendlyWoodsAsRoad");
@@ -1708,6 +2101,8 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_bEmbarkedToLandFlatCost = kResults.GetBool("EmbarkedToLandFlatCost");
 	m_bNoHillsImprovementMaintenance = kResults.GetBool("NoHillsImprovementMaintenance");
 	m_bTechBoostFromCapitalScienceBuildings = kResults.GetBool("TechBoostFromCapitalScienceBuildings");
+	m_bArtistGoldenAgeTechBoost = kResults.GetBool("ArtistGoldenAgeTechBoost");
+	m_bGoldenAgeTechChainBoost = kResults.GetBool("GoldenAgeTechChainBoost");
 	m_bStaysAliveZeroCities = kResults.GetBool("StaysAliveZeroCities");
 	m_bFaithFromUnimprovedForest = kResults.GetBool("FaithFromUnimprovedForest");
 
@@ -1729,6 +2124,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	m_bBonusReligiousBelief = kResults.GetBool("BonusReligiousBelief");
 	m_bAbleToAnnexCityStates = kResults.GetBool("AbleToAnnexCityStates");
 	m_bAbleToDualEmpire = kResults.GetBool("AbleToDualEmpire");
+	m_bNoDoDeficit = kResults.GetBool("NoDoDeficit");
 	m_bCrossesMountainsAfterGreatGeneral = kResults.GetBool("CrossesMountainsAfterGreatGeneral");
 #if defined(MOD_TRAITS_CROSSES_ICE)
 	if (MOD_TRAITS_CROSSES_ICE) {
@@ -1757,9 +2153,8 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	kUtility.SetYields(m_paiYieldChangePerTradePartner, "Trait_YieldChangesPerTradePartner", "TraitType", szTraitType);
 	kUtility.SetYields(m_paiYieldChangeIncomingTradeRoute, "Trait_YieldChangesIncomingTradeRoute", "TraitType", szTraitType);
 	kUtility.SetYields(m_paiYieldModifier, "Trait_YieldModifiers", "TraitType", szTraitType);
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	kUtility.SetYields(m_paiGoldenAgeYieldModifier, "Trait_GoldenAgeYieldModifiers", "TraitType", szTraitType);
-#endif
+	kUtility.SetYields(m_paiGoldenAgeYieldChange, "Trait_GoldenAgeYieldChanges", "TraitType", szTraitType);
 
 	const int iNumTerrains = GC.getNumTerrainInfos();
 
@@ -1813,6 +2208,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 		std::multimap<int,int>(m_FreePromotionUnitCombats).swap(m_FreePromotionUnitCombats);
 
 		kUtility.PopulateArrayByValue(m_piResourceQuantityModifiers, "Resources", "Trait_ResourceQuantityModifiers", "ResourceType", "TraitType", szTraitType, "ResourceQuantityModifier");
+		kUtility.PopulateArrayByValue(m_piBuildCostChange, "Builds", "Trait_BuildCostChange", "BuildType", "TraitType", szTraitType, "Change");
 	}
 
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
@@ -1840,6 +2236,32 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 		std::multimap<int,int>(m_FreePromotionUnitClasses).swap(m_FreePromotionUnitClasses);
 	}
 #endif
+
+	{
+		std::string sqlKey = "Trait_BuildingClassFaithCost";
+		Database::Results* pResults = kUtility.GetResults(sqlKey);
+		if(pResults == NULL)
+		{
+			const char* szSQL = "select BuildingClasses.ID as BuildingClassID, Cost from Trait_BuildingClassFaithCost inner join BuildingClasses on BuildingClasses.Type = BuildingClassType where TraitType = ?";
+			pResults = kUtility.PrepareResults(sqlKey, szSQL);
+		}
+
+		pResults->Bind(1, szTraitType);
+
+		const int iNumBuildingClasses = kUtility.MaxRows("BuildingClasses");
+
+		while(pResults->Step())
+		{
+			if(!m_piBuildingClassFaithCost)
+				kUtility.InitializeArray(m_piBuildingClassFaithCost, iNumBuildingClasses, 0);
+
+			const int BuildingClassID = pResults->GetInt(0);
+			const int iCost = pResults->GetInt(1);
+
+			m_piBuildingClassFaithCost[BuildingClassID] = iCost;
+		}
+		pResults->Reset();
+	}
 
 	//Populate m_MovesChangeUnitCombats
 	{
@@ -1914,8 +2336,35 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiImprovementYieldChanges[ImprovementID][YieldID] = yield;
+			m_ppiImprovementYieldChanges.Set(ImprovementID, YieldID, yield);
 		}
+	}
+	//AdjacentImprovementYieldChanges
+	{
+		std::string strKey("Trait_AdjacentImprovementYieldChanges");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey,
+				"SELECT Imp1.ID as ImprovementID, Imp2.ID as OtherImprovementID, "
+				"Yields.ID as YieldID, Yield "
+				"FROM Trait_AdjacentImprovementYieldChanges "
+				"INNER JOIN Improvements AS Imp1 ON ImprovementType = Imp1.Type "
+				"INNER JOIN Improvements AS Imp2 ON OtherImprovementType = Imp2.Type "
+				"INNER JOIN Yields ON YieldType = Yields.Type "
+				"WHERE TraitType = ?");
+		}
+		pResults->Bind(1, szTraitType);
+		while (pResults->Step())
+		{
+			AdjacentImprovementYieldChange change;
+			change.m_iImprovementType = pResults->GetInt(0);
+			change.m_iOtherImprovementType = pResults->GetInt(1);
+			change.m_iYieldType = pResults->GetInt(2);
+			change.m_iYield = pResults->GetInt(3);
+			m_vAdjacentImprovementYieldChanges.push_back(change);
+		}
+		pResults->Reset();
 	}
 
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
@@ -1939,7 +2388,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiPlotYieldChanges[PlotID][YieldID] = yield;
+			m_ppiPlotYieldChanges.Set(PlotID, YieldID, yield);
 		}
 	}
 #endif
@@ -1965,7 +2414,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiBuildingClassYieldChanges[BuildingClassID][YieldID] = yield;
+			m_ppiBuildingClassYieldChanges.Set(BuildingClassID, YieldID, yield);
 		}
 	}
 
@@ -1994,7 +2443,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 	
@@ -2018,7 +2467,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiResourceYieldChanges[ResourceID][YieldID] = yield;
+			m_ppiResourceYieldChanges.Set(ResourceID, YieldID, yield);
 		}
 	}
 	
@@ -2042,7 +2491,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTerrainYieldChanges[TerrainID][YieldID] = yield;
+			m_ppiTerrainYieldChanges.Set(TerrainID, YieldID, yield);
 		}
 	}
 	
@@ -2050,6 +2499,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	kUtility.SetYields(m_piYieldFromBarbarianKills, "Trait_YieldFromBarbarianKills", "TraitType", szTraitType);
 	kUtility.SetYields(m_piYieldChangeTradeRoute, "Trait_YieldChangeTradeRoute", "TraitType", szTraitType);
 	kUtility.SetYields(m_piYieldChangeWorldWonder, "Trait_YieldChangeWorldWonder", "TraitType", szTraitType);
+	kUtility.SetYields(m_piRiverPlotYieldChanges, "Trait_RiverPlotYieldChanges", "TraitType", szTraitType);	
 
 	//TradeRouteYieldChange
 	{
@@ -2070,7 +2520,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTradeRouteYieldChange[DomainID][YieldID] = yield;
+			m_ppiTradeRouteYieldChange.Set(DomainID, YieldID, yield);
 		}
 	}
 #endif
@@ -2094,7 +2544,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiSpecialistYieldChanges[SpecialistID][YieldID] = yield;
+			m_ppiSpecialistYieldChanges.Set(SpecialistID, YieldID, yield);
 		}
 	}
 
@@ -2118,7 +2568,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiGreatPersonExpendedYield[GreatPersonID][YieldID] = yield;
+			m_ppiGreatPersonExpendedYield.Set(GreatPersonID, YieldID, yield);
 		}
 	}
 
@@ -2143,7 +2593,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldFromUnimprovedFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldFromUnimprovedFeature.Set(FeatureID, YieldID, yield);
 		}
 	}
 #endif
@@ -2167,7 +2617,7 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiUnimprovedFeatureYieldChanges[FeatureID][YieldID] = yield;
+			m_ppiUnimprovedFeatureYieldChanges.Set(FeatureID, YieldID, yield);
 		}
 	}
 
@@ -2190,8 +2640,32 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 			const int YieldID = pResults->GetInt(1);
 			const int yield = pResults->GetInt(2);
 
-			m_ppiCityYieldModifierFromAdjacentFeature[FeatureID][YieldID] = yield;
+			m_ppiCityYieldModifierFromAdjacentFeature.Set(FeatureID, YieldID, yield);
 			m_iNumCityAdjacentFeatureModifier++;
+		}
+	}
+
+	//CityYieldPerAdjacentFeature
+	{
+		kUtility.Initialize2DArray(m_ppiCityYieldPerAdjacentFeature, "Features", "Yields");
+
+		std::string strKey("Trait_CityYieldPerAdjacentFeature");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if(pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select Features.ID as FeatureID, Yields.ID as YieldID, MaxValue from Trait_CityYieldPerAdjacentFeature inner join Features on Features.Type = FeatureType inner join Yields on Yields.Type = YieldType where TraitType = ?");
+		}
+
+		pResults->Bind(1, szTraitType);
+
+		while(pResults->Step())
+		{
+			const int FeatureID = pResults->GetInt(0);
+			const int YieldID = pResults->GetInt(1);
+			const int maxValue = pResults->GetInt(2);
+
+			m_ppiCityYieldPerAdjacentFeature.Set(FeatureID, YieldID, maxValue);
+			m_iNumCityYieldPerAdjacentFeature++;
 		}
 	}
 
@@ -2253,7 +2727,53 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 	{
 		for (int i = 0; i < NUM_YIELD_TYPES; i++)
 		{
-			m_piPerMajorReligionFollowerYieldModifier[i] = 0;
+			m_piSeaTradeRouteYieldPerEraTimes100[i] = 0;
+		}
+
+		std::string strKey("Trait_SeaTradeRouteYieldPerEraTimes100");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t2.ID, t1.Yield from Trait_SeaTradeRouteYieldPerEraTimes100 t1 inner join Yields t2 on t1.YieldType = t2.Type where t1.TraitType = ?");
+		}
+
+		pResults->Bind(1, szTraitType);
+
+		while (pResults->Step())
+		{
+			const int eYieldType = pResults->GetInt(0);
+			const int iModifier = pResults->GetInt(1);
+			m_piSeaTradeRouteYieldPerEraTimes100[eYieldType] += iModifier;
+		}
+	}
+
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			m_piSeaTradeRouteYieldTimes100[i] = 0;
+		}
+
+		std::string strKey("Trait_SeaTradeRouteYieldTimes100");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t2.ID, t1.Yield from Trait_SeaTradeRouteYieldTimes100 t1 inner join Yields t2 on t1.YieldType = t2.Type where t1.TraitType = ?");
+		}
+
+		pResults->Bind(1, szTraitType);
+
+		while (pResults->Step())
+		{
+			const int eYieldType = pResults->GetInt(0);
+			const int iModifier = pResults->GetInt(1);
+			m_piSeaTradeRouteYieldTimes100[eYieldType] += iModifier;
+		}
+	}
+
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			m_piPerMajorReligionFollowerYieldModifierTimes100[i] = 0;
 		}
 
 		std::string strKey("Trait_PerMajorReligionFollowerYieldModifier");
@@ -2268,8 +2788,44 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 		while (pResults->Step())
 		{
 			const int eYieldType = pResults->GetInt(0);
-			const int iModifier = pResults->GetInt(1);
-			m_piPerMajorReligionFollowerYieldModifier[eYieldType] += iModifier;
+			const int iModifier = pResults->GetInt(1) * 100;
+			m_piPerMajorReligionFollowerYieldModifierTimes100[eYieldType] += iModifier;
+		}
+	}
+	{
+		std::string strKey("Trait_PerMajorReligionFollowerYieldModifierTimes100");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t2.ID, t1.Yield from Trait_PerMajorReligionFollowerYieldModifierTimes100 t1 inner join Yields t2 on t1.YieldType = t2.Type where t1.TraitType = ?");
+		}
+
+		pResults->Bind(1, szTraitType);
+
+		while (pResults->Step())
+		{
+			m_piPerMajorReligionFollowerYieldModifierTimes100[pResults->GetInt(0)] += pResults->GetInt(1);
+		}
+	}
+	{
+		for (int i = 0; i < NUM_YIELD_TYPES; i++)
+		{
+			m_piPerMajorReligionFollowerYieldModifierMax[i] = 0;
+		}
+
+		std::string strKey("Trait_PerMajorReligionFollowerYieldModifierMax");
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select t2.ID, t1.Max from Trait_PerMajorReligionFollowerYieldModifierMax t1 inner join Yields t2 on t1.YieldType = t2.Type where t1.TraitType = ?");
+		}
+
+		pResults->Bind(1, szTraitType);
+		while (pResults->Step())
+		{
+			const int eYieldType = pResults->GetInt(0);
+			const int iMax = pResults->GetInt(1);
+			m_piPerMajorReligionFollowerYieldModifierMax[eYieldType] += iMax;
 		}
 	}
 
@@ -2304,9 +2860,17 @@ bool CvTraitEntry::CacheResults(Database::Results& kResults, CvDatabaseUtility& 
 
 	m_iGoldenAgeResearchTotalCostModifier = kResults.GetInt("GoldenAgeResearchTotalCostModifier");
 	m_iGoldenAgeResearchCityCountCostModifier = kResults.GetInt("GoldenAgeResearchCityCountCostModifier");
+	m_iOthersTradeBonusModifier = kResults.GetInt("OthersTradeBonusModifier");
 	m_iGoldenAgeGrowThresholdModifier = kResults.GetInt("GoldenAgeGrowThresholdModifier");
 	m_iShareAllyResearchPercent = kResults.GetInt("ShareAllyResearchPercent");
+	m_iCityStateBaseEffectModifier = kResults.GetInt("CityStateBaseEffectModifier");
+	m_iWorldCongressTurnModifier = kResults.GetInt("WorldCongressTurnModifier");
+	{ const char* sz = kResults.GetText("WorldCongressTechPrereq"); m_iWorldCongressTechPrereq = sz ? (int)GC.getInfoTypeForString(sz) : -1; }
+	m_bCanPurchaseWonderInGoldenAge = kResults.GetBool("CanPurchaseWonderInGoldenAge");
 	m_bCanDiplomaticMarriage = kResults.GetBool("CanDiplomaticMarriage");
+	m_bWLKDCityNoResearchCost = kResults.GetBool("WLKDCityNoResearchCost");
+	m_bGoodyUnitUpgradeFirst = kResults.GetBool("GoodyUnitUpgradeFirst");
+
 
 	return true;
 }
@@ -2361,6 +2925,11 @@ CvTraitEntry* CvTraitXMLEntries::GetEntry(int index)
 /// Constructor
 CvPlayerTraits::CvPlayerTraits()
 {
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iMinorCivAlliesThresholdModifier = 0;
+	m_bGainConqueredCityStateUA = false;
+	m_bGainAnnexedCityStateUA = false;
+#endif
 }
 
 /// Destructor
@@ -2414,6 +2983,14 @@ void CvPlayerTraits::InitPlayerTraits()
 			m_iCityStateBonusModifier += trait->GetCityStateBonusModifier();
 			m_iCityStateFriendshipModifier += trait->GetCityStateFriendshipModifier();
 			m_iCityStateCombatModifier += trait->GetCityStateCombatModifier();
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+			m_iDiplomaticPrestige += trait->GetDiplomaticPrestige();
+			m_iMinorCivAlliesThresholdModifier += trait->GetMinorCivAlliesThresholdModifier();
+			if (trait->IsGainConqueredCityStateUA())
+				m_bGainConqueredCityStateUA = true;
+			if (trait->IsGainAnnexedCityStateUA())
+				m_bGainAnnexedCityStateUA = true;
+#endif
 			m_iLandBarbarianConversionPercent += trait->GetLandBarbarianConversionPercent();
 			m_iLandBarbarianConversionExtraUnits += trait->GetLandBarbarianConversionExtraUnits();
 			m_iSeaBarbarianConversionPercent += trait->GetSeaBarbarianConversionPercent();
@@ -2445,12 +3022,21 @@ void CvPlayerTraits::InitPlayerTraits()
 			m_iExtraEmbarkMoves += trait->GetExtraEmbarkMoves();
 			m_iNaturalWonderFirstFinderGold += trait->GetNaturalWonderFirstFinderGold();
 			m_iNaturalWonderSubsequentFinderGold += trait->GetNaturalWonderSubsequentFinderGold();
+			m_iNaturalWonderFirstFinderPolicies += trait->GetNaturalWonderFirstFinderPolicies();
+			m_iNaturalWonderSubsequentFinderPolicies += trait->GetNaturalWonderSubsequentFinderPolicies();
+			m_iNaturalWonderFirstFinderTech += trait->GetNaturalWonderFirstFinderTech();
+			m_iNaturalWonderSubsequentFinderTech += trait->GetNaturalWonderSubsequentFinderTech();
 			m_iNaturalWonderYieldModifier += trait->GetNaturalWonderYieldModifier();
+			m_iNaturalWonderYieldModifierPerEra += trait->GetNaturalWonderYieldModifierPerEra();
 			m_iNaturalWonderHappinessModifier += trait->GetNaturalWonderHappinessModifier();
 			m_iNearbyImprovementCombatBonus += trait->GetNearbyImprovementCombatBonus();
 			m_iNearbyImprovementBonusRange += trait->GetNearbyImprovementBonusRange();
 			m_iCultureBuildingYieldChange += trait->GetCultureBuildingYieldChange();
 			m_iCombatBonusVsHigherTech += trait->GetCombatBonusVsHigherTech();
+			m_iAwayFromCapitalCombatModifier += trait->GetAwayFromCapitalCombatModifier();
+			m_iAwayFromCapitalCombatModifierMax += trait->GetAwayFromCapitalCombatModifierMax();
+			m_iInfluenceFromGreatPeopleBirth += trait->GetInfluenceFromGreatPeopleBirth();
+			m_iWLKDLengthChangeModifier += trait->GetWLKDLengthChangeModifier();
 			m_iCombatBonusVsLargerCiv += trait->GetCombatBonusVsLargerCiv();
 			m_iLandUnitMaintenanceModifier += trait->GetLandUnitMaintenanceModifier();
 			m_iNavalUnitMaintenanceModifier += trait->GetNavalUnitMaintenanceModifier();
@@ -2463,9 +3049,14 @@ void CvPlayerTraits::InitPlayerTraits()
 			m_iExtraSupplyPerPopulation += trait->GetExtraSupplyPerPopulation();
 #endif
 			m_iExtraSpies += trait->GetExtraSpies();
+			m_iSpyPoints += trait->GetSpyPoints();
 			m_iUnresearchedTechBonusFromKills += trait->GetUnresearchedTechBonusFromKills();
 			m_iExtraFoundedCityTerritoryClaimRange += trait->GetExtraFoundedCityTerritoryClaimRange();
 			m_iFreeSocialPoliciesPerEra += trait->GetFreeSocialPoliciesPerEra();
+			m_iFreeGreatPeoplePerEra += trait->GetFreeGreatPeoplePerEra();
+			m_iExtraUnitPlayerInstances += trait->GetExtraUnitPlayerInstances();
+			m_iConquestCasualtiesModifier += trait->GetConquestCasualtiesModifier();
+			m_iOwnedReligionUnitCultureExtraTurns += trait->GetOwnedReligionUnitCultureExtraTurns();
 			m_iNumTradeRoutesModifier += trait->GetNumTradeRoutesModifier();
 			m_iTradeRouteResourceModifier += trait->GetTradeRouteResourceModifier();
 			m_iUniqueLuxuryCities += trait->GetUniqueLuxuryCities();
@@ -2485,7 +3076,9 @@ void CvPlayerTraits::InitPlayerTraits()
 			m_iTradeReligionModifier += trait->GetTradeReligionModifier();
 			m_iTradeBuildingModifier += trait->GetTradeBuildingModifier();
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+			m_iNumFreeWorldWonderPerCity += trait->GetNumFreeWorldWonderPerCity();
 			m_iExceedingHappinessImmigrationModifier += trait->GetExceedingHappinessImmigrationModifier();
+			m_bHasCityYieldPerAdjacentFeature = trait->GetNumCityYieldPerAdjacentFeature() > 0;
 			m_bHasCityAdjacentFeatureModifier = trait->GetNumCityAdjacentFeatureModifier() > 0;
 			if(trait->GetPromotionWhenKilledUnit() != NO_PROMOTION)
 			{
@@ -2509,20 +3102,58 @@ void CvPlayerTraits::InitPlayerTraits()
 			}
 			m_iTradeRouteLandGoldBonus += trait->GetTradeRouteLandGoldBonus();
 			m_iTradeRouteSeaGoldBonus += trait->GetTradeRouteSeaGoldBonus();
+			if(trait->IsHasBuildingClassFaithCost())
+			{
+				if(m_aiBuildingClassFaithCost.size() < GC.getNumBuildingClassInfos()) m_aiBuildingClassFaithCost.resize(GC.getNumBuildingClassInfos(), 0);
+				for(int iBuildingClassLoop = 0; iBuildingClassLoop < GC.getNumBuildingClassInfos(); iBuildingClassLoop++)
+				{
+					m_aiBuildingClassFaithCost[iBuildingClassLoop] += trait->GetBuildingClassFaithCost(iBuildingClassLoop);
+				}
+			}
 #endif
 
+			for (int i = 0; i < NUM_YIELD_TYPES; i++)
+			{
+				m_piSeaTradeRouteYieldPerEraTimes100[i] += trait->GetSeaTradeRouteYieldPerEraTimes100(static_cast<YieldTypes>(i));
+				m_piSeaTradeRouteYieldTimes100[i] += trait->GetSeaTradeRouteYieldTimes100(static_cast<YieldTypes>(i));
+			}
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
 			if (MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS)
 			{
 				for (int i = 0; i < NUM_YIELD_TYPES; i++)
 				{
-					m_piPerMajorReligionFollowerYieldModifier[i] += trait->GetPerMajorReligionFollowerYieldModifier(static_cast<YieldTypes>(i));
+					m_piPerMajorReligionFollowerYieldModifierTimes100[i] += trait->GetPerMajorReligionFollowerYieldModifierTimes100(static_cast<YieldTypes>(i));
+					m_piPerMajorReligionFollowerYieldModifierMax[i] += trait->GetPerMajorReligionFollowerYieldModifierMax(static_cast<YieldTypes>(i));
 				}
 			}
 #endif
 			if (trait->IsTrainedAll())
 			{
 				m_bTrainedAll = true;
+			}
+			if (trait->IsGreatPersonGiftPermanentAlly())
+			{
+				m_bGreatPersonGiftPermanentAlly = true;
+			}
+			if (trait->IsNoSpecialistFood())
+			{
+				m_bNoSpecialistFood = true;
+			}
+			if (trait->IsNoSpecialistUnhappiness())
+			{
+				m_bNoSpecialistUnhappiness = true;
+			}
+			if (trait->IsNewCityAutomaticReligion())
+			{
+				m_bNewCityAutomaticReligion = true;
+			}
+			if (trait->IsResearchAgreementCountVassalScience())
+			{
+				m_bResearchAgreementCountVassalScience = true;
+			}
+			if (trait->IsCanConquerUC())
+			{
+				m_bCanConquerUC = true;
 			}
 
 			if(trait->IsFightWellDamaged())
@@ -2561,6 +3192,14 @@ void CvPlayerTraits::InitPlayerTraits()
 			{
 				m_bTechBoostFromCapitalScienceBuildings = true;
 			}
+			if(trait->IsArtistGoldenAgeTechBoost())
+			{
+				m_bArtistGoldenAgeTechBoost = true;
+			}
+			if(trait->IsGoldenAgeTechChainBoost())
+			{
+				m_bGoldenAgeTechChainBoost = true;
+			}
 			if(trait->IsStaysAliveZeroCities())
 			{
 				m_bStaysAliveZeroCities = true;
@@ -2589,6 +3228,7 @@ void CvPlayerTraits::InitPlayerTraits()
 				m_bAbleToAnnexCityStates = true;
 			}
 			m_bAbleToDualEmpire = trait->IsAbleToDualEmpire();
+			m_bNoDoDeficit = trait->IsNoDoDeficit();
 			if(trait->IsCrossesMountainsAfterGreatGeneral())
 			{
 				m_bCrossesMountainsAfterGreatGeneral = true;
@@ -2673,9 +3313,16 @@ void CvPlayerTraits::InitPlayerTraits()
 
 			m_iGoldenAgeResearchTotalCostModifier = trait->GetGoldenAgeResearchTotalCostModifier();
 			m_iGoldenAgeResearchCityCountCostModifier = trait->GetGoldenAgeResearchCityCountCostModifier();
+			m_iOthersTradeBonusModifier = trait->GetOthersTradeBonusModifier();
 			m_iGoldenAgeGrowThresholdModifier = trait->GetGoldenAgeGrowThresholdModifier();
 			m_iShareAllyResearchPercent = trait->GetShareAllyResearchPercent();
+			m_iCityStateBaseEffectModifier = trait->GetCityStateBaseEffectModifier();
+			m_iWorldCongressTurnModifier = trait->GetWorldCongressTurnModifier();
+			m_iWorldCongressTechPrereq = trait->GetWorldCongressTechPrereq();
+			m_bCanPurchaseWonderInGoldenAge = trait->CanPurchaseWonderInGoldenAge();
 			m_bCanDiplomaticMarriage = trait->CanDiplomaticMarriage();
+			m_bWLKDCityNoResearchCost = trait->IsWLKDCityNoResearchCost();
+			m_bGoodyUnitUpgradeFirst = trait->IsGoodyUnitUpgradeFirst();
 
 			for(int iYield = 0; iYield < NUM_YIELD_TYPES; iYield++)
 			{
@@ -2689,9 +3336,8 @@ void CvPlayerTraits::InitPlayerTraits()
 				m_iYieldChangePerTradePartner[iYield] = trait->GetYieldChangePerTradePartner(iYield);
 				m_iYieldChangeIncomingTradeRoute[iYield] = trait->GetYieldChangeIncomingTradeRoute(iYield);
 				m_iYieldRateModifier[iYield] = trait->GetYieldModifier(iYield);
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 				m_iGoldenAgeYieldRateModifier[iYield] = trait->GetGoldenAgeYieldModifier(iYield);
-#endif
+				m_iGoldenAgeYieldChange[iYield] = trait->GetGoldenAgeYieldChange(iYield);
 
 				for(int iFeatureLoop = 0; iFeatureLoop < GC.getNumFeatureInfos(); iFeatureLoop++)
 				{
@@ -2718,6 +3364,14 @@ void CvPlayerTraits::InitPlayerTraits()
 						Firaxis::Array<int, NUM_YIELD_TYPES> yields = m_ppiCityYieldModifierFromAdjacentFeature[iFeatureLoop];
 						yields[iYield] = (m_ppiCityYieldModifierFromAdjacentFeature[iFeatureLoop][iYield] + iChange);
 						m_ppiCityYieldModifierFromAdjacentFeature[iFeatureLoop] = yields;
+					}
+
+					iChange = trait->GetCityYieldPerAdjacentFeature((FeatureTypes)iFeatureLoop, (YieldTypes)iYield);
+					if(iChange > 0)
+					{
+						Firaxis::Array<int, NUM_YIELD_TYPES> yields = m_ppiCityYieldPerAdjacentFeature[iFeatureLoop];
+						yields[iYield] = (m_ppiCityYieldPerAdjacentFeature[iFeatureLoop][iYield] + iChange);
+						m_ppiCityYieldPerAdjacentFeature[iFeatureLoop] = yields;
 					}
 				}
 
@@ -2799,6 +3453,7 @@ void CvPlayerTraits::InitPlayerTraits()
 				m_iYieldFromBarbarianKills[iYield] = trait->GetYieldFromBarbarianKills((YieldTypes) iYield);
 				m_iYieldChangeTradeRoute[iYield] = trait->GetYieldChangeTradeRoute(iYield);
 				m_iYieldChangeWorldWonder[iYield] = trait->GetYieldChangeWorldWonder(iYield);
+				m_iRiverPlotYieldChanges[iYield] = trait->GetRiverPlotYieldChanges(iYield);
 
 				for(int iDomainLoop = 0; iDomainLoop < NUM_DOMAIN_TYPES; iDomainLoop++)
 				{
@@ -2855,6 +3510,11 @@ void CvPlayerTraits::InitPlayerTraits()
 				m_aiResourceQuantityModifier[iResource] = trait->GetResourceQuantityModifier(iResource);
 			}
 
+			for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+			{
+				m_aiBuildCostChange[iBuild] = trait->GetBuildCostChange(iBuild);
+			}
+
 			for (int iUnitClass = 0; iUnitClass < GC.getNumUnitClassInfos(); iUnitClass++)
 			{
 				m_abNoTrain[iUnitClass] = trait->NoTrain((UnitClassTypes)iUnitClass);
@@ -2868,7 +3528,9 @@ void CvPlayerTraits::InitPlayerTraits()
 				m_aFreeTraitUnits.push_back(traitUnit);
 			}
 
-			m_eCombatBonusImprovement = trait->GetCombatBonusImprovement();
+			// A trait without a CombatBonusImprovement must not clobber the value of an earlier trait
+			if (trait->GetCombatBonusImprovement() != NO_IMPROVEMENT)
+				m_eCombatBonusImprovement = trait->GetCombatBonusImprovement();
 
 			int iNumUnitCombatClassInfos = GC.getNumUnitCombatClassInfos();
 			for(int jJ= 0; jJ < iNumUnitCombatClassInfos; jJ++)
@@ -2887,6 +3549,20 @@ void CvPlayerTraits::InitPlayerTraits()
 			}
 		}
 	}
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Diplomatic prestige from traits is NOT applied here (no symmetric add/remove): it is re-applied
+	// reload-safe by CvPlayer::InitPlayerTraits (ChangeExtraDiplomaticPrestige) after CvPlayer::Reset
+	// zeroes the player counter each (re)start, mirroring ExtraUnitPlayerInstances. This avoids the
+	// hot-restart bug where Reset used the runtime m_iDiplomaticPrestige (possibly garbage) to subtract.
+	if (m_iMinorCivAlliesThresholdModifier != 0 && m_pPlayer)
+		m_pPlayer->ChangeMinorCivAlliesThresholdModifier(m_iMinorCivAlliesThresholdModifier);
+#endif
+
+	// Rebuild the player-level local-happiness cap modifier (policies + buildings + traits) after
+	// a trait (re)cache. Recompute is a set, not an add, so repeated reset/init cycles stay correct.
+	if (m_pPlayer)
+		m_pPlayer->RecomputeLocalHappinessCapModifier();
 }
 
 /// Deallocate memory created in initialize
@@ -2913,8 +3589,10 @@ void CvPlayerTraits::Uninit()
 	m_piGoldenAgeGreatPersonRateModifier.clear();
 	m_ppiCityYieldFromUnimprovedFeature.clear();
 #endif
+	m_aiBuildingClassFaithCost.clear();
 	m_ppaaiUnimprovedFeatureYieldChange.clear();
 	m_ppiCityYieldModifierFromAdjacentFeature.clear();
+	m_ppiCityYieldPerAdjacentFeature.clear();
 	m_aFreeResourceXCities.clear();
 }
 
@@ -2928,6 +3606,9 @@ void CvPlayerTraits::Reset()
 	m_iGreatGeneralRateModifier = 0;
 	m_iGreatGeneralExtraBonus = 0;
 	m_iGreatPersonGiftInfluence = 0;
+	m_bGreatPersonGiftPermanentAlly = false;
+	m_bNoSpecialistFood = false;
+	m_bNoSpecialistUnhappiness = false;
 	m_iLevelExperienceModifier= 0;
 	m_iMaxGlobalBuildingProductionModifier = 0;
 	m_iMaxTeamBuildingProductionModifier = 0;
@@ -2937,6 +3618,17 @@ void CvPlayerTraits::Reset()
 	m_iCityStateBonusModifier = 0;
 	m_iCityStateFriendshipModifier = 0;
 	m_iCityStateCombatModifier = 0;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// No reverse-subtract of diplomatic prestige here (see note in Init above): the player counter is
+	// reset to 0 by CvPlayer::Reset and re-populated by CvPlayer::InitPlayerTraits, so a stale/garbage
+	// m_iDiplomaticPrestige during hot restart can no longer be pushed into the persisted player value.
+	m_iDiplomaticPrestige = 0;
+	if (m_iMinorCivAlliesThresholdModifier != 0 && m_pPlayer)
+		m_pPlayer->ChangeMinorCivAlliesThresholdModifier(-m_iMinorCivAlliesThresholdModifier);
+	m_iMinorCivAlliesThresholdModifier = 0;
+	m_bGainConqueredCityStateUA = false;
+	m_bGainAnnexedCityStateUA = false;
+#endif
 	m_iLandBarbarianConversionPercent = 0;
 	m_iLandBarbarianConversionExtraUnits = 0;
 	m_iSeaBarbarianConversionPercent = 0;
@@ -2968,12 +3660,21 @@ void CvPlayerTraits::Reset()
 	m_iExtraEmbarkMoves = 0;
 	m_iNaturalWonderFirstFinderGold = 0;
 	m_iNaturalWonderSubsequentFinderGold = 0;
+	m_iNaturalWonderFirstFinderPolicies = 0;
+	m_iNaturalWonderSubsequentFinderPolicies = 0;
+	m_iNaturalWonderFirstFinderTech = 0;
+	m_iNaturalWonderSubsequentFinderTech = 0;
 	m_iNaturalWonderYieldModifier = 0;
+	m_iNaturalWonderYieldModifierPerEra = 0;
 	m_iNaturalWonderHappinessModifier = 0;
 	m_iNearbyImprovementCombatBonus = 0;
 	m_iNearbyImprovementBonusRange = 0;
 	m_iCultureBuildingYieldChange = 0;
 	m_iCombatBonusVsHigherTech = 0;
+	m_iAwayFromCapitalCombatModifier = 0;
+	m_iAwayFromCapitalCombatModifierMax = 0;
+	m_iInfluenceFromGreatPeopleBirth = 0;
+	m_iWLKDLengthChangeModifier = 0;
 	m_iCombatBonusVsLargerCiv = 0;
 	m_iLandUnitMaintenanceModifier = 0;
 	m_iNavalUnitMaintenanceModifier = 0;
@@ -2986,9 +3687,14 @@ void CvPlayerTraits::Reset()
 	m_iExtraSupplyPerPopulation = 0;
 #endif
 	m_iExtraSpies = 0;
+	m_iSpyPoints = 0;
 	m_iUnresearchedTechBonusFromKills = 0;
 	m_iExtraFoundedCityTerritoryClaimRange = 0;
 	m_iFreeSocialPoliciesPerEra = 0;
+	m_iFreeGreatPeoplePerEra = 0;
+	m_iExtraUnitPlayerInstances = 0;
+	m_iConquestCasualtiesModifier = 0;
+	m_iOwnedReligionUnitCultureExtraTurns = 0;
 	m_iNumTradeRoutesModifier = 0;
 	m_iTradeRouteResourceModifier = 0;
 	m_iUniqueLuxuryCities = 0;
@@ -3007,7 +3713,9 @@ void CvPlayerTraits::Reset()
 	m_iTradeReligionModifier = 0;
 	m_iTradeBuildingModifier = 0;
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+	m_iNumFreeWorldWonderPerCity = 0;
 	m_iExceedingHappinessImmigrationModifier = 0;
+	m_bHasCityYieldPerAdjacentFeature = false;
 	m_bHasCityAdjacentFeatureModifier = false;
 	m_iPromotionWhenKilledUnit = NO_PROMOTION;
 	m_iPromotionRadiusWhenKilledUnit = 0;
@@ -3024,6 +3732,9 @@ void CvPlayerTraits::Reset()
 	m_iTradeRouteSeaGoldBonus = 0;
 #endif
 	m_bTrainedAll = false;
+	m_bNewCityAutomaticReligion = false;
+	m_bResearchAgreementCountVassalScience = false;
+	m_bCanConquerUC = false;
 	m_bFightWellDamaged = false;
 	m_bBuyOwnedTiles = false;
 	m_bMoveFriendlyWoodsAsRoad = false;
@@ -3033,14 +3744,19 @@ void CvPlayerTraits::Reset()
 	m_bEmbarkedToLandFlatCost = false;
 	m_bNoHillsImprovementMaintenance = false;
 	m_bTechBoostFromCapitalScienceBuildings = false;
+	m_bArtistGoldenAgeTechBoost = false;
+	m_bGoldenAgeTechChainBoost = false;
 	m_bStaysAliveZeroCities = false;
 	m_bFaithFromUnimprovedForest = false;
+	m_bWLKDCityNoResearchCost = false;
+	m_bGoodyUnitUpgradeFirst = false;
 #if defined(MOD_TRAITS_ANY_BELIEF)
 	m_bAnyBelief = false;
 #endif
 	m_bBonusReligiousBelief = false;
 	m_bAbleToAnnexCityStates = false;
 	m_bAbleToDualEmpire = false;
+	m_bNoDoDeficit = false;
 	m_bCrossesMountainsAfterGreatGeneral = false;
 #if defined(MOD_TRAITS_CROSSES_ICE)
 	m_bCrossesIce = false;
@@ -3088,11 +3804,20 @@ void CvPlayerTraits::Reset()
 	m_ppaaiUnimprovedFeatureYieldChange.resize(GC.getNumFeatureInfos());
 	m_ppiCityYieldModifierFromAdjacentFeature.clear();
 	m_ppiCityYieldModifierFromAdjacentFeature.resize(GC.getNumFeatureInfos());
+	m_ppiCityYieldPerAdjacentFeature.clear();
+	m_ppiCityYieldPerAdjacentFeature.resize(GC.getNumFeatureInfos());
+
+	for (int i = 0; i < NUM_YIELD_TYPES; i++)
+	{
+		m_piSeaTradeRouteYieldPerEraTimes100[i] = 0;
+		m_piSeaTradeRouteYieldTimes100[i] = 0;
+	}
 
 #ifdef MOD_TRAIT_RELIGION_FOLLOWER_EFFECTS
 	for (int i = 0; i < NUM_YIELD_TYPES; i++)
 	{
-		m_piPerMajorReligionFollowerYieldModifier[i] = 0;
+		m_piPerMajorReligionFollowerYieldModifierTimes100[i] = 0;
+		m_piPerMajorReligionFollowerYieldModifierMax[i] = 0;
 	}
 #endif
 
@@ -3111,9 +3836,8 @@ void CvPlayerTraits::Reset()
 		m_iYieldChangePerTradePartner[iYield] = 0;
 		m_iYieldChangeIncomingTradeRoute[iYield] = 0;
 		m_iYieldRateModifier[iYield] = 0;
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 		m_iGoldenAgeYieldRateModifier[iYield] = 0;
-#endif
+		m_iGoldenAgeYieldChange[iYield] = 0;
 
 		for(int iImprovement = 0; iImprovement < GC.getNumImprovementInfos(); iImprovement++)
 		{
@@ -3150,6 +3874,7 @@ void CvPlayerTraits::Reset()
 		m_iYieldFromBarbarianKills[iYield] = 0;
 		m_iYieldChangeTradeRoute[iYield] = 0;
 		m_iYieldChangeWorldWonder[iYield] = 0;
+		m_iRiverPlotYieldChanges[iYield] = 0;
 		for(int iDomain = 0; iDomain < NUM_DOMAIN_TYPES; iDomain++)
 		{
 			m_ppiTradeRouteYieldChange[iDomain] = yield;
@@ -3170,6 +3895,7 @@ void CvPlayerTraits::Reset()
 #endif
 			m_ppaaiUnimprovedFeatureYieldChange[iFeature] = yield;
 			m_ppiCityYieldModifierFromAdjacentFeature[iFeature] = yield;
+			m_ppiCityYieldPerAdjacentFeature[iFeature] = yield;
 		}
 	}
 
@@ -3183,6 +3909,8 @@ void CvPlayerTraits::Reset()
 	}
 #endif
 
+	m_aiBuildingClassFaithCost.resize(0);
+
 	for(int iTerrain = 0; iTerrain < GC.getNumTerrainInfos(); iTerrain++)
 	{
 		m_iStrategicResourceQuantityModifier[iTerrain] = 0;
@@ -3194,6 +3922,13 @@ void CvPlayerTraits::Reset()
 	for(int iResource = 0; iResource < GC.getNumResourceInfos(); iResource++)
 	{
 		m_aiResourceQuantityModifier[iResource] = 0;
+	}
+
+	m_aiBuildCostChange.clear();
+	m_aiBuildCostChange.resize(GC.getNumBuildInfos());
+	for(int iBuild = 0; iBuild < GC.getNumBuildInfos(); iBuild++)
+	{
+		m_aiBuildCostChange[iBuild] = 0;
 	}
 
 	m_abNoTrain.clear();
@@ -3353,6 +4088,33 @@ int CvPlayerTraits::GetImprovementYieldChange(ImprovementTypes eImprovement, Yie
 	return m_ppaaiImprovementYieldChange[(int)eImprovement][(int)eYield];
 }
 
+/// Get adjacent improvement yield change from traits
+int CvPlayerTraits::GetAdjacentImprovementYieldChange(ImprovementTypes eImprovement, ImprovementTypes eOtherImprovement, YieldTypes eYield) const
+{
+	int rtnValue = 0;
+	for (int i = 0; i < GC.getNumTraitInfos(); i++)
+	{
+		if (HasTrait((TraitTypes)i))
+		{
+			CvTraitEntry* pTrait = GC.getTraitInfo((TraitTypes)i);
+			if (pTrait)
+			{
+				const auto& vChanges = pTrait->GetAdjacentImprovementYieldChanges();
+				for (const auto& change : vChanges)
+				{
+					if ((int)change.m_iImprovementType == (int)eImprovement &&
+						(int)change.m_iOtherImprovementType == (int)eOtherImprovement &&
+						(int)change.m_iYieldType == (int)eYield)
+					{
+						rtnValue += change.m_iYield;
+					}
+				}
+			}
+		}
+	}
+	return rtnValue;
+}
+
 #if defined(MOD_API_UNIFIED_YIELDS) && defined(MOD_API_PLOT_YIELDS)
 /// Extra yield from this plot
 int CvPlayerTraits::GetPlotYieldChange(PlotTypes ePlot, YieldTypes eYield) const
@@ -3361,6 +4123,11 @@ int CvPlayerTraits::GetPlotYieldChange(PlotTypes ePlot, YieldTypes eYield) const
 		CvAssertMsg(ePlot < GC.getNumPlotInfos(),  "Invalid ePlot parameter in call to CvPlayerTraits::GetPlotYieldChange()");
 		CvAssertMsg(eYield < NUM_YIELD_TYPES,  "Invalid eYield parameter in call to CvPlayerTraits::GetPlotYieldChange()");
 
+#if defined(SP_OUT_OF_PROCESS)
+		// A trait array that the host has not filled yet must not be indexed past its end.
+		if((int)m_ppiPlotYieldChange.size() <= (int)ePlot)
+			return 0;
+#endif
 		return m_ppiPlotYieldChange[(int)ePlot][(int)eYield];
 	} else {
 		return 0;
@@ -3452,7 +4219,7 @@ int CvPlayerTraits::GetSpecialistYieldChange(SpecialistTypes eSpecialist, YieldT
 #if defined(MOD_API_UNIFIED_YIELDS)
 int CvPlayerTraits::GetGreatPersonExpendedYield(GreatPersonTypes eGreatPerson, YieldTypes eYield) const
 {
-	CvAssertMsg(eSpecialist < GC.getNumGreatPersonInfos(),  "Invalid eGreatPerson parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
+	CvAssertMsg(eGreatPerson < GC.getNumGreatPersonInfos(),  "Invalid eGreatPerson parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
 	CvAssertMsg(eYield < NUM_YIELD_TYPES,  "Invalid eYield parameter in call to CvPlayerTraits::GetGreatPersonExpendedYield()");
 
 	if(eGreatPerson == NO_GREATPERSON)
@@ -3465,7 +4232,7 @@ int CvPlayerTraits::GetGreatPersonExpendedYield(GreatPersonTypes eGreatPerson, Y
 
 int CvPlayerTraits::GetGoldenAgeGreatPersonRateModifier(GreatPersonTypes eGreatPerson) const
 {
-	CvAssertMsg((int)eGreatPerson < GC.getNumGreatPersonTInfos(), "Yield type out of bounds");
+	CvAssertMsg((int)eGreatPerson < GC.getNumGreatPersonInfos(), "Yield type out of bounds");
 	CvAssertMsg((int)eGreatPerson > -1, "Index out of bounds");
 	return m_piGoldenAgeGreatPersonRateModifier[(int)eGreatPerson];
 }
@@ -3510,6 +4277,20 @@ int CvPlayerTraits::GetCityYieldModifierFromAdjacentFeature(FeatureTypes eFeatur
 	}
 
 	return m_ppiCityYieldModifierFromAdjacentFeature[(int)eFeature][(int)eYield];
+}
+
+/// City Yield per Adjacent Feature
+int CvPlayerTraits::GetCityYieldPerAdjacentFeature(FeatureTypes eFeature, YieldTypes eYield) const
+{
+	CvAssertMsg(eFeature < GC.getNumFeatureInfos(),  "Invalid eFeature parameter in call to CvPlayerTraits::GetUnimprovedFeatureYieldChange()");
+	CvAssertMsg(eYield < NUM_YIELD_TYPES,  "Invalid eYield parameter in call to CvPlayerTraits::GetUnimprovedFeatureYieldChange()");
+
+	if(eFeature == NO_FEATURE)
+	{
+		return 0;
+	}
+
+	return m_ppiCityYieldPerAdjacentFeature[(int)eFeature][(int)eYield];
 }
 
 /// Do all new units get a specific promotion?
@@ -3558,6 +4339,11 @@ bool CvPlayerTraits::HasFreePromotionUnitClass(const int promotionID, const int 
 	return false;
 }
 #endif
+
+int CvPlayerTraits::GetBuildingClassFaithCost(BuildingClassTypes eBuildingClass) const
+{
+	return m_aiBuildingClassFaithCost.size() > eBuildingClass ? m_aiBuildingClassFaithCost[eBuildingClass] : 0;
+}
 
 /// Does each city get a free building?
 BuildingTypes CvPlayerTraits::GetFreeBuilding() const
@@ -4200,7 +4986,7 @@ bool CvPlayerTraits::IsFreeMayaGreatPersonChoice() const
 		CvUnitClassInfo* pkUnitClassInfo = GC.getUnitClassInfo(eUnitClass);
 		if(pkUnitClassInfo)
 		{
-			const UnitTypes eUnit = (UnitTypes)m_pPlayer->getCivilizationInfo().getCivilizationUnits(eUnitClass);
+			const UnitTypes eUnit = m_pPlayer->GetCivUnit(eUnitClass);
 			if (eUnit != NO_UNIT)
 			{
 				CvUnitEntry* pUnitEntry = GC.getUnitInfo(eUnit);
@@ -4250,6 +5036,10 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_iGreatGeneralExtraBonus;
 
 	kStream >> m_iGreatPersonGiftInfluence;
+	MOD_SERIALIZE_READ(162, kStream, m_bGreatPersonGiftPermanentAlly, false);
+	MOD_SERIALIZE_READ(163, kStream, m_bNoSpecialistFood, false);
+	MOD_SERIALIZE_READ(163, kStream, m_bNoSpecialistUnhappiness, false);
+	MOD_SERIALIZE_READ_ARRAY(163, kStream, m_iGoldenAgeYieldChange, int, NUM_YIELD_TYPES, 0);
 
 	kStream >> m_iLevelExperienceModifier;
 	kStream >> m_iMaxGlobalBuildingProductionModifier;
@@ -4260,6 +5050,10 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_iCityStateBonusModifier;
 	kStream >> m_iCityStateFriendshipModifier;
 	kStream >> m_iCityStateCombatModifier;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_READ(162, kStream, m_iDiplomaticPrestige, 0);
+	MOD_SERIALIZE_READ(162, kStream, m_iMinorCivAlliesThresholdModifier, 0);
+#endif
 	kStream >> m_iLandBarbarianConversionPercent;
 	kStream >> m_iLandBarbarianConversionExtraUnits;
 	kStream >> m_iSeaBarbarianConversionPercent;
@@ -4323,8 +5117,13 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_iNaturalWonderFirstFinderGold;
 
 	kStream >> m_iNaturalWonderSubsequentFinderGold;
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderPolicies, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderFirstFinderTech, 0);
+	MOD_SERIALIZE_READ(160, kStream, m_iNaturalWonderSubsequentFinderTech, 0);
 
 	kStream >> m_iNaturalWonderYieldModifier;
+	MOD_SERIALIZE_READ(159, kStream, m_iNaturalWonderYieldModifierPerEra, 0);
 	kStream >> m_iNaturalWonderHappinessModifier;
 
 	kStream >> m_iNearbyImprovementCombatBonus;
@@ -4333,6 +5132,14 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_iCultureBuildingYieldChange;
 
 	kStream >> m_iCombatBonusVsHigherTech;
+	
+	kStream >> m_iAwayFromCapitalCombatModifier;
+	
+	kStream >> m_iAwayFromCapitalCombatModifierMax;
+
+	kStream >> m_iInfluenceFromGreatPeopleBirth;
+
+	kStream >> m_iWLKDLengthChangeModifier;
 
 	kStream >> m_iCombatBonusVsLargerCiv;
 
@@ -4353,6 +5160,7 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 #endif
 
 	kStream >> m_iExtraSpies;
+	MOD_SERIALIZE_READ(164, kStream, m_iSpyPoints, 0);
 
 	kStream >> m_iUnresearchedTechBonusFromKills;
 
@@ -4373,6 +5181,17 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	{
 		m_iFreeSocialPoliciesPerEra = 0;
 	}
+	if (uiVersion >= 5)
+	{
+		kStream >> m_iFreeGreatPeoplePerEra;
+	}
+	else
+	{
+		m_iFreeGreatPeoplePerEra = 0;
+	}
+	kStream >> m_iExtraUnitPlayerInstances;
+	MOD_SERIALIZE_READ(159, kStream, m_iConquestCasualtiesModifier, 0);
+	MOD_SERIALIZE_READ(151, kStream, m_iOwnedReligionUnitCultureExtraTurns, 0);
 
 	if (uiVersion >= 6)
 	{
@@ -4460,7 +5279,9 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 		m_iTradeBuildingModifier = 0;
 	}
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+	kStream >> m_iNumFreeWorldWonderPerCity;
 	kStream >> m_iExceedingHappinessImmigrationModifier;
+	kStream >> m_bHasCityYieldPerAdjacentFeature;
 	kStream >> m_bHasCityAdjacentFeatureModifier;
 	kStream >> m_iPromotionWhenKilledUnit;
 	kStream >> m_iPromotionRadiusWhenKilledUnit;
@@ -4481,6 +5302,9 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	MOD_SERIALIZE_READ(52, kStream, m_iSeaTradeRouteRangeBonus, 0);
 #endif
 	kStream >> m_bTrainedAll;
+	MOD_SERIALIZE_READ(161, kStream, m_bNewCityAutomaticReligion, false);
+	MOD_SERIALIZE_READ(163, kStream, m_bResearchAgreementCountVassalScience, false);
+	kStream >> m_bCanConquerUC;
 	kStream >> m_bFightWellDamaged;
 	kStream >> m_bBuyOwnedTiles;
 	kStream >> m_bMoveFriendlyWoodsAsRoad;
@@ -4495,6 +5319,8 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_bNoHillsImprovementMaintenance;
 
 	kStream >> m_bTechBoostFromCapitalScienceBuildings;
+	kStream >> m_bArtistGoldenAgeTechBoost;
+	MOD_SERIALIZE_READ(159, kStream, m_bGoldenAgeTechChainBoost, false);
 	kStream >> m_bStaysAliveZeroCities;
 
 	kStream >> m_bFaithFromUnimprovedForest;
@@ -4509,6 +5335,8 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_bAbleToAnnexCityStates;
 	
 	kStream >> m_bAbleToDualEmpire;
+
+	kStream >> m_bNoDoDeficit;
 
 	kStream >> m_bCrossesMountainsAfterGreatGeneral;
 #if defined(MOD_TRAITS_CROSSES_ICE)
@@ -4591,10 +5419,8 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	ArrayWrapper<int> kYieldRateModifierWrapper(NUM_YIELD_TYPES, m_iYieldRateModifier);
 	kStream >> kYieldRateModifierWrapper;
 
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	ArrayWrapper<int> kGoldenAgeYieldRateModifierWrapper(NUM_YIELD_TYPES, m_iGoldenAgeYieldRateModifier);
 	kStream >> kGoldenAgeYieldRateModifierWrapper;
-#endif
 
 	ArrayWrapper<int> kYieldChangeNaturalWonderWrapper(NUM_YIELD_TYPES, m_iYieldChangeNaturalWonder);
 	kStream >> kYieldChangeNaturalWonderWrapper;
@@ -4620,6 +5446,7 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	CvInfosSerializationHelper::ReadHashedDataArray(kStream, &m_iStrategicResourceQuantityModifier[0], GC.getNumTerrainInfos());
 
 	CvInfosSerializationHelper::ReadHashedDataArray(kStream, m_aiResourceQuantityModifier);
+	MOD_SERIALIZE_READ_HASH_VECTOR(161, kStream, m_aiBuildCostChange, GC.getNumBuildInfos(), 0);
 
 	kStream >> iNumEntries;
 	m_abNoTrain.clear();
@@ -4699,6 +5526,9 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	ArrayWrapper<int> kYieldChangeWorldWonderWrapper(NUM_YIELD_TYPES, m_iYieldChangeWorldWonder);
 	kStream >> kYieldChangeWorldWonderWrapper;
 
+	ArrayWrapper<int> kRiverPlotYieldChangesWrapper(NUM_YIELD_TYPES, m_iRiverPlotYieldChanges);
+	kStream >> kRiverPlotYieldChangesWrapper;
+
 	kStream >> m_ppiTradeRouteYieldChange;
 #endif
 	kStream >> m_ppaaiSpecialistYieldChange;
@@ -4708,8 +5538,10 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 	kStream >> m_piGoldenAgeGreatPersonRateModifier;
 	kStream >> m_ppiCityYieldFromUnimprovedFeature;
 #endif
+	kStream >> m_aiBuildingClassFaithCost;
 	kStream >> m_ppaaiUnimprovedFeatureYieldChange;
 	kStream >> m_ppiCityYieldModifierFromAdjacentFeature;
+	kStream >> m_ppiCityYieldPerAdjacentFeature;
 
 	if (uiVersion >= 11)
 	{
@@ -4731,7 +5563,10 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 		m_aUniqueLuxuryAreas.clear();
 	}
 
-	kStream >> m_piPerMajorReligionFollowerYieldModifier;
+	kStream >> m_piSeaTradeRouteYieldPerEraTimes100;
+	kStream >> m_piSeaTradeRouteYieldTimes100;
+	kStream >> m_piPerMajorReligionFollowerYieldModifierTimes100;
+	kStream >> m_piPerMajorReligionFollowerYieldModifierMax;
 
 #ifdef MOD_TRAITS_SPREAD_RELIGION_AFTER_KILLING
 	kStream >> m_iSpreadReligionFromKilledUnitStrengthPercent;
@@ -4764,10 +5599,40 @@ void CvPlayerTraits::Read(FDataStream& kStream)
 
 	kStream >> m_iGoldenAgeResearchTotalCostModifier;
 	kStream >> m_iGoldenAgeResearchCityCountCostModifier;
+	kStream >> m_iOthersTradeBonusModifier;
 	kStream >> m_iGoldenAgeGrowThresholdModifier;
 	kStream >> m_iShareAllyResearchPercent;
-
+	MOD_SERIALIZE_READ(163, kStream, m_iCityStateBaseEffectModifier, 0);
+	MOD_SERIALIZE_READ(163, kStream, m_iWorldCongressTurnModifier, 0);
+	MOD_SERIALIZE_READ(163, kStream, m_iWorldCongressTechPrereq, -1);
+	kStream >> m_bCanPurchaseWonderInGoldenAge;
 	kStream >> m_bCanDiplomaticMarriage;
+	kStream >> m_bWLKDCityNoResearchCost;
+	kStream >> m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Trait-derived CSUA flags (Rome GainConqueredCityStateUA / Austria GainAnnexedCityStateUA).
+	// Serialized from DLL version 171 on so they survive save/load.
+	MOD_SERIALIZE_READ(171, kStream, m_bGainConqueredCityStateUA, false);
+	MOD_SERIALIZE_READ(171, kStream, m_bGainAnnexedCityStateUA, false);
+
+	// Saves written before 171 predate these fields: rebuild them from the leader traits.
+	if (uiDllSaveVersion < 171)
+	{
+		for (int iI = 0; iI < GC.getNumTraitInfos(); iI++)
+		{
+			if (!HasTrait((TraitTypes)iI))
+				continue;
+			CvTraitEntry* pTrait = GC.getTraitInfo((TraitTypes)iI);
+			if (!pTrait)
+				continue;
+			if (pTrait->IsGainConqueredCityStateUA())
+				m_bGainConqueredCityStateUA = true;
+			if (pTrait->IsGainAnnexedCityStateUA())
+				m_bGainAnnexedCityStateUA = true;
+		}
+	}
+#endif
 }
 
 /// Serialization write
@@ -4783,6 +5648,10 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iGreatGeneralRateModifier;
 	kStream << m_iGreatGeneralExtraBonus;
 	kStream << m_iGreatPersonGiftInfluence;
+	MOD_SERIALIZE_WRITE(kStream, m_bGreatPersonGiftPermanentAlly);
+	MOD_SERIALIZE_WRITE(kStream, m_bNoSpecialistFood);
+	MOD_SERIALIZE_WRITE(kStream, m_bNoSpecialistUnhappiness);
+	MOD_SERIALIZE_WRITE_ARRAY(kStream, m_iGoldenAgeYieldChange, int, NUM_YIELD_TYPES);
 	kStream << m_iLevelExperienceModifier;
 	kStream << m_iMaxGlobalBuildingProductionModifier;
 	kStream << m_iMaxTeamBuildingProductionModifier;
@@ -4792,6 +5661,10 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iCityStateBonusModifier;
 	kStream << m_iCityStateFriendshipModifier;
 	kStream << m_iCityStateCombatModifier;
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	MOD_SERIALIZE_WRITE(kStream, m_iDiplomaticPrestige);
+	MOD_SERIALIZE_WRITE(kStream, m_iMinorCivAlliesThresholdModifier);
+#endif
 	kStream << m_iLandBarbarianConversionPercent;
 	kStream << m_iLandBarbarianConversionExtraUnits;
 	kStream << m_iSeaBarbarianConversionPercent;
@@ -4823,12 +5696,21 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iExtraEmbarkMoves;
 	kStream << m_iNaturalWonderFirstFinderGold;
 	kStream << m_iNaturalWonderSubsequentFinderGold;
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderPolicies);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderFirstFinderTech);
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderSubsequentFinderTech);
 	kStream << m_iNaturalWonderYieldModifier;
+	MOD_SERIALIZE_WRITE(kStream, m_iNaturalWonderYieldModifierPerEra);
 	kStream << m_iNaturalWonderHappinessModifier;
 	kStream << m_iNearbyImprovementCombatBonus;
 	kStream << m_iNearbyImprovementBonusRange;
 	kStream << m_iCultureBuildingYieldChange;
 	kStream << m_iCombatBonusVsHigherTech;
+	kStream << m_iAwayFromCapitalCombatModifier;
+	kStream << m_iAwayFromCapitalCombatModifierMax;
+	kStream << m_iInfluenceFromGreatPeopleBirth;
+	kStream << m_iWLKDLengthChangeModifier;
 	kStream << m_iCombatBonusVsLargerCiv;
 	kStream << m_iLandUnitMaintenanceModifier;
 	kStream << m_iNavalUnitMaintenanceModifier;
@@ -4841,9 +5723,14 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	MOD_SERIALIZE_WRITE(kStream, m_iExtraSupplyPerPopulation);
 #endif
 	kStream << m_iExtraSpies;
+	MOD_SERIALIZE_WRITE(kStream, m_iSpyPoints);
 	kStream << m_iUnresearchedTechBonusFromKills;
 	kStream << m_iExtraFoundedCityTerritoryClaimRange;
 	kStream << m_iFreeSocialPoliciesPerEra;
+	kStream << m_iFreeGreatPeoplePerEra;
+	kStream << m_iExtraUnitPlayerInstances;
+	MOD_SERIALIZE_WRITE(kStream, m_iConquestCasualtiesModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iOwnedReligionUnitCultureExtraTurns);
 	kStream << m_iNumTradeRoutesModifier;
 	kStream << m_iTradeRouteResourceModifier;
 	kStream << m_iUniqueLuxuryCities;
@@ -4860,7 +5747,9 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iTradeReligionModifier;
 	kStream << m_iTradeBuildingModifier;
 #if defined(MOD_TRAIT_NEW_EFFECT_FOR_SP)
+	kStream << m_iNumFreeWorldWonderPerCity;
 	kStream << m_iExceedingHappinessImmigrationModifier;
+	kStream << m_bHasCityYieldPerAdjacentFeature;
 	kStream << m_bHasCityAdjacentFeatureModifier;
 	kStream << m_iPromotionWhenKilledUnit;
 	kStream << m_iPromotionRadiusWhenKilledUnit;
@@ -4880,6 +5769,9 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	MOD_SERIALIZE_WRITE(kStream, m_iSeaTradeRouteRangeBonus);
 #endif
 	kStream << m_bTrainedAll;
+	MOD_SERIALIZE_WRITE(kStream, m_bNewCityAutomaticReligion);
+	MOD_SERIALIZE_WRITE(kStream, m_bResearchAgreementCountVassalScience);
+	kStream << m_bCanConquerUC;
 	kStream << m_bFightWellDamaged;
 	kStream << m_bBuyOwnedTiles;
 	kStream << m_bMoveFriendlyWoodsAsRoad;
@@ -4889,6 +5781,8 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_bEmbarkedToLandFlatCost;
 	kStream << m_bNoHillsImprovementMaintenance;
 	kStream << m_bTechBoostFromCapitalScienceBuildings;
+	kStream << m_bArtistGoldenAgeTechBoost;
+	MOD_SERIALIZE_WRITE(kStream, m_bGoldenAgeTechChainBoost);
 	kStream << m_bStaysAliveZeroCities;
 	kStream << m_bFaithFromUnimprovedForest;
 #if defined(MOD_TRAITS_ANY_BELIEF)
@@ -4899,6 +5793,8 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_bBonusReligiousBelief;
 	kStream << m_bAbleToAnnexCityStates;
 	kStream << m_bAbleToDualEmpire;
+
+	kStream << m_bNoDoDeficit;
 	
 	kStream << m_bCrossesMountainsAfterGreatGeneral;
 #if defined(MOD_TRAITS_CROSSES_ICE)
@@ -4912,7 +5808,7 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_iBaktunPreviousTurn;
 
 	std::vector<MayaBonusChoice>::const_iterator it;
-	kStream << m_aMayaBonusChoices.size();
+	kStream << static_cast<unsigned int>(m_aMayaBonusChoices.size());
 	for(it = m_aMayaBonusChoices.begin(); it != m_aMayaBonusChoices.end(); it++)
 	{
 		kStream << it->m_eUnitType;
@@ -4939,23 +5835,22 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iFreeCityYield);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangeStrategicResources);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldRateModifier);
-#ifdef MOD_TRAITS_GOLDEN_AGE_YIELD_MODIFIER
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iGoldenAgeYieldRateModifier);
-#endif
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangeNaturalWonder);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangePerTradePartner);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangeIncomingTradeRoute);
 	
 	CvInfosSerializationHelper::WriteHashedDataArray<TerrainTypes>(kStream, &m_iStrategicResourceQuantityModifier[0], GC.getNumTerrainInfos());
 	CvInfosSerializationHelper::WriteHashedDataArray<ResourceTypes>(kStream, m_aiResourceQuantityModifier);
+	MOD_SERIALIZE_WRITE_HASH_VECTOR(kStream, m_aiBuildCostChange, BuildTypes);
 
-	kStream << m_abNoTrain.size();
+	kStream << static_cast<unsigned int>(m_abNoTrain.size());
 	for (uint ui = 0; ui < m_abNoTrain.size(); ui++)
 	{
 		kStream << m_abNoTrain[ui];
 	}
 
-	kStream << m_aFreeTraitUnits.size();
+	kStream << static_cast<unsigned int>(m_aFreeTraitUnits.size());
 	for(uint ui = 0; ui < m_aFreeTraitUnits.size(); ui++)
 	{
 		kStream << m_aFreeTraitUnits[ui].m_iFreeUnit;
@@ -4992,6 +5887,7 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldFromBarbarianKills);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangeTradeRoute);
 	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iYieldChangeWorldWonder);
+	kStream << ArrayWrapper<int>(NUM_YIELD_TYPES, m_iRiverPlotYieldChanges);
 	kStream << m_ppiTradeRouteYieldChange;
 #endif
 	kStream << m_ppaaiSpecialistYieldChange;
@@ -5000,8 +5896,10 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 	kStream << m_piGoldenAgeGreatPersonRateModifier;
 	kStream << m_ppiCityYieldFromUnimprovedFeature;
 #endif
+	kStream << m_aiBuildingClassFaithCost;
 	kStream << m_ppaaiUnimprovedFeatureYieldChange;
 	kStream << m_ppiCityYieldModifierFromAdjacentFeature;
+	kStream << m_ppiCityYieldPerAdjacentFeature;
 
 	kStream << (int)m_aUniqueLuxuryAreas.size();
 	for (unsigned int iI = 0; iI < m_aUniqueLuxuryAreas.size(); iI++)
@@ -5009,7 +5907,10 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 		kStream << m_aUniqueLuxuryAreas[iI];
 	}
 
-	kStream << m_piPerMajorReligionFollowerYieldModifier;
+	kStream << m_piSeaTradeRouteYieldPerEraTimes100;
+	kStream << m_piSeaTradeRouteYieldTimes100;
+	kStream << m_piPerMajorReligionFollowerYieldModifierTimes100;
+	kStream << m_piPerMajorReligionFollowerYieldModifierMax;
 
 #ifdef MOD_TRAITS_SPREAD_RELIGION_AFTER_KILLING
 	kStream << m_iSpreadReligionFromKilledUnitStrengthPercent;
@@ -5042,10 +5943,22 @@ void CvPlayerTraits::Write(FDataStream& kStream)
 
 	kStream << m_iGoldenAgeResearchTotalCostModifier;
 	kStream << m_iGoldenAgeResearchCityCountCostModifier;
+	kStream << m_iOthersTradeBonusModifier;
 	kStream << m_iGoldenAgeGrowThresholdModifier;
 	kStream << m_iShareAllyResearchPercent;
-
+	MOD_SERIALIZE_WRITE(kStream, m_iCityStateBaseEffectModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iWorldCongressTurnModifier);
+	MOD_SERIALIZE_WRITE(kStream, m_iWorldCongressTechPrereq);
+	kStream << m_bCanPurchaseWonderInGoldenAge;
 	kStream << m_bCanDiplomaticMarriage;
+	kStream << m_bWLKDCityNoResearchCost;
+	kStream << m_bGoodyUnitUpgradeFirst;
+
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	// Must stay positionally paired with the version-gated reads at the end of Read().
+	MOD_SERIALIZE_WRITE(kStream, m_bGainConqueredCityStateUA);
+	MOD_SERIALIZE_WRITE(kStream, m_bGainAnnexedCityStateUA);
+#endif
 }
 
 // PRIVATE METHODS
@@ -5150,8 +6063,8 @@ bool CvPlayerTraits::ConvertBarbarianNavalUnit(UnitHandle pUnit)
 {
 	UnitHandle pGiftUnit;
 
-	// Has this unit already decided not to convert?
-	if(pUnit->IsNotConverting())
+	// Has this unit already decided not to convert? Kings never do, they have to be beaten.
+	if(pUnit->IsNotConverting() || CvBarbarianTribes::IsKing(pUnit.pointer()))
 	{
 		return false;
 	}
@@ -5282,6 +6195,10 @@ int CvPlayerTraits::GetGoldenAgeResearchCityCountCostModifier() const
 {
 	return m_iGoldenAgeResearchCityCountCostModifier;
 }
+int CvPlayerTraits::GetOthersTradeBonusModifier() const
+{
+	return m_iOthersTradeBonusModifier;
+}
 int CvPlayerTraits::GetGoldenAgeGrowThresholdModifier() const
 {
 	return m_iGoldenAgeGrowThresholdModifier;
@@ -5290,7 +6207,34 @@ int CvPlayerTraits::GetShareAllyResearchPercent() const
 {
 	return m_iShareAllyResearchPercent;
 }
+
+int CvPlayerTraits::GetCityStateBaseEffectModifier() const
+{
+	return m_iCityStateBaseEffectModifier;
+}
+
+int CvPlayerTraits::GetWorldCongressTurnModifier() const
+{
+	return m_iWorldCongressTurnModifier;
+}
+
+int CvPlayerTraits::GetWorldCongressTechPrereq() const
+{
+	return m_iWorldCongressTechPrereq;
+}
+bool CvPlayerTraits::CanPurchaseWonderInGoldenAge() const
+{
+	return m_bCanPurchaseWonderInGoldenAge;
+}
 bool CvPlayerTraits::CanDiplomaticMarriage() const
 {
 	return m_bCanDiplomaticMarriage;
+}
+bool CvPlayerTraits::IsWLKDCityNoResearchCost() const
+{
+	return m_bWLKDCityNoResearchCost;
+}
+bool CvPlayerTraits::IsGoodyUnitUpgradeFirst() const
+{
+	return m_bGoodyUnitUpgradeFirst;
 }

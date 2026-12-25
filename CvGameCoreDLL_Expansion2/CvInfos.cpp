@@ -2221,7 +2221,9 @@ ReligionTypes CvCivilizationInfo::GetReligion() const
 int CvCivilizationInfo::getCivilizationBuildings(int i) const
 {
 	CvAssertMsg(i < GC.getNumBuildingClassInfos(), "Index out of bounds");
-	CvAssertMsg(i > -1, "Index out of bounds");
+	// The AI also asks for classes that a mod may have removed (NO_BUILDINGCLASS)
+	if(i < 0)
+		return NO_BUILDING;
 	return m_piCivilizationBuildings ? m_piCivilizationBuildings[i] : -1;
 }
 //------------------------------------------------------------------------------
@@ -2345,25 +2347,6 @@ bool CvCivilizationInfo::CacheResults(Database::Results& kResults, CvDatabaseUti
 	m_strSoundtrackKey = szTextVal;
 
 	const char* szType = GetType();
-
-	{
-		std::string strKey = "Civilization_Illegal_Check";
-		Database::Results* pResults = kUtility.GetResults(strKey);
-		if(pResults == NULL)
-		{
-			pResults = kUtility.PrepareResults(strKey, "select DawnOfManImage from Civilizations where Type = ?");
-		}
-		pResults->Bind(1, szType, -1, false);
-		while(pResults->Step())
-		{
-			if(pResults->GetText(0) == NULL) continue;
-			if((strcmp("DOM_Wu.dds", pResults->GetText(0)) == 0) && (strcmp(szType, "CIVILIZATION_CHINA") != 0))
-			{
-				throw 1;
-			}
-		}
-		pResults->Reset();
-	}
 
 	//coastal start
 	{
@@ -2903,6 +2886,7 @@ CvHandicapInfo::CvHandicapInfo() :
 	m_iAIUnhappinessPercent(0),
 	m_iAIGrowthPercent(0),
 	m_iAITrainPercent(0),
+	m_iAIFirstProphetPercent(0),
 	m_iAIWorldTrainPercent(0),
 	m_iAIConstructPercent(0),
 	m_iAIWorldConstructPercent(0),
@@ -2914,12 +2898,15 @@ CvHandicapInfo::CvHandicapInfo() :
 	m_iAIUnitUpgradePercent(0),
 	m_iAIInflationPercent(0),
 	m_iAIPerEraModifier(0),
+	m_iBarbarianTribeMaxUnitsChange(0),
+	m_iBarbarianTribeCityAttackChange(0),
 	m_iAIAdvancedStartPercent(0),
 	m_iAIFreeXP(0),
 	m_iAIFreeXPPercent(0),
 	m_iNumGoodies(0),
 	m_iStrategicResourceMod(0),
 	m_iStrategicResourceModPerEra(0),
+	m_iAIAutoBuildingUpgrade(0),
 	m_piGoodies(NULL),
 	m_pbFreeTechs(NULL),
 	m_pbAIFreeTechs(NULL)
@@ -3158,6 +3145,11 @@ int CvHandicapInfo::getAITrainPercent() const
 	return m_iAITrainPercent;
 }
 //------------------------------------------------------------------------------
+int CvHandicapInfo::getAIFirstProphetPercent() const
+{
+	return m_iAIFirstProphetPercent;
+}
+//------------------------------------------------------------------------------
 int CvHandicapInfo::getAIWorldTrainPercent() const
 {
 	return m_iAIWorldTrainPercent;
@@ -3213,6 +3205,16 @@ int CvHandicapInfo::getAIPerEraModifier() const
 	return m_iAIPerEraModifier;
 }
 //------------------------------------------------------------------------------
+int CvHandicapInfo::GetBarbarianTribeMaxUnitsChange() const
+{
+	return m_iBarbarianTribeMaxUnitsChange;
+}
+//------------------------------------------------------------------------------
+int CvHandicapInfo::GetBarbarianTribeCityAttackChange() const
+{
+	return m_iBarbarianTribeCityAttackChange;
+}
+//------------------------------------------------------------------------------
 int CvHandicapInfo::getAIAdvancedStartPercent() const
 {
 	return m_iAIAdvancedStartPercent;
@@ -3248,6 +3250,11 @@ int CvHandicapInfo::getStrategicResourceMod() const
 int CvHandicapInfo::getStrategicResourceModPerEra() const
 {
 	return m_iStrategicResourceModPerEra;
+}
+//------------------------------------------------------------------------------
+int CvHandicapInfo::getAIAutoBuildingUpgrade() const
+{
+	return m_iAIAutoBuildingUpgrade;
 }
 //------------------------------------------------------------------------------
 int CvHandicapInfo::isFreeTechs(int i) const
@@ -3314,6 +3321,7 @@ bool CvHandicapInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 	m_iAIUnhappinessPercent = kResults.GetInt("AIUnhappinessPercent");
 	m_iAIGrowthPercent = kResults.GetInt("AIGrowthPercent");
 	m_iAITrainPercent = kResults.GetInt("AITrainPercent");
+	m_iAIFirstProphetPercent = kResults.GetInt("AIFirstProphetPercent");
 	m_iAIWorldTrainPercent = kResults.GetInt("AIWorldTrainPercent");
 	m_iAIConstructPercent = kResults.GetInt("AIConstructPercent");
 	m_iAIWorldConstructPercent = kResults.GetInt("AIWorldConstructPercent");
@@ -3325,11 +3333,14 @@ bool CvHandicapInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 	m_iAIUnitUpgradePercent = kResults.GetInt("AIUnitUpgradePercent");
 	m_iAIInflationPercent = kResults.GetInt("AIInflationPercent");
 	m_iAIPerEraModifier = kResults.GetInt("AIPerEraModifier");
+	m_iBarbarianTribeMaxUnitsChange = kResults.GetInt("BarbarianTribeMaxUnitsChange");
+	m_iBarbarianTribeCityAttackChange = kResults.GetInt("BarbarianTribeCityAttackChange");
 	m_iAIAdvancedStartPercent = kResults.GetInt("AIAdvancedStartPercent");
 	m_iAIFreeXP = kResults.GetInt("AIFreeXP");
 	m_iAIFreeXPPercent = kResults.GetInt("AIFreeXPPercent");
 	m_iStrategicResourceMod = kResults.GetInt("StrategicResourceMod");
 	m_iStrategicResourceModPerEra = kResults.GetInt("StrategicResourceModPerEra");
+	m_iAIAutoBuildingUpgrade = kResults.GetInt("AIAutoBuildingUpgrade");
 
 	//Arrays
 	const char* szHandicapType = GetType();
@@ -3372,6 +3383,7 @@ bool CvHandicapInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 CvGameSpeedInfo::CvGameSpeedInfo() :
 	m_iDealDuration(0),
 	m_iGrowthPercent(0),
+	m_iSetterExtraPercent(0),
 	m_iTrainPercent(0),
 	m_iConstructPercent(0),
 	m_iCreatePercent(0),
@@ -3417,6 +3429,11 @@ int CvGameSpeedInfo::GetDealDuration() const
 int CvGameSpeedInfo::getGrowthPercent() const
 {
 	return m_iGrowthPercent;
+}
+//------------------------------------------------------------------------------
+int CvGameSpeedInfo::getSetterExtraPercent() const
+{
+	return m_iSetterExtraPercent;
 }
 //------------------------------------------------------------------------------
 int CvGameSpeedInfo::getTrainPercent() const
@@ -3571,6 +3588,11 @@ int CvGameSpeedInfo::getNumTurnIncrements() const
 	return m_iNumTurnIncrements;
 }
 //------------------------------------------------------------------------------
+int CvGameSpeedInfo::getFreePromotion() const
+{
+	return m_iFreePromotion;
+}
+//------------------------------------------------------------------------------
 GameTurnInfo& CvGameSpeedInfo::getGameTurnInfo(int iIndex) const
 {
 	return m_pGameTurnInfo[iIndex];
@@ -3588,6 +3610,7 @@ bool CvGameSpeedInfo::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 
 	m_iDealDuration					= kResults.GetInt("DealDuration");
 	m_iGrowthPercent				= kResults.GetInt("GrowthPercent");
+	m_iSetterExtraPercent			= kResults.GetInt("SetterExtraPercent");
 	m_iTrainPercent					= kResults.GetInt("TrainPercent");
 	m_iConstructPercent				= kResults.GetInt("ConstructPercent");
 	m_iCreatePercent				= kResults.GetInt("CreatePercent");
@@ -3621,6 +3644,9 @@ bool CvGameSpeedInfo::CacheResults(Database::Results& kResults, CvDatabaseUtilit
 	}
 #endif
 	m_iLeaguePercent				= kResults.GetInt("LeaguePercent");
+
+	const char* szFreePromotion		= kResults.GetText("FreePromotion");
+	m_iFreePromotion				= GC.getInfoTypeForString(szFreePromotion, true);
 
 	//GameTurnInfos
 	{
@@ -3849,6 +3875,7 @@ CvBuildInfo::CvBuildInfo() :
 	m_bRemoveRoute(false),
 	m_bWater(false),
 	m_bCanBeEmbarked(false),
+	m_iTerrainChange(NO_TERRAIN),
 	m_paiFeatureTech(NULL),
 	m_paiFeatureTime(NULL),
 	m_paiFeatureProduction(NULL),
@@ -3858,7 +3885,10 @@ CvBuildInfo::CvBuildInfo() :
 	m_paiFeatureObsoleteTech(NULL),
 	m_pabFeatureRemoveOnly(NULL),
 #endif
-	m_pabFeatureRemove(NULL)
+	m_pabFeatureRemove(NULL),
+	m_pabResourceRemove(NULL),
+	m_pabTerrainMakesValid(NULL),
+	m_pabAdjacentTerrainRequired(NULL)
 {
 }
 //------------------------------------------------------------------------------
@@ -3874,6 +3904,9 @@ CvBuildInfo::~CvBuildInfo()
 	SAFE_DELETE_ARRAY(m_paiFeatureObsoleteTech);
 	SAFE_DELETE_ARRAY(m_pabFeatureRemoveOnly);
 #endif
+	SAFE_DELETE_ARRAY(m_pabResourceRemove);
+	SAFE_DELETE_ARRAY(m_pabTerrainMakesValid);
+	SAFE_DELETE_ARRAY(m_pabAdjacentTerrainRequired);
 }
 //------------------------------------------------------------------------------
 int CvBuildInfo::getTime() const
@@ -4014,6 +4047,13 @@ bool CvBuildInfo::isFeatureRemoveOnly(int i) const
 }
 #endif
 //------------------------------------------------------------------------------
+bool CvBuildInfo::isResourceRemove(int i) const
+{
+	CvAssertMsg(i < GC.getNumResourceInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_pabResourceRemove ? m_pabResourceRemove[i] : false;
+}
+//------------------------------------------------------------------------------
 bool CvBuildInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUtility)
 {
 	if(!CvHotKeyInfo::CacheResults(kResults, kUtility))
@@ -4045,6 +4085,10 @@ bool CvBuildInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 
 	const char* szEntityEvent = kResults.GetText("EntityEvent");
 	m_iEntityEvent = GC.getInfoTypeForString(szEntityEvent, true);
+
+	m_bOutsideBorders = kResults.GetBool("OutsideBorders");
+	m_iCooldownPromotion = GC.getInfoTypeForString(kResults.GetText("CooldownPromotionType"), true);
+	m_iGarrisonUnitClass = GC.getInfoTypeForString(kResults.GetText("GarrisonUnitClassType"), true);
 
 	//NOTE: Why isn't this really a struct? o_O
 	//HACK: Temporary until the stored proc system is finished
@@ -4090,11 +4134,53 @@ bool CvBuildInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	
 	const char* szBuildType = GetType();
 	kUtility.PopulateArrayByValue(m_paiTechTimeChange, "Technologies", "Build_TechTimeChanges", "TechType", "BuildType", szBuildType, "TimeChange");
+	
+	kUtility.InitializeArray(m_pabResourceRemove, "Resources");
+	kUtility.PopulateArrayByExistence(m_pabResourceRemove, "Resources", "Build_ResourceRemove", "ResourceType", "BuildType", szBuildType);
+
+	// TerrainChange
+	{
+		m_iTerrainChange = NO_TERRAIN;
+
+		Database::Results kResults;
+		if (DB.SelectAt(kResults, "Build_TerrainChange", "BuildType", szBuildType))
+		{
+			if (kResults.Step())
+			{
+				const char* szTerrainType = kResults.GetText("TerrainType");
+				if (szTerrainType && szTerrainType[0] != '\0')
+				{
+					m_iTerrainChange = GC.getInfoTypeForString(szTerrainType, true);
+				}
+			}
+		}
+	}
+
+	// Build_ValidTerrains
+	kUtility.InitializeArray(m_pabTerrainMakesValid, "Terrains");
+	kUtility.PopulateArrayByExistence(m_pabTerrainMakesValid, "Terrains", "Build_ValidTerrains", "TerrainType", "BuildType", szBuildType);
+	kUtility.PopulateArrayByExistence(m_pabAdjacentTerrainRequired, "Terrains", "Build_AdjacentTerrainRequired", "TerrainType", "BuildType", szBuildType);
 
 	return true;
 }
 
-/// Helper function to read in an integer array of data sized according to number of build types
+//------------------------------------------------------------------------------
+bool CvBuildInfo::isTerrainMakesValid(int i) const
+{
+	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_pabTerrainMakesValid ? m_pabTerrainMakesValid[i] : false;
+}
+
+//------------------------------------------------------------------------------
+bool CvBuildInfo::isAdjacentTerrainRequired(int i) const
+{
+	CvAssertMsg(i < GC.getNumTerrainInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_pabAdjacentTerrainRequired ? m_pabAdjacentTerrainRequired[i] : false;
+}
+
+// Helper function to read in an integer array of data sized according to number of build types
 void BuildArrayHelpers::Read(FDataStream& kStream, short* paiBuildArray)
 {
 	int iNumEntries;
@@ -4523,6 +4609,7 @@ CvResourceInfo::CvResourceInfo() :
 	m_iHappiness(0),
 	m_iWonderProductionMod(0),
 	m_eWonderProductionModObsoleteEra(NO_ERA),
+	m_eHappinessDecayEra(NO_ERA),
 	m_iMinAreaSize(0),
 	m_iMinLatitude(0),
 	m_iMaxLatitude(0),
@@ -4636,6 +4723,11 @@ int CvResourceInfo::getWonderProductionMod() const
 EraTypes CvResourceInfo::getWonderProductionModObsoleteEra() const
 {
 	return m_eWonderProductionModObsoleteEra;
+}
+//------------------------------------------------------------------------------
+EraTypes CvResourceInfo::getHappinessDecayEra() const
+{
+	return m_eHappinessDecayEra;
 }
 //------------------------------------------------------------------------------
 int CvResourceInfo::getMinAreaSize() const
@@ -4885,6 +4977,9 @@ bool CvResourceInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility
 	const char* szEraType = kResults.GetText("WonderProductionModObsoleteEra");
 	m_eWonderProductionModObsoleteEra = (EraTypes)GC.getInfoTypeForString(szEraType, true);
 
+	const char* szHappinessDecayEra = kResults.GetText("HappinessDecayEra");
+	m_eHappinessDecayEra = (EraTypes)GC.getInfoTypeForString(szHappinessDecayEra, true);
+
 	m_iMinAreaSize = kResults.GetInt("MinAreaSize");
 	m_iMinLatitude = kResults.GetInt("MinLatitude");
 	m_iMaxLatitude = kResults.GetInt("MaxLatitude");
@@ -5085,12 +5180,14 @@ CvFeatureInfo::CvFeatureInfo() :
 	m_bVisibleAlways(false),
 	m_bNukeImmune(false),
 	m_bRough(false),
-	m_bNaturalWonder(false),
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 	m_bVolcano(false),
+#endif
+#if defined(MOD_MORE_NATURAL_WONDER)
 	m_bPseudoNaturalWonder(false),
 	m_iPromotionIfOwned(NO_PROMOTION),
 #endif
+	m_bNaturalWonder(false),
 	m_iWorldSoundscapeScriptId(0),
 	m_iEffectProbability(0),
 	m_piYieldChange(NULL),
@@ -5100,7 +5197,6 @@ CvFeatureInfo::CvFeatureInfo() :
 #if defined(MOD_API_UNIFIED_YIELDS)
 	m_piCoastalLandYieldChange(NULL),
 	m_piFreshWaterChange(NULL),
-	m_ppiTechYieldChanges(NULL),
 #endif
 	m_pi3DAudioScriptFootstepIndex(NULL),
 	m_pbTerrain(NULL),
@@ -5116,10 +5212,6 @@ CvFeatureInfo::~CvFeatureInfo()
 #if defined(MOD_API_UNIFIED_YIELDS)
 	SAFE_DELETE_ARRAY(m_piCoastalLandYieldChange);
 	SAFE_DELETE_ARRAY(m_piFreshWaterChange);
-	if(m_ppiTechYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
-	}
 #endif
 	SAFE_DELETE_ARRAY(m_pi3DAudioScriptFootstepIndex);
 	SAFE_DELETE_ARRAY(m_pbTerrain);
@@ -5272,6 +5364,22 @@ bool CvFeatureInfo::IsRough() const
 	return m_bRough;
 }
 //------------------------------------------------------------------------------
+#if defined(MOD_VOLCANO_BREAK)
+bool CvFeatureInfo::IsVolcano() const
+{
+	return m_bVolcano;
+}
+#endif
+#if defined(MOD_MORE_NATURAL_WONDER)
+bool CvFeatureInfo::IsPseudoNaturalWonder() const
+{
+	return m_bPseudoNaturalWonder;
+}
+int CvFeatureInfo::getPromotionIfOwned() const
+{
+	return m_iPromotionIfOwned;
+}
+#endif
 bool CvFeatureInfo::IsNaturalWonder(bool orPseudoNatural) const
 {
 #if defined(MOD_MORE_NATURAL_WONDER)
@@ -5280,21 +5388,6 @@ bool CvFeatureInfo::IsNaturalWonder(bool orPseudoNatural) const
 	return m_bNaturalWonder;
 #endif
 }
-#if defined(MOD_MORE_NATURAL_WONDER)
-bool CvFeatureInfo::IsVolcano() const
-{
-	return m_bVolcano;
-}
-bool CvFeatureInfo::IsPseudoNaturalWonder() const
-{
-	return m_bPseudoNaturalWonder;
-}
-
-int CvFeatureInfo::getPromotionIfOwned() const
-{
-	return m_iPromotionIfOwned;
-}
-#endif
 //------------------------------------------------------------------------------
 const char* CvFeatureInfo::getArtDefineTag() const
 {
@@ -5449,14 +5542,16 @@ bool CvFeatureInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 	m_bVisibleAlways = kResults.GetBool("VisibleAlways");
 	m_bNukeImmune = kResults.GetBool("NukeImmune");
 	m_bRough = kResults.GetBool("Rough");
-	m_bNaturalWonder = kResults.GetBool("NaturalWonder");
-#if defined(MOD_MORE_NATURAL_WONDER)
+#if defined(MOD_VOLCANO_BREAK)
 	m_bVolcano = kResults.GetBool("Volcano");
+#endif
+#if defined(MOD_MORE_NATURAL_WONDER)
 	m_bPseudoNaturalWonder = kResults.GetBool("PseudoNaturalWonder");
 
 	szTextVal = kResults.GetText("FreePromotionIfOwned");
 	m_iPromotionIfOwned = GC.getInfoTypeForString(szTextVal, true);
 #endif
+	m_bNaturalWonder = kResults.GetBool("NaturalWonder");
 	m_strEffectType = kResults.GetText("EffectType");
 	m_strEffectTypeTag = kResults.GetText("EffectTypeTag");
 
@@ -5507,7 +5602,7 @@ bool CvFeatureInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 	}
 #endif
@@ -5516,6 +5611,7 @@ bool CvFeatureInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 	// Determine of this feature is clearable - set each time the game is started
 	m_bClearable = false;
+
 
 	return true;
 }
@@ -5538,7 +5634,9 @@ CvYieldInfo::CvYieldInfo() :
 	m_iGoldenAgeYield(0),
 	m_iGoldenAgeYieldThreshold(0),
 	m_iGoldenAgeYieldMod(0),
-	m_iAIWeightPercent(0)
+	m_iAIWeightPercent(0),
+	m_iDefaultValue(0),
+	m_iValueChangeWhenUnhappyMod(0)
 {
 }
 #if defined(MOD_API_EXTENSIONS)
@@ -5616,6 +5714,16 @@ int CvYieldInfo::getGreakWorkYieldMod() const
 }
 #endif
 
+int CvYieldInfo::GetDefaultValue() const
+{
+	return m_iDefaultValue;
+}
+
+int CvYieldInfo::GetValueChangeWhenUnhappyMod() const
+{
+	return m_iValueChangeWhenUnhappyMod;
+}
+
 LuaFormulaTypes CvYieldInfo::GetExcessHappinessModifierFormula() const
 {
 	return m_eExcessHappinessModifierFormula;
@@ -5642,6 +5750,8 @@ bool CvYieldInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	kResults.GetValue("GoldenAgeYieldThreshold", m_iGoldenAgeYieldThreshold);
 	kResults.GetValue("GoldenAgeYieldMod", m_iGoldenAgeYieldMod);
 	kResults.GetValue("AIWeightPercent", m_iAIWeightPercent);
+	kResults.GetValue("DefaultValue", m_iDefaultValue);
+	kResults.GetValue("ValueChangeWhenUnhappyMod", m_iValueChangeWhenUnhappyMod);
 
 #ifdef MOD_BALANCE_CORE
 	if (MOD_BALANCE_CORE)
@@ -5681,7 +5791,6 @@ CvTerrainInfo::CvTerrainInfo() :
 #if defined(MOD_API_UNIFIED_YIELDS)
 	m_piCoastalLandYieldChange(NULL),
 	m_piFreshWaterChange(NULL),
-	m_ppiTechYieldChanges(NULL),
 #endif
 	m_pi3DAudioScriptFootstepIndex(NULL)
 {
@@ -5695,10 +5804,6 @@ CvTerrainInfo::~CvTerrainInfo()
 #if defined(MOD_API_UNIFIED_YIELDS)
 	SAFE_DELETE_ARRAY(m_piCoastalLandYieldChange);
 	SAFE_DELETE_ARRAY(m_piFreshWaterChange);
-	if(m_ppiTechYieldChanges != NULL)
-	{
-		CvDatabaseUtility::SafeDelete2DArray(m_ppiTechYieldChanges);
-	}
 #endif
 	SAFE_DELETE_ARRAY(m_pi3DAudioScriptFootstepIndex);
 }
@@ -5914,12 +6019,13 @@ bool CvTerrainInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility&
 
 			const int yield = pResults->GetInt(2);
 
-			m_ppiTechYieldChanges[tech_idx][yield_idx] = yield;
+			m_ppiTechYieldChanges.Set(tech_idx, yield_idx, yield);
 		}
 	}
 #endif
 
 	m_strEffectTypeTag = kResults.GetText("EffectTypeTag");
+
 
 	return true;
 }
@@ -6191,7 +6297,9 @@ CvWorldInfo::CvWorldInfo() :
 #if defined(MOD_TRADE_ROUTE_SCALING)
 	m_iTradeRouteDistanceMod(100),
 #endif
-	m_iEstimatedNumCities(0)
+	m_iEstimatedNumCities(0),
+	m_iExtraCityDistance(0),
+	m_viHandicapExtraAIStartingUnit()
 {
 }
 //------------------------------------------------------------------------------
@@ -6302,6 +6410,18 @@ int CvWorldInfo::GetEstimatedNumCities() const
 	return m_iEstimatedNumCities;
 }
 //------------------------------------------------------------------------------
+int CvWorldInfo::GetExtraCityDistance() const
+{
+	return m_iExtraCityDistance;
+}
+//------------------------------------------------------------------------------
+int CvWorldInfo::GetHandicapExtraAIStartingUnit(int i) const
+{
+	CvAssertMsg(i < GC.getNumHandicapInfos(), "Index out of bounds");
+	CvAssertMsg(i > -1, "Index out of bounds");
+	return m_viHandicapExtraAIStartingUnit[i];
+}
+//------------------------------------------------------------------------------
 CvWorldInfo CvWorldInfo::CreateCustomWorldSize(const CvWorldInfo& kTemplate, int iWidth, int iHeight)
 {
 	CvWorldInfo kWorldInfo(kTemplate);
@@ -6352,6 +6472,31 @@ bool CvWorldInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& k
 	}
 #endif
 	m_iEstimatedNumCities			= kResults.GetInt("EstimatedNumCities");
+	m_iExtraCityDistance			= kResults.GetInt("ExtraCityDistance");
+	
+	//Arrays
+	{
+		m_viHandicapExtraAIStartingUnit.clear();
+		m_viHandicapExtraAIStartingUnit.resize(GC.getNumHandicapInfos(), 0);
+		std::string strKey = "World_HandicapExtraAIStartingUnit";
+		Database::Results* pResults = kUtility.GetResults(strKey);
+		if (pResults == NULL)
+		{
+			pResults = kUtility.PrepareResults(strKey, "select HandicapInfos.ID, World_HandicapExtraAIStartingUnit.ExtraAIStartingUnit from World_HandicapExtraAIStartingUnit \
+			inner join Worlds on World_HandicapExtraAIStartingUnit.WorldType = Worlds.Type \
+			inner join HandicapInfos on World_HandicapExtraAIStartingUnit.HandicapType = HandicapInfos.Type \
+			where World_HandicapExtraAIStartingUnit.WorldType = ?");
+		}
+		pResults->Bind(1, GetType());
+
+		while (pResults->Step())
+		{
+			HandicapTypes eHandicap = static_cast<HandicapTypes>(pResults->GetInt(0));
+			int iExtraAIStartingUnit = pResults->GetInt(1);
+			m_viHandicapExtraAIStartingUnit[eHandicap] += iExtraAIStartingUnit;
+		}
+		pResults->Reset();
+	}
 
 	return true;
 }
@@ -6382,6 +6527,8 @@ bool CvWorldInfo::operator==(const CvWorldInfo& rhs) const
 	if(m_iTradeRouteDistanceMod != rhs.m_iTradeRouteDistanceMod) return false;
 #endif
 	if(m_iNumCitiesTechCostMod != rhs.m_iNumCitiesTechCostMod) return false;
+	if(m_iExtraCityDistance != rhs.m_iExtraCityDistance) return false;
+	if(m_viHandicapExtraAIStartingUnit != rhs.m_viHandicapExtraAIStartingUnit) return false;
 	return true;
 }
 
@@ -6428,6 +6575,18 @@ void CvWorldInfo::readFrom(FDataStream& loadFrom)
 #if defined(MOD_TRADE_ROUTE_SCALING)
 	MOD_SERIALIZE_READ(52, loadFrom, m_iTradeRouteDistanceMod, 100);
 #endif
+	loadFrom >> m_iExtraCityDistance;
+	loadFrom >> m_viHandicapExtraAIStartingUnit;
+
+	// Custom (x64, from the upstream fix): EstimatedNumCities is not serialized, so a loaded
+	// world info carried 0 and the warmonger AI computed a zero offset; take it from the
+	// database entry of this world size.
+	if(GetID() != NO_WORLDSIZE)
+	{
+		Database::SingleResult kEstimatedCivs;
+		if(DB.SelectAt(kEstimatedCivs, "Worlds", GetID()))
+			m_iEstimatedNumCities = kEstimatedCivs.GetInt("EstimatedNumCities");
+	}
 }
 
 // A special reader for version 0 (pre-versioning)
@@ -6483,6 +6642,8 @@ void CvWorldInfo::writeTo(FDataStream& saveTo) const
 #if defined(MOD_TRADE_ROUTE_SCALING)
 	MOD_SERIALIZE_WRITE(saveTo, m_iTradeRouteDistanceMod);
 #endif
+	saveTo << m_iExtraCityDistance;
+	saveTo << m_viHandicapExtraAIStartingUnit;
 }
 
 FDataStream& operator<<(FDataStream& saveTo, const CvWorldInfo& readFrom)
@@ -6914,6 +7075,9 @@ CvEraInfo::CvEraInfo() :
 	m_iDiplpEmphasisLatePolicies(0),
 	m_iTradeRouteFoodBonusTimes100(0),
 	m_iTradeRouteProductionBonusTimes100(0),
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iMinorCivAlliesThresholdExtra(0),
+#endif
 	m_iLeaguePercent(0),
 	m_iWarmongerPercent(0),
 	m_bNoGoodies(false),
@@ -7074,6 +7238,14 @@ int CvEraInfo::getTradeRouteProductionBonusTimes100() const
 	return m_iTradeRouteProductionBonusTimes100;
 }
 
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	//------------------------------------------------------------------------------
+	int CvEraInfo::getMinorCivAlliesThresholdExtra() const
+	{
+		return m_iMinorCivAlliesThresholdExtra;
+	}
+#endif
+
 //------------------------------------------------------------------------------
 int CvEraInfo::getLeaguePercent() const
 {
@@ -7207,6 +7379,9 @@ bool CvEraInfo::CacheResults(Database::Results& kResults, CvDatabaseUtility& kUt
 	m_iTradeRouteProductionBonusTimes100 = kResults.GetInt("TradeRouteProductionBonusTimes100");
 	m_iLeaguePercent			= kResults.GetInt("LeaguePercent");
 	m_iWarmongerPercent			= kResults.GetInt("WarmongerPercent");
+#if defined(MOD_SP_UNIQUE_CITYSTATE)
+	m_iMinorCivAlliesThresholdExtra = kResults.GetInt("MinorCivAlliesThresholdExtra");
+#endif
 
 	m_strCityBombardEffectTag	= kResults.GetText("CityBombardEffectTag");
 	m_uiCityBombardEffectTagHash = FString::Hash(m_strCityBombardEffectTag);

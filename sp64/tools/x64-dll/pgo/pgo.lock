@@ -1,0 +1,17 @@
+# PGO profile of the x64 DLL (tickets 4801, 0513; research/08-performance/speedup-p1-pgo.md).
+# Written by tools/x64-dll/pgo/train.py. The profile file is NOT committed (MC #4429 (2)); it is kept by
+# its SHA-256. The build input is deps/dll.lock's `profile` line (ticket 0513); this file is the training
+# record of the last train.py run (<work>/dll-lock-profile.txt has the lock lines).
+pin          = 79e4e810066d7a0c12007f0427eb7b93e28e54f0
+profile      = vp64-79e4e8100.profdata
+sha256       = 8fe13cfb6407a12f9c4bf51be79cc39965e76cb8d75435b87cd8d5918d86d0ca
+bytes        = 11242832
+trained      = 2026-11-29 16:18 -0500
+instrumented = sha256 d45fb96494f2a3c00faece0bf27cf346c1667c84cd492a3806d67a802dd933d0
+training     = G: VP55-HUGE_0350-B.Civ5Save turns 350->355, raw 11583816 B sha256 1a2abd50e7d921e8cd2011101081446d1fe70a7828dd52176586500cd34a0846, wall 126.1 s
+training     = L: HI-0771-LC21B55-T200.Civ5Save turns 200->210, raw 11580296 B sha256 0e9c636da29b19fb43a59e4c2240e13e954c305b4b7409b841016a3593331acd, wall 125.3 s
+training     = S: examples/specs/continents-standard-fixed-seed.json turns 0->50, raw 11550520 B sha256 1581f049312004c3c6d2462774425a4027e91d08e9b505ad7e3854ebed01bffb, wall 157.2 s
+tool         = llvm-profdata: LLVM version 19.1.7
+tool         = clang-cl: clang version 19.1.7
+tool         = profile runtime: clang_rt.profile-x86_64.lib sha256 d9f409687af3dd21d13b68187fa2d5430de5c5f05cf348e1e0377334463b7f92
+summary      = Total functions: 47428; Maximum function count: 1721268829

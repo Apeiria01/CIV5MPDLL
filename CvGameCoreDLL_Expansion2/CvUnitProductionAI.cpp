@@ -231,17 +231,20 @@ UnitTypes CvUnitProductionAI::RecommendUnit(UnitAITypes eUnitAIType)
 		CvUnitEntry* pkUnitInfo = GC.getUnitInfo(eUnit);
 		if(pkUnitInfo)
 		{
+			// Make sure it matches the requested unit AI type first: this is a cheap array
+			// lookup, whereas canTrain() below runs the full requirement/Lua checks
+			if(eUnitAIType != NO_UNITAI && !pkUnitInfo->GetUnitAIType(eUnitAIType))
+			{
+				continue;
+			}
+
 			// Make sure this unit can be built now
 			if(m_pCity->canTrain(eUnit))
 			{
-				// Make sure it matches the requested unit AI type
-				if(eUnitAIType == NO_UNITAI || pkUnitInfo->GetUnitAIType(eUnitAIType))
-				{
-					// Update weight based on turns to construct
-					iTurnsLeft = m_pCity->getProductionTurnsLeft(eUnit, 0);
-					iWeight = CityStrategyAIHelpers::ReweightByTurnsLeft(m_UnitAIWeights.GetWeight(eUnit), iTurnsLeft);
-					m_Buildables.push_back(iUnitLoop, iWeight);
-				}
+				// Update weight based on turns to construct
+				iTurnsLeft = m_pCity->getProductionTurnsLeft(eUnit, 0);
+				iWeight = CityStrategyAIHelpers::ReweightByTurnsLeft(m_UnitAIWeights.GetWeight(eUnit), iTurnsLeft);
+				m_Buildables.push_back(iUnitLoop, iWeight);
 			}
 		}
 

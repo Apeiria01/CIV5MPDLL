@@ -245,7 +245,12 @@ CvEconomicAI::CvEconomicAI():
 	m_pabUsingStrategy(NULL),
 	m_paiTurnStrategyAdopted(NULL),
 	m_aiTempFlavors(NULL),
-	m_iEarlyCityNumberTarget(1)
+	m_iEarlyCityNumberTarget(1),
+	m_iReconCountsTurn(-1),
+	m_iReconLandCount(0),
+	m_iReconLandAdjacentFogCount(0),
+	m_iReconCoastalCount(0),
+	m_iReconCoastalAdjacentFogCount(0)
 {
 }
 
@@ -317,6 +322,8 @@ void CvEconomicAI::Reset()
 	}
 
 	m_bExplorationPlotsDirty = true;
+
+	m_iReconCountsTurn = -1;
 
 	for(uint ui = 0; ui < NUM_PURCHASE_TYPES; ui++)
 	{
@@ -456,14 +463,14 @@ void CvEconomicAI::Write(FDataStream& kStream)
 	}
 
 	kStream << m_bExplorationPlotsDirty;
-	kStream << m_aiExplorationPlots.size();
+	kStream << static_cast<unsigned int>(m_aiExplorationPlots.size());
 	for(uint ui = 0; ui < m_aiExplorationPlots.size(); ui++)
 	{
 		kStream << m_aiExplorationPlots[ui];
 		kStream << m_aiExplorationPlotRatings[ui];
 	}
 
-	kStream << m_aiGoodyHutPlots.size();
+	kStream << static_cast<unsigned int>(m_aiGoodyHutPlots.size());
 	for(uint ui = 0; ui < m_aiGoodyHutPlots.size(); ui++)
 	{
 		kStream << m_aiGoodyHutPlots[ui];
@@ -544,7 +551,6 @@ void CvEconomicAI::DoTurn()
 {
 	AI_PERF_FORMAT("AI-perf.csv", ("CvEconomicAI::DoTurn, Turn %03d, %s", GC.getGame().getElapsedGameTurns(), GetPlayer()->getCivilizationShortDescription()) );
 
-	UpdatePlots();
 	LogMonitor();
 	LogCityMonitor();
 
@@ -893,6 +899,12 @@ CvCity* CvEconomicAI::GetBestGreatWorkCity(CvPlot *pStartPlot, GreatWorkType eGr
 	CvCity* pLoopCity;
 	int iLoop;
 	int iBestDistance = MAX_INT;
+
+	// A unit that already created its Great Work (eg. Buenos Aires CS UA keeps it alive) has none left
+	if (eGreatWork == NO_GREAT_WORK)
+	{
+		return NULL;
+	}
 
 	// Make sure there is an undamaged city with a Great Work slot
 	GreatWorkSlotType eGreatWorkSlot = CultureHelpers::GetGreatWorkSlot(eGreatWork);
@@ -1382,16 +1394,12 @@ void CvEconomicAI::LogMonitor(void)
 		case YIELD_FAITH:
 			AppendToLog(strHeader, strLog, "Faith", m_pPlayer->GetTotalFaithPerTurn());
 			break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 		case YIELD_TOURISM:
 			AppendToLog(strHeader, strLog, "Tourism", m_pPlayer->calculateTotalYield((YieldTypes)ui));
 			break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 		case YIELD_GOLDEN_AGE_POINTS:
 			AppendToLog(strHeader, strLog, "Golden Age", m_pPlayer->calculateTotalYield((YieldTypes)ui));
 			break;
-#endif
 		}
 	}
 
@@ -1622,16 +1630,12 @@ void CvEconomicAI::LogCityMonitor()
 			case YIELD_FAITH:
 				AppendToLog(strHeader, strLog, "faith", aiCityYields[ui]);
 				break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 			case YIELD_TOURISM:
 				AppendToLog(strHeader, strLog, "tourism", aiCityYields[ui]);
 				break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			case YIELD_GOLDEN_AGE_POINTS:
 				AppendToLog(strHeader, strLog, "goldenage", aiCityYields[ui]);
 				break;
-#endif
 			}
 		}
 
@@ -1664,16 +1668,12 @@ void CvEconomicAI::LogCityMonitor()
 			case YIELD_FAITH:
 				AppendToLog(strHeader, strLog, "faith / pop", fRatio);
 				break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 			case YIELD_TOURISM:
 				AppendToLog(strHeader, strLog, "tourism / pop", fRatio);
 				break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			case YIELD_GOLDEN_AGE_POINTS:
 				AppendToLog(strHeader, strLog, "goldenage / pop", fRatio);
 				break;
-#endif
 			}
 		}
 
@@ -1701,16 +1701,12 @@ void CvEconomicAI::LogCityMonitor()
 			case YIELD_FAITH:
 				AppendToLog(strHeader, strLog, "faith specialist", aiSpecialistsYields[ui]);
 				break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 			case YIELD_TOURISM:
 				AppendToLog(strHeader, strLog, "tourism specialist", aiSpecialistsYields[ui]);
 				break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			case YIELD_GOLDEN_AGE_POINTS:
 				AppendToLog(strHeader, strLog, "goldenage specialist", aiSpecialistsYields[ui]);
 				break;
-#endif
 			}
 		}
 
@@ -1742,16 +1738,12 @@ void CvEconomicAI::LogCityMonitor()
 			case YIELD_FAITH:
 				AppendToLog(strHeader, strLog, "faith specialist / faith", fRatio);
 				break;
-#if defined(MOD_API_UNIFIED_YIELDS_TOURISM)
 			case YIELD_TOURISM:
 				AppendToLog(strHeader, strLog, "tourism specialist / tourism", fRatio);
 				break;
-#endif
-#if defined(MOD_API_UNIFIED_YIELDS_GOLDEN_AGE)
 			case YIELD_GOLDEN_AGE_POINTS:
 				AppendToLog(strHeader, strLog, "goldenage specialist / tourism", fRatio);
 				break;
-#endif
 			}
 		}
 
@@ -2052,6 +2044,12 @@ void CvEconomicAI::DoPlotPurchases()
 }
 
 
+/// Forget the cached map-wide recon counts, they are recomputed on the next DoReconState()
+void CvEconomicAI::InvalidateReconCounts()
+{
+	m_iReconCountsTurn = -1;
+}
+
 /// Determine how our recon efforts are going
 void CvEconomicAI::DoReconState()
 {
@@ -2078,59 +2076,76 @@ void CvEconomicAI::DoReconState()
 	int iNumCoastalTilesRevealed = 1;
 	int iNumCoastalTilesWithAdjacentFog = 1;
 
-	bool bNeedToLookAtDeepWaterAlso = GET_TEAM(m_pPlayer->getTeam()).canEmbarkAllWaterPassage();
-
-	// Look at map size and gauge how much of it we know about
-	for(iPlotLoop = 0; iPlotLoop < GC.getMap().numPlots(); iPlotLoop++)
+	if(m_iReconCountsTurn == GC.getGame().getGameTurn())
 	{
-		pPlot = GC.getMap().plotByIndexUnchecked(iPlotLoop);
+		// The map-wide counts were already computed this turn
+		iNumLandPlotsRevealed = m_iReconLandCount;
+		iNumLandPlotsWithAdjacentFog = m_iReconLandAdjacentFogCount;
+		iNumCoastalTilesRevealed = m_iReconCoastalCount;
+		iNumCoastalTilesWithAdjacentFog = m_iReconCoastalAdjacentFogCount;
+	}
+	else
+	{
+		bool bNeedToLookAtDeepWaterAlso = GET_TEAM(m_pPlayer->getTeam()).canEmbarkAllWaterPassage();
 
-		if(pPlot->isRevealed(m_pPlayer->getTeam()))
+		// Look at map size and gauge how much of it we know about
+		for(iPlotLoop = 0; iPlotLoop < GC.getMap().numPlots(); iPlotLoop++)
 		{
-			bIsLand = false;
-			bIsCoastalWater = false;
+			pPlot = GC.getMap().plotByIndexUnchecked(iPlotLoop);
 
-			// Count Revealed Land Plots
-			if(!pPlot->isWater())
+			if(pPlot->isRevealed(m_pPlayer->getTeam()))
 			{
-				bIsLand = true;
-				iNumLandPlotsRevealed++;
-			}
-			else if(pPlot->isShallowWater() || bNeedToLookAtDeepWaterAlso)
-			{
-				bIsCoastalWater = true;
-				iNumCoastalTilesRevealed++;
-			}
+				bIsLand = false;
+				bIsCoastalWater = false;
 
-			// Check adjacent Plots for THEIR visibility
-			for(iDirectionLoop = 0; iDirectionLoop < NUM_DIRECTION_TYPES; ++iDirectionLoop)
-			{
-				pAdjacentPlot = plotDirection(pPlot->getX(), pPlot->getY(), ((DirectionTypes)iDirectionLoop));
-
-				if(pAdjacentPlot != NULL)
+				// Count Revealed Land Plots
+				if(!pPlot->isWater())
 				{
-					// Check to see if adjacent Tile is land or water...
-					if(pAdjacentPlot->isWater())
+					bIsLand = true;
+					iNumLandPlotsRevealed++;
+				}
+				else if(pPlot->isShallowWater() || bNeedToLookAtDeepWaterAlso)
+				{
+					bIsCoastalWater = true;
+					iNumCoastalTilesRevealed++;
+				}
+
+				// Check adjacent Plots for THEIR visibility
+				for(iDirectionLoop = 0; iDirectionLoop < NUM_DIRECTION_TYPES; ++iDirectionLoop)
+				{
+					pAdjacentPlot = plotDirection(pPlot->getX(), pPlot->getY(), ((DirectionTypes)iDirectionLoop));
+
+					if(pAdjacentPlot != NULL)
 					{
-						// This is a slight cheat (because the AI rules out water tiles) but helps prevents the AI from building too many Land explorers
-						if((bNeedToLookAtDeepWaterAlso || pAdjacentPlot->isShallowWater()) && !pAdjacentPlot->isRevealed(m_pPlayer->getTeam()))
+						// Check to see if adjacent Tile is land or water...
+						if(pAdjacentPlot->isWater())
 						{
-							iNumCoastalTilesWithAdjacentFog++;
-							break;
+							// This is a slight cheat (because the AI rules out water tiles) but helps prevents the AI from building too many Land explorers
+							if((bNeedToLookAtDeepWaterAlso || pAdjacentPlot->isShallowWater()) && !pAdjacentPlot->isRevealed(m_pPlayer->getTeam()))
+							{
+								iNumCoastalTilesWithAdjacentFog++;
+								break;
+							}
 						}
-					}
-					else
-					{
-						// This is a slight cheat (because the AI rules out water tiles) but helps prevents the AI from building too many Land explorers
-						if(!pAdjacentPlot->isRevealed(m_pPlayer->getTeam()))
+						else
 						{
-							iNumLandPlotsWithAdjacentFog++;
-							break;
+							// This is a slight cheat (because the AI rules out water tiles) but helps prevents the AI from building too many Land explorers
+							if(!pAdjacentPlot->isRevealed(m_pPlayer->getTeam()))
+							{
+								iNumLandPlotsWithAdjacentFog++;
+								break;
+							}
 						}
 					}
 				}
 			}
 		}
+
+		m_iReconLandCount = iNumLandPlotsRevealed;
+		m_iReconLandAdjacentFogCount = iNumLandPlotsWithAdjacentFog;
+		m_iReconCoastalCount = iNumCoastalTilesRevealed;
+		m_iReconCoastalAdjacentFogCount = iNumCoastalTilesWithAdjacentFog;
+		m_iReconCountsTurn = GC.getGame().getGameTurn();
 	}
 
 	// RECON ON OUR HOME CONTINENT
@@ -2423,75 +2438,63 @@ void CvEconomicAI::DisbandExtraWorkers()
 // Check for very long obsolete units that didn't get an upgrade (usual suspects are wandering triremes and warriors)
 void CvEconomicAI::DisbandLongObsoleteUnits()
 {
-	CvUnit* pUnit;
-	int iLoop;
-	int unitEra;
-	int ArmyId;
-	int playerCurrentEra;
-	bool movingArmy;
-	CvTechEntry* pkTechInfo;
-	CvArmyAI* pThisArmy;
-	playerCurrentEra = m_pPlayer->GetCurrentEra();
+	int playerCurrentEra = m_pPlayer->GetCurrentEra();
 	// Treat information era as atomic for this checking.
-	playerCurrentEra = min(6, playerCurrentEra);
+	// For SP, Treat Feature era as information for this checking.
+	playerCurrentEra = min(MOD_SP_SMART_AI ? 8 : 6, playerCurrentEra);
 
 	// Loop through our units
-	for(pUnit = m_pPlayer->firstUnit(&iLoop); pUnit != NULL; pUnit = m_pPlayer->nextUnit(&iLoop))
+	int iLoop = 0;
+	for(CvUnit* pUnit = m_pPlayer->firstUnit(&iLoop); pUnit != NULL; pUnit = m_pPlayer->nextUnit(&iLoop))
 	{
-		if (pUnit)
+		if (!pUnit || pUnit->IsNoAutoDisband()) continue;
+
+		int ArmyId = pUnit->getArmyID();
+		if (ArmyId == -1) continue;
+		CvArmyAI* pThisArmy = m_pPlayer->getArmyAI(ArmyId);
+		if (!pThisArmy) continue;
+		
+		bool movingArmy = ((pThisArmy->GetArmyAIState() == ARMYAISTATE_MOVING_TO_DESTINATION) || (pThisArmy->GetArmyAIState() == ARMYAISTATE_AT_DESTINATION));
+		if(movingArmy) continue;
+
+		// The unit must have an upgrade option, if not, then we don't care about this (includes workers, settlers, explorers)
+		UnitTypes eUpgradeUnitType = pUnit->GetUpgradeUnitType();
+		// Exclude settlers for this disband method, just in case
+		if(eUpgradeUnitType == NO_UNIT || pUnit->isFound()) continue;
+
+		const CvUnitEntry& pUnitInfo = pUnit->getUnitInfo();
+		// Exclude Policy Unit (e.g. Foreign Legion)
+		if(pUnitInfo.GetPolicyBranchType() != NO_POLICY_BRANCH_TYPE || pUnitInfo.GetPolicyType() != NO_POLICY)  continue;
+
+		// Check out unit era based on the prerequirement tech, defaults at ancient era.
+		TechTypes ePrereqTech = (TechTypes)pUnitInfo.GetPrereqAndTech();
+		int unitEra = 0;
+
+		if (ePrereqTech != NO_TECH)
 		{
-			movingArmy = false;
-			ArmyId = pUnit->getArmyID();
+			CvTechEntry* pkTechInfo = GC.getTechInfo(ePrereqTech);
 
-			if (ArmyId != -1)
+			if (pkTechInfo)
 			{
-				pThisArmy = m_pPlayer->getArmyAI(ArmyId);
+				unitEra = pkTechInfo->GetEra();
+			}
+		}
 
-				if (pThisArmy)
-				{
-					movingArmy = ((pThisArmy->GetArmyAIState() == ARMYAISTATE_MOVING_TO_DESTINATION) || (pThisArmy->GetArmyAIState() == ARMYAISTATE_AT_DESTINATION));
-				}
+		// for SP, stricter it
+		const int iMaxEraDiff = MOD_SP_SMART_AI ? 2 : 3;
+		// Too much era difference for that unit, lets scrap it.
+		if ((playerCurrentEra - unitEra) > iMaxEraDiff)
+		{
+			if(GC.getLogging() && GC.getAILogging())
+			{
+				CvString strLogString;
+				strLogString.Format("Disbanding long obsolete unit. %s, X: %d, Y: %d", pUnit->getName().GetCString(), pUnit->getX(), pUnit->getY());
+				m_pPlayer->GetHomelandAI()->LogHomelandMessage(strLogString);
 			}
 
-			if(!movingArmy)
-			{
-				// The unit must have an upgrade option, if not, then we don't care about this (includes workers, settlers, explorers)
-				UnitTypes eUpgradeUnitType = pUnit->GetUpgradeUnitType();
-
-				// Exclude settlers for this disband method, just in case
-				if(eUpgradeUnitType != NO_UNIT && !pUnit->isFound())
-				{
-					// Check out unit era based on the prerequirement tech, defaults at ancient era.
-					unitEra = 0;
-					UnitTypes currentUnitType = pUnit->getUnitType();
-					TechTypes ePrereqTech = (TechTypes)GC.getUnitInfo(currentUnitType)->GetPrereqAndTech();
-
-					if (ePrereqTech != NO_TECH)
-					{
-						pkTechInfo = GC.getTechInfo(ePrereqTech);
-
-						if (pkTechInfo)
-						{
-							unitEra = pkTechInfo->GetEra();
-						}
-					}
-
-					// Too much era difference for that unit, lets scrap it.
-					if ((playerCurrentEra - unitEra) > 3)
-					{
-						if(GC.getLogging() && GC.getAILogging())
-						{
-							CvString strLogString;
-							strLogString.Format("Disbanding long obsolete unit. %s, X: %d, Y: %d", pUnit->getName().GetCString(), pUnit->getX(), pUnit->getY());
-							m_pPlayer->GetHomelandAI()->LogHomelandMessage(strLogString);
-						}
-
-						pUnit->scrap();
-						// Only one unit scrap per turn.
-						return;
-					}
-				}
-			}
+			pUnit->scrap();
+			// Only one unit scrap per turn.
+			return;
 		}
 	}
 }
@@ -2535,6 +2538,14 @@ void CvEconomicAI::DisbandExtraArchaeologists(){
 /// Go through the plots for the exploration automation to evaluate
 void CvEconomicAI::UpdatePlots()
 {
+	// Rebuild only when something that affects the lists changed (camp/goody/reveal/automate).
+	// The getters already gate on this flag; the unconditional callers were re-scanning
+	// the whole map several times per turn slice.
+	if(!m_bExplorationPlotsDirty)
+	{
+		return;
+	}
+
 	// reset all plots
 	for(uint ui = 0; ui < m_aiExplorationPlots.size(); ui++)
 	{
