@@ -23509,8 +23509,8 @@ void CvUnit::changeExperience(int iChange, int iMax, bool bFromCombat, bool bInB
 #endif
 		}
 
-		// Barbarians have no Great Generals or Admirals. Without the rules for their empires only kings do not count, who learn nothing in other games
-		if(bUpdateGlobal && !CvBarbarianTribes::HasEmpireRules(getOwner()) && !CvBarbarianTribes::GainsExperience(*this))
+		// With the rules for their empires barbarians have no Great Generals or Admirals
+		if(bUpdateGlobal && !CvBarbarianTribes::HasEmpireRules(getOwner()))
 		{
 			// Add Unit GG mod
 			if (getDomainType() == DOMAIN_LAND) 

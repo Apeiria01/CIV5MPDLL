@@ -176,7 +176,7 @@ INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_KING_GAINS_EXPERIENCE', 0);
 -- and are not killed with their last city. Capitals that they hold still count for a conquest victory, and nobody frees a city that they
 -- founded. They may enter their own land early, and scripts do not clear away the units of a city that changes hands. New barbarian units
 -- learn at the normal rate, a unit that they capture keeps its experience, and theirs does not count for Great Generals.
--- 0 = barbarians are treated as in games without any of this.
+-- 0 = only in games with kings, where these rules always apply. Elsewhere barbarians are treated as before.
 INSERT INTO Defines(Name, Value) VALUES('BARBARIAN_EMPIRE_RULES', 0);
 
 -- The units that a king's city trains are his tribe. It trains nothing while they are this many, wherever they are.

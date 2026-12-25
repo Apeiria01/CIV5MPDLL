@@ -276,11 +276,11 @@ bool CvBarbarianTribes::GainsExperience(const CvUnit& kUnit)
 }
 
 //	--------------------------------------------------------------------------------
-/// Is this player the barbarians, and do the rules for barbarians with land and cities apply to them (BARBARIAN_EMPIRE_RULES)?
-/// If not, they are treated as in games without kings
+/// Is this player the barbarians, and do the rules for barbarians with land and cities apply to them? Always if there are kings, and in
+/// other games if a mod wants it (BARBARIAN_EMPIRE_RULES)
 bool CvBarbarianTribes::HasEmpireRules(PlayerTypes ePlayer)
 {
-	return ePlayer == BARBARIAN_PLAYER && GC.getBARBARIAN_EMPIRE_RULES() != 0;
+	return ePlayer == BARBARIAN_PLAYER && (GC.getBARBARIAN_EMPIRE_RULES() != 0 || IsEnabled());
 }
 
 //	--------------------------------------------------------------------------------
