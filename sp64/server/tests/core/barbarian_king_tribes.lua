@@ -8,7 +8,7 @@
 -- "capital", "relocate" or "cross" BARBARIAN_INVASION_FAR_RANGE=20, and "closer" BARBARIAN_INVASION_TRIBES_PER_CITY=1.
 -- "discount" is of most interest on HANDICAP_DEITY.
 -- The tests from "keep" to "burnt" and those of turncoats change who owns the cities on the map, so run each of them alone. Their kings keep their cities, which
--- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. The human gets the empire with --player opening.
+-- needs BARBARIAN_TRIBE_RAGING_KEEPS_CITIES=1. "crowd" needs BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT=0, and "room" 1. The human gets the empire with --player opening.
 -- The tests from "spoils" to "growth" are about plunder, which needs BARBARIAN_TRIBE_RAGING_PLUNDER=1. Run them alone, too.
 local id, SET, BARB = GameInfoTypes, GameDefines, GameDefines.BARBARIAN_PLAYER
 local HERO, RIVAL, OTHER, TOWN = 0, 1, 2, nil   -- three civilizations and a city-state
@@ -1302,6 +1302,52 @@ function test.crowd()
     say("crowd: %d troops, limit %d", size(), LIMIT)
 end
 
+-- They only join while the tribe is below its limit, also when several of them fall in one turn
+function test.room()
+    defect()
+    equal(SET.BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT, 1, "BARBARIAN_TRIBE_TURNCOAT_WITHIN_LIMIT")
+    local places, fillers = {}, {}
+    for distance = 1, 6 do for _, r in ipairs(ring(at(6, 9), distance)) do if r:GetNumUnits() == 0 and not r:IsCity() then places[#places + 1] = r end end end
+    local function size() local all = 0; for unit in barb:Units() do if unit:GetBarbarianTribe() == tribe().Tribe and unit:IsCombatUnit() and not unit:IsDelayedDeath() and unit:GetID() ~= tribe().UnitID then all = all + 1 end end return all end
+    -- Archers kill so many warriors before the turn goes on
+    local spots = {at(-8, 8), at(-4, 8), at(0, 9)}
+    local function strike(count)
+        local bows, victims = {}, {}
+        for i = 1, count do
+            for _, unit in ipairs(joined()) do if unit:GetPlot() == spots[i] then unit:SetXY(ring(at(-14, 9), i)[1]:GetX(), ring(at(-14, 9), i)[1]:GetY()) end end
+            bows[i], victims[i] = member("ARCHER", ring(spots[i], 2)[1], 100), put(HERO, "WARRIOR", spots[i], 1, 1)
+        end
+        for i = 1, count do hit(bows[i], spots[i], true); assert(gone(victims[i]), "victim " .. i .. " lives") end
+        return bows
+    end
+    -- Weak troops until there are so many
+    local function fill(troops)
+        local n = 0
+        while size() < troops do n = n + 1; local r = assert(places[n], "no room"); if r:GetNumUnits() == 0 then fillers[#fillers + 1] = member(nil, r, 1) end end
+        while size() > troops do remove(assert(table.remove(fillers), "nobody is left to remove")) end
+    end
+    fill(LIMIT - 4)
+    local bows = strike(3)
+    equal(size(), LIMIT - 1, "troops before anybody joins")
+    coroutine.yield("dusk")
+    equal(#joined(), 1, "turncoats of three who fell with room for one"); half(joined()[1], "the turncoat")
+    equal(size(), LIMIT, "troops after three fell")
+    coroutine.yield("dawn")
+    for _, piece in ipairs(bows) do remove(piece) end
+    fill(LIMIT - 1)
+    strike(1)
+    equal(size(), LIMIT, "troops at the limit")
+    coroutine.yield("dusk")
+    equal(#joined(), 1, "turncoats at the limit")
+    coroutine.yield("dawn")
+    fill(LIMIT - 5)
+    strike(2)
+    coroutine.yield("dusk")
+    equal(#joined(), 3, "turncoats below the limit")
+    equal(size(), LIMIT - 1, "troops below the limit")
+    say("room: %d of %d troops, 3 of 6 joined", size(), LIMIT)
+end
+
 -- Who does not change sides
 function test.loyal()
     defect()
@@ -2091,6 +2137,55 @@ function test.grow()
     say("grow: %d steps", steps)
 end
 fleet.grow = test.grow
+
+-- Ships and kings at sea get their own part of what the tribe is worth against cities, and land units all of it
+function test.ships()
+    local share = math.floor(AGAINST_CITIES * SET.BARBARIAN_TRIBE_CITY_ATTACK_SHIP_PERCENT / 100)
+    local more = math.min(tribe().Burned, SET.BARBARIAN_TRIBE_BURN_MAX_LEVEL) * SET.BARBARIAN_TRIBE_BURN_STRENGTH
+    local city = target(false)
+    local shooter
+    for row in GameInfo.Units({Domain = "DOMAIN_SEA"}) do if not shooter and row.RangedCombat > 0 then shooter = row.Type:gsub("^UNIT_", "") end end
+    local galley, warrior, frigate = member("TRIREME", at(0, -4)), member(nil, at(0, 4)), member(assert(shooter, "no ship shoots"), at(3, -4))
+    equal(bonus(live(warrior), city), AGAINST_CITIES + more, "bonus of a land unit against a city")
+    equal(bonus(live(galley), city), share + more, "bonus of a ship against a city")
+    local sea = king():GetDomainType() == DomainTypes.DOMAIN_SEA
+    equal(bonus(king(), city), (sea and share or AGAINST_CITIES) + more, "bonus of the king against a city")
+    local function shot(unit) return unit:GetMaxRangedCombatStrength(nil, city, true, true) end
+    local unit, whose = live(frigate), live(frigate):GetBarbarianTribe()
+    local with = shot(unit); unit:SetBarbarianTribe(-1); local without = shot(unit); unit:SetBarbarianTribe(whose)
+    equal(math.floor((with - without) / unit:GetBaseRangedCombatStrength() + 0.5), share + more, "bonus of a ship that shoots at a city")
+    say("ships: %d for land units, %d for ships and for %s, own bonus of the king against cities %d", AGAINST_CITIES, share, sea and "this king at sea" or "nobody else", king():CityAttackModifier())
+end
+fleet.ships = test.ships
+
+-- A tribe's city builds its ships although the barbarians have as many of that class as one player may have
+function test.docks()
+    local kind, city = id.UNIT_BARBARIAN_GALLEY, HOME:GetPlotCity()
+    local class = GameInfo.UnitClasses[GameInfo.Units.UNIT_BARBARIAN_GALLEY.Class]
+    assert(class.MaxPlayerInstances > 0, "this class has no limit")
+    local water = {}
+    for distance = 3, 9 do for _, p in ipairs(ring(HOME, distance, true)) do if p:GetNumUnits() == 0 then water[#water + 1] = p end end end
+    for i = 1, class.MaxPlayerInstances + 2 do put(BARB, "BARBARIAN_GALLEY", water[i], 1) end
+    assert(barb:IsUnitClassMaxedOut(class.ID, 0), "the class is not full")
+    T.grow, arrivals = true, {}
+    city:PopOrder()
+    city:PushOrder(OrderTypes.ORDER_TRAIN, kind, -1, 0, false, false)
+    equal(city:GetProductionUnit(), kind, "order")
+    local list, last = {}, city:GetUnitProduction(kind)
+    for _ = 1, 40 do
+        turn()
+        if #arrivals > 0 then break end
+        local now = city:GetUnitProduction(kind)
+        list[#list + 1] = now
+        assert(now > last, "the order went from " .. last .. " to " .. now)
+        last = now
+    end
+    T.grow = nil
+    assert(#list >= 2, "it was finished too soon to tell")
+    equal(arrivals[1] and arrivals[1].kind, kind, "the unit that was trained")
+    say("docks: production %s of %d, then the ship", table.concat(list, " "), city:GetUnitProductionNeeded(kind))
+end
+fleet.docks = test.docks
 
 -- ------------------------------------------------------------------ run them one after the other
 local ORDER = {"release", "birth", "ranks", "gather", "invade", "weak", "raid", "burn", "toll", "losses", "hopeless", "king", "careful", "places", "discount", "reinforce", "upgrade", "heal", "bay", "range", "home", "ransom", "warning", "kings", "together", "purge", "orphans", "minor", "kind", "overflow", "grow"}
